@@ -1,0 +1,147 @@
+package com.kotestrategyz.core
+
+import java.net.InetAddress
+
+/** Transport protocol understood by the bounded TUN packet inspector. */
+enum class TransportProtocol(val ipNumber: Int) { TCP(6), UDP(17) }
+
+/** One endpoint of an inspected IP packet. */
+data class PacketEndpoint(val address: String, val port: Int)
+
+/**
+ * A validated TCP/UDP payload extracted from one complete, unfragmented IP packet.
+ * Payload is copied so callers cannot mutate the original packet through this object.
+ */
+data class InspectedIpPacket(
+    val protocol: TransportProtocol,
+    val source: PacketEndpoint,
+    val destination: PacketEndpoint,
+    val payload: ByteArray,
+)
+
+/**
+ * Bounded IPv4/IPv6 packet decoder for a VPN TUN adapter.
+ *
+ * It deliberately rejects fragmented IP packets: callers must not classify a
+ * partial DNS message or TLS ClientHello as if it were complete. TCP stream
+ * reassembly and IP fragment reassembly belong in the data-plane adapter.
+ */
+object IpPacketInspector {
+    private const val IPV4 = 4
+    private const val IPV6 = 6
+    private const val TCP_HEADER_MIN = 20
+    private const val UDP_HEADER_SIZE = 8
+
+    fun inspect(packet: ByteArray): InspectedIpPacket? {
+        if (packet.isEmpty()) return null
+        return when ((packet[0].toInt() ushr 4) and 0x0f) {
+            IPV4 -> inspectIpv4(packet)
+            IPV6 -> inspectIpv6(packet)
+            else -> null
+        }
+    }
+
+    private fun inspectIpv4(packet: ByteArray): InspectedIpPacket? {
+        if (packet.size < 20) return null
+        val headerLength = (packet[0].toInt() and 0x0f) * 4
+        if (headerLength < 20 || headerLength > packet.size) return null
+        val totalLength = u16(packet, 2) ?: return null
+        if (totalLength < headerLength || totalLength > packet.size) return null
+
+        // Reject MF and non-zero fragment offset; the decoder has no reassembler.
+        val fragment = u16(packet, 6) ?: return null
+        if ((fragment and 0x3fff) != 0) return null
+
+        val protocol = protocol(packet[9].toInt() and 0xff) ?: return null
+        val source = address(packet.copyOfRange(12, 16)) ?: return null
+        val destination = address(packet.copyOfRange(16, 20)) ?: return null
+        return decodeTransport(
+            packet, headerLength, totalLength, protocol, source, destination
+        )
+    }
+
+    private fun inspectIpv6(packet: ByteArray): InspectedIpPacket? {
+        if (packet.size < 40) return null
+        val payloadLength = u16(packet, 4) ?: return null
+        val totalLength = 40 + payloadLength
+        if (totalLength > packet.size) return null
+
+        val source = address(packet.copyOfRange(8, 24)) ?: return null
+        val destination = address(packet.copyOfRange(24, 40)) ?: return null
+        var nextHeader = packet[6].toInt() and 0xff
+        var offset = 40
+
+        // Walk the standard extension headers with a strict packet-bound limit.
+        while (nextHeader in setOf(0,  RoutingHeader, 43, 44, 51, 60)) {
+            if (offset + 2 > totalLength) return null
+            val following = packet[offset].toInt() and 0xff
+            val length = when (nextHeader) {
+                44 -> {
+                    if (offset + 8 > totalLength) return null
+                    val fragment = u16(packet, offset + 2) ?: return null
+                    // Reject all fragmented IPv6 packets (offset or M flag).
+                    if ((fragment and 0xfff9) != 0) return null
+                    8
+                }
+                51 -> ((packet[offset + 1].toInt() and 0xff) + 2) * 4 // AH
+                else -> ((packet[offset + 1].toInt() and 0xff) + 1) * 8
+            }
+            if (length <= 0 || offset + length > totalLength) return null
+            offset += length
+            nextHeader = following
+        }
+
+        val protocol = protocol(nextHeader) ?: return null
+        return decodeTransport(packet, offset, totalLength, protocol, source, destination)
+    }
+
+    private const val RoutingHeader = 43
+
+    private fun decodeTransport(
+        packet: ByteArray,
+        offset: Int,
+        totalLength: Int,
+        protocol: TransportProtocol,
+        sourceAddress: String,
+        destinationAddress: String,
+    ): InspectedIpPacket? {
+        if (offset > totalLength) return null
+        if (protocol == TransportProtocol.TCP) {
+            if (offset + TCP_HEADER_MIN > totalLength) return null
+            val sourcePort = u16(packet, offset) ?: return null
+            val destinationPort = u16(packet, offset + 2) ?: return null
+            val headerLength = ((packet[offset + 12].toInt() ushr 4) and 0x0f) * 4
+            if (headerLength < TCP_HEADER_MIN || offset + headerLength > totalLength) return null
+            return InspectedIpPacket(
+                protocol,
+                PacketEndpoint(sourceAddress, sourcePort),
+                PacketEndpoint(destinationAddress, destinationPort),
+                packet.copyOfRange(offset + headerLength, totalLength),
+            )
+        }
+
+        if (offset + UDP_HEADER_SIZE > totalLength) return null
+        val sourcePort = u16(packet, offset) ?: return null
+        val destinationPort = u16(packet, offset + 2) ?: return null
+        val udpLength = u16(packet, offset + 4) ?: return null
+        if (udpLength < UDP_HEADER_SIZE || offset + udpLength > totalLength) return null
+        return InspectedIpPacket(
+            protocol,
+            PacketEndpoint(sourceAddress, sourcePort),
+            PacketEndpoint(destinationAddress, destinationPort),
+            packet.copyOfRange(offset + UDP_HEADER_SIZE, offset + udpLength),
+        )
+    }
+
+    private fun protocol(number: Int): TransportProtocol? =
+        TransportProtocol.values().firstOrNull { it.ipNumber == number }
+
+    private fun address(bytes: ByteArray): String? =
+        try { InetAddress.getByAddress(bytes).hostAddress } catch (_: Exception) { null }
+
+    private fun u16(data: ByteArray, offset: Int): Int? {
+        if (offset < 0 || offset + 2 > data.size) return null
+        return ((data[offset].toInt() and 0xff) shl 8) or
+            (data[offset + 1].toInt() and 0xff)
+    }
+}
