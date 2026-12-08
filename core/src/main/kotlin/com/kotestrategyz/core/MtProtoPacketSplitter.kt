@@ -32,7 +32,7 @@ class MtProtoPacketSplitter(
         var offset = 0
         while (offset < plainBuffer.size) {
             val packetLength = nextPacketLength(offset, plainBuffer.size - offset) ?: break
-            if (packetLength <= 0 || packetLength > maxBufferedBytes) return disableAndFlush(packets)
+            if (packetLength <= 0 || packetLength > maxBufferedBytes) return disableAndFlush(packets, offset)
             if (plainBuffer.size - offset < packetLength) break
             packets += cipherBuffer.copyOfRange(offset, offset + packetLength)
             offset += packetLength
@@ -93,11 +93,11 @@ class MtProtoPacketSplitter(
         return 4 + payloadLength.toInt()
     }
 
-    private fun disableAndFlush(alreadyParsed: List<ByteArray> = emptyList()): List<ByteArray> {
+    private fun disableAndFlush(alreadyParsed: List<ByteArray> = emptyList(), fromOffset: Int = 0): List<ByteArray> {
         splittingEnabled = false
         val result = ArrayList<ByteArray>(alreadyParsed.size + 1)
         result.addAll(alreadyParsed)
-        if (cipherBuffer.isNotEmpty()) result += cipherBuffer
+        if (fromOffset < cipherBuffer.size) result += cipherBuffer.copyOfRange(fromOffset, cipherBuffer.size)
         cipherBuffer = ByteArray(0)
         plainBuffer = ByteArray(0)
         return result
