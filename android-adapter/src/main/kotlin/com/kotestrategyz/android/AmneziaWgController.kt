@@ -42,6 +42,16 @@ object AmneziaWgController {
         runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
     }
 
+    /**
+     * Returns the backend's last-handshake Unix timestamp in seconds.
+     * Values -1/-2/-3 retain the upstream backend's parse/error/inactive meanings;
+     * zero means the peer has not completed a handshake yet.
+     */
+    fun lastHandshakeEpochSeconds(): Long = synchronized(lock) {
+        val current = backend ?: return@synchronized -3L
+        runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L)
+    }
+
     /** Must be called off the main thread after VpnService authorization. */
     fun connect(context: Context, configText: String) = synchronized(lock) {
         require(configText.isNotBlank() && configText.length <= MAX_CONFIG_CHARS) {
