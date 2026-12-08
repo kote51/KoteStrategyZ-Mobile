@@ -156,6 +156,7 @@ patch(adapter, [
      "service engine readiness state"),
     ("            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "            readyServicePorts = startServiceEngines()\n"
+     "            configuredServicePorts = readyServicePorts.toMap()\n"
      "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "start isolated engines before TUN"),
     ("                stopTun2Socks()\n                stopProxy()",
