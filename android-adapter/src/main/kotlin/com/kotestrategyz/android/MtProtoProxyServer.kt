@@ -163,7 +163,9 @@ class MtProtoProxyServer(
         val connector = MtProtoTlsWebSocketConnector(protectSocket, connectTimeoutMillis)
         for (host in route.websocketHosts) {
             try {
-                return WebSocketRelayTransport(connector.connect(host, route.websocketPath, route.fallbackIpv4))
+                // The WebSocket hostname is a separate HTTPS endpoint; do not pin it to the raw MTProto DC IP.
+                // Keep the hostname for DNS, TLS SNI and certificate verification.
+                return WebSocketRelayTransport(connector.connect(host, route.websocketPath))
             } catch (error: Exception) {
                 android.util.Log.i(TAG, "Telegram WS endpoint failed: $host", error)
             }
