@@ -16,8 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
  * Runs in a dedicated Android process. ByeDPI's native params/event-loop state
@@ -77,17 +80,43 @@ abstract class KSZServiceEngineHost : Service() {
             val result = runCatching {
                 proxy.startProxy(ByeDpiProxyCmdPreferences(command))
             }.getOrElse {
-                Log.e(TAG, "$serviceId engine failed to start", it)
+                Log.e(TAG, "$serviceId engine failed", it)
                 -1
             }
             Log.i(TAG, "$serviceId engine stopped with code=$result")
             withContext(Dispatchers.Main) {
-                sendEngineState(profileId, result == 0, result)
+                sendEngineState(profileId, false, result)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelfResult(startId)
             }
         }
         sendEngineState(profileId, false, STARTING)
+        scope.launch {
+            val ready = waitForSocksReady(engineJob)
+            if (ready && engineJob?.isActive == true) {
+                sendEngineState(profileId, true, READY)
+            }
+        }
+    }
+
+    private suspend fun waitForSocksReady(job: Job?): Boolean {
+        if (job == null) return false
+        repeat(100) {
+            if (!job.isActive) return false
+            val ready = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", listenPort), 250)
+                    socket.soTimeout = 250
+                    socket.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                    socket.getOutputStream().flush()
+                    val input = socket.getInputStream()
+                    input.read() == 0x05 && input.read() == 0x00
+                }
+            }.getOrDefault(false)
+            if (ready) return true
+            delay(100)
+        }
+        return false
     }
 
     private suspend fun stopEngine() {
@@ -155,6 +184,7 @@ abstract class KSZServiceEngineHost : Service() {
         private const val CHANNEL_ID = "ksz_service_engines"
         private const val TAG = "KSZServiceEngine"
         private const val STARTING = -100
+        private const val READY = 0
     }
 }
 
