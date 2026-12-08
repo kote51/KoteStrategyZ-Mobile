@@ -148,7 +148,7 @@ class MtProtoProxyServer(
         val connector = MtProtoTlsWebSocketConnector(protectSocket, connectTimeoutMillis)
         for (host in route.websocketHosts) {
             try {
-                return WebSocketRelayTransport(connector.connect(host, route.websocketPath))
+                return WebSocketRelayTransport(connector.connect(host, route.websocketPath, route.fallbackIpv4))
             } catch (error: Exception) {
                 android.util.Log.i(TAG, "Telegram WS endpoint failed: $host", error)
             }
