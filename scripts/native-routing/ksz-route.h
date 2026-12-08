@@ -10,6 +10,8 @@ extern "C" {
 
 /* Returns the number of classified A/AAAA records learned from a DNS reply. */
 int ksz_route_dns_response(const unsigned char *message, size_t length);
+int ksz_route_dns_response_from(const struct sockaddr *source,
+                                const unsigned char *message, size_t length);
 
 /* Returns a service worker SOCKS port, or zero to use the shared safe default. */
 unsigned short ksz_route_port_for_sockaddr(const struct sockaddr *address);
