@@ -12,7 +12,7 @@ Status: experimental transport implementation, wired into the generated Android 
 - TLS WebSocket connector with SNI/hostname verification, bounded handshake headers and DC-IP pinning.
 - Loopback MTProto proxy server bound only to 127.0.0.1. Outbound relay sockets are passed through the VpnService protect callback to prevent a TUN loop.
 - Build script wires server start/stop into ByeDpiVpnService. It starts with VPN activation and stops on VPN stop/revoke/service destruction; a failed proxy start is logged without failing the VPN.
-- A random 16-byte secret is persisted in app preferences. The MainActivity button is enabled only while KSZ VPN is running and opens the generated tg://proxy setup link in Telegram (or offers to share it).
+- A random 16-byte secret is persisted in app preferences. The MainActivity button is enabled only while KSZ VPN and the local MTProto listener are both running; it opens the generated tg://proxy setup link in Telegram (or offers to share it).
 
 ## Explicitly not complete
 
@@ -28,7 +28,7 @@ Status: experimental transport implementation, wired into the generated Android 
 2. Do not change the existing working ByeDPI profile or VPN routing as part of this milestone.
 3. Before wider rollout: test wrong-secret rejection, malformed frames, connection limits, stop/restart, VPN revoke, Wi-Fi/cellular switching and no-TUN-loop behavior.
 4. Test a real Telegram proxy import and verify login, messages and media on the Xiaomi 15T / Android 16 baseline.
-5. Keep automatic strategy selection separate from Telegram relay health. A failed Telegram proxy must not change YouTube/Discord profiles.
+5. Keep Telegram's optional local MTProto relay health separate from the Telegram DPI worker's HTTPS/DC reachability probes. A failed local relay must not change YouTube/Discord profiles.
 
 ## Attribution
 
