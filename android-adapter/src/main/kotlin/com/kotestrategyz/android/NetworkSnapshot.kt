@@ -93,6 +93,11 @@ class KoteNetworkMonitor(
         }
     }
 
+    /** Re-evaluate known networks periodically so saved mode changes take effect without a handover. */
+    fun refreshAll() {
+        connectivity.allNetworks.forEach(::refresh)
+    }
+
     private fun refresh(network: Network) {
         val capabilities = connectivity.getNetworkCapabilities(network)
         if (capabilities == null) {
