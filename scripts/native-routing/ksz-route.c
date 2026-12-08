@@ -200,10 +200,32 @@ cache_address(int family, const unsigned char *address, KszService service,
     pthread_mutex_unlock(&dns_mutex);
 }
 
+typedef struct {
+    size_t owner_offset;
+    size_t rdata_offset;
+    unsigned int type;
+    unsigned int klass;
+    unsigned int ttl;
+    unsigned int rdlength;
+} KszDnsRecord;
+
+static int
+dns_chain_index(char chain[][256], unsigned int count, const char *name)
+{
+    unsigned int i;
+    for (i = 0; i < count; i++)
+        if (strcmp(chain[i], name) == 0)
+            return (int)i;
+    return -1;
+}
+
 int
 ksz_route_dns_response(const unsigned char *msg, size_t len)
 {
-    unsigned int qdcount, ancount, i;
+    KszDnsRecord records[256];
+    char chain[16][256];
+    uint32_t chain_ttl[16];
+    unsigned int qdcount, ancount, i, chain_count = 1;
     unsigned int flags;
     size_t offset = DNS_HEADER_SIZE;
     char qname[256];
@@ -224,74 +246,106 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
         offset + 4 > len)
         return 0;
     offset += 4; /* qtype + qclass */
-    for (i = 1; i < qdcount; i++) {
-        char ignored[256];
-        if (dns_read_name(msg, len, &offset, ignored, sizeof(ignored)) < 0 ||
-            offset + 4 > len)
-            return 0;
-        offset += 4;
-    }
 
     service = classify_domain(qname);
     if (service == KSZ_SERVICE_UNKNOWN)
         return 0;
+    memcpy(chain[0], qname, sizeof(chain[0]));
+    chain_ttl[0] = KSZ_DNS_TTL_MAX_SECONDS;
 
+    /* First parse and bounds-check every answer record. */
     for (i = 0; i < ancount; i++) {
-        char owner[256];
-        unsigned int type, klass;
-        uint32_t ttl;
-        unsigned int rdlength;
-
-        if (dns_read_name(msg, len, &offset, owner, sizeof(owner)) < 0 ||
-            offset + 10 > len)
-            break;
-        type = ((unsigned int)msg[offset] << 8) | msg[offset + 1];
-        klass = ((unsigned int)msg[offset + 2] << 8) | msg[offset + 3];
-        ttl = ((uint32_t)msg[offset + 4] << 24) |
-              ((uint32_t)msg[offset + 5] << 16) |
-              ((uint32_t)msg[offset + 6] << 8) | msg[offset + 7];
-        rdlength = ((unsigned int)msg[offset + 8] << 8) | msg[offset + 9];
-        offset += 10;
-        if (offset + rdlength > len)
-            break;
-
-        if (klass == DNS_CLASS_IN && type == DNS_TYPE_A && rdlength == 4) {
-            cache_address(AF_INET, msg + offset, service, ttl);
-            learned++;
-        } else if (klass == DNS_CLASS_IN && type == DNS_TYPE_AAAA && rdlength == 16) {
-            cache_address(AF_INET6, msg + offset, service, ttl);
-            learned++;
-        } else if (klass == DNS_CLASS_IN && type == DNS_TYPE_CNAME) {
-            /* The following A/AAAA answer records are attributed to qname. */
+        KszDnsRecord *record = &records[i];
+        if (offset >= len)
+            return 0;
+        record->owner_offset = offset;
+        {
+            char owner[256];
+            if (dns_read_name(msg, len, &offset, owner, sizeof(owner)) < 0 ||
+                offset + 10 > len)
+                return 0;
         }
-        offset += rdlength;
+        record->type = ((unsigned int)msg[offset] << 8) | msg[offset + 1];
+        record->klass = ((unsigned int)msg[offset + 2] << 8) | msg[offset + 3];
+        record->ttl = ((uint32_t)msg[offset + 4] << 24) |
+                      ((uint32_t)msg[offset + 5] << 16) |
+                      ((uint32_t)msg[offset + 6] << 8) | msg[offset + 7];
+        record->rdlength = ((unsigned int)msg[offset + 8] << 8) | msg[offset + 9];
+        offset += 10;
+        record->rdata_offset = offset;
+        if (offset + record->rdlength > len)
+            return 0;
+        offset += record->rdlength;
+    }
+
+    /* Follow only CNAMEs whose owner is already in the queried name's chain. */
+    for (unsigned int pass = 0; pass < 16; pass++) {
+        int changed = 0;
+        for (i = 0; i < ancount; i++) {
+            KszDnsRecord *record = &records[i];
+            char owner[256], target[256];
+            size_t owner_cursor = record->owner_offset;
+            size_t target_cursor = record->rdata_offset;
+            int parent;
+            uint32_t ttl;
+
+            if (record->klass != DNS_CLASS_IN || record->type != DNS_TYPE_CNAME)
+                continue;
+            if (dns_read_name(msg, len, &owner_cursor, owner, sizeof(owner)) < 0)
+                continue;
+            parent = dns_chain_index(chain, chain_count, owner);
+            if (parent < 0)
+                continue;
+            if (dns_read_name(msg, len, &target_cursor, target, sizeof(target)) < 0 ||
+                target_cursor > record->rdata_offset + record->rdlength)
+                continue;
+            ttl = chain_ttl[parent] < record->ttl ? chain_ttl[parent] : record->ttl;
+            {
+                int existing = dns_chain_index(chain, chain_count, target);
+                if (existing >= 0) {
+                    if (ttl < chain_ttl[existing]) {
+                        chain_ttl[existing] = ttl;
+                        changed = 1;
+                    }
+                } else if (chain_count < 16) {
+                    memcpy(chain[chain_count], target, sizeof(chain[chain_count]));
+                    chain_ttl[chain_count] = ttl;
+                    chain_count++;
+                    changed = 1;
+                }
+            }
+        }
+        if (!changed)
+            break;
+    }
+
+    /* Only address records owned by the verified CNAME chain are attributed. */
+    for (i = 0; i < ancount; i++) {
+        KszDnsRecord *record = &records[i];
+        char owner[256];
+        size_t owner_cursor = record->owner_offset;
+        int chain_index;
+        uint32_t ttl;
+
+        if (record->klass != DNS_CLASS_IN ||
+            (record->type != DNS_TYPE_A && record->type != DNS_TYPE_AAAA))
+            continue;
+        if (dns_read_name(msg, len, &owner_cursor, owner, sizeof(owner)) < 0)
+            continue;
+        chain_index = dns_chain_index(chain, chain_count, owner);
+        if (chain_index < 0)
+            continue;
+        ttl = chain_ttl[chain_index] < record->ttl
+            ? chain_ttl[chain_index] : record->ttl;
+        if (record->type == DNS_TYPE_A && record->rdlength == 4) {
+            cache_address(AF_INET, msg + record->rdata_offset, service, ttl);
+            learned++;
+        } else if (record->type == DNS_TYPE_AAAA && record->rdlength == 16) {
+            cache_address(AF_INET6, msg + record->rdata_offset, service, ttl);
+            learned++;
+        }
     }
     return learned;
-}
-
-static KszService
-lookup_address(int family, const unsigned char *address)
-{
-    size_t i;
-    KszService result = KSZ_SERVICE_UNKNOWN;
-    time_t now = time(NULL);
-
-    pthread_mutex_lock(&dns_mutex);
-    for (i = 0; i < KSZ_DNS_CACHE_CAPACITY; i++) {
-        KszDnsEntry *entry = &dns_entries[i];
-        if (entry->expires_at <= now) {
-            if (entry->expires_at)
-                memset(entry, 0, sizeof(*entry));
-            continue;
-        }
-        if (entry->family == family &&
-            memcmp(entry->address, address, family == AF_INET ? 4 : 16) == 0) {
-            result = entry->service;
-            break;
-        }
-    }
-    pthread_mutex_unlock(&dns_mutex);
-    return result;
 }
 
 int
