@@ -14,6 +14,8 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -24,7 +26,9 @@ class MtProtoProxyServer(
     private val settings: MtProtoProxySettings,
     private val protectSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
+    maxConcurrentClients: Int = 4,
 ) : Closeable {
+    private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..16) })
     private val running = AtomicBoolean(false)
     private val handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()
@@ -43,14 +47,25 @@ class MtProtoProxyServer(
                 while (running.get()) {
                     try {
                         val client = server.accept()
+                        if (!clientSlots.tryAcquire()) {
+                            runCatching { client.close() }
+                            continue
+                        }
                         clients[client] = true
-                        handlers.execute {
-                            try {
-                                handleClient(client)
-                            } finally {
-                                clients.remove(client)
-                                runCatching { client.close() }
+                        try {
+                            handlers.execute {
+                                try {
+                                    handleClient(client)
+                                } finally {
+                                    clients.remove(client)
+                                    clientSlots.release()
+                                    runCatching { client.close() }
+                                }
                             }
+                        } catch (rejected: RejectedExecutionException) {
+                            clients.remove(client)
+                            clientSlots.release()
+                            runCatching { client.close() }
                         }
                     } catch (error: IOException) {
                         if (running.get()) android.util.Log.w(TAG, "MTProto accept failed", error)
