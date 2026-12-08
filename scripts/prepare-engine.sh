@@ -554,14 +554,12 @@ method = '''    private fun startServiceProbes() {
                     service, candidate.id, secondEvidence, System.currentTimeMillis()
                 )
                 if (secondDecision.action == StrategyTrialAction.COMMIT_CANDIDATE) {
-                    val applied = applyStrategyCandidate(candidate)
-                    if (applied) {
-                        safeStrategyController.confirmGlobalLiveApply(candidate)
-                        Log.i(TAG, "KSZ strategy committed: ${candidate.id}")
-                    } else {
-                        val rollback = safeStrategyController.rollbackGlobalAfterLiveFailure(System.currentTimeMillis())
-                        Log.w(TAG, "KSZ strategy rolled back across all services: " + rollback.mapValues { it.value?.id })
-                    }
+                    // Candidate passed isolated tests, but ByeDPI still has one global native context.
+                    // Never promote a service-specific candidate into the shared live engine.
+                    val rollback = safeStrategyController.rollbackAfterLiveFailure(
+                        service, System.currentTimeMillis()
+                    )
+                    Log.i(TAG, "KSZ candidate validated but not applied: per-service native context is not wired yet; restored ${service.name} to ${rollback.activeProfile?.id}")
                     return@launch
                 }
                 if (secondDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
