@@ -189,6 +189,16 @@ test_cname_chain_and_unrelated_answer(void)
 }
 
 static void
+test_static_telegram_dc_ports(void)
+{
+    const unsigned char dc1[4] = { 149, 154, 175, 50 };
+    ksz_route_clear();
+    assert(route_v4_port(dc1, 443) == 18103);
+    assert(route_v4_port(dc1, 80) == 18103);
+    assert(route_v4_port(dc1, 5222) == 18103);
+}
+
+static void
 test_unknown_and_suffix_boundary(void)
 {
     unsigned char reply[512];
@@ -265,6 +275,7 @@ main(void)
 {
     test_service_mapping_and_conflict();
     test_cname_chain_and_unrelated_answer();
+    test_static_telegram_dc_ports();
     test_unknown_and_suffix_boundary();
     test_telegram_dc_literal_allowlist();
     test_ipv6_and_dns_source_port();
