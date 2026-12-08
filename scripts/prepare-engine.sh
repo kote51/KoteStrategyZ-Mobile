@@ -312,6 +312,8 @@ if 'android.permission.ACCESS_NETWORK_STATE' not in m:
     m = m.replace('    <uses-permission android:name="android.permission.INTERNET" />', '    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />')
 m = m.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/ic_kote_launcher"')
 m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/ic_kote_launcher"')
+if 'KSZStrategyTestService' not in m:
+    m = m.replace('    </application>', '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:process=":ksz_strategy_test" android:exported="false" />\\n    </application>')
 manifest.write_text(m, encoding='utf-8')
 
 vpn_service = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt'
@@ -531,7 +533,8 @@ v = v.replace(
 )
 v = v.replace(
     '        mutex.withLock {' + NL + '            stopping = true',
-    '        serviceProbeJob?.cancelAndJoin()' + NL + '        serviceProbeJob = null' + NL +
+    '        autoStrategyJob?.cancelAndJoin()' + NL + '        autoStrategyJob = null' + NL +
+        '        serviceProbeJob?.cancelAndJoin()' + NL + '        serviceProbeJob = null' + NL +
         '        mutex.withLock {' + NL + '            stopping = true',
     1
 )
@@ -555,6 +558,13 @@ new_create = '''    override fun onCreate() {
             }
             Log.i(TAG, "Observed networks: $summary")
         }.also { it.start() }
+        val strategyLines = assets.open("ksz-bye-bye-dpi-strategies.list")
+            .bufferedReader().use { it.readLines() }
+        val candidateProfiles = StrategyCatalog.parseByeByeDpi(strategyLines)
+        val baselineProfiles = ServiceId.values().map { service ->
+            StrategyProfile("manual-${service.name.lowercase()}", service, listOf("ciadpi"), "Current saved profile")
+        }
+        safeStrategyController = SafeStrategyController(baselineProfiles + candidateProfiles)
         registerNotificationChannel(
 '''
 if old_create not in v:
