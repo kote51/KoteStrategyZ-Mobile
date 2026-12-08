@@ -6,6 +6,8 @@ on:
     branches: [ main ]
     paths:
       - 'scripts/**'
+      - 'core/**'
+      - '.github/workflows/core-tests.yml'
       - '.github/workflows/android-engine-apk.yml'
       - 'README.md'
 
