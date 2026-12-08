@@ -2,6 +2,7 @@ package com.kotestrategyz.android
 
 import com.kotestrategyz.core.ProbeResult
 import com.kotestrategyz.core.ServiceId
+import android.os.Build
 import android.os.SystemClock
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -10,6 +11,7 @@ import java.net.Socket
 import java.nio.charset.StandardCharsets
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.HttpsURLConnection
 
 private data class ProbeEndpoint(
     val host: String,
@@ -69,10 +71,17 @@ object Socks5ServiceProbe {
             ) as SSLSocket
             socket = tls
             tls.soTimeout = timeoutMillis
-            tls.sslParameters = tls.sslParameters.apply {
-                endpointIdentificationAlgorithm = "HTTPS"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                tls.sslParameters = tls.sslParameters.apply {
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
             }
             tls.startHandshake()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N &&
+                !HttpsURLConnection.getDefaultHostnameVerifier().verify(endpoint.host, tls.session)
+            ) {
+                throw IllegalStateException("TLS_HOSTNAME_MISMATCH")
+            }
 
             val request = buildString {
                 append("GET ${endpoint.path} HTTP/1.1\r\n")
