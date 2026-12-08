@@ -371,24 +371,154 @@ method = '''    private fun startServiceProbes() {
                 .toIntOrNull() ?: 1080
             while (true) {
                 for (service in ServiceId.values()) {
+                    val profileId = proxyPreferences.getString("ksz_auto_active_profile", "manual") ?: "manual"
                     val result = Socks5ServiceProbe.probe(
-                        service, profileId = "active", proxyHost = proxyHost, proxyPort = proxyPort
+                        service, profileId = profileId, proxyHost = proxyHost, proxyPort = proxyPort
                     )
                     val previous = serviceHealthStates[service] ?: ServiceHealthState(service)
                     val decision = serviceHealthPolicy.apply(previous, result)
                     serviceHealthStates[service] = decision.state
-                    Log.i(
-                        TAG,
-                        "Service health ${service.name}: ${decision.state.health}, " +
-                            "${result.detail}, ${result.latencyMs}ms"
-                    )
+                    Log.i(TAG, "Service health ${service.name}: ${decision.state.health}, ${result.detail}, ${result.latencyMs}ms")
+                    if (decision.state.health == ServiceHealth.DEGRADED) maybeRunAutoStrategyTrial(service)
                 }
                 delay(60_000)
             }
         }
     }
 
+    private fun maybeRunAutoStrategyTrial(service: ServiceId) {
+        if (autoStrategyJob?.isActive == true) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoAttemptAt < 300_000L) return
+        lastAutoAttemptAt = now
+        autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
+            val health = serviceHealthStates[service]?.health ?: ServiceHealth.UNKNOWN
+            val protected = serviceHealthStates.values
+                .filter { it.service != service && it.health != ServiceHealth.DEGRADED }
+                .map { it.service }.toSet()
+            repeat(3) {
+                val start = safeStrategyController.beginTrial(service, health, protected, System.currentTimeMillis())
+                val candidate = start.candidateProfile
+                if (start.action != StrategyTrialAction.TEST_CANDIDATE || candidate == null) {
+                    Log.i(TAG, "KSZ auto strategy: no candidate for ${service.name}: ${start.reason}")
+                    return@launch
+                }
+                Log.i(TAG, "KSZ isolated test: ${service.name} -> ${candidate.id}")
+                val firstEvidence = try {
+                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate)
+                } catch (error: Exception) {
+                    Log.w(TAG, "KSZ candidate test unavailable", error)
+                    ServiceId.values().associateWith { false }
+                }
+                val firstDecision = safeStrategyController.recordCandidateEvidence(
+                    service, candidate.id, firstEvidence, System.currentTimeMillis()
+                )
+                if (firstDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
+                    Log.i(TAG, "KSZ rejected ${candidate.id}: ${firstDecision.reason}")
+                    return@repeat
+                }
+                if (firstDecision.action != StrategyTrialAction.WAIT_FOR_CONFIRMATION) {
+                    safeStrategyController.cancelTrial(service, System.currentTimeMillis(), "UNEXPECTED_TRIAL_STATE")
+                    return@repeat
+                }
+                val secondEvidence = try {
+                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate)
+                } catch (error: Exception) {
+                    Log.w(TAG, "KSZ confirmation test unavailable", error)
+                    ServiceId.values().associateWith { false }
+                }
+                val secondDecision = safeStrategyController.recordCandidateEvidence(
+                    service, candidate.id, secondEvidence, System.currentTimeMillis()
+                )
+                if (secondDecision.action == StrategyTrialAction.COMMIT_CANDIDATE) {
+                    val applied = applyStrategyCandidate(candidate)
+                    if (applied) {
+                        safeStrategyController.confirmLiveApply(service)
+                        Log.i(TAG, "KSZ strategy committed: ${candidate.id}")
+                    } else {
+                        val rollback = safeStrategyController.rollbackAfterLiveFailure(service, System.currentTimeMillis())
+                        Log.w(TAG, "KSZ strategy rolled back: ${rollback.reason}")
+                    }
+                    return@launch
+                }
+                if (secondDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
+                    Log.i(TAG, "KSZ rejected ${candidate.id}: ${secondDecision.reason}")
+                    return@repeat
+                }
+                safeStrategyController.cancelTrial(service, System.currentTimeMillis(), "NO_CONFIRMATION")
+                return@repeat
+            }
+        }
+    }
+
+    private suspend fun applyStrategyCandidate(profile: StrategyProfile): Boolean {
+        val preferences = getPreferences()
+        val previousCommandMode = preferences.getBoolean("byedpi_enable_cmd_settings", false)
+        val previousCommand = preferences.getString("byedpi_cmd_args", "") ?: ""
+        val host = preferences.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
+        val port = preferences.getStringNotNull("byedpi_proxy_port", "1080").toIntOrNull() ?: 1080
+        val args = (listOf("-i", host, "-p", port.toString()) + profile.engineArgs.drop(1))
+            .joinToString(" ").replace("{sni}", "google.com")
+        if (!preferences.getBoolean("ksz_auto_backup_valid", false)) {
+            preferences.edit(commit = true) {
+                putBoolean("ksz_auto_backup_valid", true)
+                putBoolean("ksz_auto_backup_command_mode", previousCommandMode)
+                putString("ksz_auto_backup_command", previousCommand)
+            }
+        }
+        preferences.edit(commit = true) {
+            putBoolean("byedpi_enable_cmd_settings", true)
+            putString("byedpi_cmd_args", args)
+            putString("ksz_auto_active_profile", profile.id)
+        }
+
+        if (!restartEngineInPlace()) {
+            preferences.edit(commit = true) {
+                putBoolean("byedpi_enable_cmd_settings", previousCommandMode)
+                putString("byedpi_cmd_args", previousCommand)
+            }
+            restartEngineInPlace()
+            return false
+        }
+
+        delay(5_000)
+        val liveResults = ServiceId.values().associateWith { service ->
+            Socks5ServiceProbe.probe(service, profile.id, proxyHost = host, proxyPort = port, timeoutMillis = 3500).passed
+        }
+        if (liveResults.values.all { it }) return true
+
+        Log.w(TAG, "KSZ live verification failed: " + liveResults.filterValues { !it }.keys.joinToString())
+        preferences.edit(commit = true) {
+            putBoolean("byedpi_enable_cmd_settings", previousCommandMode)
+            putString("byedpi_cmd_args", previousCommand)
+            putString("ksz_auto_active_profile", "manual")
+        }
+        restartEngineInPlace()
+        return false
+    }
+
+    private suspend fun restartEngineInPlace(): Boolean {
+        return try {
+            mutex.withLock {
+                stopping = true
+                try {
+                    runCatching { stopTun2Socks() }
+                    runCatching { stopProxy() }
+                } finally {
+                    stopping = false
+                }
+                startProxy()
+                startTun2Socks()
+            }
+            updateStatus(ServiceStatus.Connected)
+            true
+        } catch (error: Exception) {
+            Log.e(TAG, "KSZ engine restart failed", error)
+            false
+        }
+    }
 '''
+
 v = v.replace(
     '    private fun startForeground() {' + NL,
     method + '    private fun startForeground() {' + NL,
