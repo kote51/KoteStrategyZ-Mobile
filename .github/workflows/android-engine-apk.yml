@@ -59,6 +59,11 @@ jobs:
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
+      - name: Set up Go for AmneziaWG userspace engine
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+
       - name: Build APK
         working-directory: engine/ByeDPIAndroid
         run: chmod +x gradlew && ./gradlew --no-daemon clean assembleDebug
