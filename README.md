@@ -104,3 +104,15 @@ GitHub Actions автоматически:
 ## Независимая диагностика сервисов
 
 Добавлена отдельная политика здоровья YouTube, Discord и Telegram: два последовательных отказа переводят конкретный сервис в DEGRADED, два успешных результата возвращают HEALTHY; устаревшие результаты игнорируются. Это защищает от одиночных ложных сбоев и не смешивает состояния сервисов. Пока это тестируемая модель: реальные service-specific проверки, реакции движков и экран статуса ещё не подключены. Подробности: [SERVICE_HEALTH_POLICY_MILESTONE.md](docs/SERVICE_HEALTH_POLICY_MILESTONE.md).
+
+
+## Android network observation and IPv4/IPv6 probes
+
+Added an Android API 21+ adapter that observes available Wi-Fi / cellular /
+Ethernet networks, reports whether each has IPv4 and/or IPv6 addresses, and
+performs network-bound DNS + TCP reachability probes independently for IPv4
+and IPv6. The adapter is included in the generated Android source tree and
+requires `ACCESS_NETWORK_STATE`. It does not yet trigger VPN reconnection or
+prove that a full app service works; those actions require the next integration
+step and end-to-end TLS/HTTP checks. See
+[`ANDROID_NETWORK_ADAPTER_MILESTONE.md`](docs/ANDROID_NETWORK_ADAPTER_MILESTONE.md).
