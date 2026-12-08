@@ -527,6 +527,5 @@ ksz_route_clear(void)
     pthread_mutex_lock(&dns_mutex);
     memset(dns_entries, 0, sizeof(dns_entries));
     memset(worker_unavailable_until, 0, sizeof(worker_unavailable_until));
-    memset(worker_forced_unavailable, 0, sizeof(worker_forced_unavailable));
     pthread_mutex_unlock(&dns_mutex);
 }
