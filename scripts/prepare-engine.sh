@@ -123,6 +123,8 @@ strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
 if '<string name="mtproto_proxy_button">' not in s:
     s = s.replace('</resources>', '    <string name="mtproto_proxy_button">Подключить Telegram через KSZ</string>\n</resources>')
+if '<string name="awg_connect_button">' not in s:
+    s = s.replace('</resources>', '    <string name="awg_connect_button">Импорт / подключить AmneziaWG</string>\\n</resources>')
 for key, value in {
     'app_name': 'KSZ',
     'notification_title': 'KSZ',
@@ -361,6 +363,23 @@ strings.write_text(s, encoding='utf-8')
         app:backgroundTint="#FFB547"
         app:cornerRadius="16dp"
         app:layout_constraintTop_toBottomOf="@id/endpoint_panel"
+        app:layout_constraintBottom_toTopOf="@id/awg_button"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/awg_button"
+        android:layout_width="0dp"
+        android:layout_height="52dp"
+        android:layout_marginBottom="16dp"
+        android:text="@string/awg_connect_button"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        app:backgroundTint="#24415A"
+        app:cornerRadius="16dp"
+        app:layout_constraintTop_toBottomOf="@id/mtproto_proxy_button"
         app:layout_constraintBottom_toTopOf="@id/footer_note"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
@@ -410,6 +429,8 @@ if 'KSZStrategyTestService' not in m:
     m = m.replace('    </application>', '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:process=":ksz_strategy_test" android:exported="false" />\n    </application>')
 if 'org.amnezia.awg.backend.GoBackend$VpnService' not in m:
     m = m.replace('    </application>', '        <service android:name="org.amnezia.awg.backend.GoBackend$VpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="true"><intent-filter><action android:name="android.net.VpnService" /></intent-filter></service>\\n    </application>')
+if 'com.kotestrategyz.android.AmneziaWgActivity' not in m:
+    m = m.replace('    </application>', '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\\n    </application>')
 manifest.write_text(m, encoding='utf-8')
 
 vpn_service = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt'
@@ -743,8 +764,16 @@ main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activ
 m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.edit' + NL)
-m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
-click_anchor = '        binding.statusButton.setOnClickListener {'
+m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
+click_anchor = '        binding.awgButton.setOnClickListener {
+            if (appStatus.first == AppStatus.Running) {
+                Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent(this, AmneziaWgActivity::class.java))
+            }
+        }
+
+        binding.statusButton.setOnClickListener {'
 click_patch = '''        binding.mtprotoProxyButton.setOnClickListener {
             val (currentStatus, currentMode) = appStatus
             if (currentStatus != AppStatus.Running || currentMode != Mode.VPN) {
