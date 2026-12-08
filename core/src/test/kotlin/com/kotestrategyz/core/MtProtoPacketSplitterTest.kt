@@ -33,9 +33,9 @@ class MtProtoPacketSplitterTest {
     fun invalidZeroLengthDisablesSplittingWithoutDroppingBytes() {
         val splitter = MtProtoPacketSplitter(MtProtoTransport.INTERMEDIATE)
         val invalid = byteArrayOf(0, 0, 0, 0, 10, 11)
-        assertContentEquals(listOf(encrypt(invalid)), splitter.split(encrypt(invalid), invalid))
+        assertByteArrayListEquals(listOf(encrypt(invalid)), splitter.split(encrypt(invalid), invalid))
         val next = byteArrayOf(12, 13)
-        assertContentEquals(listOf(encrypt(next)), splitter.split(encrypt(next), next))
+        assertByteArrayListEquals(listOf(encrypt(next)), splitter.split(encrypt(next), next))
     }
 
     private fun assertSplits(transport: MtProtoTransport, packets: List<ByteArray>, chunkSizes: List<Int>) {
@@ -53,7 +53,7 @@ class MtProtoPacketSplitterTest {
         if (offset < plain.size) {
             output += splitter.split(cipher.copyOfRange(offset, cipher.size), plain.copyOfRange(offset, plain.size))
         }
-        assertContentEquals(packets.map(::encrypt), output)
+        assertByteArrayListEquals(packets.map(::encrypt), output)
     }
 
     private fun abridged(payload: ByteArray): ByteArray {
@@ -65,6 +65,6 @@ class MtProtoPacketSplitterTest {
     private fun intermediate(payload: ByteArray): ByteArray =
         byteArrayOf(payload.size.toByte(), 0, 0, 0) + payload
 
-    private fun encrypt(input: ByteArray): ByteArray =
+    private fun assertByteArrayListEquals(expected: List<ByteArray>, actual: List<ByteArray>) {\n        assertEquals(expected.size, actual.size)\n        expected.zip(actual).forEach { (left, right) -> assertContentEquals(left, right) }\n    }\n\n    private fun encrypt(input: ByteArray): ByteArray =
         ByteArray(input.size) { index -> (input[index].toInt() xor 0x5a).toByte() }
 }
