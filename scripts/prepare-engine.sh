@@ -103,13 +103,13 @@ gradle.write_text(s, encoding='utf-8')
 root_build = root / 'build.gradle.kts'
 rb = root_build.read_text(encoding='utf-8')
 # AGP 8.3 D8 fails on Record-desugaring global synthetics from current AWG.
-rb = re.sub(r'(com\\.android\\.application" version ")[^"]+',
+rb = re.sub(r'(com\.android\.application" version ")[^"]+',
             r'\\g<1>8.6.1', rb, count=1)
 if 'id("com.android.library")' not in rb:
     rb = rb.replace('id("com.android.application") version "8.6.1" apply false',
                     'id("com.android.application") version "8.6.1" apply false\\n    id("com.android.library") version "8.6.1" apply false')
 else:
-    rb = re.sub(r'(com\\.android\\.library" version ")[^"]+',
+    rb = re.sub(r'(com\.android\.library" version ")[^"]+',
                 r'\\g<1>8.6.1', rb, count=1)
 root_build.write_text(rb, encoding='utf-8')
 
