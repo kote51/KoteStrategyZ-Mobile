@@ -1008,6 +1008,7 @@ v = v.replace(old_create, new_create, 1)
 old_start = '    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {'
 new_start = '''    override fun onDestroy() {
         stopMtProtoProxy()
+        unregisterKszEngineStateReceiver()
         networkMonitor?.close()
         networkMonitor = null
         super.onDestroy()
