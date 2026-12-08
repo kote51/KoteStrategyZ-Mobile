@@ -1,0 +1,327 @@
+/*
+ * KoteStrategyZ native per-service route classifier.
+ *
+ * The pinned hev-socks5-tunnel data plane calls this for DNS answers and
+ * accepted TCP destinations. Unknown, expired, shared/ambiguous and UDP flows
+ * stay on the existing shared SOCKS route.
+ */
+#include "ksz-route.h"
+
+#include <arpa/inet.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <string.h>
+#include <time.h>
+#include <netinet/in.h>
+
+#define KSZ_DNS_CACHE_CAPACITY 4096
+#define KSZ_DNS_TTL_MAX_SECONDS 600
+#define DNS_HEADER_SIZE 12
+#define DNS_TYPE_A 1
+#define DNS_TYPE_CNAME 5
+#define DNS_TYPE_AAAA 28
+#define DNS_CLASS_IN 1
+
+typedef enum {
+    KSZ_SERVICE_UNKNOWN = 0,
+    KSZ_SERVICE_YOUTUBE = 1,
+    KSZ_SERVICE_DISCORD = 2,
+    KSZ_SERVICE_TELEGRAM = 3,
+    KSZ_SERVICE_AMBIGUOUS = 255
+} KszService;
+
+typedef struct {
+    int family;
+    unsigned char address[16];
+    KszService service;
+    time_t expires_at;
+} KszDnsEntry;
+
+static KszDnsEntry dns_entries[KSZ_DNS_CACHE_CAPACITY];
+static pthread_mutex_t dns_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int
+domain_suffix(const char *host, const char *suffix)
+{
+    size_t host_len = strlen(host);
+    size_t suffix_len = strlen(suffix);
+
+    if (host_len < suffix_len)
+        return 0;
+    if (strcasecmp(host + host_len - suffix_len, suffix) != 0)
+        return 0;
+    return host_len == suffix_len || host[host_len - suffix_len - 1] == '.';
+}
+
+static KszService
+classify_domain(const char *host)
+{
+    static const char *youtube_domains[] = {
+        "youtube.com", "youtu.be", "youtube-nocookie.com",
+        "googlevideo.com", "ytimg.com", "youtubei.googleapis.com"
+    };
+    static const char *discord_domains[] = {
+        "discord.com", "discordapp.com", "discord.gg",
+        "discord.media", "discordapp.net"
+    };
+    static const char *telegram_domains[] = {
+        "telegram.org", "t.me", "telegram.me", "telegram.dog",
+        "telegra.ph", "tdesktop.com", "tg.dev"
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(youtube_domains) / sizeof(youtube_domains[0]); i++)
+        if (domain_suffix(host, youtube_domains[i]))
+            return KSZ_SERVICE_YOUTUBE;
+    for (i = 0; i < sizeof(discord_domains) / sizeof(discord_domains[0]); i++)
+        if (domain_suffix(host, discord_domains[i]))
+            return KSZ_SERVICE_DISCORD;
+    for (i = 0; i < sizeof(telegram_domains) / sizeof(telegram_domains[0]); i++)
+        if (domain_suffix(host, telegram_domains[i]))
+            return KSZ_SERVICE_TELEGRAM;
+    return KSZ_SERVICE_UNKNOWN;
+}
+
+/* Decode a DNS name, including RFC 1035 compression pointers. */
+static int
+dns_read_name(const unsigned char *msg, size_t len, size_t *offset,
+              char *out, size_t out_size)
+{
+    size_t pos = *offset;
+    size_t resume = 0;
+    size_t written = 0;
+    unsigned int jumps = 0;
+    int jumped = 0;
+
+    if (!msg || !offset || !out || out_size < 2 || pos >= len)
+        return -1;
+
+    while (pos < len && jumps++ < 128) {
+        unsigned int label = msg[pos++];
+
+        if ((label & 0xc0U) == 0xc0U) {
+            size_t pointer;
+            if (pos >= len)
+                return -1;
+            pointer = ((size_t)(label & 0x3fU) << 8) | msg[pos++];
+            if (pointer >= len)
+                return -1;
+            if (!jumped) {
+                resume = pos;
+                jumped = 1;
+            }
+            pos = pointer;
+            continue;
+        }
+        if (label & 0xc0U)
+            return -1;
+        if (label == 0) {
+            if (!jumped)
+                resume = pos;
+            if (written == 0) {
+                if (out_size < 2)
+                    return -1;
+                out[written++] = '.';
+            }
+            out[written] = '\0';
+            *offset = resume;
+            return 0;
+        }
+        if (label > 63 || pos + label > len)
+            return -1;
+        if (written && written + 1 >= out_size)
+            return -1;
+        if (written)
+            out[written++] = '.';
+        if (written + label >= out_size)
+            return -1;
+        while (label--) {
+            unsigned char ch = msg[pos++];
+            if (ch >= 'A' && ch <= 'Z')
+                ch = (unsigned char)(ch - 'A' + 'a');
+            out[written++] = (char)ch;
+        }
+    }
+    return -1;
+}
+
+static void
+cache_address(int family, const unsigned char *address, KszService service,
+              uint32_t ttl)
+{
+    size_t i;
+    size_t free_slot = KSZ_DNS_CACHE_CAPACITY;
+    size_t oldest_slot = 0;
+    time_t now = time(NULL);
+    time_t expires;
+
+    if (service == KSZ_SERVICE_UNKNOWN || service == KSZ_SERVICE_AMBIGUOUS ||
+        !address || ttl == 0)
+        return;
+    if (ttl > KSZ_DNS_TTL_MAX_SECONDS)
+        ttl = KSZ_DNS_TTL_MAX_SECONDS;
+    expires = now + (time_t)ttl;
+
+    pthread_mutex_lock(&dns_mutex);
+    for (i = 0; i < KSZ_DNS_CACHE_CAPACITY; i++) {
+        KszDnsEntry *entry = &dns_entries[i];
+        if (entry->expires_at <= now) {
+            if (free_slot == KSZ_DNS_CACHE_CAPACITY)
+                free_slot = i;
+            continue;
+        }
+        if (entry->family == family &&
+            memcmp(entry->address, address, family == AF_INET ? 4 : 16) == 0) {
+            if (entry->service != service)
+                entry->service = KSZ_SERVICE_AMBIGUOUS;
+            if (entry->expires_at < expires)
+                entry->expires_at = expires;
+            pthread_mutex_unlock(&dns_mutex);
+            return;
+        }
+        if (dns_entries[oldest_slot].expires_at > entry->expires_at)
+            oldest_slot = i;
+    }
+
+    i = free_slot != KSZ_DNS_CACHE_CAPACITY ? free_slot : oldest_slot;
+    memset(&dns_entries[i], 0, sizeof(dns_entries[i]));
+    dns_entries[i].family = family;
+    memcpy(dns_entries[i].address, address, family == AF_INET ? 4 : 16);
+    dns_entries[i].service = service;
+    dns_entries[i].expires_at = expires;
+    pthread_mutex_unlock(&dns_mutex);
+}
+
+int
+ksz_route_dns_response(const unsigned char *msg, size_t len)
+{
+    unsigned int qdcount, ancount, i;
+    unsigned int flags;
+    size_t offset = DNS_HEADER_SIZE;
+    char qname[256];
+    KszService service;
+    int learned = 0;
+
+    if (!msg || len < DNS_HEADER_SIZE)
+        return 0;
+    flags = ((unsigned int)msg[2] << 8) | msg[3];
+    if (!(flags & 0x8000U) || (flags & 0x000fU) != 0)
+        return 0;
+    qdcount = ((unsigned int)msg[4] << 8) | msg[5];
+    ancount = ((unsigned int)msg[6] << 8) | msg[7];
+    if (qdcount == 0 || ancount == 0 || qdcount > 16 || ancount > 256)
+        return 0;
+
+    if (dns_read_name(msg, len, &offset, qname, sizeof(qname)) < 0 ||
+        offset + 4 > len)
+        return 0;
+    offset += 4; /* qtype + qclass */
+    for (i = 1; i < qdcount; i++) {
+        char ignored[256];
+        if (dns_read_name(msg, len, &offset, ignored, sizeof(ignored)) < 0 ||
+            offset + 4 > len)
+            return 0;
+        offset += 4;
+    }
+
+    service = classify_domain(qname);
+    if (service == KSZ_SERVICE_UNKNOWN)
+        return 0;
+
+    for (i = 0; i < ancount; i++) {
+        char owner[256];
+        unsigned int type, klass;
+        uint32_t ttl;
+        unsigned int rdlength;
+
+        if (dns_read_name(msg, len, &offset, owner, sizeof(owner)) < 0 ||
+            offset + 10 > len)
+            break;
+        type = ((unsigned int)msg[offset] << 8) | msg[offset + 1];
+        klass = ((unsigned int)msg[offset + 2] << 8) | msg[offset + 3];
+        ttl = ((uint32_t)msg[offset + 4] << 24) |
+              ((uint32_t)msg[offset + 5] << 16) |
+              ((uint32_t)msg[offset + 6] << 8) | msg[offset + 7];
+        rdlength = ((unsigned int)msg[offset + 8] << 8) | msg[offset + 9];
+        offset += 10;
+        if (offset + rdlength > len)
+            break;
+
+        if (klass == DNS_CLASS_IN && type == DNS_TYPE_A && rdlength == 4) {
+            cache_address(AF_INET, msg + offset, service, ttl);
+            learned++;
+        } else if (klass == DNS_CLASS_IN && type == DNS_TYPE_AAAA && rdlength == 16) {
+            cache_address(AF_INET6, msg + offset, service, ttl);
+            learned++;
+        } else if (klass == DNS_CLASS_IN && type == DNS_TYPE_CNAME) {
+            /* The following A/AAAA answer records are attributed to qname. */
+        }
+        offset += rdlength;
+    }
+    return learned;
+}
+
+static KszService
+lookup_address(int family, const unsigned char *address)
+{
+    size_t i;
+    KszService result = KSZ_SERVICE_UNKNOWN;
+    time_t now = time(NULL);
+
+    pthread_mutex_lock(&dns_mutex);
+    for (i = 0; i < KSZ_DNS_CACHE_CAPACITY; i++) {
+        KszDnsEntry *entry = &dns_entries[i];
+        if (entry->expires_at <= now) {
+            if (entry->expires_at)
+                memset(entry, 0, sizeof(*entry));
+            continue;
+        }
+        if (entry->family == family &&
+            memcmp(entry->address, address, family == AF_INET ? 4 : 16) == 0) {
+            result = entry->service;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&dns_mutex);
+    return result;
+}
+
+unsigned short
+ksz_route_port_for_sockaddr(const struct sockaddr *address)
+{
+    KszService service;
+
+    if (!address)
+        return 0;
+    if (address->sa_family == AF_INET) {
+        const struct sockaddr_in *v4 = (const struct sockaddr_in *)address;
+        service = lookup_address(AF_INET,
+                                 (const unsigned char *)&v4->sin_addr);
+    } else if (address->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)address;
+        if (IN6_IS_ADDR_V4MAPPED(&v6->sin6_addr)) {
+            service = lookup_address(AF_INET,
+                ((const unsigned char *)&v6->sin6_addr) + 12);
+        } else {
+            service = lookup_address(AF_INET6,
+                                     (const unsigned char *)&v6->sin6_addr);
+        }
+    } else {
+        return 0;
+    }
+
+    switch (service) {
+    case KSZ_SERVICE_YOUTUBE: return 18101;
+    case KSZ_SERVICE_DISCORD: return 18102;
+    case KSZ_SERVICE_TELEGRAM: return 18103;
+    default: return 0;
+    }
+}
+
+void
+ksz_route_clear(void)
+{
+    pthread_mutex_lock(&dns_mutex);
+    memset(dns_entries, 0, sizeof(dns_entries));
+    pthread_mutex_unlock(&dns_mutex);
+}
