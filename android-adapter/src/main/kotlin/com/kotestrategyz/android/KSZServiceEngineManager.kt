@@ -164,6 +164,8 @@ object KSZServiceEngineManager {
             profiles[service]?.let { start(context, it) } ?: false
         }
 
+    fun portFor(service: ServiceId): Int? = targets[service]?.port
+
     fun stop(context: Context, service: ServiceId): Boolean {
         val target = targets[service] ?: return false
         val intent = Intent(context, target.component).apply {
