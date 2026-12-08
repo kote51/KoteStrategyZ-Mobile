@@ -164,6 +164,12 @@ patch(adapter, [
      "import com.kotestrategyz.core.ServiceId\n"
      "import com.kotestrategyz.core.StrategyCatalog",
      "KSZ service engine imports"),
+    ("    private var stopping: Boolean = false",
+     "    private var stopping: Boolean = false\n"
+     "    @Volatile private var readyServicePorts: Map<ServiceId, Int> = emptyMap()\n"
+     "    @Volatile private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()\n"
+     "    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
+     "service engine readiness state"),
     ("    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
      "    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null\n"
      "    private val kszNetworkFingerprints = mutableMapOf<Int, String>()\n"
