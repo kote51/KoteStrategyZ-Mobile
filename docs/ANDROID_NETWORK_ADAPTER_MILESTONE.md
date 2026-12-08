@@ -22,5 +22,5 @@ connection does not prove TLS/HTTP access or that YouTube, Discord, or Telegram
 works through the DPI-bypass engine. Service-specific end-to-end checks remain
 separate work.
 
-The classes use APIs available from Android 5.0 (API 21). Runtime behavior
+The VPN service starts the monitor when the service is created, records network snapshots in the Android log, and unregisters the callback when the service is destroyed. The IPv4/IPv6 TCP probe is available to the next service-health controller but is not yet automatically scheduled. The classes use APIs available from Android 5.0 (API 21). Runtime behavior
 still requires device testing, including Android 5.0 and modern vendor builds.
