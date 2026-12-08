@@ -179,3 +179,15 @@ API, а не MTProto-соединения Android-клиента. Поэтому
 автоматический подбор стратегии по одному лишь Telegram-сбою. Для испытаний
 профилей YouTube и Discord Telegram API остаётся обязательной защитной
 проверкой. MTProto-проверка и отдельный WebSocket-транспорт — следующий этап.
+
+
+## Telegram: MTProto handshake inspection
+
+В portable core добавлен Android/JVM-совместимый инспектор начального
+64-байтового obfuscated MTProto handshake. Он проверяет секрет, расшифровывает
+заголовок AES-CTR, определяет тип транспорта, DC и media DC. Это первый
+протокольный слой для будущего отдельного Telegram WebSocket relay.
+
+**Это ещё не MTProto-прокси:** локальный listener, relay через TLS WebSocket,
+перенаправление Telegram DC-потоков и пользовательское подключение прокси в
+Telegram пока не готовы. См. [этап MTProto](docs/TELEGRAM_MTPROTO_INSPECTION_MILESTONE.md).
