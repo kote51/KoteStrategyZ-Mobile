@@ -75,6 +75,51 @@ object KSZServiceEngineManager {
         }
     }
 
+    /** Replaces one service worker profile and verifies the new route before accepting it. */
+    suspend fun applyAndVerify(
+        context: Context,
+        profile: StrategyProfile,
+        timeoutMillis: Long = 15_000,
+    ): Boolean {
+        require(timeoutMillis > 0)
+        val target = targets[profile.service] ?: return false
+        if (profile.engineArgs.isEmpty()) return false
+
+        val ready = CompletableDeferred<EngineState>()
+        val receiver = registerStateReceiver(context) { state ->
+            if (state.service != profile.service || state.profileId != profile.id) return@registerStateReceiver
+            when {
+                state.running && state.resultCode == KSZServiceEngineHost.ENGINE_READY -> ready.complete(state)
+                !state.running && state.resultCode != KSZServiceEngineHost.ENGINE_STARTING ->
+                    ready.completeExceptionally(IllegalStateException("ENGINE_REPLACE_FAILED:${state.service}:${state.resultCode}"))
+            }
+        }
+        try {
+            val intent = engineIntent(context, profile, KSZServiceEngineHost.ACTION_REPLACE, target)
+            val started = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                else context.startService(intent)
+                true
+            }.getOrDefault(false)
+            if (!started) return false
+
+            val state = runCatching { withTimeoutOrNull(timeoutMillis) { ready.await() } }.getOrNull()
+                ?: return false
+            val probe = withContext(Dispatchers.IO) {
+                Socks5ServiceProbe.probe(
+                    service = profile.service,
+                    profileId = profile.id,
+                    proxyHost = "127.0.0.1",
+                    proxyPort = state.port,
+                    timeoutMillis = 4_000,
+                )
+            }
+            return probe.passed
+        } finally {
+            unregisterStateReceiver(context, receiver)
+        }
+    }
+
     data class EngineState(
         val service: ServiceId,
         val profileId: String,
@@ -94,20 +139,24 @@ object KSZServiceEngineManager {
     fun start(context: Context, profile: StrategyProfile): Boolean {
         val target = targets[profile.service] ?: return false
         if (profile.engineArgs.isEmpty()) return false
-        val intent = Intent(context, target.component).apply {
-            action = KSZServiceEngineHost.ACTION_START
-            putExtra(KSZServiceEngineHost.EXTRA_PROFILE_ID, profile.id)
-            putExtra(KSZServiceEngineHost.EXTRA_ARGS, profile.engineArgs.drop(1).toTypedArray())
-            putExtra(KSZServiceEngineHost.EXTRA_PORT, target.port)
-        }
+        val intent = engineIntent(context, profile, KSZServiceEngineHost.ACTION_START, target)
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
             true
         }.getOrDefault(false)
+    }
+
+    private fun engineIntent(
+        context: Context,
+        profile: StrategyProfile,
+        action: String,
+        target: Target,
+    ): Intent = Intent(context, target.component).apply {
+        this.action = action
+        putExtra(KSZServiceEngineHost.EXTRA_PROFILE_ID, profile.id)
+        putExtra(KSZServiceEngineHost.EXTRA_ARGS, profile.engineArgs.drop(1).toTypedArray())
+        putExtra(KSZServiceEngineHost.EXTRA_PORT, target.port)
     }
 
     fun startAll(context: Context, profiles: Map<ServiceId, StrategyProfile>): Map<ServiceId, Boolean> =
