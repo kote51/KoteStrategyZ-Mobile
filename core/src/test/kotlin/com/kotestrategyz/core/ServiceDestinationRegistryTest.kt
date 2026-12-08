@@ -25,6 +25,14 @@ class ServiceDestinationRegistryTest {
         assertEquals(0, registry.size())
     }
 
+    @Test fun mappingCapacityDoesNotEvictAStillValidClassification() {
+        val registry = ServiceDestinationRegistry(maxMappings = 1)
+        assertEquals(1, registry.observe("youtube.com", listOf("203.0.113.10"), 60, 1_000))
+        assertEquals(0, registry.observe("discord.com", listOf("203.0.113.11"), 60, 1_000))
+        assertEquals(ServiceId.YOUTUBE, registry.classifyAddress("203.0.113.10", 2_000))
+        assertNull(registry.classifyAddress("203.0.113.11", 2_000))
+    }
+
     @Test fun supportsIpv6Destinations() {
         val registry = ServiceDestinationRegistry()
         registry.observe("discord.com", listOf("2001:db8::44"), 60, 1_000)
