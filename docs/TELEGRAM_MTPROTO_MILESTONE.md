@@ -1,6 +1,6 @@
 # Telegram MTProto relay milestone
 
-Status: experimental transport implementation; not exposed in the KSZ UI and not enabled by default.
+Status: experimental transport implementation, wired into the generated Android app but not verified end-to-end on a physical device.
 
 ## Implemented in Kotlin
 
@@ -10,23 +10,24 @@ Status: experimental transport implementation; not exposed in the KSZ UI and not
 - Bounded packet splitter for abridged, intermediate and padded-intermediate transport.
 - Bounded RFC 6455 binary WebSocket frame codec, including masking, extended lengths, fragmentation, ping/pong and close handling.
 - TLS WebSocket connector with SNI/hostname verification, bounded handshake headers and DC-IP pinning.
-- Optional loopback MTProto proxy server bound only to 127.0.0.1. Outbound relay sockets are passed through the VpnService protect callback to prevent a TUN loop.
+- Loopback MTProto proxy server bound only to 127.0.0.1. Outbound relay sockets are passed through the VpnService protect callback to prevent a TUN loop.
+- Build script wires server start/stop into ByeDpiVpnService. It starts with VPN activation and stops on VPN stop/revoke/service destruction; a failed proxy start is logged without failing the VPN.
+- A random 16-byte secret is persisted in app preferences. The MainActivity button is enabled only while KSZ VPN is running and opens the generated tg://proxy setup link in Telegram (or offers to share it).
 
 ## Explicitly not complete
 
-- The relay is not wired into ByeDpiVpnService or MainActivity.
-- The Telegram setup string resource is not a functional UI action.
-- Proxy secret persistence, service start/stop lifecycle, user-facing status and one-tap Telegram import are not implemented.
+- The UI currently exposes only a one-tap Telegram proxy import action; it does not yet show relay health, active client count, or a dedicated on/off switch.
+- The proxy listener starts automatically with the KSZ VPN service. Traffic uses it only after the user imports/activates the local proxy in Telegram.
 - No live end-to-end Telegram handshake, login, messaging, media transfer, reconnect or network-switch test has been completed.
 - The WebSocket/TCP fallback behavior is a minimal implementation, not a feature-complete port of tg-ws-proxy (no worker pools, Cloudflare fronting, fake TLS camouflage or H2 fallback).
 - Android API 21 TLS/SNI behavior and real carrier behavior still require device testing.
 
 ## Safety and rollout rules
 
-1. Keep the relay disabled and unreachable from UI until integration and device tests pass.
+1. Keep the relay explicitly experimental; do not claim Telegram works until physical-device end-to-end tests pass.
 2. Do not change the existing working ByeDPI profile or VPN routing as part of this milestone.
-3. Before enabling: test wrong-secret rejection, malformed frames, connection limits, stop/restart, VPN revoke, Wi-Fi/cellular switching and no-TUN-loop behavior.
-4. Then test a real Telegram proxy import and verify login, messages and media on the Xiaomi 15T / Android 16 baseline.
+3. Before wider rollout: test wrong-secret rejection, malformed frames, connection limits, stop/restart, VPN revoke, Wi-Fi/cellular switching and no-TUN-loop behavior.
+4. Test a real Telegram proxy import and verify login, messages and media on the Xiaomi 15T / Android 16 baseline.
 5. Keep automatic strategy selection separate from Telegram relay health. A failed Telegram proxy must not change YouTube/Discord profiles.
 
 ## Attribution
