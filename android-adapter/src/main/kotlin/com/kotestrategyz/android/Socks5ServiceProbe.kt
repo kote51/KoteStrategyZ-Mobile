@@ -54,14 +54,15 @@ object Socks5ServiceProbe {
         var socket: Socket? = null
 
         try {
-            socket = Socket()
-            socket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
-            socket.soTimeout = timeoutMillis
-            connectSocks5(socket, endpoint.host)
+            val proxySocket = Socket()
+            socket = proxySocket
+            proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
+            proxySocket.soTimeout = timeoutMillis
+            connectSocks5(proxySocket, endpoint.host)
             val sslFactory: SSLSocketFactory =
                 SSLSocketFactory.getDefault() as SSLSocketFactory
             val tls: SSLSocket = sslFactory.createSocket(
-                socket,
+                proxySocket,
                 endpoint.host,
                 443,
                 true
