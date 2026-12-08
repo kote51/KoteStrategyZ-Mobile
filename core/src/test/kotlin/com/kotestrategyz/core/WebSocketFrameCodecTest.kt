@@ -39,6 +39,14 @@ class WebSocketFrameCodecTest {
     }
 
     @Test
+    fun reassemblesEmptyFirstFragment() {
+        val input = serverFrame(0x2, byteArrayOf(), fin = false) +
+            serverFrame(0x0, "tail".toByteArray(), fin = true)
+        val result = WebSocketFrameCodec().readMessage(ByteArrayInputStream(input), ByteArrayOutputStream())
+        assertContentEquals("tail".toByteArray(), result)
+    }
+
+    @Test
     fun respondsToPingAndSkipsPong() {
         val output = ByteArrayOutputStream()
         val input = serverFrame(0x9, byteArrayOf(1, 2, 3)) +
