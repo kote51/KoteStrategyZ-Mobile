@@ -58,7 +58,7 @@ object Socks5ServiceProbe {
             socket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
             socket.soTimeout = timeoutMillis
             connectSocks5(socket, endpoint.host)
-            val tls = SSLSocketFactory.getDefault()
+            val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(socket, endpoint.host, 443, true) as SSLSocket
             socket = tls
             tls.soTimeout = timeoutMillis
@@ -68,11 +68,11 @@ object Socks5ServiceProbe {
             tls.startHandshake()
 
             val request = buildString {
-                append("GET ${endpoint.path} HTTP/1.1\\r\\n")
-                append("Host: ${endpoint.host}\\r\\n")
-                append("User-Agent: KoteStrategyZ-Health/0.1\\r\\n")
-                append("Accept: */*\\r\\n")
-                append("Connection: close\\r\\n\\r\\n")
+                append("GET ${endpoint.path} HTTP/1.1\r\n")
+                append("Host: ${endpoint.host}\r\n")
+                append("User-Agent: KoteStrategyZ-Health/0.1\r\n")
+                append("Accept: */*\r\n")
+                append("Connection: close\r\n\r\n")
             }
             tls.getOutputStream().write(request.toByteArray(StandardCharsets.US_ASCII))
             tls.getOutputStream().flush()
