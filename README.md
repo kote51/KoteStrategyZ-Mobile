@@ -1,23 +1,23 @@
-# KoteStrategyZ Mobile — 0.6.0-brand-alpha
+# KSZ — KoteStrategyZ Mobile 0.7.0-ksz-alpha
 
-**KoteStrategyZ — самостоятельный форк на базе ByeDPIAndroid.** Это не переименованная копия интерфейса: проект получает собственный дизайн, имя, значок, пакет Android и отдельное ядро политик.
+**KSZ (KoteStrategyZ) — самостоятельный форк на базе ByeDPIAndroid.** Это не переименованная копия интерфейса: проект получает собственный дизайн, имя, значок, пакет Android и отдельное ядро политик.
 
 ## Происхождение и благодарности
 
 За основу Android-транспорта взят [ByeDPIAndroid](https://github.com/dovecoteescapee/ByeDPIAndroid) (upstream tag `v1.2.0`, автор и сопровождающий — dovecoteescapee). В составе upstream используются ByeDPI и `hev-socks5-tunnel` как Git submodules.
 
-KoteStrategyZ сохраняет авторство и лицензии исходных компонентов. Это независимый проект; он не является официальным приложением ByeDPIAndroid и не связан с его авторами. Сведения об upstream, изменениях и лицензировании также записываются в `KOTESTRATEGYZ-ENGINE-NOTICE.txt` внутри сборки.
+KSZ сохраняет авторство и лицензии исходных компонентов. Это независимый проект; он не является официальным приложением ByeDPIAndroid и не связан с его авторами. Сведения об upstream, изменениях и лицензировании также записываются в `KOTESTRATEGYZ-ENGINE-NOTICE.txt` и `THIRD_PARTY_NOTICES.md` внутри сборки.
 
 - Upstream Android-проект: GPL-3.0 — https://github.com/dovecoteescapee/ByeDPIAndroid
 - Исходный код KoteStrategyZ: https://github.com/kote51/KoteStrategyZ-Mobile
 - При распространении бинарных сборок нужно предоставлять соответствующий исходный код и соблюдать GPL-3.0 и лицензии вложенных зависимостей.
 
-## Собственный облик KoteStrategyZ
+## Облик KSZ
 
 - Тёмная navy-палитра с циановыми и янтарными акцентами.
 - Собственный главный экран на русском языке: состояние, основное действие и локальный узел.
 - Авторский значок с мордочкой кота.
-- Собственные имя приложения, уведомления и Android applicationId: `com.kotestrategyz.mobile`.
+- Короткое имя приложения KSZ, собственные уведомления и Android applicationId: `com.kotestrategyz.mobile`.
 - Исходные идентификаторы элементов управления, необходимые сервисной логике, сохранены.
 
 ## Транспорт и принцип работы
@@ -45,7 +45,7 @@ KoteStrategyZ сохраняет авторство и лицензии исхо
 
 GitHub Actions автоматически:
 1. загружает закреплённый upstream tag и его submodules;
-2. применяет собственный пакет, русские строки, тему, экран и значок KoteStrategyZ;
+2. применяет собственный пакет, русские строки, тему, экран и значок KSZ;
 3. добавляет portable Kotlin core;
 4. собирает APK и архив соответствующего исходного кода.
 
@@ -53,7 +53,7 @@ GitHub Actions автоматически:
 
 ## Лицензия
 
-Код KoteStrategyZ и производные изменения распространяются с учётом GPL-3.0-обязательств upstream ByeDPIAndroid. Сохраняйте upstream LICENSE, авторские уведомления, исходники и лицензии submodules при сборке и распространении.
+Код KSZ и производные изменения распространяются с учётом GPL-3.0-обязательств upstream ByeDPIAndroid. Сохраняйте upstream LICENSE, авторские уведомления, исходники и лицензии submodules при сборке и распространении.
 
 ## Новый слой: инспекция TUN-пакетов
 
@@ -125,3 +125,32 @@ and Telegram. It tests a real hostname-based SOCKS5 CONNECT, verified TLS
 handshake, and a small HTTP endpoint through the local ByeDPI engine, returning
 the shared `ProbeResult` model for independent service-health tracking.
 The VPN service now runs these probes after startup and every 60 seconds while active, feeding the independent service-health policy and logging each service separately. Automatic strategy rollback and UI display remain to be integrated.
+
+
+## Интеграция технологий ByeByeDPI и Flowseal
+
+В KSZ добавлен каталог проверенных сообществом параметров ByeByeDPI из
+`romanvht/ByeByeDPI` (GPL-3.0). Это именно список стратегий как данных,
+а не копия интерфейса или тестового сервиса. Парсер формирует отдельные
+кандидаты для YouTube, Discord и Telegram и отбрасывает известные Linux-only
+флаги MD5SIG / DROP-SACK. Каждый профиль всё равно должен пройти реальные
+проверки на Android перед применением.
+
+Из `Flowseal/zapret-discord-youtube` изучены service-specific подходы,
+включая YouTube WS и Discord Voice. Windows nfqws/WinDivert и Lua runtime
+не включаются: они не совместимы напрямую с Android VpnService и текущим
+ByeDPI SOCKS transport. Из `Flowseal/tg-ws-proxy` изучен MTProto-over-WebSocket
+подход; Python-код не встраивается в APK. Для Telegram нужен отдельный
+нативный Android transport и корректная маршрутизация DC-потоков.
+
+Подробности и авторство: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Безопасный подбор стратегий
+
+В portable core добавлен `SafeStrategyController`: тест кандидата выполняется
+вне активного профиля; пока он тестируется, live-профиль не меняется. Кандидат
+может быть принят только после двух успешных раундов проверки целевого сервиса
+и всех сервисов, которые были здоровы при старте испытания. Неудачный кандидат
+уходит на cooldown; после неудачной проверки уже применённого профиля контроллер
+возвращает last-known-good. Это политика с unit-тестами; Android runner для
+изолированного тестового процесса и реальное применение/откат ещё подключаются.
