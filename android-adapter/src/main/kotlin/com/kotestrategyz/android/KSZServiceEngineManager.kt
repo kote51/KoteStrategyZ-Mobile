@@ -80,6 +80,7 @@ object KSZServiceEngineManager {
         context: Context,
         profile: StrategyProfile,
         timeoutMillis: Long = 15_000,
+        stopOnFailure: Boolean = true,
     ): Boolean {
         require(timeoutMillis > 0)
         val target = targets[profile.service] ?: return false
@@ -105,7 +106,7 @@ object KSZServiceEngineManager {
 
             val state = runCatching { withTimeoutOrNull(timeoutMillis) { ready.await() } }.getOrNull()
             if (state == null) {
-                stop(context, profile.service)
+                if (stopOnFailure) stop(context, profile.service)
                 return false
             }
             val probe = withContext(Dispatchers.IO) {
@@ -118,7 +119,7 @@ object KSZServiceEngineManager {
                 )
             }
             if (!probe.passed) {
-                stop(context, profile.service)
+                if (stopOnFailure) stop(context, profile.service)
                 return false
             }
             return true
