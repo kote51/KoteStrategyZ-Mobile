@@ -165,9 +165,17 @@ patch(adapter, [
      "import com.kotestrategyz.core.StrategyCatalog",
      "KSZ service engine imports"),
     ("    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
-     "    private var stopping: Boolean = false\n"
-     "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
-     "service engine readiness state"),
+     "    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null\n"
+     "    private val kszNetworkFingerprints = mutableMapOf<Int, String>()\n"
+     "    private val kszNetworkCallback = object : ConnectivityManager.NetworkCallback() {\n"
+     "        override fun onAvailable(network: Network) = refreshKszPhysicalNetwork(network)\n"
+     "        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = refreshKszPhysicalNetwork(network)\n"
+     "        override fun onLinkPropertiesChanged(network: Network, links: android.net.LinkProperties) = refreshKszPhysicalNetwork(network)\n"
+     "        override fun onLost(network: Network) {\n"
+     "            if (kszNetworkFingerprints.remove(network.hashCode()) != null) clearKszDnsRoutes()\n"
+     "        }\n"
+     "    }",
+     "physical network callback state"),
     ("            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "            startForeground()\n"
      "            registerKszEngineStateReceiver()\n"
