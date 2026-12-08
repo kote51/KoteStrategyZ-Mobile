@@ -1,7 +1,5 @@
 package com.kotestrategyz.core
 
-import kotlin.math.ceil
-
 /** Health classification derived from service-specific end-to-end probe results. */
 enum class TrafficHealth { WARMING_UP, HEALTHY, DEGRADED, UNAVAILABLE }
 
