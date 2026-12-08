@@ -83,7 +83,55 @@ jobs:
           fi
           # keytool uses the keystore password when the key password prompt was left empty.
           KSZ_EFFECTIVE_KEY_PASSWORD="${KSZ_KEY_PASSWORD:-$KSZ_KEYSTORE_PASSWORD}"
-          echo "$KSZ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
+          # Accept a raw PowerShell Base64 string or certutil-style wrapped output.
+          KSZ_KEYSTORE_B64_CLEAN="$(printf '%s\n' "$KSZ_KEYSTORE_BASE64" | sed -E '/^-----BEGIN /d; /^-----END /d' | tr -d '[:space:]"')"
+          if ! printf '%s' "$KSZ_KEYSTORE_B64_CLEAN" | grep -Eq '^[A-Za-z0-9+/]+={0,2}
+          keytool -list -keystore "$RUNNER_TEMP/ksz-release.jks" -storepass "$KSZ_KEYSTORE_PASSWORD" -alias "$KSZ_KEY_ALIAS" >/dev/null
+          echo "Release keystore and alias validated."
+          echo "KSZ_STORE_FILE=$RUNNER_TEMP/ksz-release.jks" >> "$GITHUB_ENV"
+          echo "KSZ_STORE_PASSWORD=$KSZ_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KSZ_KEY_ALIAS=$KSZ_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KSZ_KEY_PASSWORD=$KSZ_EFFECTIVE_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        working-directory: engine/ByeDPIAndroid
+        run: |
+          chmod +x gradlew
+          if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
+            ./gradlew --no-daemon clean assembleRelease
+          else
+            ./gradlew --no-daemon clean assembleDebug
+          fi
+
+      - name: Stage APK and source
+        run: |
+          mkdir -p dist
+          if [ -f engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk ]; then
+            cp engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk dist/KSZ-Android-0.7.1-ksz-alpha.apk
+          else
+            cp engine/ByeDPIAndroid/app/build/outputs/apk/debug/app-debug.apk dist/KSZ-Android-0.7.1-ksz-alpha.apk
+          fi
+          cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
+          cp engine/ByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
+          cp engine/ByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
+          cp -R engine/ByeDPIAndroid/LICENSES dist/
+          git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          tar --exclude='.git' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KSZ-Android-0.7.1-ksz-alpha
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+; then
+            echo "::error::KSZ_KEYSTORE_BASE64 contains characters outside standard Base64. Re-copy the raw Base64 text from PowerShell."
+            exit 1
+          fi
+          printf '%s' "$KSZ_KEYSTORE_B64_CLEAN" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
           test -s "$RUNNER_TEMP/ksz-release.jks"
           keytool -list -keystore "$RUNNER_TEMP/ksz-release.jks" -storepass "$KSZ_KEYSTORE_PASSWORD" -alias "$KSZ_KEY_ALIAS" >/dev/null
           echo "Release keystore and alias validated."
