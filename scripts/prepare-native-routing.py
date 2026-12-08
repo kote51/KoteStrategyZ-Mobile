@@ -152,7 +152,7 @@ patch(adapter, [
      "KSZ service engine imports"),
     ("    private var stopping: Boolean = false",
      "    private var stopping: Boolean = false\n"
-     "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()",
+     "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()",
      "service engine readiness state"),
     ("            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "            readyServicePorts = startServiceEngines()\n"
@@ -161,7 +161,7 @@ patch(adapter, [
     ("                stopTun2Socks()\n                stopProxy()",
      "                stopTun2Socks()\n                stopProxy()\n"
      "                KSZServiceEngineManager.stopAll(this)\n"
-     "                readyServicePorts = emptyMap()",
+     "                readyServicePorts = emptyMap()\n                configuredServicePorts = emptyMap()",
      "stop isolated engines after TUN"),
     ("        |   port: $port\n        |   udp: udp",
      "        |   port: $port\n"
