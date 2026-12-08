@@ -32,9 +32,6 @@ object Socks5ServiceProbe {
         ServiceId.DISCORD to ProbeEndpoint("discord.com", "/api/v10/gateway") {
             it == 200
         },
-        ServiceId.TELEGRAM to ProbeEndpoint("api.telegram.org", "/") {
-            it in 200..399
-        },
         ServiceId.INSTAGRAM to ProbeEndpoint("www.instagram.com", "/") {
             it in 200..399
         },
