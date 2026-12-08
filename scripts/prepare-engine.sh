@@ -388,6 +388,15 @@ v = v.replace(
 )
 if 'startServiceProbes()' not in v or 'Socks5ServiceProbe.probe' not in v:
     raise SystemExit('Service probe integration did not apply')
+seen_imports = set()
+deduplicated = []
+for line in v.splitlines():
+    if line.startswith('import '):
+        if line in seen_imports:
+            continue
+        seen_imports.add(line)
+    deduplicated.append(line)
+v = NL.join(deduplicated) + NL
 new_create = '''    override fun onCreate() {
         super.onCreate()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
