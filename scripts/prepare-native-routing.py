@@ -81,10 +81,23 @@ patch(tunnel / "src/hev-socks5-session.c", [
      "        upstream_port = srv->port;\n"
      "        res = hev_socks5_client_connect (HEV_SOCKS5_CLIENT (self), srv->addr,\n"
      "                                         upstream_port);\n"
-     "    } else if (res == 0 && upstream_port != srv->port) {\n"
-     "        ksz_route_mark_available (upstream_port);\n"
      "    }",
      "per-session SOCKS upstream selection with safe fallback"),
+    ("    res = hev_socks5_client_handshake (HEV_SOCKS5_CLIENT (self), srv->pipeline);\n"
+     "    if (res < 0) {\n"
+     "        LOG_E (\"%p socks5 session handshake\", self);\n"
+     "        return;\n"
+     "    }",
+     "    res = hev_socks5_client_handshake (HEV_SOCKS5_CLIENT (self), srv->pipeline);\n"
+     "    if (res < 0) {\n"
+     "        if (upstream_port != srv->port)\n"
+     "            ksz_route_mark_unavailable (upstream_port);\n"
+     "        LOG_E (\"%p socks5 session handshake\", self);\n"
+     "        return;\n"
+     "    }\n"
+     "    if (upstream_port != srv->port)\n"
+     "        ksz_route_mark_available (upstream_port);", 
+     "mark worker health after SOCKS handshake"),
 ])
 
 patch(tunnel / "src/hev-socks5-session-tcp.c", [
