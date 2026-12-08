@@ -16,6 +16,7 @@ class WebSocketFrameCodec(
     private val random: SecureRandom = SecureRandom(),
 ) {
     private val fragments = ByteArrayOutputStream()
+    private var fragmentedMessage = false
 
     init {
         require(maxMessageBytes > 0)
@@ -59,6 +60,7 @@ class WebSocketFrameCodec(
                         output.flush()
                     }
                     fragments.reset()
+                    fragmentedMessage = false
                     return null
                 }
                 OP_PING -> {
@@ -67,18 +69,20 @@ class WebSocketFrameCodec(
                 }
                 OP_PONG -> Unit
                 OP_BINARY, OP_TEXT -> {
-                    if (fragments.size() != 0) throw IllegalArgumentException("New WebSocket message before continuation completed")
+                    if (fragmentedMessage) throw IllegalArgumentException("New WebSocket message before continuation completed")
                     if (fin) return payload
+                    fragmentedMessage = true
                     fragments.write(payload)
                     ensureFragmentLimit()
                 }
                 OP_CONTINUATION -> {
-                    if (fragments.size() == 0) throw IllegalArgumentException("Unexpected WebSocket continuation")
+                    if (!fragmentedMessage) throw IllegalArgumentException("Unexpected WebSocket continuation")
                     fragments.write(payload)
                     ensureFragmentLimit()
                     if (fin) {
                         val message = fragments.toByteArray()
                         fragments.reset()
+                        fragmentedMessage = false
                         return message
                     }
                 }
@@ -90,6 +94,7 @@ class WebSocketFrameCodec(
     private fun ensureFragmentLimit() {
         if (fragments.size() > maxMessageBytes) {
             fragments.reset()
+            fragmentedMessage = false
             throw IllegalArgumentException("WebSocket message too large")
         }
     }
