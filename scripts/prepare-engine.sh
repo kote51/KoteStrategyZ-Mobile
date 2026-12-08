@@ -444,6 +444,7 @@ v = v.replace(
     'import io.github.dovecoteescapee.byedpi.R' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.NetworkDiagnostics' + NL +
+    'import com.kotestrategyz.android.NetworkFamilyAutoProbe' + NL +
     'import com.kotestrategyz.android.AddressFamily' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL
 )
 v = v.replace(
@@ -458,6 +459,7 @@ v = v.replace(
     'import com.kotestrategyz.core.ServiceHealthPolicy' + NL +
     'import com.kotestrategyz.core.ServiceHealthState' + NL +
     'import com.kotestrategyz.core.ServiceId' + NL +
+    'import com.kotestrategyz.core.IpFamilyAutoController' + NL +
     'import com.kotestrategyz.core.StrategyCatalog' + NL +
     'import com.kotestrategyz.core.StrategyProfile' + NL +
     'import com.kotestrategyz.core.StrategyTrialAction' + NL +
@@ -712,6 +714,7 @@ new_create = '''    override fun onCreate() {
         super.onCreate()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val lastDiagnosticsAt = ConcurrentHashMap<Int, Long>()
+        val familyControllers = ConcurrentHashMap<String, IpFamilyAutoController>()
         networkMonitor = KoteNetworkMonitor(connectivity, onNetworkObserved = { network ->
             val networkId = network.hashCode()
             val now = System.currentTimeMillis()
@@ -721,10 +724,11 @@ new_create = '''    override fun onCreate() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                     for (host in targets) {
-                        for (family in listOf(AddressFamily.IPV4, AddressFamily.IPV6)) {
-                            val result = NetworkDiagnostics.probe(network, host, family)
-                            Log.i(TAG, "NET_DIAG host=$host family=$family dns=${result.dns.detail}/${result.dns.elapsedMillis}ms tcp=${result.tcp.detail}/${result.tcp.elapsedMillis}ms tls=${result.tls.detail}/${result.tls.elapsedMillis}ms")
+                        val controller = familyControllers.computeIfAbsent("$networkId:$host") {
+                            IpFamilyAutoController()
                         }
+                        val result = NetworkFamilyAutoProbe.probe(network, host, controller)
+                        Log.i(TAG, "NET_DIAG host=$host v4=${result.ipv4.dns.detail}/${result.ipv4.tcp.detail}/${result.ipv4.tls.detail} v6=${result.ipv6.dns.detail}/${result.ipv6.tcp.detail}/${result.ipv6.tls.detail} recommendation=${result.decision.selected} reason=${result.decision.reason} routeApplied=${result.routeApplied}")
                     }
                 }
             }
