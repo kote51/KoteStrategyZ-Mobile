@@ -48,6 +48,14 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
 
+      - name: Run portable core tests
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Verify strategy and MTProto core
+        run: gradle --no-daemon clean :core:test
+
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
