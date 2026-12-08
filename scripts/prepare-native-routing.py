@@ -175,6 +175,7 @@ patch(adapter, [
      "            registerKszEngineStateReceiver()\n"
      "            readyServicePorts = startServiceEngines()\n"
      "            configuredServicePorts = readyServicePorts.toMap()\n"
+     "            readyServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, true) }\n"
      "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "start isolated engines before TUN"),
     ("                stopTun2Socks()\n                stopProxy()",
@@ -210,12 +211,15 @@ if "private suspend fun startServiceEngines()" not in text:
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
                 if (intent?.action != KSZServiceEngineHost.ACTION_STATE) return
+                val service = intent.getStringExtra(KSZServiceEngineHost.EXTRA_SERVICE)
+                    ?.let { runCatching { ServiceId.valueOf(it) }.getOrNull() } ?: return
                 val port = intent.getIntExtra(KSZServiceEngineHost.EXTRA_PORT, -1)
                 if (port !in setOf(18101, 18102, 18103)) return
                 val running = intent.getBooleanExtra(KSZServiceEngineHost.EXTRA_RUNNING, false)
                 val code = intent.getIntExtra(KSZServiceEngineHost.EXTRA_RESULT_CODE, Int.MIN_VALUE)
                 if (code == KSZServiceEngineHost.ENGINE_STARTING) return
-                val available = running && code == KSZServiceEngineHost.ENGINE_READY
+                val routePublished = readyServicePorts[service] == port
+                val available = running && code == KSZServiceEngineHost.ENGINE_READY && routePublished
                 runCatching { TProxyService.TProxySetKszWorkerAvailable(port, available) }
                     .onFailure { Log.w(TAG, "Could not update native worker availability for port $port", it) }
             }
