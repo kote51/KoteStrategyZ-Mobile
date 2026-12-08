@@ -125,30 +125,30 @@ rb = root_build.read_text(encoding='utf-8')
 # Upgrade both Android plugins; keep application/library versions aligned.
 rb, app_n = re.subn(
     r'(id\("com\.android\.application"\)\s*version\s*")[^"]+',
-    r'\g<1>8.6.1', rb, count=1
+    r'\g<1>8.13.0', rb, count=1
 )
 if app_n != 1:
-    raise SystemExit("Could not upgrade Android application plugin to AGP 8.6.1")
+    raise SystemExit("Could not upgrade Android application plugin to AGP 8.13.0")
 rb, lib_n = re.subn(
     r'id\("com\.android\.library"\)\s*version\s*"[^"]+"\s*apply false',
-    'id("com.android.library") version "8.6.1" apply false', rb, count=1
+    'id("com.android.library") version "8.13.0" apply false', rb, count=1
 )
 if lib_n == 0:
     rb, inserted = re.subn(
-        r'(id\("com\.android\.application"\)\s*version\s*"8\.6\.1"\s*apply false)',
-        r'\1\n    id("com.android.library") version "8.6.1" apply false',
+        r'(id\("com\.android\.application"\)\s*version\s*"8\.13\.0"\s*apply false)',
+        r'\1\n    id("com.android.library") version "8.13.0" apply false',
         rb, count=1
     )
     if inserted != 1:
-        raise SystemExit("Could not declare Android library plugin AGP 8.6.1")
+        raise SystemExit("Could not declare Android library plugin AGP 8.13.0")
 root_build.write_text(rb, encoding='utf-8')
 
 wrapper = root / 'gradle/wrapper/gradle-wrapper.properties'
 wp = wrapper.read_text(encoding='utf-8')
 wp, n = re.subn(r'gradle-[0-9.]+-(?:bin|all)\.zip',
-                'gradle-8.7-bin.zip', wp, count=1)
+                'gradle-8.13-bin.zip', wp, count=1)
 if n != 1:
-    raise SystemExit('Could not upgrade Gradle wrapper to 8.7 for AGP 8.6.1')
+    raise SystemExit('Could not upgrade Gradle wrapper to 8.13 for AGP 8.13.0')
 wrapper.write_text(wp, encoding='utf-8')
 
 settings = root / 'settings.gradle.kts'
