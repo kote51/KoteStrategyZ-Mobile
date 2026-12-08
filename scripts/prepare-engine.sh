@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ENGINE_DIR="\${ENGINE_DIR:-engine/ByeDPIAndroid}"
+ENGINE_DIR="${ENGINE_DIR:-engine/ByeDPIAndroid}"
 ENGINE_REPO="https://github.com/dovecoteescapee/ByeDPIAndroid.git"
-ENGINE_REF="\${ENGINE_REF:-v1.2.0}"
+ENGINE_REF="${ENGINE_REF:-v1.2.0}"
 CORE_SRC="core/src/main/kotlin/com/kotestrategyz/core"
-APP_CORE="\${ENGINE_DIR}/app/src/main/java/com/kotestrategyz/core"
+APP_CORE="${ENGINE_DIR}/app/src/main/java/com/kotestrategyz/core"
 
 mkdir -p "$(dirname "$ENGINE_DIR")"
 if [[ ! -d "$ENGINE_DIR/.git" ]]; then
