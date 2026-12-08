@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.VpnService
 import com.kotestrategyz.core.VpnConfigParser
 import io.github.dovecoteescapee.byedpi.services.ServiceManager
+import io.github.dovecoteescapee.byedpi.services.appStatus
+import io.github.dovecoteescapee.byedpi.data.AppStatus
 import org.amnezia.awg.backend.GoBackend
 import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
@@ -55,8 +57,10 @@ object AmneziaWgController {
         val config = Config.parse(BufferedReader(StringReader(configText)))
 
         // A single app-owned VPN TUN is allowed. Stop KSZ's DPI TUN before AWG starts.
-        ServiceManager.stop(context.applicationContext)
-        Thread.sleep(1200)
+        if (appStatus.first == AppStatus.Running) {
+            ServiceManager.stop(context.applicationContext)
+            Thread.sleep(1200)
+        }
 
         val activeBackend = backend ?: GoBackend(context.applicationContext).also { backend = it }
         activeBackend.setState(tunnel, Tunnel.State.UP, config)
