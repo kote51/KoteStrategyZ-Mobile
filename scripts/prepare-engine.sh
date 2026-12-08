@@ -895,6 +895,18 @@ if old_start not in v:
 v = v.replace(old_start, new_start, 1)
 vpn_service.write_text(v, encoding='utf-8')
 
+# Register KSZ-owned Android components. The strategy test service runs in a
+# separate process so its ByeDPI native globals cannot overwrite the live VPN.
+manifest = root / 'app/src/main/AndroidManifest.xml'
+manifest_text = manifest.read_text(encoding='utf-8')
+if 'com.kotestrategyz.android.AmneziaWgActivity' not in manifest_text:
+    activity = '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\\n'
+    manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
+if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
+    service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\\n'
+    manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
+manifest.write_text(manifest_text, encoding='utf-8')
+
 main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
 m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
