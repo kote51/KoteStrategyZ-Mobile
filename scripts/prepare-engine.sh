@@ -349,7 +349,9 @@ v = v.replace(
 )
 v = v.replace(
     'import io.github.dovecoteescapee.byedpi.R' + NL,
-    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL
+    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
+    'import com.kotestrategyz.android.NetworkDiagnostics' + NL +
+    'import com.kotestrategyz.android.AddressFamily' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL
 )
 v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
@@ -616,7 +618,24 @@ v = NL.join(deduplicated) + NL
 new_create = '''    override fun onCreate() {
         super.onCreate()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        networkMonitor = KoteNetworkMonitor(connectivity) { networks ->
+        val lastDiagnosticsAt = ConcurrentHashMap<Int, Long>()
+        networkMonitor = KoteNetworkMonitor(connectivity, onNetworkObserved = { network ->
+            val networkId = network.hashCode()
+            val now = System.currentTimeMillis()
+            val previous = lastDiagnosticsAt[networkId] ?: 0L
+            if (now - previous >= 60_000L) {
+                lastDiagnosticsAt[networkId] = now
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
+                    for (host in targets) {
+                        for (family in listOf(AddressFamily.IPV4, AddressFamily.IPV6)) {
+                            val result = NetworkDiagnostics.probe(network, host, family)
+                            Log.i(TAG, "NET_DIAG host=$host family=$family dns=${result.dns.detail}/${result.dns.elapsedMillis}ms tcp=${result.tcp.detail}/${result.tcp.elapsedMillis}ms tls=${result.tls.detail}/${result.tls.elapsedMillis}ms")
+                        }
+                    }
+                }
+            }
+        }) { networks ->
             val summary = networks.joinToString { network ->
                 "${network.kind}(IPv4=${network.hasIpv4}, IPv6=${network.hasIpv6}, validated=${network.validated})"
             }
