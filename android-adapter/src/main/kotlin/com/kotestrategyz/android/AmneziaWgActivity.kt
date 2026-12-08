@@ -146,7 +146,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     setBusy(false, "Ошибка отключения: ${error.message}")
-                    renderState()
+                    refreshState()
                 }
             }
         }
