@@ -68,3 +68,8 @@ GitHub Actions автоматически:
 ## Изоляция нативных экземпляров — выбранная архитектура
 
 Для ByeDPI выбрана модель opaque native context на каждый экземпляр: собственные параметры, desync-массивы, mempool, изменяемые fake-TLS-данные, listener и флаг остановки. Текущий глобальный `params` и `NOT_EXIT` нельзя безопасно разделять между тремя экземплярами. План JNI-жизненного цикла разделяет создание, запуск, остановку, ожидание завершения потока и освобождение памяти. Это архитектурное решение, не готовая реализация; см. [NATIVE_ENGINE_ISOLATION_DESIGN.md](docs/NATIVE_ENGINE_ISOLATION_DESIGN.md).
+
+
+## Независимое состояние движков по сервисам
+
+Добавлен `ServiceEngineRegistry`: отдельные состояния запуска/работы/остановки для YouTube, Discord и Telegram, с generation ID для игнорирования запоздавших callback от старого экземпляра. Это проверяемая модель control plane; она пока не создаёт JNI-экземпляры и не переключает живой трафик. Подробности: [SERVICE_ENGINE_LIFECYCLE_MILESTONE.md](docs/SERVICE_ENGINE_LIFECYCLE_MILESTONE.md).
