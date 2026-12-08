@@ -24,7 +24,9 @@ text = text.replace(old_probe, new_probe, 1)
 if "private fun fallbackServiceRoute(" not in text:
     marker = "    private fun startForeground() {"
     helper = """    private fun fallbackServiceRoute(service: ServiceId, reason: String) {
-        if (service !in readyServicePorts) return
+        val port = readyServicePorts[service] ?: return
+        runCatching { TProxyService.TProxySetKszWorkerAvailable(port, false) }
+            .onFailure { Log.w(TAG, "Could not disable native route for ${service.name}", it) }
         KSZServiceEngineManager.stop(this, service)
         readyServicePorts = readyServicePorts - service
         Log.w(TAG, "KSZ ${service.name} route rolled back to shared SOCKS: $reason")
