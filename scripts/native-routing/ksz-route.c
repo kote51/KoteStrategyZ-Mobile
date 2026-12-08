@@ -489,7 +489,7 @@ ksz_route_port_for_sockaddr(const struct sockaddr *address)
 
     /* Exact Telegram DC IPv4 allowlist for clients that use literal DC IPs.
      * A DNS cache entry (including UNKNOWN/AMBIGUOUS) always takes precedence. */
-    if (!found && destination_port == 443 && ipv4 &&
+    if (!found && destination_port > 0 && ipv4 &&
         is_known_telegram_dc_ipv4(ipv4))
         service = KSZ_SERVICE_TELEGRAM;
 
