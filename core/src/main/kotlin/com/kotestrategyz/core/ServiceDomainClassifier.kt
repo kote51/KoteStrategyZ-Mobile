@@ -40,6 +40,19 @@ class ServiceDomainClassifier(
                 "t.me", "telegram.org", "telegram.me", "telegra.ph",
                 "telegram.dog", "telesco.pe", "tdesktop.com", "graph.org",
             ),
+            ServiceId.INSTAGRAM to setOf("instagram.com", "cdninstagram.com", "ig.me"),
+            ServiceId.TIKTOK to setOf(
+                "tiktok.com", "tiktokcdn.com", "tiktokv.com", "byteoversea.com",
+                "ibytedtos.com", "musical.ly",
+            ),
+            ServiceId.X to setOf("x.com", "twitter.com", "twimg.com", "t.co"),
+            ServiceId.FACEBOOK to setOf(
+                "facebook.com", "fb.com", "fbcdn.net", "fbsbx.com", "messenger.com",
+            ),
+            ServiceId.WHATSAPP to setOf("whatsapp.com", "whatsapp.net"),
+            ServiceId.TWITCH to setOf("twitch.tv", "twitchcdn.net", "jtvnw.net"),
+            ServiceId.SPOTIFY to setOf("spotify.com", "scdn.co", "spotifycdn.com", "spotify.net"),
+            ServiceId.ROBLOX to setOf("roblox.com", "rbxcdn.com", "rbx.com"),
         )
     }
 }
