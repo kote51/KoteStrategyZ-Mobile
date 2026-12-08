@@ -653,11 +653,13 @@ method = '''    private fun startServiceProbes() {
                     val decision = serviceHealthPolicy.apply(previous, result)
                     serviceHealthStates[service] = decision.state
                     Log.i(TAG, "Service health ${service.name}: ${decision.state.health}, ${result.detail}, ${result.latencyMs}ms")
-                    if (decision.state.health == ServiceHealth.DEGRADED) {\n                        if (service == ServiceId.TELEGRAM) {\n                            Log.i(TAG, "KSZ Telegram auto-trial paused: MTProto-specific probe is not integrated yet")\n                        } else {\n                            if (service in configuredServicePorts) {
-                                maybeRunAutoStrategyTrial(service)
-                            } else {
-                                Log.i(TAG, "KSZ auto trial skipped for ${service.name}: no isolated TUN route is configured")
-                            }\n                        }\n                    }
+                    if (decision.state.health == ServiceHealth.DEGRADED) {
+                        if (service in configuredServicePorts) {
+                            maybeRunAutoStrategyTrial(service)
+                        } else {
+                            Log.i(TAG, "KSZ auto trial skipped for ${service.name}: no isolated TUN route is configured")
+                        }
+                    }
                 }
                 delay(60_000)
             }
