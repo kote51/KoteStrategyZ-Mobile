@@ -1017,7 +1017,16 @@ new_create = '''    override fun onCreate() {
             if (networkSetChanged) {
                 runCatching { TProxyService.TProxyClearKszRoutes() }
                     .onFailure { Log.w(TAG, "Could not clear native DNS routes after network change", it) }
-                Log.i(TAG, "KSZ native DNS route cache cleared after physical network change")
+                serviceHealthStates.entries.forEach { entry ->
+                    serviceHealthStates[entry.key] = entry.value.copy(
+                        health = ServiceHealth.UNKNOWN,
+                        consecutiveFailures = 0,
+                        consecutiveSuccesses = 0,
+                        lastLatencyMs = null,
+                        baselineLatencyMs = null,
+                    )
+                }
+                Log.i(TAG, "KSZ native DNS routes cleared and service latency baselines reset after network change")
             }
             val summary = networks.joinToString { network ->
                 "${network.kind}(IPv4=${network.hasIpv4}, IPv6=${network.hasIpv6}, validated=${network.validated})"
