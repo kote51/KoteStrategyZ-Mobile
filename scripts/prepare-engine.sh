@@ -1113,8 +1113,10 @@ The app includes KSZ's own Android UI, icon, service health checks and strategy 
 The official AmneziaWG Android tunnel module is pinned to amnezia-vpn/amneziawg-android
 v3.1.20260814 (Apache-2.0), with its upstream source and submodules in awg-upstream.
 AWG and ByeDPI use mutually exclusive Android VpnService tunnels; simultaneous
-DPI+AWG operation is not enabled. Per-service DPI native contexts remain a separate
-engineering milestone and must not be represented as active independent engines.
+DPI+AWG operation is not enabled. KSZ includes three isolated ByeDPI worker processes
+and a DNS-derived TCP dispatcher for YouTube, Discord and Telegram. UDP/QUIC,
+unknown, expired and ambiguous flows retain the shared SOCKS fallback. The routing
+implementation is experimental until physical-device validation is complete.
 Flowseal/zapret-discord-youtube and Flowseal/tg-ws-proxy were reviewed but their
 Windows runtime / Python implementation are not bundled. See THIRD_PARTY_NOTICES.md
 and LICENSES/ for component attribution and license texts.
