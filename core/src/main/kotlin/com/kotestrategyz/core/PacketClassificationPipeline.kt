@@ -20,6 +20,7 @@ class PacketClassificationPipeline(
     private val classifier: ServiceDomainClassifier = ServiceDomainClassifier(),
     private val dnsAddresses: DnsAddressRegistry = DnsAddressRegistry(classifier),
     private val flowRoutes: FlowRouteRegistry = FlowRouteRegistry(classifier),
+    private val tcpStreams: TcpPayloadAssembler = TcpPayloadAssembler(),
 ) {
     fun inspect(packet: ByteArray, nowMillis: Long): PacketClassification? {
         val decoded = IpPacketInspector.inspect(packet) ?: return null
@@ -47,7 +48,20 @@ class PacketClassificationPipeline(
         if (decoded.protocol == TransportProtocol.TCP &&
             decoded.destination.port == TLS_PORT
         ) {
-            hostname = HostnameExtractor.tlsClientHelloServerName(decoded.payload)
+            val streamKey = "${decoded.source.address}:${decoded.source.port}->" +
+                "${decoded.destination.address}:${decoded.destination.port}"
+            val sequence = decoded.tcpSequenceNumber ?: return null
+            val stream = tcpStreams.append(
+                streamKey,
+                sequence,
+                decoded.payload,
+                syn = decoded.tcpSyn,
+                fin = decoded.tcpFin,
+                rst = decoded.tcpRst,
+            )
+            if (stream != null) {
+                hostname = HostnameExtractor.tlsClientHelloServerName(stream)
+            }
         }
 
         if (hostname == null) {
@@ -66,6 +80,7 @@ class PacketClassificationPipeline(
     fun clear() {
         dnsAddresses.clear()
         flowRoutes.clear()
+        tcpStreams.clear()
     }
 
     companion object {
