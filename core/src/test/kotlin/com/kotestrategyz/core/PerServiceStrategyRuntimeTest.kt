@@ -37,6 +37,7 @@ class PerServiceStrategyRuntimeTest {
         ServiceId.values().forEach { assertTrue(runtime.start(it).applied) }
         val discordBefore = runtime.snapshot(ServiceId.DISCORD).activeProfile
         val telegramBefore = runtime.snapshot(ServiceId.TELEGRAM).activeProfile
+        val instagramBefore = runtime.snapshot(ServiceId.INSTAGRAM).activeProfile
 
         val result = runtime.applyCandidate(ServiceId.YOUTUBE, "alt-youtube")
 
@@ -44,6 +45,8 @@ class PerServiceStrategyRuntimeTest {
         assertEquals("alt-youtube", runtime.snapshot(ServiceId.YOUTUBE).activeProfile?.id)
         assertEquals(discordBefore, runtime.snapshot(ServiceId.DISCORD).activeProfile)
         assertEquals(telegramBefore, runtime.snapshot(ServiceId.TELEGRAM).activeProfile)
+        assertEquals(instagramBefore, runtime.snapshot(ServiceId.INSTAGRAM).activeProfile)
+        assertTrue(runtime.snapshot(ServiceId.INSTAGRAM).running)
         assertEquals(2, created.count { it == ServiceId.YOUTUBE })
     }
 
