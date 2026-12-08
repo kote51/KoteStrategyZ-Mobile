@@ -653,7 +653,11 @@ method = '''    private fun startServiceProbes() {
                     val decision = serviceHealthPolicy.apply(previous, result)
                     serviceHealthStates[service] = decision.state
                     Log.i(TAG, "Service health ${service.name}: ${decision.state.health}, ${result.detail}, ${result.latencyMs}ms")
-                    if (decision.state.health == ServiceHealth.DEGRADED) {\n                        if (service == ServiceId.TELEGRAM) {\n                            Log.i(TAG, "KSZ Telegram auto-trial paused: MTProto-specific probe is not integrated yet")\n                        } else {\n                            maybeRunAutoStrategyTrial(service)\n                        }\n                    }
+                    if (decision.state.health == ServiceHealth.DEGRADED) {\n                        if (service == ServiceId.TELEGRAM) {\n                            Log.i(TAG, "KSZ Telegram auto-trial paused: MTProto-specific probe is not integrated yet")\n                        } else {\n                            if (service in configuredServicePorts) {
+                                maybeRunAutoStrategyTrial(service)
+                            } else {
+                                Log.i(TAG, "KSZ auto trial skipped for ${service.name}: no isolated TUN route is configured")
+                            }\n                        }\n                    }
                 }
                 delay(60_000)
             }
@@ -703,10 +707,17 @@ method = '''    private fun startServiceProbes() {
                     service, candidate.id, secondEvidence, System.currentTimeMillis()
                 )
                 if (secondDecision.action == StrategyTrialAction.COMMIT_CANDIDATE) {
+                    val routePort = configuredServicePorts[service]
+                    if (routePort == null) {
+                        safeStrategyController.rollbackAfterLiveFailure(service, System.currentTimeMillis())
+                        Log.w(TAG, "KSZ candidate not applied: ${service.name} has no configured TUN route")
+                        return@launch
+                    }
                     val applied = runCatching {
                         KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, candidate)
                     }.getOrDefault(false)
                     if (applied) {
+                        readyServicePorts = readyServicePorts + (service to routePort)
                         safeStrategyController.confirmLiveApply(service)
                         Log.i(TAG, "KSZ applied verified strategy ${candidate.id} to isolated ${service.name} engine")
                         return@launch
@@ -725,6 +736,7 @@ method = '''    private fun startServiceProbes() {
                         readyServicePorts = readyServicePorts - service
                         Log.w(TAG, "KSZ could not restore ${service.name}; native route will use shared SOCKS fallback")
                     } else {
+                        readyServicePorts = readyServicePorts + (service to routePort)
                         Log.i(TAG, "KSZ restored last-known-good ${rollback.activeProfile?.id} for ${service.name}")
                     }
                     return@launch
