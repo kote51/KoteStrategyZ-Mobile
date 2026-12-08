@@ -311,17 +311,18 @@ manifest.write_text(m, encoding='utf-8')
 
 vpn_service = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt'
 v = vpn_service.read_text(encoding='utf-8')
+NL = chr(10)
 v = v.replace(
-    'import android.content.Intent\\n',
-    'import android.content.Context\\nimport android.content.Intent\\nimport android.net.ConnectivityManager\\n'
+    'import android.content.Intent' + NL,
+    'import android.content.Context' + NL + 'import android.content.Intent' + NL + 'import android.net.ConnectivityManager' + NL
 )
 v = v.replace(
-    'import io.github.dovecoteescapee.byedpi.R\\n',
-    'import com.kotestrategyz.android.KoteNetworkMonitor\\nimport io.github.dovecoteescapee.byedpi.R\\n'
+    'import io.github.dovecoteescapee.byedpi.R' + NL,
+    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL
 )
 v = v.replace(
-    '    private val byeDpiProxy = ByeDpiProxy()\\n',
-    '    private val byeDpiProxy = ByeDpiProxy()\\n    private var networkMonitor: KoteNetworkMonitor? = null\\n'
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL,
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL
 )
 old_create = '''    override fun onCreate() {
         super.onCreate()
