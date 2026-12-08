@@ -165,6 +165,10 @@ def patch_once(relative_path, replacements):
 patch_once('app/src/main/cpp/byedpi/params.h', [
     ('    char ipv6;\n', '    int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */\n', 'native IP family field'),
 ])
+patch_once('app/src/main/cpp/utils.c', [
+    ("                params.ipv6 = 0;", "                params.ip_family = 4;", 'application IP family option'),
+    ("        params.ipv6 = 0;", "        if (params.ip_family == 0) params.ip_family = 4;", 'application IP family bind fallback'),
+])
 patch_once('app/src/main/cpp/byedpi/main.c', [
     ('    .ipv6 = 1,\n', '    .ip_family = 0,\n', 'native IP family default'),
     ('    {"no-ipv6",       0, 0, \'X\'},\n', '    {"no-ipv6",       0, 0, \'X\'},\n    {"ipv6-only",     0, 0, \'6\'},\n', 'IPv6-only option'),
