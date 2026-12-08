@@ -82,6 +82,8 @@ jobs:
           fi
           echo "$KSZ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
           test -s "$RUNNER_TEMP/ksz-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/ksz-release.jks" -storepass "$KSZ_KEYSTORE_PASSWORD" -alias "$KSZ_KEY_ALIAS" >/dev/null
+          echo "Release keystore and alias validated."
           echo "KSZ_STORE_FILE=$RUNNER_TEMP/ksz-release.jks" >> "$GITHUB_ENV"
           echo "KSZ_STORE_PASSWORD=$KSZ_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "KSZ_KEY_ALIAS=$KSZ_KEY_ALIAS" >> "$GITHUB_ENV"
