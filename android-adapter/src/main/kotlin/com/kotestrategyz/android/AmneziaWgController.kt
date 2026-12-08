@@ -68,7 +68,9 @@ object AmneziaWgController {
         val capabilities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             connectivity?.allNetworks?.asSequence()
                 ?.mapNotNull { connectivity.getNetworkCapabilities(it) }
-                ?.firstOrNull { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+                ?.filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+                ?.sortedByDescending { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+                ?.firstOrNull()
         } else null
         val transports = buildList {
             if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) add("Wi-Fi")
