@@ -64,8 +64,11 @@ object AmneziaWgController {
         val handshake = if (running && current != null) runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L) else -3L
         val stats = if (running && current != null) runCatching { current.getStatistics(tunnel) }.getOrNull() else null
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        // Inspect the physical underlay, not the VPN network created by this backend.
         val capabilities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+            connectivity?.allNetworks?.asSequence()
+                ?.mapNotNull { connectivity.getNetworkCapabilities(it) }
+                ?.firstOrNull { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
         } else null
         val transports = buildList {
             if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) add("Wi-Fi")
