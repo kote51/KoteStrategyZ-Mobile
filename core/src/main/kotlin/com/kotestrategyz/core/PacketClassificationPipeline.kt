@@ -52,8 +52,8 @@ class PacketClassificationPipeline(
         }
 
         if (decoded.protocol == TransportProtocol.TCP && decoded.destination.port == TLS_PORT) {
-            val streamKey = "$networkGeneration|\${decoded.source.address}:\${decoded.source.port}->" +
-                "\${decoded.destination.address}:\${decoded.destination.port}"
+            val streamKey = "$networkGeneration|${decoded.source.address}:${decoded.source.port}->" +
+                "${decoded.destination.address}:${decoded.destination.port}"
             val sequence = decoded.tcpSequenceNumber ?: return null
             val stream = tcpStreams.append(
                 streamKey, sequence, decoded.payload,
@@ -69,10 +69,10 @@ class PacketClassificationPipeline(
         }
 
         val endpoints = listOf(
-            "\${decoded.source.address}:\${decoded.source.port}",
-            "\${decoded.destination.address}:\${decoded.destination.port}",
+            "${decoded.source.address}:${decoded.source.port}",
+            "${decoded.destination.address}:${decoded.destination.port}",
         ).sorted()
-        val flowKey = "$networkGeneration|\${decoded.protocol.name}|\${endpoints[0]}|\${endpoints[1]}"
+        val flowKey = "$networkGeneration|${decoded.protocol.name}|${endpoints[0]}|${endpoints[1]}"
         val service = flowRoutes.bind(flowKey, hostname)
         return PacketClassification(service, hostname, learned)
     }
