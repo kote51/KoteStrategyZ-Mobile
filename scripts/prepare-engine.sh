@@ -838,10 +838,7 @@ method = '''    private fun startServiceProbes() {
 mtproto_methods = '''    private fun startMtProtoProxy() {
         if (mtProtoProxyServer?.isRunning() == true) return
         val preferences = getPreferences()
-        val secret = preferences.getString("ksz_mtproto_secret", null)
-            ?: MtProtoProxySettings.generate().secretHex.also { generated ->
-                preferences.edit(commit = true) { putString("ksz_mtproto_secret", generated) }
-            }
+        val secret = MtProtoSecretStore(preferences).loadOrCreate()
         val settings = MtProtoProxySettings(secretHex = secret)
         val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) })
         server.start()
