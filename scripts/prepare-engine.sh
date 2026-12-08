@@ -847,7 +847,7 @@ mtproto_methods = '''    private fun startMtProtoProxy() {
         server.start()
         mtProtoProxyServer = server
         preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true) }
-        Log.i(TAG, "KSZ local Telegram MTProto proxy ready: ${settings.telegramDeepLink()}")
+        Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
     }
 
     private fun stopMtProtoProxy() {
