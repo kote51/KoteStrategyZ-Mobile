@@ -167,6 +167,40 @@ object Socks5ServiceProbe {
         profileId: String,
         timeoutMillis: Int,
     ): ProbeResult {
+        val dcAddresses = listOf("149.154.175.50", "149.154.167.51")
+        val perDcTimeout = (timeoutMillis / dcAddresses.size).coerceAtLeast(750)
+        var elapsed = 0L
+        var lastDetail = "TELEGRAM_DC_TCP_CONNECT_FAILED"
+        for (address in dcAddresses) {
+            val result = probeTelegramDcAddress(
+                proxyHost, proxyPort, profileId, address, perDcTimeout
+            )
+            elapsed += result.latencyMs ?: 0L
+            if (result.passed) {
+                return result.copy(
+                    latencyMs = elapsed,
+                    detail = "TELEGRAM_DC_TCP_CONNECT_ONLY:$address"
+                )
+            }
+            lastDetail = result.detail ?: lastDetail
+        }
+        return ProbeResult(
+            service = ServiceId.TELEGRAM,
+            profileId = profileId,
+            passed = false,
+            latencyMs = elapsed,
+            checkedAtEpochMs = System.currentTimeMillis(),
+            detail = lastDetail,
+        )
+    }
+
+    private fun probeTelegramDcAddress(
+        proxyHost: String,
+        proxyPort: Int,
+        profileId: String,
+        address: String,
+        timeoutMillis: Int,
+    ): ProbeResult {
         val started = SystemClock.elapsedRealtime()
         var passed = false
         var detail = "TELEGRAM_DC_TCP_CONNECT_FAILED"
@@ -176,7 +210,7 @@ object Socks5ServiceProbe {
             socket = proxySocket
             proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
             proxySocket.soTimeout = timeoutMillis
-            connectSocks5(proxySocket, "149.154.175.50", 443)
+            connectSocks5(proxySocket, address, 443)
             passed = true
             detail = "TELEGRAM_DC_TCP_CONNECT_ONLY"
         } catch (error: Exception) {
