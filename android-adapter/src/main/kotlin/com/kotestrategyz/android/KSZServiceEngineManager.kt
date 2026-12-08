@@ -16,9 +16,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Starts/stops the three native ByeDPI workers. Each component is declared
  * with a distinct android:process in the generated upstream manifest.
  *
- * This manager deliberately does not claim that traffic is routed through
- * them: the TUN->SOCKS dispatcher must consume their readiness broadcasts
- * and publish only verified loopback endpoints.
+ * Only workers that pass a service-specific HTTPS probe are published to the
+ * native TUN dispatcher. Missing or unhealthy services keep the shared route.
  */
 object KSZServiceEngineManager {
     /** Starts all requested workers and returns only endpoints that pass a real service TLS/HTTP probe. */
@@ -46,6 +45,7 @@ object KSZServiceEngineManager {
         try {
             val launched = startAll(context, profiles)
             if (profiles.keys.any { launched[it] != true }) {
+                stopAll(context)
                 throw IllegalStateException("NOT_ALL_SERVICE_ENGINES_STARTED")
             }
 
