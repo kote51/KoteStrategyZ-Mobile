@@ -394,29 +394,59 @@ ksz_route_mark_available(unsigned short port)
     pthread_mutex_unlock(&dns_mutex);
 }
 
+static int
+is_known_telegram_dc_ipv4(const unsigned char *address)
+{
+    static const unsigned char dc_ips[][4] = {
+        {149, 154, 175, 50},
+        {149, 154, 167, 51},
+        {149, 154, 175, 100},
+        {149, 154, 167, 91},
+        {149, 154, 171, 5},
+        {91, 105, 192, 100}
+    };
+    size_t i;
+    for (i = 0; i < sizeof(dc_ips) / sizeof(dc_ips[0]); i++)
+        if (memcmp(address, dc_ips[i], 4) == 0)
+            return 1;
+    return 0;
+}
+
 unsigned short
 ksz_route_port_for_sockaddr(const struct sockaddr *address)
 {
     KszService service;
+    int found = 0;
+    unsigned short destination_port = 0;
+    const unsigned char *ipv4 = NULL;
 
     if (!address)
         return 0;
     if (address->sa_family == AF_INET) {
         const struct sockaddr_in *v4 = (const struct sockaddr_in *)address;
-        service = lookup_address(AF_INET,
-                                 (const unsigned char *)&v4->sin_addr);
+        destination_port = ntohs(v4->sin_port);
+        ipv4 = (const unsigned char *)&v4->sin_addr;
+        service = lookup_address(AF_INET, ipv4, &found);
     } else if (address->sa_family == AF_INET6) {
         const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)address;
+        destination_port = ntohs(v6->sin6_port);
         if (IN6_IS_ADDR_V4MAPPED(&v6->sin6_addr)) {
-            service = lookup_address(AF_INET,
-                ((const unsigned char *)&v6->sin6_addr) + 12);
+            ipv4 = ((const unsigned char *)&v6->sin6_addr) + 12;
+            service = lookup_address(AF_INET, ipv4, &found);
         } else {
             service = lookup_address(AF_INET6,
-                                     (const unsigned char *)&v6->sin6_addr);
+                                     (const unsigned char *)&v6->sin6_addr,
+                                     &found);
         }
     } else {
         return 0;
     }
+
+    /* Exact Telegram DC IPv4 allowlist for clients that use literal DC IPs.
+     * A DNS cache entry (including UNKNOWN/AMBIGUOUS) always takes precedence. */
+    if (!found && destination_port == 443 && ipv4 &&
+        is_known_telegram_dc_ipv4(ipv4))
+        service = KSZ_SERVICE_TELEGRAM;
 
     {
         unsigned short port;
