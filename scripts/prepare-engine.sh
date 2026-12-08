@@ -771,7 +771,7 @@ new_create = '''    override fun onCreate() {
         super.onCreate()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val lastDiagnosticsAt = ConcurrentHashMap<Int, Long>()
-        val familyControllers = ConcurrentHashMap<String, IpFamilyAutoController>()
+        val familyControllers = ConcurrentHashMap<Int, IpFamilyAutoController>()
         networkMonitor = KoteNetworkMonitor(connectivity, onNetworkObserved = { network ->
             val networkId = network.hashCode()
             val now = System.currentTimeMillis()
@@ -780,13 +780,33 @@ new_create = '''    override fun onCreate() {
                 lastDiagnosticsAt[networkId] = now
                 lifecycleScope.launch(Dispatchers.IO) {
                     val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
-                    for (host in targets) {
-                        val controller = familyControllers.computeIfAbsent("$networkId:$host") {
-                            IpFamilyAutoController()
-                        }
-                        val result = NetworkFamilyAutoProbe.probe(network, host, controller)
-                        Log.i(TAG, "NET_DIAG host=$host v4=${result.ipv4.dns.detail}/${result.ipv4.tcp.detail}/${result.ipv4.tls.detail} v6=${result.ipv6.dns.detail}/${result.ipv6.tcp.detail}/${result.ipv6.tls.detail} recommendation=${result.decision.selected} reason=${result.decision.reason} routeApplied=${result.routeApplied}")
+                    val controller = familyControllers.computeIfAbsent(networkId) { IpFamilyAutoController() }
+                    val result = NetworkFamilyAutoProbe.probeServices(network, targets, controller)
+                    var routeApplied = false
+                    val selectedFamily = when (result.decision.selected) {
+                        com.kotestrategyz.core.IpFamily.IPV4 -> "ipv4"
+                        com.kotestrategyz.core.IpFamily.IPV6 -> "ipv6"
+                        null -> null
                     }
+                    if (connectivity.activeNetwork == network && selectedFamily != null && result.decision.changed) {
+                        val preferences = getPreferences()
+                        val previousFamily = preferences.getString("ksz_auto_ip_family", "auto") ?: "auto"
+                        if (previousFamily != selectedFamily) {
+                            preferences.edit(commit = true) { putString("ksz_auto_ip_family", selectedFamily) }
+                            if (status == ServiceStatus.Connected) {
+                                routeApplied = restartEngineInPlace()
+                                if (!routeApplied) {
+                                    preferences.edit(commit = true) { putString("ksz_auto_ip_family", previousFamily) }
+                                    restartEngineInPlace()
+                                }
+                            }
+                        } else {
+                            routeApplied = status == ServiceStatus.Connected
+                        }
+                    }
+                    val v4 = result.ipv4.joinToString { "${it.host}:${it.dns.detail}/${it.tcp.detail}/${it.tls.detail}" }
+                    val v6 = result.ipv6.joinToString { "${it.host}:${it.dns.detail}/${it.tcp.detail}/${it.tls.detail}" }
+                    Log.i(TAG, "NET_DIAG v4=[$v4] v6=[$v6] recommendation=$selectedFamily reason=${result.decision.reason} routeApplied=$routeApplied")
                 }
             }
         }) { networks ->
