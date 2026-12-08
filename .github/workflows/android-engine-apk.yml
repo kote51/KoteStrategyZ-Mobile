@@ -1,4 +1,4 @@
-﻿name: KSZ Android - engine APK
+name: KSZ Android - engine APK
 
 on:
   workflow_dispatch:
@@ -68,14 +68,44 @@ jobs:
         with:
           go-version: '1.25.0'
 
+      - name: Prepare release signing
+        env:
+          KSZ_KEYSTORE_BASE64: ${{ secrets.KSZ_KEYSTORE_BASE64 }}
+          KSZ_KEYSTORE_PASSWORD: ${{ secrets.KSZ_KEYSTORE_PASSWORD }}
+          KSZ_KEY_ALIAS: ${{ secrets.KSZ_KEY_ALIAS }}
+          KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KSZ_KEYSTORE_BASE64" ] || [ -z "$KSZ_KEYSTORE_PASSWORD" ] || [ -z "$KSZ_KEY_ALIAS" ] || [ -z "$KSZ_KEY_PASSWORD" ]; then
+            echo "KSZ_SIGNING_READY=false" >> "$GITHUB_ENV"
+            echo "Release secrets are incomplete; building an unsigned-for-release debug APK."
+            exit 0
+          fi
+          echo "$KSZ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
+          test -s "$RUNNER_TEMP/ksz-release.jks"
+          echo "KSZ_STORE_FILE=$RUNNER_TEMP/ksz-release.jks" >> "$GITHUB_ENV"
+          echo "KSZ_STORE_PASSWORD=$KSZ_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KSZ_KEY_ALIAS=$KSZ_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KSZ_KEY_PASSWORD=$KSZ_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "KSZ_SIGNING_READY=true" >> "$GITHUB_ENV"
+
       - name: Build APK
         working-directory: engine/ByeDPIAndroid
-        run: chmod +x gradlew && ./gradlew --no-daemon clean assembleDebug
+        run: |
+          chmod +x gradlew
+          if [ "${KSZ_SIGNING_READY:-false}" = "true" ]; then
+            ./gradlew --no-daemon clean assembleRelease
+          else
+            ./gradlew --no-daemon clean assembleDebug
+          fi
 
       - name: Stage APK and source
         run: |
           mkdir -p dist
-          cp engine/ByeDPIAndroid/app/build/outputs/apk/debug/app-debug.apk dist/KSZ-Android-0.7.1-ksz-alpha.apk
+          if [ -f engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk ]; then
+            cp engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk dist/KSZ-Android-0.7.1-ksz-alpha.apk
+          else
+            cp engine/ByeDPIAndroid/app/build/outputs/apk/debug/app-debug.apk dist/KSZ-Android-0.7.1-ksz-alpha.apk
+          fi
           cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
           cp engine/ByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
           cp engine/ByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
