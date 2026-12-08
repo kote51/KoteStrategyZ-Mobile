@@ -119,15 +119,26 @@ gradle.write_text(s, encoding='utf-8')
 
 root_build = root / 'build.gradle.kts'
 rb = root_build.read_text(encoding='utf-8')
-# AGP 8.3 D8 fails on Record-desugaring global synthetics from current AWG.
-rb = re.sub(r'(com\.android\.application" version ")[^"]+',
-            r'\g<1>8.6.1', rb, count=1)
-if 'id("com.android.library")' not in rb:
-    rb = rb.replace('id("com.android.application") version "8.6.1" apply false',
-                    'id("com.android.application") version "8.6.1" apply false\n    id("com.android.library") version "8.6.1" apply false')
-else:
-    rb = re.sub(r'(com\.android\.library" version ")[^"]+',
-                r'\\g<1>8.6.1', rb, count=1)
+# AGP 8.3 D8 cannot handle Record-desugaring global synthetics in current AWG.
+# Upgrade both Android plugins; keep application/library versions aligned.
+rb, app_n = re.subn(
+    r'(id\("com\.android\.application"\)\s*version\s*")[^"]+',
+    r'\g<1>8.6.1', rb, count=1
+)
+if app_n != 1:
+    raise SystemExit("Could not upgrade Android application plugin to AGP 8.6.1")
+rb, lib_n = re.subn(
+    r'id\("com\.android\.library"\)\s*version\s*"[^"]+"\s*apply false',
+    'id("com.android.library") version "8.6.1" apply false', rb, count=1
+)
+if lib_n == 0:
+    rb, inserted = re.subn(
+        r'(id\("com\.android\.application"\)\s*version\s*"8\.6\.1"\s*apply false)',
+        r'\1\n    id("com.android.library") version "8.6.1" apply false',
+        rb, count=1
+    )
+    if inserted != 1:
+        raise SystemExit("Could not declare Android library plugin AGP 8.6.1")
 root_build.write_text(rb, encoding='utf-8')
 
 wrapper = root / 'gradle/wrapper/gradle-wrapper.properties'
