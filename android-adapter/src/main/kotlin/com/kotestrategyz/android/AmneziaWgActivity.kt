@@ -1,7 +1,5 @@
 package com.kotestrategyz.android
 
-import android.content.Intent
-import android.net.VpnService
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
@@ -143,7 +141,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 AmneziaWgController.disconnect()
                 withContext(Dispatchers.Main) {
                     setBusy(false, "AmneziaWG отключён")
-                    renderState()
+                    refreshState()
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
