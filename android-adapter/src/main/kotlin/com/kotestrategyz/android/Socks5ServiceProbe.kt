@@ -58,8 +58,14 @@ object Socks5ServiceProbe {
             socket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
             socket.soTimeout = timeoutMillis
             connectSocks5(socket, endpoint.host)
-            val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(socket, endpoint.host, 443, true) as SSLSocket
+            val sslFactory: SSLSocketFactory =
+                SSLSocketFactory.getDefault() as SSLSocketFactory
+            val tls: SSLSocket = sslFactory.createSocket(
+                socket,
+                endpoint.host,
+                443,
+                true
+            ) as SSLSocket
             socket = tls
             tls.soTimeout = timeoutMillis
             tls.sslParameters = tls.sslParameters.apply {
