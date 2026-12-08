@@ -113,7 +113,7 @@ if 'signingConfigs {' not in s:
     s = s.replace('android {', 'android {', 1)
     s = s.replace('    buildTypes {', signing + '\n    buildTypes {', 1)
 release_marker = '        release {\n            buildConfigField'
-if release_marker not in s: raise new Error("release block not found")
+if release_marker not in s: raise SystemExit("release block not found")
 s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            buildConfigField', 1)
 gradle.write_text(s, encoding='utf-8')
 
