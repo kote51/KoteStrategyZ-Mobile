@@ -911,6 +911,9 @@ new_create = '''    override fun onCreate() {
                 }
             }
         }) { networks ->
+            val liveNetworkIds = networks.map { it.networkId }.toSet()
+            lastDiagnosticsAt.keys.filter { it !in liveNetworkIds }.forEach(lastDiagnosticsAt::remove)
+            familyControllers.keys.filter { it !in liveNetworkIds }.forEach(familyControllers::remove)
             val summary = networks.joinToString { network ->
                 "${network.kind}(IPv4=${network.hasIpv4}, IPv6=${network.hasIpv6}, validated=${network.validated})"
             }
