@@ -1,6 +1,7 @@
 package com.kotestrategyz.android
 
 import android.os.Build
+import android.util.Base64
 import com.kotestrategyz.core.WebSocketFrameCodec
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -9,13 +10,11 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.SNIHostName
 
 /**
  * TLS WebSocket connector for the Telegram MTProto relay.
@@ -46,7 +45,7 @@ class MtProtoTlsWebSocketConnector(
             }
 
             val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
-            val key = Base64.getEncoder().encodeToString(nonce)
+            val key = Base64.encodeToString(nonce, Base64.NO_WRAP)
             val request = buildString {
                 append("GET ").append(path).append(" HTTP/1.1\r\n")
                 append("Host: ").append(host).append("\r\n")
@@ -62,7 +61,7 @@ class MtProtoTlsWebSocketConnector(
 
             val headers = readUpgradeHeaders(tls, maxHandshakeHeaderBytes)
             val accept = headers["sec-websocket-accept"]
-            val expected = Base64.getEncoder().encodeToString(
+            val expected = Base64.encodeToString(
                 MessageDigest.getInstance("SHA-1")
                     .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII))
             )
@@ -86,9 +85,14 @@ class MtProtoTlsWebSocketConnector(
 
     private fun configureSni(socket: SSLSocket, host: String) {
         if (Build.VERSION.SDK_INT >= 24) {
-            val parameters: SSLParameters = socket.sslParameters
-            parameters.serverNames = listOf(SNIHostName(host))
-            socket.sslParameters = parameters
+            runCatching {
+                val sniType = Class.forName("javax.net.ssl.SNIHostName")
+                val sni = sniType.getConstructor(String::class.java).newInstance(host)
+                val parameters: SSLParameters = socket.sslParameters
+                parameters.javaClass.getMethod("setServerNames", List::class.java)
+                    .invoke(parameters, listOf(sni))
+                socket.sslParameters = parameters
+            }
         }
     }
 
