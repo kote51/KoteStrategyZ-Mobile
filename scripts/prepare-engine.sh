@@ -62,8 +62,8 @@ android {
     }
 }
 dependencies {
-    implementation("androidx.annotation:annotation:1.8.2")
-    implementation("androidx.collection:collection:1.4.5")
+    implementation("androidx.annotation:annotation:1.7.1")
+    implementation("androidx.collection:collection:1.4.0")
     compileOnly("com.google.code.findbugs:jsr305:3.0.2")
 }
 AWG_GRADLE
@@ -104,19 +104,19 @@ root_build = root / 'build.gradle.kts'
 rb = root_build.read_text(encoding='utf-8')
 if 'id("com.android.library")' not in rb:
     rb = rb.replace('id("com.android.application") version "8.3.0" apply false',
-                    'id("com.android.application") version "8.3.0" apply false\\n    id("com.android.library") version "8.3.0" apply false')
+                    'id("com.android.application") version "8.3.0" apply false\n    id("com.android.library") version "8.3.0" apply false')
 root_build.write_text(rb, encoding='utf-8')
 
 settings = root / 'settings.gradle.kts'
 ss = settings.read_text(encoding='utf-8')
 if 'include(":awg-tunnel")' not in ss:
-    ss += '\\ninclude(":awg-tunnel")\\nproject(":awg-tunnel").projectDir = file("awg-tunnel")\\n'
+    ss += '\ninclude(":awg-tunnel")\nproject(":awg-tunnel").projectDir = file("awg-tunnel")\n'
 settings.write_text(ss, encoding='utf-8')
 
 app_gradle = root / 'app/build.gradle.kts'
 ag = app_gradle.read_text(encoding='utf-8')
 if 'implementation(project(":awg-tunnel"))' not in ag:
-    ag = ag.replace('dependencies {', 'dependencies {\\n    implementation(project(":awg-tunnel"))', 1)
+    ag = ag.replace('dependencies {', 'dependencies {\n    implementation(project(":awg-tunnel"))', 1)
 app_gradle.write_text(ag, encoding='utf-8')
 
 strings = root / 'app/src/main/res/values/strings.xml'
@@ -124,9 +124,7 @@ s = strings.read_text(encoding='utf-8')
 if '<string name="mtproto_proxy_button">' not in s:
     s = s.replace('</resources>', '    <string name="mtproto_proxy_button">Подключить Telegram через KSZ</string>\n</resources>')
 if '<string name="awg_connect_button">' not in s:
-    s = s.replace('</resources>', '    <string name="awg_connect_button">Импорт / подключить AmneziaWG</string>\\n</resources>')
-if '<string name="awg_connect_button">' not in s:
-    s = s.replace('</resources>', '    <string name="awg_connect_button">Импорт / подключить AmneziaWG</string>\\n</resources>')
+    s = s.replace('</resources>', '    <string name="awg_connect_button">Импорт / подключить AmneziaWG</string>\n</resources>')
 for key, value in {
     'app_name': 'KSZ',
     'notification_title': 'KSZ',
@@ -447,11 +445,9 @@ m = m.replace('android:label="@string/app_name"', 'android:label="@string/app_na
 if 'KSZStrategyTestService' not in m:
     m = m.replace('    </application>', '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:process=":ksz_strategy_test" android:exported="false" />\n    </application>')
 if 'org.amnezia.awg.backend.GoBackend$VpnService' not in m:
-    m = m.replace('    </application>', '        <service android:name="org.amnezia.awg.backend.GoBackend$VpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="true"><intent-filter><action android:name="android.net.VpnService" /></intent-filter></service>\\n    </application>')
+    m = m.replace('    </application>', '        <service android:name="org.amnezia.awg.backend.GoBackend$VpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="true"><intent-filter><action android:name="android.net.VpnService" /></intent-filter></service>\n    </application>')
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in m:
-    m = m.replace('    </application>', '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\\n    </application>')
-if 'com.kotestrategyz.android.AmneziaWgActivity' not in m:
-    m = m.replace('    </application>', '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\\n    </application>')
+    m = m.replace('    </application>', '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n    </application>')
 manifest.write_text(m, encoding='utf-8')
 
 vpn_service = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt'
@@ -805,7 +801,15 @@ click_anchor = '        binding.awgButton.setOnClickListener {
         }
 
         binding.statusButton.setOnClickListener {'
-click_patch = '''        binding.mtprotoProxyButton.setOnClickListener {
+click_patch = '''        binding.awgButton.setOnClickListener {
+            if (appStatus.first == AppStatus.Running) {
+                Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent(this, AmneziaWgActivity::class.java))
+            }
+        }
+
+        binding.mtprotoProxyButton.setOnClickListener {
             val (currentStatus, currentMode) = appStatus
             if (currentStatus != AppStatus.Running || currentMode != Mode.VPN) {
                 Toast.makeText(this, "Сначала включи KSZ", Toast.LENGTH_SHORT).show()
@@ -849,6 +853,7 @@ if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
     raise SystemExit('Android minSdk is not API 24 (required by the official AWG backend)')
 PY
 
+cp "$AWG_SOURCE/COPYING" "$ENGINE_DIR/LICENSES/AMNEZIAWG-ANDROID-APACHE-2.0.txt"
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
 cp THIRD_PARTY_NOTICES.md "$ENGINE_DIR/THIRD_PARTY_NOTICES.md"
 mkdir -p "$ENGINE_DIR/LICENSES"
