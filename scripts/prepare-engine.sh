@@ -77,7 +77,7 @@ for key, value in {
     if n != 1:
         raise SystemExit(f'Could not safely patch string {key}')
 if '<string name="app_description">' not in s:
-    s = s.replace('</resources>', '    <string name="app_description">KSZ — форк ByeDPIAndroid by dovecoteescapee; авторство и лицензии компонентов указаны в документации.</string>\\n</resources>')
+    s = s.replace('</resources>', '    <string name="app_description">KSZ — форк ByeDPIAndroid by dovecoteescapee; авторство и лицензии компонентов указаны в документации.</string>\n</resources>')
 strings.write_text(s, encoding='utf-8')
 
 # Independent KoteStrategyZ visual identity. IDs used by MainActivity are preserved.
