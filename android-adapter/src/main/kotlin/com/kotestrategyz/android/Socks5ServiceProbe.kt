@@ -1,0 +1,152 @@
+package com.kotestrategyz.android
+
+import com.kotestrategyz.core.ProbeResult
+import com.kotestrategyz.core.ServiceId
+import android.os.SystemClock
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+private data class ProbeEndpoint(
+    val host: String,
+    val path: String,
+    val acceptedStatus: (Int) -> Boolean
+)
+
+/**
+ * End-to-end TLS + HTTP health checks through the app's local ByeDPI SOCKS5
+ * listener. Call only while the local proxy is running. No data is uploaded
+ * except the ordinary small HTTP request to the selected service endpoint.
+ */
+object Socks5ServiceProbe {
+    private val endpoints = mapOf(
+        ServiceId.YOUTUBE to ProbeEndpoint("www.youtube.com", "/generate_204") {
+            it == 200 || it == 204
+        },
+        ServiceId.DISCORD to ProbeEndpoint("discord.com", "/api/v10/gateway") {
+            it == 200
+        },
+        ServiceId.TELEGRAM to ProbeEndpoint("api.telegram.org", "/") {
+            it in 200..399
+        }
+    )
+
+    fun probe(
+        service: ServiceId,
+        profileId: String,
+        proxyHost: String = "127.0.0.1",
+        proxyPort: Int = 1080,
+        timeoutMillis: Int = 5000
+    ): ProbeResult {
+        require(profileId.isNotBlank()) { "profileId must not be blank" }
+        require(proxyHost.isNotBlank()) { "proxyHost must not be blank" }
+        require(proxyPort in 1..65535) { "proxyPort out of range" }
+        require(timeoutMillis > 0) { "timeout must be positive" }
+
+        val endpoint = endpoints.getValue(service)
+        val started = SystemClock.elapsedRealtime()
+        var detail: String? = null
+        var passed = false
+        var socket: Socket? = null
+
+        try {
+            socket = Socket()
+            socket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
+            socket.soTimeout = timeoutMillis
+            connectSocks5(socket, endpoint.host)
+            val tls = SSLSocketFactory.getDefault()
+                .createSocket(socket, endpoint.host, 443, true) as SSLSocket
+            socket = tls
+            tls.soTimeout = timeoutMillis
+            tls.sslParameters = tls.sslParameters.apply {
+                endpointIdentificationAlgorithm = "HTTPS"
+            }
+            tls.startHandshake()
+
+            val request = buildString {
+                append("GET ${endpoint.path} HTTP/1.1\\r\\n")
+                append("Host: ${endpoint.host}\\r\\n")
+                append("User-Agent: KoteStrategyZ-Health/0.1\\r\\n")
+                append("Accept: */*\\r\\n")
+                append("Connection: close\\r\\n\\r\\n")
+            }
+            tls.getOutputStream().write(request.toByteArray(StandardCharsets.US_ASCII))
+            tls.getOutputStream().flush()
+
+            val reader = BufferedReader(InputStreamReader(tls.getInputStream(), StandardCharsets.ISO_8859_1))
+            val statusLine = reader.readLine() ?: throw IllegalStateException("EMPTY_HTTP_RESPONSE")
+            val status = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
+                ?: throw IllegalStateException("INVALID_HTTP_STATUS")
+            passed = endpoint.acceptedStatus(status)
+            detail = if (passed) "HTTP_$status" else "UNEXPECTED_HTTP_$status"
+        } catch (error: Exception) {
+            detail = error.javaClass.simpleName
+        } finally {
+            try { socket?.close() } catch (_: Exception) { }
+        }
+
+        return ProbeResult(
+            service = service,
+            profileId = profileId,
+            passed = passed,
+            latencyMs = SystemClock.elapsedRealtime() - started,
+            checkedAtEpochMs = System.currentTimeMillis(),
+            detail = detail
+        )
+    }
+
+    private fun connectSocks5(socket: Socket, host: String) {
+        val output = socket.getOutputStream()
+        val input = socket.getInputStream()
+        output.write(byteArrayOf(0x05, 0x01, 0x00))
+        output.flush()
+        val greeting = readExact(input, 2)
+        if (greeting[0].toInt() != 0x05 || greeting[1].toInt() != 0x00) {
+            throw IllegalStateException("SOCKS5_NO_AUTH_UNAVAILABLE")
+        }
+
+        val hostBytes = host.toByteArray(StandardCharsets.US_ASCII)
+        require(hostBytes.isNotEmpty() && hostBytes.size <= 255) { "Invalid SOCKS5 hostname" }
+        val request = ByteArray(7 + hostBytes.size)
+        request[0] = 0x05
+        request[1] = 0x01
+        request[2] = 0x00
+        request[3] = 0x03
+        request[4] = hostBytes.size.toByte()
+        System.arraycopy(hostBytes, 0, request, 5, hostBytes.size)
+        request[5 + hostBytes.size] = 0x01
+        request[6 + hostBytes.size] = 0xBB.toByte()
+        output.write(request)
+        output.flush()
+
+        val response = readExact(input, 4)
+        if (response[0].toInt() != 0x05 || response[1].toInt() != 0x00) {
+            throw IllegalStateException("SOCKS5_CONNECT_FAILED_${response[1].toInt() and 0xff}")
+        }
+        when (response[3].toInt() and 0xff) {
+            0x01 -> readExact(input, 4)
+            0x03 -> {
+                val length = readExact(input, 1)[0].toInt() and 0xff
+                readExact(input, length)
+            }
+            0x04 -> readExact(input, 16)
+            else -> throw IllegalStateException("SOCKS5_INVALID_ADDRESS_TYPE")
+        }
+        readExact(input, 2)
+    }
+
+    private fun readExact(input: java.io.InputStream, count: Int): ByteArray {
+        val bytes = ByteArray(count)
+        var offset = 0
+        while (offset < count) {
+            val read = input.read(bytes, offset, count - offset)
+            if (read < 0) throw IllegalStateException("SOCKS5_EOF")
+            offset += read
+        }
+        return bytes
+    }
+}
