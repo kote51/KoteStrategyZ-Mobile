@@ -35,8 +35,8 @@ class IpFamilyAutoControllerTest {
 
     @Test fun autoModeDoesNotFlapForSmallLatencyDifferences() {
         val controller = IpFamilyAutoController(minimumLatencyImprovementPercent = 20)
-        assertEquals(IpFamily.IPV4, controller.update(IpFamilyMode.AUTO, v4(true, 100), v6(true, 95)).selected)
-        val next = controller.update(IpFamilyMode.AUTO, v4(true, 100), v6(true, 95))
+        assertEquals(IpFamily.IPV4, controller.update(IpFamilyMode.AUTO, v4(true, 100), v6(true, 200)).selected)
+        val next = controller.update(IpFamilyMode.AUTO, v4(true, 100), v6(true, 85))
         assertEquals(IpFamily.IPV4, next.selected)
     }
 
