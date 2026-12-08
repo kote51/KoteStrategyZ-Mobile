@@ -78,7 +78,7 @@ object VpnConfigParser {
         val iface = interfaces.singleOrNull()
         if (iface != null) {
             if (iface.values["PrivateKey"]?.let(::isValidKey) != true) errors += "[Interface] PrivateKey must be a valid 32-byte Base64 key."
-            val addresses = splitList(iface.values["Address"])
+            val addresses = splitList(iface.values["Address"]).map(::normalizeInterfaceAddress)
             if (addresses.isEmpty() || addresses.any { !isCidr(it) }) errors += "[Interface] Address must contain valid CIDR entries."
             iface.values.keys.filter { it !in interfaceKeys }.forEach { warnings += "Unsupported [Interface] directive '$it' will be ignored." }
             if ("MTU" in iface.values) {
@@ -114,7 +114,7 @@ object VpnConfigParser {
         if (errors.isNotEmpty() || iface == null) return VpnConfigParseResult(null, errors.distinct(), warnings.distinct())
         val summary = VpnConfigSummary(
             protocol = if (awgParameters.isEmpty()) VpnProtocol.WIREGUARD else VpnProtocol.AMNEZIA_WG,
-            addresses = splitList(iface.values["Address"]),
+            addresses = splitList(iface.values["Address"]).map(::normalizeInterfaceAddress),
             dnsServers = splitList(iface.values["DNS"]),
             mtu = iface.values["MTU"]?.toIntOrNull(),
             peerCount = peers.size,
@@ -129,6 +129,13 @@ object VpnConfigParser {
 
     private fun splitList(value: String?): List<String> = value?.split(',')?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
     private fun isValidKey(value: String): Boolean = try { Base64.getDecoder().decode(value).size == 32 } catch (_: IllegalArgumentException) { false }
+
+    // WireGuard/AmneziaWG profiles may export interface host addresses without a prefix.
+    // Treat a bare interface address as a host route, preserving explicit prefixes.
+    private fun normalizeInterfaceAddress(value: String): String {
+        if ('/' in value) return value
+        return if (':' in value) "$value/128" else "$value/32"
+    }
 
     private fun isCidr(value: String): Boolean {
         val parts = value.split('/')
