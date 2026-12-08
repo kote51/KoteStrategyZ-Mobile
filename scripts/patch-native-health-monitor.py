@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add isolated-engine active health checks and safe route rollback."""
+"""Wire service health probes to the actual selected per-service TUN route."""
 from pathlib import Path
 import sys
 
@@ -7,45 +7,33 @@ root = Path(sys.argv[1]).resolve()
 service = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt"
 text = service.read_text(encoding="utf-8")
 
-property_marker = "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()"
-if "serviceEngineFailureCounts" not in text:
-    if property_marker not in text:
-        raise SystemExit("Service route readiness property missing")
-    text = text.replace(
-        property_marker,
-        property_marker + "\n    private val serviceEngineFailureCounts = ConcurrentHashMap<ServiceId, Int>()",
-        1,
-    )
+old_probe = """                    val result = Socks5ServiceProbe.probe(
+                        service, profileId = profileId, proxyHost = proxyHost, proxyPort = proxyPort
+                    )"""
+new_probe = """                    val isolatedPort = readyServicePorts[service]
+                    val result = Socks5ServiceProbe.probe(
+                        service,
+                        profileId = profileId,
+                        proxyHost = if (isolatedPort == null) proxyHost else "127.0.0.1",
+                        proxyPort = isolatedPort ?: proxyPort,
+                    )"""
+if old_probe not in text:
+    raise SystemExit("Service health probe call marker missing")
+text = text.replace(old_probe, new_probe, 1)
 
-loop_marker = "            while (true) {\n                for (service in ServiceId.values()) {"
-loop_insert = """            while (true) {
-                for ((service, routePort) in readyServicePorts.toMap()) {
-                    val workerProbe = Socks5ServiceProbe.probe(
-                        service = service,
-                        profileId = "isolated-${service.name.lowercase()}",
-                        proxyHost = "127.0.0.1",
-                        proxyPort = routePort,
-                        timeoutMillis = 3_500,
-                    )
-                    if (workerProbe.passed) {
-                        serviceEngineFailureCounts.remove(service)
-                    } else {
-                        val failures = (serviceEngineFailureCounts[service] ?: 0) + 1
-                        serviceEngineFailureCounts[service] = failures
-                        Log.w(TAG, "KSZ isolated engine ${service.name} probe $failures/2: ${workerProbe.detail}")
-                        if (failures >= 2) {
-                            KSZServiceEngineManager.stop(this@ByeDpiVpnService, service)
-                            readyServicePorts = readyServicePorts - service
-                            serviceEngineFailureCounts.remove(service)
-                            Log.w(TAG, "KSZ ${service.name} route rolled back to shared SOCKS")
-                        }
-                    }
-                }
-                for (service in ServiceId.values()) {"""
-if "KSZ isolated engine" not in text:
-    if loop_marker not in text:
-        raise SystemExit("Service probe loop marker missing")
-    text = text.replace(loop_marker, loop_insert, 1)
+if "private fun fallbackServiceRoute(" not in text:
+    marker = "    private fun startForeground() {"
+    helper = """    private fun fallbackServiceRoute(service: ServiceId, reason: String) {
+        if (service !in readyServicePorts) return
+        KSZServiceEngineManager.stop(this, service)
+        readyServicePorts = readyServicePorts - service
+        Log.w(TAG, "KSZ ${service.name} route rolled back to shared SOCKS: $reason")
+    }
+
+"""
+    if marker not in text:
+        raise SystemExit("VPN foreground marker missing for safe fallback helper")
+    text = text.replace(marker, helper + marker, 1)
 
 service.write_text(text, encoding="utf-8")
-print("KSZ isolated-engine health rollback patch applied")
+print("KSZ service health probes now follow the active route")
