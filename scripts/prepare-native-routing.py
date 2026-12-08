@@ -389,15 +389,7 @@ patch(adapter, [
      "        runCatching { TProxyService.TProxyClearKszRoutes() }\n"
      "            .onFailure { Log.w(TAG, \"Could not clear stale KSZ DNS routes\", it) }\n"
      "    }\n\n"
-     "    override fun onDestroy() {\n"
-     "        runCatching {\n"
-     "            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager\n"
-     "            manager.unregisterNetworkCallback(kszNetworkCallback)\n"
-     "        }\n"
-     "        kszNetworkFingerprints.clear()\n"
-     "        clearKszDnsRoutes()\n"
-     "        super.onDestroy()\n"
-     "    }\n\n"
+
      "    private suspend fun start() {",
      "underlay handover DNS cache invalidation"),
 ])
