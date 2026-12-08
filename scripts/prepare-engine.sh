@@ -906,6 +906,8 @@ new_create = '''    override fun onCreate() {
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val lastDiagnosticsAt = ConcurrentHashMap<Int, Long>()
         val familyControllers = ConcurrentHashMap<Int, IpFamilyAutoController>()
+        val networkFingerprintLock = Any()
+        var previousNetworkFingerprint: String? = null
         networkMonitor = KoteNetworkMonitor(connectivity, onNetworkObserved = { network ->
             val networkId = network.hashCode()
             val now = System.currentTimeMillis()
@@ -968,6 +970,19 @@ new_create = '''    override fun onCreate() {
             val liveNetworkIds = networks.map { it.networkId }.toSet()
             lastDiagnosticsAt.keys.filter { it !in liveNetworkIds }.forEach(lastDiagnosticsAt::remove)
             familyControllers.keys.filter { it !in liveNetworkIds }.forEach(familyControllers::remove)
+            val fingerprint = networks.sortedBy { it.networkId }.joinToString("|") { network ->
+                "\${network.networkId}:\${network.kind}:\${network.hasIpv4}:\${network.hasIpv6}:\${network.validated}"
+            }
+            val networkSetChanged = synchronized(networkFingerprintLock) {
+                val previous = previousNetworkFingerprint
+                previousNetworkFingerprint = fingerprint
+                previous != null && previous != fingerprint
+            }
+            if (networkSetChanged) {
+                runCatching { TProxyService.TProxyClearKszRoutes() }
+                    .onFailure { Log.w(TAG, "Could not clear native DNS routes after network change", it) }
+                Log.i(TAG, "KSZ native DNS route cache cleared after physical network change")
+            }
             val summary = networks.joinToString { network ->
                 "${network.kind}(IPv4=${network.hasIpv4}, IPv6=${network.hasIpv6}, validated=${network.validated})"
             }
