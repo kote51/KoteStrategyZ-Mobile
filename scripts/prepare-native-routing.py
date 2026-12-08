@@ -132,7 +132,7 @@ patch(tunnel / "src/hev-socks5-tunnel.c", [
      '#include "hev-socks5-session-udp.h"\n#include "ksz-route.h"',
      "tunnel route cache include"),
     ("    unsigned int mtu;\n\n    if (extern_tun_fd >= 0) {",
-     "    unsigned int mtu;\n\n    ksz_route_clear ();\n\n    if (extern_tun_fd >= 0) {",
+     "    unsigned int mtu;\n\n    ksz_route_clear_dns ();\n\n    if (extern_tun_fd >= 0) {",
      "route cache reset at tunnel start"),
     ("    hev_tunnel_close (tun_fd);\n    tun_fd = -1;",
      "    hev_tunnel_close (tun_fd);\n    tun_fd = -1;\n    ksz_route_clear ();",
@@ -216,7 +216,9 @@ patch(tproxy, [
     ("    external fun TProxyGetStats(): LongArray\n}",
      "    external fun TProxyGetStats(): LongArray\n\n"
      "    @JvmStatic\n"
-     "    external fun TProxyClearKszRoutes()\n}",
+     "    external fun TProxyClearKszRoutes()\n\n"
+     "    @JvmStatic\n"
+     "    external fun TProxySetKszWorkerAvailable(port: Int, available: Boolean)\n}",
      "native DNS route reset API"),
 ])
 
@@ -226,11 +228,13 @@ patch(tunnel / "src/hev-jni.c", [
      "native DNS route reset include"),
     ("static jlongArray native_get_stats (JNIEnv *env, jobject thiz);",
      "static jlongArray native_get_stats (JNIEnv *env, jobject thiz);\n"
-     "static void native_clear_ksz_routes (JNIEnv *env, jobject thiz);",
+     "static void native_clear_ksz_routes (JNIEnv *env, jobject thiz);\n"
+     "static void native_set_ksz_worker_available (JNIEnv *env, jobject thiz, jint port, jboolean available);",
      "native DNS route reset declaration"),
     ('    { "TProxyGetStats", "()[J", (void *)native_get_stats },',
      '    { "TProxyGetStats", "()[J", (void *)native_get_stats },\n'
-     '    { "TProxyClearKszRoutes", "()V", (void *)native_clear_ksz_routes },',
+     '    { "TProxyClearKszRoutes", "()V", (void *)native_clear_ksz_routes },\n'
+     '    { "TProxySetKszWorkerAvailable", "(IZ)V", (void *)native_set_ksz_worker_available },',
      "native DNS route reset registration"),
 ])
 jni = tunnel / "src/hev-jni.c"
@@ -248,6 +252,16 @@ native_clear_ksz_routes (JNIEnv *env, jobject thiz)
 """
     if marker not in jni_text:
         raise SystemExit("Native JNI end marker missing")
+    implementation += """
+static void
+native_set_ksz_worker_available (JNIEnv *env, jobject thiz, jint port,
+                                 jboolean available)
+{
+    (void)env;
+    (void)thiz;
+    ksz_route_set_worker_available ((unsigned short)port, available == JNI_TRUE);
+}
+"""
     jni.write_text(jni_text.replace(marker, implementation + marker, 1), encoding="utf-8")
 
 print("KSZ native per-service routing patch applied")
