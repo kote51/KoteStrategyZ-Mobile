@@ -37,6 +37,7 @@ abstract class KSZServiceEngineHost : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var engine: ByeDpiProxy? = null
     private var engineJob: Job? = null
+    private var activeProfileId: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -67,8 +68,22 @@ abstract class KSZServiceEngineHost : Service() {
     }
 
     private fun startEngine(intent: Intent, startId: Int) {
-        if (engineJob?.isActive == true) return
         val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+        if (engineJob?.isActive == true) {
+            if (activeProfileId == profileId) {
+                scope.launch {
+                    if (waitForSocksReady(engineJob) && engineJob?.isActive == true) {
+                        sendEngineState(profileId, true, ENGINE_READY)
+                    }
+                }
+            } else {
+                scope.launch {
+                    stopEngine()
+                    withContext(Dispatchers.Main) { startEngine(intent, startId) }
+                }
+            }
+            return
+        }
         val args = intent.getStringArrayExtra(EXTRA_ARGS)?.toList().orEmpty()
         if (profileId.isBlank() || args.isEmpty()) {
             stopSelfResult(startId)
@@ -76,6 +91,7 @@ abstract class KSZServiceEngineHost : Service() {
         }
 
         startForeground(notificationId(), notification(profileId))
+        activeProfileId = profileId
         engine = ByeDpiProxy()
         val command = (listOf("-i", "127.0.0.1", "-p", listenPort.toString()) + args)
             .joinToString(" ") { token ->
@@ -94,6 +110,7 @@ abstract class KSZServiceEngineHost : Service() {
             Log.i(TAG, "$serviceId engine stopped with code=$result")
             withContext(Dispatchers.Main) {
                 sendEngineState(profileId, false, result)
+                if (activeProfileId == profileId) activeProfileId = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelfResult(startId)
             }
@@ -142,6 +159,7 @@ abstract class KSZServiceEngineHost : Service() {
         }
         engineJob = null
         engine = null
+        activeProfileId = null
     }
 
     private fun sendEngineState(profileId: String, running: Boolean, code: Int) {
