@@ -217,7 +217,7 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
         return 0;
     qdcount = ((unsigned int)msg[4] << 8) | msg[5];
     ancount = ((unsigned int)msg[6] << 8) | msg[7];
-    if (qdcount == 0 || ancount == 0 || qdcount > 16 || ancount > 256)
+    if (qdcount != 1 || ancount == 0 || ancount > 256)
         return 0;
 
     if (dns_read_name(msg, len, &offset, qname, sizeof(qname)) < 0 ||
