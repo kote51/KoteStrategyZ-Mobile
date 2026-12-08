@@ -17,6 +17,57 @@ else
   git -C "$ENGINE_DIR" submodule update --init --recursive
 fi
 
+# Official AmneziaWG 3.1 Android userspace engine (Apache-2.0), pinned to a release tag.
+AWG_REF="v3.1.20260814"
+AWG_SOURCE="${ENGINE_DIR}/awg-upstream"
+if [[ ! -d "$AWG_SOURCE/.git" ]]; then
+  git clone --depth 1 --branch "$AWG_REF" --recurse-submodules https://github.com/amnezia-vpn/amneziawg-android.git "$AWG_SOURCE"
+else
+  git -C "$AWG_SOURCE" fetch --tags --depth 1 origin "$AWG_REF"
+  git -C "$AWG_SOURCE" checkout --detach "$AWG_REF"
+  git -C "$AWG_SOURCE" submodule update --init --recursive
+fi
+rm -rf "$ENGINE_DIR/awg-tunnel"
+cp -R "$AWG_SOURCE/tunnel" "$ENGINE_DIR/awg-tunnel"
+cat > "$ENGINE_DIR/awg-tunnel/build.gradle.kts" <<'AWG_GRADLE'
+plugins {
+    id("com.android.library")
+}
+
+android {
+    namespace = "org.amnezia.awg.tunnel"
+    compileSdk = 34
+    ndkVersion = "26.1.10909125"
+    defaultConfig { minSdk = 24 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("tools/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    buildTypes {
+        all {
+            externalNativeBuild {
+                cmake {
+                    targets("libwg-go.so", "libwg.so", "libwg-quick.so")
+                    arguments("-DGRADLE_USER_HOME=${project.gradle.gradleUserHomeDir}")
+                    arguments("-DANDROID_PACKAGE_NAME=com.kotestrategyz.mobile")
+                }
+            }
+        }
+    }
+}
+dependencies {
+    implementation("androidx.annotation:annotation:1.8.2")
+    implementation("androidx.collection:collection:1.4.5")
+    compileOnly("com.google.code.findbugs:jsr305:3.0.2")
+}
+AWG_GRADLE
+
 test -d "$CORE_SRC" || { echo "Portable core source not found: $CORE_SRC" >&2; exit 1; }
 mkdir -p "$APP_CORE"
 cp "$CORE_SRC"/*.kt "$APP_CORE/"
@@ -39,7 +90,7 @@ gradle = root / 'app/build.gradle.kts'
 s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
-    (r'minSdk\s*=\s*\d+', 'minSdk = 21', 'minSdk'),
+    (r'minSdk\s*=\s*\d+', 'minSdk = 24', 'minSdk'),
     (r'versionCode\s*=\s*\d+', 'versionCode = 52', 'versionCode'),
     (r'versionName\s*=\s*"[^"]+"', 'versionName = "0.7.0-ksz-alpha"', 'versionName'),
 ]
@@ -48,6 +99,25 @@ for pattern, replacement, label in patches:
     if n != 1:
         raise SystemExit(f'Could not safely patch {label} in upstream app/build.gradle.kts')
 gradle.write_text(s, encoding='utf-8')
+
+root_build = root / 'build.gradle.kts'
+rb = root_build.read_text(encoding='utf-8')
+if 'id("com.android.library")' not in rb:
+    rb = rb.replace('id("com.android.application") version "8.3.0" apply false',
+                    'id("com.android.application") version "8.3.0" apply false\\n    id("com.android.library") version "8.3.0" apply false')
+root_build.write_text(rb, encoding='utf-8')
+
+settings = root / 'settings.gradle.kts'
+ss = settings.read_text(encoding='utf-8')
+if 'include(":awg-tunnel")' not in ss:
+    ss += '\\ninclude(":awg-tunnel")\\nproject(":awg-tunnel").projectDir = file("awg-tunnel")\\n'
+settings.write_text(ss, encoding='utf-8')
+
+app_gradle = root / 'app/build.gradle.kts'
+ag = app_gradle.read_text(encoding='utf-8')
+if 'implementation(project(":awg-tunnel"))' not in ag:
+    ag = ag.replace('dependencies {', 'dependencies {\\n    implementation(project(":awg-tunnel"))', 1)
+app_gradle.write_text(ag, encoding='utf-8')
 
 strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
@@ -713,8 +783,8 @@ m = m.replace(tail, '''            }
 }''', 1)
 main_activity.write_text(m, encoding='utf-8')
 
-if not re.search(r'minSdk\s*=\s*21', gradle.read_text(encoding='utf-8')):
-    raise SystemExit('Android minSdk is not API 21')
+if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
+    raise SystemExit('Android minSdk is not API 24 (required by the official AWG backend)')
 PY
 
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
@@ -728,9 +798,12 @@ Upstream Android base: https://github.com/dovecoteescapee/ByeDPIAndroid (v1.2.0)
 ByeDPI engine: https://github.com/hufrea/byedpi (author: hufrea)
 TUN/SOCKS5 tunnel: https://github.com/heiher/hev-socks5-tunnel (author: heiher)
 Additional bundled strategy data: romanvht/ByeByeDPI, GPL-3.0.
-The app includes KSZ's own Android UI, icon, service health checks, isolated
-candidate test process, guarded strategy selection and last-known-good rollback.
-The current live ByeDPI transport still uses one shared strategy profile.
+The app includes KSZ's own Android UI, icon, service health checks and strategy control plane.
+The official AmneziaWG Android tunnel module is pinned to amnezia-vpn/amneziawg-android
+v3.1.20260814 (Apache-2.0), with its upstream source and submodules in awg-upstream.
+AWG and ByeDPI use mutually exclusive Android VpnService tunnels; simultaneous
+DPI+AWG operation is not enabled. Per-service DPI native contexts remain a separate
+engineering milestone and must not be represented as active independent engines.
 Flowseal/zapret-discord-youtube and Flowseal/tg-ws-proxy were reviewed but their
 Windows runtime / Python implementation are not bundled. See THIRD_PARTY_NOTICES.md
 and LICENSES/ for component attribution and license texts.
