@@ -206,28 +206,55 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     private suspend fun refreshState() {
         if (!::status.isInitialized || busy || statusPinned) return
-        val state = withContext(Dispatchers.IO) {
-            val connected = AmneziaWgController.isRunning()
-            connected to if (connected) AmneziaWgController.lastHandshakeEpochSeconds() else -3L
+        val snapshot = withContext(Dispatchers.IO) {
+            AmneziaWgController.diagnostics(applicationContext)
         }
         if (busy || statusPinned) return
-        val (connected, handshake) = state
-        if (!connected || handshake == -3L) {
+        if (!snapshot.running) {
             status.text = "Туннель отключён. Импортируй свой файл конфигурации .conf."
             action.text = "Импортировать конфиг (.conf)"
             return
         }
         action.text = "Отключить AmneziaWG"
-        status.text = when {
-            handshake == 0L -> "Туннель поднят. Ожидаю первый handshake от peer…"
-            handshake == -1L -> "Туннель поднят. Время handshake пока недоступно."
-            handshake == -2L -> "Туннель поднят, но backend не смог прочитать handshake."
-            handshake > 0L -> {
-                val age = (System.currentTimeMillis() / 1000L - handshake).coerceAtLeast(0L)
-                "AmneziaWG активен · последний handshake $age сек. назад"
+        val handshakeLine = when {
+            snapshot.handshakeEpochSeconds > 0L -> {
+                val age = (System.currentTimeMillis() / 1000L - snapshot.handshakeEpochSeconds).coerceAtLeast(0L)
+                "Handshake: был $age сек. назад"
             }
-            else -> "Туннель активен. Статус peer неизвестен."
+            snapshot.handshakeEpochSeconds == 0L -> "Handshake: ещё не получен"
+            snapshot.handshakeEpochSeconds == -1L -> "Handshake: backend не вернул время"
+            snapshot.handshakeEpochSeconds == -2L -> "Handshake: ошибка чтения статистики"
+            else -> "Handshake: туннель не активен"
         }
+        val diagnosis = when {
+            snapshot.handshakeEpochSeconds > 0L -> "Peer ответил. Проверяем обмен данными."
+            snapshot.txBytes > 0L && snapshot.rxBytes == 0L ->
+                "Есть исходящий трафик, но нет входящих байтов: проверь UDP-доступность Endpoint и ответ peer."
+            snapshot.txBytes == 0L ->
+                "Нет исходящего трафика к peer. Проверь, создаётся ли сетевой запрос на телефоне."
+            else -> "Пока нет подтверждения ответа peer. Сравни результат на Wi-Fi и мобильной сети."
+        }
+        status.text = buildString {
+            appendLine("Туннель: поднят")
+            appendLine("Сеть: ${snapshot.network} (интернет подтверждён: ${if (snapshot.validatedInternet) "да" else "нет/неизвестно"})")
+            appendLine("Peer: ${snapshot.endpoint ?: "Endpoint не найден в конфиге"}")
+            appendLine(handshakeLine)
+            appendLine("Отправлено: ${formatBytes(snapshot.txBytes)} · получено: ${formatBytes(snapshot.rxBytes)}")
+            appendLine("Backend: ${snapshot.backendVersion}")
+            append(diagnosis)
+        }
+    }
+
+    private fun formatBytes(value: Long): String {
+        if (value < 1024L) return "$value Б"
+        val units = listOf("КиБ", "МиБ", "ГиБ", "ТиБ")
+        var amount = value.toDouble()
+        var unit = -1
+        while (amount >= 1024.0 && unit < units.lastIndex) {
+            amount /= 1024.0
+            unit++
+        }
+        return String.format(java.util.Locale.ROOT, "%.1f %s", amount, units[unit])
     }
 
     private fun setBusy(value: Boolean, message: String) {
