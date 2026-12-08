@@ -47,9 +47,10 @@ the upstream projects reviewed and the components actually included.
   clean implementation based on protocol behavior and interoperability review,
   not a direct port. The upstream Python runtime, worker pools, Cloudflare
   fronting, fake-TLS camouflage and UI are not included.
-- The relay is not yet connected to the KSZ UI/VPN lifecycle and has not been
-  verified against live Telegram accounts or devices. It is experimental and
-  must not be presented as a working Telegram feature until end-to-end tests pass.
+- The relay is wired into the generated KSZ VPN service lifecycle and a one-tap
+  Telegram import action is exposed in MainActivity. It has not been verified
+  against live Telegram accounts or physical devices. It remains experimental
+  and must not be presented as a working Telegram feature until end-to-end tests pass.
 - Flowseal's MIT license is retained as a review/attribution notice in
   LICENSES/tg-ws-proxy-MIT.txt. This does not imply that upstream Python code
   is bundled.
