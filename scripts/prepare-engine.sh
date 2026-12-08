@@ -352,9 +352,15 @@ method = '''    private fun startServiceProbes() {
         if (serviceProbeJob != null) return
         serviceProbeJob = lifecycleScope.launch(Dispatchers.IO) {
             delay(10_000)
+            val proxyPreferences = getPreferences()
+            val proxyHost = proxyPreferences.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
+            val proxyPort = proxyPreferences.getStringNotNull("byedpi_proxy_port", "1080")
+                .toIntOrNull() ?: 1080
             while (true) {
                 for (service in ServiceId.values()) {
-                    val result = Socks5ServiceProbe.probe(service, profileId = "active")
+                    val result = Socks5ServiceProbe.probe(
+                        service, profileId = "active", proxyHost = proxyHost, proxyPort = proxyPort
+                    )
                     val previous = serviceHealthStates[service] ?: ServiceHealthState(service)
                     val decision = serviceHealthPolicy.apply(previous, result)
                     serviceHealthStates[service] = decision.state
