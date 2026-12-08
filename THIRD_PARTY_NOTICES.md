@@ -38,10 +38,14 @@ the upstream projects reviewed and the components actually included.
 ### tg-ws-proxy — Flowseal
 - Source: https://github.com/Flowseal/tg-ws-proxy
 - License: MIT, copyright Flowseal.
-- Reviewed for local MTProto-over-WebSocket transport architecture. Its Python
-  implementation is not bundled or executed in KSZ; a native Android
-  implementation and TUN routing adapter are required before this can be used.
-- No tg-ws-proxy source code is copied into this repository at this stage.
+- Reviewed for local MTProto-over-WebSocket transport architecture. KSZ has an
+  independently written Kotlin parser for the 64-byte obfuscated MTProto init
+  packet (AES-CTR, transport tag, DC/media identification), based on the
+  documented protocol behavior. The Python runtime, WebSocket relay, fallback
+  logic and UI are not copied or bundled. A native Android relay and explicit
+  Telegram proxy setup are still required before this can be used.
+- Keep Flowseal's MIT license and copyright notice for any future derived or
+  substantial ported components; the current Kotlin parser is independent code.
 
 ## Other upstream dependencies
 - ByeDPI — hufrea, included through ByeDPIAndroid's submodule.
