@@ -42,6 +42,7 @@ typedef struct {
 static KszDnsEntry dns_entries[KSZ_DNS_CACHE_CAPACITY];
 static pthread_mutex_t dns_mutex = PTHREAD_MUTEX_INITIALIZER;
 static time_t worker_unavailable_until[3];
+static int worker_forced_unavailable[3];
 
 static int
 domain_suffix(const char *host, const char *suffix)
@@ -394,6 +395,19 @@ ksz_route_mark_available(unsigned short port)
     pthread_mutex_unlock(&dns_mutex);
 }
 
+void
+ksz_route_set_worker_available (unsigned short port, int available)
+{
+    int index = worker_index (port);
+    if (index < 0)
+        return;
+    pthread_mutex_lock (&dns_mutex);
+    worker_forced_unavailable[index] = !available;
+    if (available)
+        worker_unavailable_until[index] = 0;
+    pthread_mutex_unlock (&dns_mutex);
+}
+
 static KszService
 lookup_address(int family, const unsigned char *address, int *found)
 {
@@ -490,7 +504,8 @@ ksz_route_port_for_sockaddr(const struct sockaddr *address)
         if (index >= 0) {
             int unavailable;
             pthread_mutex_lock(&dns_mutex);
-            unavailable = worker_unavailable_until[index] > time(NULL);
+            unavailable = worker_forced_unavailable[index] ||
+                          worker_unavailable_until[index] > time(NULL);
             pthread_mutex_unlock(&dns_mutex);
             if (unavailable) return 0;
         }
@@ -499,10 +514,19 @@ ksz_route_port_for_sockaddr(const struct sockaddr *address)
 }
 
 void
+ksz_route_clear_dns(void)
+{
+    pthread_mutex_lock(&dns_mutex);
+    memset(dns_entries, 0, sizeof(dns_entries));
+    pthread_mutex_unlock(&dns_mutex);
+}
+
+void
 ksz_route_clear(void)
 {
     pthread_mutex_lock(&dns_mutex);
     memset(dns_entries, 0, sizeof(dns_entries));
     memset(worker_unavailable_until, 0, sizeof(worker_unavailable_until));
+    memset(worker_forced_unavailable, 0, sizeof(worker_forced_unavailable));
     pthread_mutex_unlock(&dns_mutex);
 }
