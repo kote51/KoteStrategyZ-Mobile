@@ -128,7 +128,7 @@ jobs:
           cp -R engine/ByeDPIAndroid/LICENSES dist/
           git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
