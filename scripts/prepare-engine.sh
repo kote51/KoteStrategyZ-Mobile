@@ -381,7 +381,7 @@ method = '''    private fun startServiceProbes() {
                     val decision = serviceHealthPolicy.apply(previous, result)
                     serviceHealthStates[service] = decision.state
                     Log.i(TAG, "Service health ${service.name}: ${decision.state.health}, ${result.detail}, ${result.latencyMs}ms")
-                    if (decision.state.health == ServiceHealth.DEGRADED) maybeRunAutoStrategyTrial(service)
+                    if (decision.state.health == ServiceHealth.DEGRADED) {\n                        if (service == ServiceId.TELEGRAM) {\n                            Log.i(TAG, "KSZ Telegram auto-trial paused: MTProto-specific probe is not integrated yet")\n                        } else {\n                            maybeRunAutoStrategyTrial(service)\n                        }\n                    }
                 }
                 delay(60_000)
             }
