@@ -26,14 +26,19 @@ class MtProtoTlsWebSocketConnector(
     private val connectTimeoutMillis: Int = 10_000,
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
 ) {
-    fun connect(host: String, path: String = "/apiws"): MtProtoWebSocketConnection {
+    fun connect(
+        host: String,
+        path: String = "/apiws",
+        connectAddress: String = host,
+    ): MtProtoWebSocketConnection {
         require(host.isNotBlank() && !host.contains('/') && !host.contains(':'))
+        require(connectAddress.isNotBlank() && !connectAddress.contains('/') && !connectAddress.contains(':'))
         require(path.startsWith("/") && !path.contains("\r") && !path.contains("\n"))
         val raw = Socket()
         try {
             if (!protectSocket(raw)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
             raw.tcpNoDelay = true
-            raw.connect(InetSocketAddress(host, 443), connectTimeoutMillis)
+            raw.connect(InetSocketAddress(connectAddress, 443), connectTimeoutMillis)
             raw.soTimeout = connectTimeoutMillis
 
             val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
