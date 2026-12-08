@@ -673,10 +673,10 @@ method = '''    private fun startServiceProbes() {
         lastAutoAttemptAt = now
         autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
             val health = serviceHealthStates[service]?.health ?: ServiceHealth.UNKNOWN
-            val protected = serviceHealthStates.values
-                .filter { it.service != service && it.health == ServiceHealth.HEALTHY }
-                .map { it.service }
-                .toSet()
+            // Each candidate replaces only this service's isolated worker.
+            // Other service workers remain untouched and do not need to be tested
+            // against this candidate profile.
+            val protected = emptySet<ServiceId>()
             repeat(3) {
                 val start = safeStrategyController.beginTrial(service, health, protected, System.currentTimeMillis())
                 val candidate = start.candidateProfile
@@ -689,7 +689,7 @@ method = '''    private fun startServiceProbes() {
                 }
                 Log.i(TAG, "KSZ isolated test: ${service.name} -> ${candidate.id}")
                 val firstEvidence = try {
-                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate)
+                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate, service)
                 } catch (error: Exception) {
                     Log.w(TAG, "KSZ candidate test unavailable", error)
                     ServiceId.values().associateWith { false }
@@ -706,7 +706,7 @@ method = '''    private fun startServiceProbes() {
                     return@repeat
                 }
                 val secondEvidence = try {
-                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate)
+                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate, service)
                 } catch (error: Exception) {
                     Log.w(TAG, "KSZ confirmation test unavailable", error)
                     ServiceId.values().associateWith { false }
