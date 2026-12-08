@@ -29,6 +29,14 @@ class FlowRouteRegistryTest {
     }
 
     @Test
+    fun unknownFlowCanBeUpgradedWhenHostnameBecomesVisible() {
+        val registry = FlowRouteRegistry(clock = { 10L })
+        assertNull(registry.bind("tcp:late-sni", null))
+        assertEquals(ServiceId.DISCORD, registry.bind("tcp:late-sni", "discord.com"))
+        assertEquals(ServiceId.DISCORD, registry.lookup("tcp:late-sni"))
+    }
+
+    @Test
     fun unknownHostStaysUnclassifiedAndCanBeRemoved() {
         val registry = FlowRouteRegistry(clock = { 10L })
 
