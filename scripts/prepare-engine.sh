@@ -986,13 +986,8 @@ manifest = root / 'app/src/main/AndroidManifest.xml'
 manifest_text = manifest.read_text(encoding='utf-8')
 if 'android.permission.ACCESS_NETWORK_STATE' not in manifest_text:
     manifest_text = manifest_text.replace(
-        '<manifest ',
-        '<manifest ',
-        1
-    )
-    manifest_text = manifest_text.replace(
         '<application',
-        '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\\n    <application',
+        '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <application',
         1
     )
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in manifest_text:
