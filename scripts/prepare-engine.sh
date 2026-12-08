@@ -903,7 +903,7 @@ if 'com.kotestrategyz.android.AmneziaWgActivity' not in manifest_text:
     activity = '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n'
     manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
 if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
-    service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\\n'
+    service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\n'
     manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
 manifest.write_text(manifest_text, encoding='utf-8')
 
