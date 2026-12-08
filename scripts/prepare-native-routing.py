@@ -147,15 +147,17 @@ patch(adapter, [
     ("import io.github.dovecoteescapee.byedpi.utility.*",
      "import io.github.dovecoteescapee.byedpi.utility.*\n"
      "import com.kotestrategyz.android.KSZServiceEngineManager\n"
+     "import com.kotestrategyz.android.KSZServiceEngineHost\n"
      "import com.kotestrategyz.core.ServiceId\n"
      "import com.kotestrategyz.core.StrategyCatalog",
      "KSZ service engine imports"),
     ("    private var stopping: Boolean = false",
      "    private var stopping: Boolean = false\n"
-     "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()",
+     "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
      "service engine readiness state"),
     ("            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "            startForeground()\n"
+     "            registerKszEngineStateReceiver()\n"
      "            readyServicePorts = startServiceEngines()\n"
      "            configuredServicePorts = readyServicePorts.toMap()\n"
      "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
@@ -163,6 +165,7 @@ patch(adapter, [
     ("                stopTun2Socks()\n                stopProxy()",
      "                stopTun2Socks()\n                stopProxy()\n"
      "                KSZServiceEngineManager.stopAll(this)\n"
+     "                unregisterKszEngineStateReceiver()\n"
      "                readyServicePorts = emptyMap()\n                configuredServicePorts = emptyMap()",
      "stop isolated engines after TUN"),
     ("        |   port: $port\n        |   udp: udp",
@@ -179,7 +182,38 @@ patch(adapter, [
 text = adapter.read_text(encoding="utf-8")
 if "private suspend fun startServiceEngines()" not in text:
     marker = "    private fun startForeground() {"
-    helper = """    private suspend fun startServiceEngines(): Map<ServiceId, Int> {
+    helper = """    private fun registerKszEngineStateReceiver() {
+        if (kszEngineStateReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action != KSZServiceEngineHost.ACTION_STATE) return
+                val port = intent.getIntExtra(KSZServiceEngineHost.EXTRA_PORT, -1)
+                if (port !in setOf(18101, 18102, 18103)) return
+                val running = intent.getBooleanExtra(KSZServiceEngineHost.EXTRA_RUNNING, false)
+                val code = intent.getIntExtra(KSZServiceEngineHost.EXTRA_RESULT_CODE, Int.MIN_VALUE)
+                if (code == KSZServiceEngineHost.ENGINE_STARTING) return
+                val available = running && code == KSZServiceEngineHost.ENGINE_READY
+                runCatching { TProxyService.TProxySetKszWorkerAvailable(port, available) }
+                    .onFailure { Log.w(TAG, "Could not update native worker availability for port $port", it) }
+            }
+        }
+        val filter = android.content.IntentFilter(KSZServiceEngineHost.ACTION_STATE)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(receiver, filter)
+        }
+        kszEngineStateReceiver = receiver
+    }
+
+    private fun unregisterKszEngineStateReceiver() {
+        val receiver = kszEngineStateReceiver ?: return
+        runCatching { unregisterReceiver(receiver) }
+        kszEngineStateReceiver = null
+    }
+
+    private suspend fun startServiceEngines(): Map<ServiceId, Int> {
         val services = listOf(ServiceId.YOUTUBE, ServiceId.DISCORD, ServiceId.TELEGRAM)
         val lines = assets.open("ksz-bye-bye-dpi-strategies.list").bufferedReader().use { it.readLines() }
         val profiles = StrategyCatalog.parseByeByeDpi(
