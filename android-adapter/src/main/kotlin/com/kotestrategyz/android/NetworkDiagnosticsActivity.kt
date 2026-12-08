@@ -134,7 +134,6 @@ class NetworkDiagnosticsActivity : Activity() {
                     controller = IpFamilyAutoController(),
                     mode = mode,
                     timeoutMillis = 2500,
-                    minimumSuccessfulHosts = 2,
                 )
                 report.append("\nIPv4 — ${result.ipv4.count { it.success }}/${targets.size} узла")
                 result.ipv4.forEach { report.append("\n  ${it.host}: DNS ${it.dns.detail}; TCP ${it.tcp.detail}; TLS ${it.tls.detail}") }
