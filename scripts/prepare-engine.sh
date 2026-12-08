@@ -91,8 +91,8 @@ s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
     (r'minSdk\s*=\s*\d+', 'minSdk = 24', 'minSdk'),
-    (r'versionCode\\s*=\\s*\\d+', f'versionCode = {int(__import__("os").environ.get("KSZ_VERSION_CODE", "53"))}', 'versionCode'),
-    (r'versionName\\s*=\\s*"[^"]+"', f'versionName = "{__import__("os").environ.get("KSZ_VERSION_NAME", "0.7.1-ksz-alpha")}"', 'versionName'),
+    (r'versionCode\s*=\s*\d+', f'versionCode = {int(__import__("os").environ.get("KSZ_VERSION_CODE", "53"))}', 'versionCode'),
+    (r'versionName\s*=\s*"[^"]+"', f'versionName = "{__import__("os").environ.get("KSZ_VERSION_NAME", "0.7.1-ksz-alpha")}"', 'versionName'),
 ]
 for pattern, replacement, label in patches:
     s, n = re.subn(pattern, replacement, s, count=1)
