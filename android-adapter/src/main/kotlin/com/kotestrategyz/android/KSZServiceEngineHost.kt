@@ -153,6 +153,7 @@ abstract class KSZServiceEngineHost : Service() {
     }
 
     private suspend fun stopEngine() {
+        val stoppedProfileId = activeProfileId
         val active = engine
         if (active != null && engineJob?.isActive == true) {
             runCatching { active.stopProxy() }
@@ -161,6 +162,9 @@ abstract class KSZServiceEngineHost : Service() {
         engineJob = null
         engine = null
         activeProfileId = null
+        if (stoppedProfileId != null) {
+            sendEngineState(stoppedProfileId, false, ENGINE_STOPPED)
+        }
     }
 
     private fun sendEngineState(profileId: String, running: Boolean, code: Int) {
@@ -220,6 +224,7 @@ abstract class KSZServiceEngineHost : Service() {
         private const val TAG = "KSZServiceEngine"
         const val ENGINE_STARTING = -100
         const val ENGINE_READY = 0
+        const val ENGINE_STOPPED = -101
     }
 }
 
