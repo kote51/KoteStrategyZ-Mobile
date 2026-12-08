@@ -54,6 +54,52 @@ dns_a_reply(unsigned char *out, const char *host, const unsigned char ip[4])
 }
 
 static size_t
+dns_cname_reply(unsigned char *out, const unsigned char ip[4],
+                const unsigned char unrelated_ip[4])
+{
+    size_t n = 12;
+    size_t target_offset;
+    memset(out, 0, 512);
+    out[0] = 0x12; out[1] = 0x36;
+    out[2] = 0x81; out[3] = 0x80;
+    out[5] = 1;
+    out[7] = 3;
+    n += put_name(out + n, "www.youtube.com");
+    out[n++] = 0; out[n++] = 1;
+    out[n++] = 0; out[n++] = 1;
+
+    out[n++] = 0xc0; out[n++] = 0x0c;
+    out[n++] = 0; out[n++] = 5; /* CNAME */
+    out[n++] = 0; out[n++] = 1;
+    out[n++] = 0; out[n++] = 0; out[n++] = 0; out[n++] = 60;
+    target_offset = n + 2;
+    {
+        unsigned char name[256];
+        size_t name_len = put_name(name, "r1.googlevideo.com");
+        out[n++] = (unsigned char)(name_len >> 8);
+        out[n++] = (unsigned char)name_len;
+        memcpy(out + n, name, name_len);
+        n += name_len;
+    }
+
+    out[n++] = (unsigned char)(0xc0 | ((target_offset >> 8) & 0x3f));
+    out[n++] = (unsigned char)(target_offset & 0xff);
+    out[n++] = 0; out[n++] = 1;
+    out[n++] = 0; out[n++] = 1;
+    out[n++] = 0; out[n++] = 0; out[n++] = 0; out[n++] = 60;
+    out[n++] = 0; out[n++] = 4;
+    memcpy(out + n, ip, 4); n += 4;
+
+    n += put_name(out + n, "unrelated.invalid");
+    out[n++] = 0; out[n++] = 1;
+    out[n++] = 0; out[n++] = 1;
+    out[n++] = 0; out[n++] = 0; out[n++] = 0; out[n++] = 60;
+    out[n++] = 0; out[n++] = 4;
+    memcpy(out + n, unrelated_ip, 4); n += 4;
+    return n;
+}
+
+static size_t
 dns_aaaa_reply(unsigned char *out, const char *host, const unsigned char ip[16])
 {
     size_t n = 0;
@@ -106,6 +152,20 @@ test_service_mapping_and_conflict(void)
 }
 
 static void
+test_cname_chain_and_unrelated_answer(void)
+{
+    unsigned char reply[512];
+    const unsigned char ip[4] = { 203, 0, 113, 11 };
+    const unsigned char unrelated[4] = { 203, 0, 113, 12 };
+    size_t length = dns_cname_reply(reply, ip, unrelated);
+
+    ksz_route_clear();
+    assert(ksz_route_dns_response(reply, length) == 1);
+    assert(route_v4(ip) == 18101);
+    assert(route_v4(unrelated) == 0);
+}
+
+static void
 test_unknown_and_suffix_boundary(void)
 {
     unsigned char reply[512];
@@ -151,6 +211,7 @@ int
 main(void)
 {
     test_service_mapping_and_conflict();
+    test_cname_chain_and_unrelated_answer();
     test_unknown_and_suffix_boundary();
     test_ipv6_and_dns_source_port();
     puts("KSZ native route tests passed");
