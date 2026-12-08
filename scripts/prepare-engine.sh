@@ -841,12 +841,14 @@ mtproto_methods = '''    private fun startMtProtoProxy() {
         val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) })
         server.start()
         mtProtoProxyServer = server
+        preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true) }
         Log.i(TAG, "KSZ local Telegram MTProto proxy ready: ${settings.telegramDeepLink()}")
     }
 
     private fun stopMtProtoProxy() {
         mtProtoProxyServer?.close()
         mtProtoProxyServer = null
+        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }
     }
 
 '''
@@ -857,7 +859,7 @@ v = v.replace(
 )
 v = v.replace(
     '            startForeground()' + NL,
-    '            startForeground()' + NL + '            startServiceProbes()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL,
+    '            startForeground()' + NL + '            startServiceProbes()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL,
     1
 )
 v = v.replace(
@@ -1104,7 +1106,7 @@ if tail not in m:
     raise SystemExit('Could not safely locate MainActivity updateStatus end')
 m = m.replace(tail, '''            }
         }
-        binding.mtprotoProxyButton.isEnabled = status == AppStatus.Running && mode == Mode.VPN
+        binding.mtprotoProxyButton.isEnabled = status == AppStatus.Running && mode == Mode.VPN && getPreferences().getBoolean("ksz_mtproto_proxy_running", false)
     }
 }''', 1)
 main_activity.write_text(m, encoding='utf-8')
