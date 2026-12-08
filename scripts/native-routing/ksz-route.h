@@ -17,8 +17,10 @@ int ksz_route_dns_response_from(const struct sockaddr *source,
 unsigned short ksz_route_port_for_sockaddr(const struct sockaddr *address);
 void ksz_route_mark_unavailable(unsigned short port);
 void ksz_route_mark_available(unsigned short port);
+void ksz_route_set_worker_available(unsigned short port, int available);
 
 /* Clears all DNS-derived routes (e.g. before a new VPN network generation). */
+void ksz_route_clear_dns(void);
 void ksz_route_clear(void);
 
 #ifdef __cplusplus
