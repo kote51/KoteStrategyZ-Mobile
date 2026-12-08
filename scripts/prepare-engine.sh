@@ -1088,3 +1088,4 @@ and LICENSES/ for component attribution and license texts.
 Corresponding source and all required upstream submodules must accompany
 binary distribution under the applicable licenses, including GPL-3.0.
 NOTICE
+python3 scripts/patch-native-health-monitor.py "$ENGINE_DIR"
