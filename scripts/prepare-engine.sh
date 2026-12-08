@@ -601,13 +601,16 @@ cp LICENSES/* "$ENGINE_DIR/LICENSES/"
 cat > "$ENGINE_DIR/KOTESTRATEGYZ-ENGINE-NOTICE.txt" <<'NOTICE'
 KSZ (KoteStrategyZ) 0.7.0-ksz-alpha is an independent fork/derived project
 based on ByeDPIAndroid by dovecoteescapee.
-Upstream: https://github.com/dovecoteescapee/ByeDPIAndroid (tag v1.2.0)
-Upstream license: GNU General Public License v3.0 (GPL-3.0).
-The upstream project includes ByeDPI and hev-socks5-tunnel submodules; their
-license notices are retained in the checked-out source tree. KoteStrategyZ
-changes the Android package identity, application UI, theme, app icon, labels,
-and version, and embeds the project-owned portable Kotlin strategy-policy core.
-The core is compiled into the Android app but per-service packet classification,
-independent live transport policies and service-specific probes are not yet
-integrated. Corresponding source and submodules must accompany distribution.
+Upstream Android base: https://github.com/dovecoteescapee/ByeDPIAndroid (v1.2.0)
+ByeDPI engine: https://github.com/hufrea/byedpi (author: hufrea)
+TUN/SOCKS5 tunnel: https://github.com/heiher/hev-socks5-tunnel (author: heiher)
+Additional bundled strategy data: romanvht/ByeByeDPI, GPL-3.0.
+The app includes KSZ's own Android UI, icon, service health checks, isolated
+candidate test process, guarded strategy selection and last-known-good rollback.
+The current live ByeDPI transport still uses one shared strategy profile.
+Flowseal/zapret-discord-youtube and Flowseal/tg-ws-proxy were reviewed but their
+Windows runtime / Python implementation are not bundled. See THIRD_PARTY_NOTICES.md
+and LICENSES/ for component attribution and license texts.
+Corresponding source and all required upstream submodules must accompany
+binary distribution under the applicable licenses, including GPL-3.0.
 NOTICE
