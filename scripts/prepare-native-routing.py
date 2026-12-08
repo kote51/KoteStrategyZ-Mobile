@@ -155,6 +155,7 @@ patch(adapter, [
      "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()",
      "service engine readiness state"),
     ("            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
+     "            startForeground()\n"
      "            readyServicePorts = startServiceEngines()\n"
      "            configuredServicePorts = readyServicePorts.toMap()\n"
      "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
