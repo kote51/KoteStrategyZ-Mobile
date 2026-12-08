@@ -63,7 +63,8 @@ class MtProtoTlsWebSocketConnector(
             val accept = headers["sec-websocket-accept"]
             val expected = Base64.encodeToString(
                 MessageDigest.getInstance("SHA-1")
-                    .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII))
+                    .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII)),
+                Base64.NO_WRAP,
             )
             if (headers["__status"] != "101" ||
                 !headers["upgrade"].equals("websocket", ignoreCase = true) ||
