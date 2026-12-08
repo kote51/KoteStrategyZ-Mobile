@@ -2,6 +2,7 @@ package com.kotestrategyz.android
 
 import android.content.Context
 import android.net.VpnService
+import android.os.SystemClock
 import com.kotestrategyz.core.VpnConfigParser
 import io.github.dovecoteescapee.byedpi.services.ServiceManager
 import io.github.dovecoteescapee.byedpi.services.appStatus
@@ -21,6 +22,8 @@ import java.io.StringReader
  */
 object AmneziaWgController {
     private const val MAX_CONFIG_CHARS = 256 * 1024
+    private const val BYEDPI_STOP_TIMEOUT_MS = 15_000L
+    private const val STOP_POLL_INTERVAL_MS = 100L
     private val lock = Any()
     @Volatile private var backend: GoBackend? = null
     @Volatile private var state: Tunnel.State = Tunnel.State.DOWN
@@ -56,15 +59,37 @@ object AmneziaWgController {
         // The official parser understands the full AWG 3.1 configuration grammar.
         val config = Config.parse(BufferedReader(StringReader(configText)))
 
-        // A single app-owned VPN TUN is allowed. Stop KSZ's DPI TUN before AWG starts.
-        if (appStatus.first == AppStatus.Running) {
-            ServiceManager.stop(context.applicationContext)
-            Thread.sleep(1200)
-        }
+        // Android permits one active VpnService TUN per app/user. Stop either
+        // KSZ mode and wait for its own service status to confirm teardown.
+        stopByeDpiAndAwait(context.applicationContext)
 
         val activeBackend = backend ?: GoBackend(context.applicationContext).also { backend = it }
+        check(activeBackend.getState(tunnel) != Tunnel.State.UP) {
+            "AMNEZIAWG_ALREADY_RUNNING"
+        }
         activeBackend.setState(tunnel, Tunnel.State.UP, config)
-        check(activeBackend.getState(tunnel) == Tunnel.State.UP) { "AMNEZIAWG_DID_NOT_START" }
+        check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
+            "AMNEZIAWG_DID_NOT_START"
+        }
+    }
+
+    /**
+     * ServiceManager.stop() is asynchronous: it only dispatches STOP_ACTION.
+     * Do not start a second VPN until ByeDPI has released its TUN descriptor.
+     */
+    private fun stopByeDpiAndAwait(context: Context) {
+        if (appStatus.first != AppStatus.Running) return
+
+        ServiceManager.stop(context)
+        val deadline = SystemClock.elapsedRealtime() + BYEDPI_STOP_TIMEOUT_MS
+        while (appStatus.first == AppStatus.Running &&
+            SystemClock.elapsedRealtime() < deadline
+        ) {
+            SystemClock.sleep(STOP_POLL_INTERVAL_MS)
+        }
+        check(appStatus.first != AppStatus.Running) {
+            "BYEDPI_STOP_TIMEOUT"
+        }
     }
 
     /** Must be called off the main thread. */
