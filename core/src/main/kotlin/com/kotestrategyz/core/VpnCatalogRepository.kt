@@ -20,7 +20,7 @@ class HttpsVpnCatalogTransport(
     private val readTimeoutMs: Int = 10_000,
 ) : VpnCatalogTransport {
     override fun get(url: String, maxBytes: Int): ByteArray {
-        require(maxBytes in 1..VpnCatalogRepository.MAX_CONFIG_BYTES) { "Invalid response size limit." }
+        require(maxBytes in 1..VpnCatalogRepository.MAX_MANIFEST_BYTES) { "Invalid response size limit." }
         val uri = URI(url)
         require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank()) { "Only HTTPS URLs are allowed." }
         require(uri.userInfo == null && uri.fragment == null) { "URL must not contain credentials or a fragment." }
