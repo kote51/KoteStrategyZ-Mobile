@@ -94,7 +94,7 @@ abstract class KSZServiceEngineHost : Service() {
         scope.launch {
             val ready = waitForSocksReady(engineJob)
             if (ready && engineJob?.isActive == true) {
-                sendEngineState(profileId, true, READY)
+                sendEngineState(profileId, true, ENGINE_READY)
             }
         }
     }
@@ -190,8 +190,8 @@ abstract class KSZServiceEngineHost : Service() {
         const val EXTRA_RESULT_CODE = "ksz_engine_result"
         private const val CHANNEL_ID = "ksz_service_engines"
         private const val TAG = "KSZServiceEngine"
-        private const val STARTING = -100
-        private const val READY = 0
+        const val ENGINE_STARTING = -100
+        const val ENGINE_READY = 0
     }
 }
 
