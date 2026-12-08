@@ -119,6 +119,49 @@ if 'implementation(project(":awg-tunnel"))' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation(project(":awg-tunnel"))', 1)
 app_gradle.write_text(ag, encoding='utf-8')
 
+def patch_once(relative_path, replacements):
+    target = root / relative_path
+    source = target.read_text(encoding='utf-8')
+    for old, new, label in replacements:
+        if old not in source:
+            raise SystemExit(f'Could not safely patch {label} in {relative_path}')
+        source = source.replace(old, new, 1)
+    target.write_text(source, encoding='utf-8')
+
+# Extend the pinned ByeDPI native resolver with explicit IPv4 / IPv6 / auto modes.
+patch_once('app/src/main/cpp/byedpi/params.h', [
+    ('    bool ipv6;\n', '    int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */\n', 'native IP family field'),
+])
+patch_once('app/src/main/cpp/byedpi/main.c', [
+    ('    .ipv6 = 1,\n', '    .ip_family = 0,\n', 'native IP family default'),
+    ('    {"no-ipv6",       0, 0, \'X\'},\n', '    {"no-ipv6",       0, 0, \'X\'},\n    {"ipv6-only",     0, 0, \'6\'},\n', 'IPv6-only option'),
+    ("        case 'X':\n            params.ipv6 = 0;\n            break;", "        case 'X':\n            params.ip_family = 4;\n            break;\n        case '6':\n            params.ip_family = 6;\n            break;", 'IP family command line options'),
+    ('    if (params.baddr.sin6_family != AF_INET6) {\n        params.ipv6 = 0;\n    }', '    if (params.ip_family == 0 && params.baddr.sin6_family != AF_INET6) {\n        params.ip_family = 4;\n    }', 'native family default bind handling'),
+])
+patch_once('app/src/main/cpp/byedpi/proxy.c', [
+    ('    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;', '    hints.ai_family = params.ip_family == 4 ? AF_INET : (params.ip_family == 6 ? AF_INET6 : AF_UNSPEC);', 'resolver address family'),
+    ('        case S_ATP_I4:\n            addr->in.sin_family = AF_INET;', '        case S_ATP_I4:\n            if (params.ip_family == 6) return -S_ER_ATP;\n            addr->in.sin_family = AF_INET;', 'IPv4 literal policy'),
+    ('            if (!params.ipv6)\n                return -S_ER_ATP;', '            if (params.ip_family == 4)\n                return -S_ER_ATP;', 'IPv6 literal policy'),
+])
+patch_once('app/src/main/cpp/native-lib.c', [
+    ('        jint fake_offset) {', '        jint fake_offset,\n        jint ip_family) {', 'JNI IP family parameter'),
+    ('    params.tfo = tfo;\n', '    params.tfo = tfo;\n    params.ip_family = ip_family;\n', 'JNI IP family assignment'),
+])
+
+# Carry the selected family through both the UI-preferences and custom-command paths.
+proxy_preferences = 'app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxyPreferences.kt'
+patch_once(proxy_preferences, [
+    ('        cmdToArgs(\n            preferences.getStringNotNull(\n                "byedpi_cmd_args",\n                ""\n            )\n        )', '        cmdToArgs(\n            preferences.getStringNotNull("byedpi_cmd_args", ""),\n            when (preferences.getString("ksz_auto_ip_family", "auto")) { "ipv4" -> 4; "ipv6" -> 6; else -> 0 }\n        )', 'custom command IP family'),
+    ('        private fun cmdToArgs(cmd: String): Array<String> {\n            val firstArgIndex = cmd.indexOf("-")\n            val argsStr = (if (firstArgIndex > 0) cmd.substring(firstArgIndex) else cmd).trim()\n            return arrayOf("ciadpi") + shellSplit(argsStr)\n        }', '        private fun cmdToArgs(cmd: String, ipFamily: Int): Array<String> {\n            val firstArgIndex = cmd.indexOf("-")\n            val argsStr = (if (firstArgIndex > 0) cmd.substring(firstArgIndex) else cmd).trim()\n            val args = shellSplit(argsStr).toMutableList()\n            if (ipFamily != 0) {\n                args.removeAll { it == "--no-ipv6" || it == "--ipv6-only" }\n                args += if (ipFamily == 6) "--ipv6-only" else "--no-ipv6"\n            }\n            return arrayOf("ciadpi") + args\n        }', 'custom command family override'),
+    ('    byedpiFakeOffset: Int? = null,\n) : ByeDpiProxyPreferences {', '    byedpiFakeOffset: Int? = null,\n    ipFamily: Int? = null,\n) : ByeDpiProxyPreferences {', 'UI preferences IP family argument'),
+    ('    val fakeOffset: Int = byedpiFakeOffset ?: 0\n', '    val fakeOffset: Int = byedpiFakeOffset ?: 0\n    val ipFamily: Int = ipFamily ?: 0\n', 'UI preferences IP family value'),
+    ('        byedpiFakeOffset = preferences.getString("byedpi_fake_offset", null)?.toIntOrNull(),\n', '        byedpiFakeOffset = preferences.getString("byedpi_fake_offset", null)?.toIntOrNull(),\n        ipFamily = when (preferences.getString("ksz_auto_ip_family", "auto")) { "ipv4" -> 4; "ipv6" -> 6; else -> 0 },\n', 'UI preferences IP family mapping'),
+])
+patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
+    ('                fakeOffset = preferences.fakeOffset,\n', '                fakeOffset = preferences.fakeOffset,\n                ipFamily = preferences.ipFamily,\n', 'JNI call IP family argument'),
+    ('        fakeOffset: Int,\n    ): Int', '        fakeOffset: Int,\n        ipFamily: Int,\n    ): Int', 'JNI declaration IP family argument'),
+])
+
 strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
 if '<string name="mtproto_proxy_button">' not in s:
