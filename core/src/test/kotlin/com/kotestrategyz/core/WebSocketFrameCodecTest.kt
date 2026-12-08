@@ -65,7 +65,7 @@ class WebSocketFrameCodecTest {
         assertContentEquals("masked".toByteArray(), result)
 
         val output = ByteArrayOutputStream()
-        val close = serverFrame(0x8, byteArrayOf(0x03, 0xe8))
+        val close = serverFrame(0x8, byteArrayOf(0x03, 0xe8.toByte()))
         assertNull(WebSocketFrameCodec().readMessage(ByteArrayInputStream(close), output))
         assertTrue(output.toByteArray().isNotEmpty())
     }
