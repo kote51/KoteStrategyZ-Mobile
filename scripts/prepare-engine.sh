@@ -53,7 +53,6 @@ strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
 for key, value in {
     'app_name': 'KSZ',
-    'app_description': 'KSZ — форк ByeDPIAndroid by dovecoteescapee; авторство и лицензии компонентов указаны в документации.',
     'notification_title': 'KSZ',
     'vpn_connect': 'Включить защиту',
     'vpn_disconnect': 'Отключить защиту',
@@ -77,6 +76,8 @@ for key, value in {
     s, n = re.subn(pattern, lambda m: m.group(1) + value + m.group(2), s, count=1)
     if n != 1:
         raise SystemExit(f'Could not safely patch string {key}')
+if '<string name="app_description">' not in s:
+    s = s.replace('</resources>', '    <string name="app_description">KSZ — форк ByeDPIAndroid by dovecoteescapee; авторство и лицензии компонентов указаны в документации.</string>\\n</resources>')
 strings.write_text(s, encoding='utf-8')
 
 # Independent KoteStrategyZ visual identity. IDs used by MainActivity are preserved.
