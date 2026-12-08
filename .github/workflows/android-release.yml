@@ -16,7 +16,7 @@ concurrency:
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-  KSZ_VERSION_CODE: "53"
+  KSZ_VERSION_CODE: "54"
   KSZ_VERSION_NAME: "0.7.1"
 
 jobs:
