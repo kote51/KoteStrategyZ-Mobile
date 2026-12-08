@@ -736,6 +736,16 @@ v = v.replace(
     '            startForeground()' + NL + '            startServiceProbes()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL,
     1
 )
+v = v.replace(
+    '        val ipv6 = sharedPreferences.getBoolean("ipv6_enable", false)',
+    '        val familyMode = sharedPreferences.getString("ksz_auto_ip_family", "auto")' + NL +
+    '        val ipv6 = when (familyMode) {' + NL +
+    '            "ipv6" -> true' + NL +
+    '            "ipv4" -> false' + NL +
+    '            else -> sharedPreferences.getBoolean("ipv6_enable", false)' + NL +
+    '        }'
+)
+
 stop_anchor = '''    private suspend fun stop() {
         Log.i(TAG, "Stopping")
 
