@@ -12,6 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -21,6 +24,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var action: Button
     private var pendingConfig: String? = null
     private var busy = false
+    private var statusRefreshJob: Job? = null
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) readAndAuthorize(uri)
@@ -79,7 +83,6 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(status, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(action, LinearLayout.LayoutParams(-1, 56))
         setContentView(root)
-        renderState()
     }
 
     private fun readAndAuthorize(uri: android.net.Uri) {
@@ -122,12 +125,12 @@ class AmneziaWgActivity : AppCompatActivity() {
                 AmneziaWgController.connect(this@AmneziaWgActivity, config)
                 withContext(Dispatchers.Main) {
                     setBusy(false, "AmneziaWG подключён")
-                    renderState()
+                    refreshState()
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     setBusy(false, "Не удалось подключить: ${error.message}")
-                    renderState()
+                    refreshState()
                 }
             }
         }
@@ -153,18 +156,44 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::status.isInitialized && !busy) renderState()
+        statusRefreshJob?.cancel()
+        statusRefreshJob = lifecycleScope.launch {
+            while (isActive) {
+                refreshState()
+                delay(2_000)
+            }
+        }
     }
 
-    private fun renderState() {
+    override fun onPause() {
+        statusRefreshJob?.cancel()
+        statusRefreshJob = null
+        super.onPause()
+    }
+
+    private suspend fun refreshState() {
         if (!::status.isInitialized || busy) return
-        val connected = AmneziaWgController.isRunning()
-        if (connected) {
-            status.text = "Туннель AmneziaWG активен. Управление передано официальному AWG backend."
-            action.text = "Отключить"
-        } else {
+        val state = withContext(Dispatchers.IO) {
+            val connected = AmneziaWgController.isRunning()
+            connected to if (connected) AmneziaWgController.lastHandshakeEpochSeconds() else -3L
+        }
+        if (busy) return
+        val (connected, handshake) = state
+        if (!connected || handshake == -3L) {
             status.text = "Туннель отключён. Импортируй свой файл конфигурации .conf."
             action.text = "Выбрать .conf"
+            return
+        }
+        action.text = "Отключить"
+        status.text = when {
+            handshake == 0L -> "Туннель поднят. Ожидаю первый handshake от peer…"
+            handshake == -1L -> "Туннель поднят. Время handshake пока недоступно."
+            handshake == -2L -> "Туннель поднят, но backend не смог прочитать handshake."
+            handshake > 0L -> {
+                val age = (System.currentTimeMillis() / 1000L - handshake).coerceAtLeast(0L)
+                "AmneziaWG активен · последний handshake $age сек. назад"
+            }
+            else -> "Туннель активен. Статус peer неизвестен."
         }
     }
 
