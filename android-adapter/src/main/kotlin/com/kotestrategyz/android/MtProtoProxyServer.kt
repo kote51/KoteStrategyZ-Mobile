@@ -27,7 +27,7 @@ class MtProtoProxyServer(
 ) : Closeable {
     private val running = AtomicBoolean(false)
     private val handlers: ExecutorService = Executors.newCachedThreadPool()
-    private val clients = ConcurrentHashMap.newKeySet<Socket>()
+    private val clients = ConcurrentHashMap<Socket, Boolean>()
     private var listener: ServerSocket? = null
     private var acceptThread: Thread? = null
 
@@ -43,7 +43,7 @@ class MtProtoProxyServer(
                 while (running.get()) {
                     try {
                         val client = server.accept()
-                        clients.add(client)
+                        clients[client] = true
                         handlers.execute {
                             try {
                                 handleClient(client)
@@ -83,8 +83,9 @@ class MtProtoProxyServer(
             val session = MtProtoCryptoSession.create(handshake, settings.secretBytes())
                 ?: throw IOException("MTPROTO_SESSION_INIT_FAILED")
 
-            transport = connectRelay(route)
-            transport.send(session.relayInit)
+            val relayTransport = connectRelay(route)
+            transport = relayTransport
+            relayTransport.send(session.relayInit)
             client.soTimeout = 0
 
             val splitter = if (transport.isWebSocket) MtProtoPacketSplitter(parsed.transport) else null
@@ -98,14 +99,15 @@ class MtProtoProxyServer(
                         if (count == 0) continue
                         val encrypted = buffer.copyOf(count)
                         val plain = session.decryptFromClient(encrypted)
-                        val packets = splitter?.split(encrypted, plain) ?: listOf(encrypted)
-                        packets.forEach(transport::send)
+                        val relayEncrypted = session.encryptToTelegram(plain)
+                        val packets = splitter?.split(relayEncrypted, plain) ?: listOf(relayEncrypted)
+                        packets.forEach(relayTransport::send)
                     }
                     splitter?.flush()?.forEach(transport::send)
                 } catch (error: Exception) {
                     if (running.get()) android.util.Log.d(TAG, "MTProto client stream ended", error)
                 } finally {
-                    runCatching { transport.close() }
+                    runCatching { relayTransport.close() }
                     runCatching { client.close() }
                 }
             }, "KSZ-MTProto-Up")
@@ -114,7 +116,7 @@ class MtProtoProxyServer(
                 try {
                     val output = client.getOutputStream()
                     while (running.get() && !client.isClosed) {
-                        val encrypted = transport.receive() ?: break
+                        val encrypted = relayTransport.receive() ?: break
                         val plain = session.decryptFromTelegram(encrypted)
                         val toClient = session.encryptToClient(plain)
                         output.write(toClient)
@@ -164,7 +166,7 @@ class MtProtoProxyServer(
         if (!running.compareAndSet(true, false)) return
         runCatching { listener?.close() }
         listener = null
-        clients.forEach { runCatching { it.close() } }
+        clients.keys.forEach { runCatching { it.close() } }
         clients.clear()
         handlers.shutdownNow()
         runCatching { acceptThread?.join(1500) }
