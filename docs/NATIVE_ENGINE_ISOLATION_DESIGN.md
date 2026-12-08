@@ -72,3 +72,9 @@ A per-instance context must own at least `struct params`, the mutable fake-TLS p
 A thread-local active-context accessor can minimize invasive changes to the legacy call graph, but only if every event-loop and callback path stays on the owning worker thread and no asynchronous helper accesses the context without activation. The context registry must protect handle lookup and lifetime. Stop must only signal/shutdown; freeing allocations is a separate destroy operation after the worker has exited.
 
 The fake HTTP/UDP templates and IP option sentinel are currently read-only in the inspected source; fake TLS is modified by the JNI fake-SNI path and therefore must be copied per context. This inventory must be revisited if later patches introduce writes to currently read-only templates.
+
+## Implementation checkpoint — domain classification foundation
+
+The portable core now includes `ServiceHostClassifier` with conservative, label-boundary matching for known YouTube, Discord, and Telegram domains. It normalizes case, trailing dots, and IDN hostnames; IP literals and unknown domains intentionally return no service. Unit tests cover suffix-boundary spoofing and unknown destinations.
+
+This classifier is a routing prerequisite only. It is not yet connected to DNS observation, an IP-to-domain cache, the TUN/SOCKS data plane, or independent live engine processes. Unknown destinations must continue through the existing safe fallback path until those pieces are implemented and tested together.
