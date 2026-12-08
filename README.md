@@ -15,6 +15,12 @@
 - Автоматическая сборка APK через GitHub Actions.
 - Публикация APK, SHA-256 и архива соответствующего исходного кода с submodules.
 
+## Совместимость Android
+
+Целевой минимум проекта — Android 5.0 (API 21). Стратегическая логика вынесена в отдельный Android-независимый Kotlin-модуль `:core`. Для него добавлены Gradle-сборка, регрессионные тесты и отдельный GitHub Actions workflow.
+
+Это пока **целевая политика, а не подтверждённая совместимость APK**: upstream ByeDPIAndroid и его native-зависимости должны пройти проверку minSdk, ABI и запуск на старых версиях. План и ограничения: [docs/ANDROID_COMPATIBILITY.md](docs/ANDROID_COMPATIBILITY.md).
+
 ## Что пока НЕ готово
 
 - Раздельная классификация YouTube / Discord / Telegram.
