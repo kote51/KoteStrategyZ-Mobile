@@ -184,10 +184,18 @@ patch(adapter, [
      "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "start isolated engines before TUN"),
     ("                stopTun2Socks()\n                stopProxy()",
-     "                stopTun2Socks()\n                stopProxy()\n"
-     "                KSZServiceEngineManager.stopAll(this)\n"
-     "                unregisterKszEngineStateReceiver()\n"
-     "                readyServicePorts = emptyMap()\n                configuredServicePorts = emptyMap()",
+     "                try {\n"
+     "                    stopTun2Socks()\n"
+     "                    stopProxy()\n"
+     "                } finally {\n"
+     "                    configuredServicePorts.values.forEach { port ->\n"
+     "                        runCatching { TProxyService.TProxySetKszWorkerAvailable(port, false) }\n"
+     "                    }\n"
+     "                    KSZServiceEngineManager.stopAll(this)\n"
+     "                    unregisterKszEngineStateReceiver()\n"
+     "                    readyServicePorts = emptyMap()\n"
+     "                    configuredServicePorts = emptyMap()\n"
+     "                }",
      "stop isolated engines after TUN"),
     ("        |   port: $port\n        |   udp: udp",
      "        |   port: $port\n"
