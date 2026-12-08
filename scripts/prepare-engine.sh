@@ -102,10 +102,24 @@ gradle.write_text(s, encoding='utf-8')
 
 root_build = root / 'build.gradle.kts'
 rb = root_build.read_text(encoding='utf-8')
+# AGP 8.3 D8 fails on Record-desugaring global synthetics from current AWG.
+rb = re.sub(r'(com\\.android\\.application" version ")[^"]+',
+            r'\\g<1>8.6.1', rb, count=1)
 if 'id("com.android.library")' not in rb:
-    rb = rb.replace('id("com.android.application") version "8.3.0" apply false',
-                    'id("com.android.application") version "8.3.0" apply false\n    id("com.android.library") version "8.3.0" apply false')
+    rb = rb.replace('id("com.android.application") version "8.6.1" apply false',
+                    'id("com.android.application") version "8.6.1" apply false\\n    id("com.android.library") version "8.6.1" apply false')
+else:
+    rb = re.sub(r'(com\\.android\\.library" version ")[^"]+',
+                r'\\g<1>8.6.1', rb, count=1)
 root_build.write_text(rb, encoding='utf-8')
+
+wrapper = root / 'gradle/wrapper/gradle-wrapper.properties'
+wp = wrapper.read_text(encoding='utf-8')
+wp, n = re.subn(r'gradle-[0-9.]+-(?:bin|all)\\.zip',
+                'gradle-8.7-bin.zip', wp, count=1)
+if n != 1:
+    raise SystemExit('Could not upgrade Gradle wrapper to 8.7 for AGP 8.6.1')
+wrapper.write_text(wp, encoding='utf-8')
 
 settings = root / 'settings.gradle.kts'
 ss = settings.read_text(encoding='utf-8')
