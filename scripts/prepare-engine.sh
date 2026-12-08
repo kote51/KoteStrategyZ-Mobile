@@ -723,7 +723,7 @@ method = '''    private fun startServiceProbes() {
                         return@launch
                     }
                     val applied = runCatching {
-                        KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, candidate)
+                        KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, candidate, stopOnFailure = false)
                     }.getOrDefault(false)
                     if (applied) {
                         readyServicePorts = readyServicePorts + (service to routePort)
@@ -737,7 +737,7 @@ method = '''    private fun startServiceProbes() {
                     )
                     val restored = rollback.activeProfile?.let { previous ->
                         runCatching {
-                            KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, previous)
+                            KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, previous, stopOnFailure = false)
                         }.getOrDefault(false)
                     } ?: false
                     if (!restored) {
