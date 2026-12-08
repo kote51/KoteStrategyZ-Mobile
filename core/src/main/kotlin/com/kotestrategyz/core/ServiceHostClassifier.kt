@@ -1,0 +1,56 @@
+package com.kotestrategyz.core
+
+import java.net.IDN
+import java.util.Locale
+
+/**
+ * Conservative domain-to-service classifier for the future SOCKS/TUN router.
+ *
+ * It deliberately uses DNS hostnames and label-boundary suffix matching;
+ * substring matching is unsafe (e.g. notyoutube.com must not match YouTube).
+ * Unknown and IP-literal destinations remain unclassified for safe fallback.
+ */
+class ServiceHostClassifier(
+    domains: Map<ServiceId, Set<String>> = DEFAULT_DOMAINS,
+) {
+    private val normalized = domains.mapValues { (_, hosts) ->
+        hosts.mapNotNull(::normalizeHost).toSet()
+    }
+
+    fun classify(host: String?): ServiceId? {
+        val candidate = normalizeHost(host) ?: return null
+        return ServiceId.values().firstOrNull { service ->
+            normalized[service].orEmpty().any { suffix ->
+                candidate == suffix || candidate.endsWith(".$suffix")
+            }
+        }
+    }
+
+    private fun normalizeHost(host: String?): String? {
+        if (host.isNullOrBlank()) return null
+        val trimmed = host.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (trimmed.isBlank() || trimmed.any { it.isWhitespace() }) return null
+        if (trimmed.startsWith("[") || trimmed.contains(':')) return null
+        if (trimmed.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return null
+        return runCatching { IDN.toASCII(trimmed, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() && it.length <= 253 }
+    }
+
+    companion object {
+        val DEFAULT_DOMAINS: Map<ServiceId, Set<String>> = mapOf(
+            ServiceId.YOUTUBE to setOf(
+                "youtube.com", "youtube-nocookie.com", "youtu.be",
+                "googlevideo.com", "ytimg.com", "youtubei.googleapis.com",
+            ),
+            ServiceId.DISCORD to setOf(
+                "discord.com", "discordapp.com", "discord.gg",
+                "discord.media", "discordapp.net",
+            ),
+            ServiceId.TELEGRAM to setOf(
+                "telegram.org", "t.me", "telegram.me", "telegram.dog",
+                "telegra.ph", "telesco.pe",
+            ),
+        )
+    }
+}
