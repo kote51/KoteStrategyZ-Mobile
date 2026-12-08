@@ -30,6 +30,20 @@ class MtProtoPacketSplitterTest {
     }
 
     @Test
+    fun invalidLaterPacketDoesNotDuplicatePreviouslyParsedPacket() {
+        val first = intermediate(ByteArray(8) { 1 })
+        val invalidTail = byteArrayOf(0, 0, 0, 0, 9, 10)
+        val plain = first + invalidTail
+        val encrypted = encrypt(plain)
+        val result = MtProtoPacketSplitter(MtProtoTransport.INTERMEDIATE)
+            .split(encrypted, plain)
+        assertByteArrayListEquals(
+            listOf(encrypt(first), encrypt(invalidTail)),
+            result,
+        )
+    }
+
+    @Test
     fun invalidZeroLengthDisablesSplittingWithoutDroppingBytes() {
         val splitter = MtProtoPacketSplitter(MtProtoTransport.INTERMEDIATE)
         val invalid = byteArrayOf(0, 0, 0, 0, 10, 11)
