@@ -231,7 +231,7 @@ test_telegram_dc_literal_allowlist(void)
     ksz_route_clear();
     for (i = 0; i < sizeof(dc_ips) / sizeof(dc_ips[0]); i++)
         assert(route_v4(dc_ips[i]) == 18103);
-    assert(route_v4_port(dc_ips[0], 80) == 0);
+    assert(route_v4_port(dc_ips[0], 80) == 18103);
 
     /* An explicit unknown DNS answer overrides the static allowlist. */
     {
