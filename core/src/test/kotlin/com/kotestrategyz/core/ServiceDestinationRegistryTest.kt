@@ -25,6 +25,12 @@ class ServiceDestinationRegistryTest {
         assertEquals(0, registry.size())
     }
 
+    @Test fun supportsIpv6Destinations() {
+        val registry = ServiceDestinationRegistry()
+        registry.observe("discord.com", listOf("2001:db8::44"), 60, 1_000)
+        assertEquals(ServiceId.DISCORD, registry.classifyAddress("2001:db8:0:0:0:0:0:44", 2_000))
+    }
+
     @Test fun ignoresUnknownHostsAndInvalidAddresses() {
         val registry = ServiceDestinationRegistry()
         assertEquals(0, registry.observe("unknown.example", listOf("203.0.113.1"), 60, 1_000))
