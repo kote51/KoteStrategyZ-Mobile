@@ -66,6 +66,7 @@ for key, value in {
     'title_settings': 'Настройки KSZ',
     'save_logs': 'Сохранить журнал',
     'source_code_link': 'Исходный код и лицензии',
+    'mtproto_proxy_button': 'Подключить Telegram через KSZ',
     'byedpi_readme_link': 'О движке и принципе работы',
     'vpn_channel_name': 'Состояние KSZ',
     'proxy_channel_name': 'Локальный прокси KSZ',
@@ -274,6 +275,24 @@ strings.write_text(s, encoding='utf-8')
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/mtproto_proxy_button"
+        android:layout_width="0dp"
+        android:layout_height="54dp"
+        android:layout_marginTop="18dp"
+        android:layout_marginBottom="16dp"
+        android:text="@string/mtproto_proxy_button"
+        android:textAllCaps="false"
+        android:textColor="#07111F"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        app:backgroundTint="#FFB547"
+        app:cornerRadius="16dp"
+        app:layout_constraintTop_toBottomOf="@id/endpoint_panel"
+        app:layout_constraintBottom_toTopOf="@id/footer_note"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
     <TextView
         android:id="@+id/footer_note"
         android:layout_width="0dp"
@@ -331,7 +350,9 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL
 )
 v = v.replace(
-    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
+    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
+    'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
+    'import com.kotestrategyz.android.MtProtoProxySettings' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
@@ -352,7 +373,7 @@ v = v.replace(
     'import kotlinx.coroutines.Job' + NL + 'import kotlinx.coroutines.cancelAndJoin' + NL + 'import kotlinx.coroutines.delay' + NL + 'import kotlinx.coroutines.withTimeout' + NL
 )
 v = v.replace(
-    '    private val byeDpiProxy = ByeDpiProxy()' + NL,
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL,
     '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL
 )
 v = v.replace(
