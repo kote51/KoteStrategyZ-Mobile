@@ -108,18 +108,13 @@ class MtProtoCryptoSession private constructor(
             val signedDc = if (parsed.isMedia) -parsed.dcId else parsed.dcId
             tail[4] = signedDc.toByte()
             tail[5] = (signedDc shr 8).toByte()
-            random.nextBytes(tail, 6, 2)
+            val randomTail = ByteArray(2).also { random.nextBytes(it) }
+            randomTail.copyInto(tail, 6)
             for (index in 0 until 8) {
                 val keyStreamByte = (encryptedRandom[56 + index].toInt() xor packet[56 + index].toInt()).toByte()
                 packet[56 + index] = (tail[index].toInt() xor keyStreamByte.toInt()).toByte()
             }
             return packet
-        }
-
-        private fun random.nextBytes(target: ByteArray, offset: Int, length: Int) {
-            val bytes = ByteArray(length)
-            nextBytes(bytes)
-            bytes.copyInto(target, offset)
         }
 
         private fun sha256(data: ByteArray): ByteArray =
