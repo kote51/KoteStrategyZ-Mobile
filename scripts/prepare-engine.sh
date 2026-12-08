@@ -756,6 +756,7 @@ method = '''    private fun startServiceProbes() {
                     }.getOrDefault(false)
                     if (applied) {
                         readyServicePorts = readyServicePorts + (service to routePort)
+                        TProxyService.TProxySetKszWorkerAvailable(routePort, true)
                         safeStrategyController.confirmLiveApply(service)
                         Log.i(TAG, "KSZ applied verified strategy ${candidate.id} to isolated ${service.name} engine")
                         return@launch
@@ -775,6 +776,7 @@ method = '''    private fun startServiceProbes() {
                         return@launch
                     } else {
                         readyServicePorts = readyServicePorts + (service to routePort)
+                        TProxyService.TProxySetKszWorkerAvailable(routePort, true)
                         Log.i(TAG, "KSZ restored last-known-good ${rollback.activeProfile?.id} for ${service.name}")
                         return@repeat
                     }
