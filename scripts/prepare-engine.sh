@@ -91,13 +91,30 @@ s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
     (r'minSdk\s*=\s*\d+', 'minSdk = 24', 'minSdk'),
-    (r'versionCode\s*=\s*\d+', 'versionCode = 52', 'versionCode'),
-    (r'versionName\s*=\s*"[^"]+"', 'versionName = "0.7.0-ksz-alpha"', 'versionName'),
+    (r'versionCode\\s*=\\s*\\d+', f'versionCode = {int(__import__("os").environ.get("KSZ_VERSION_CODE", "53"))}', 'versionCode'),
+    (r'versionName\\s*=\\s*"[^"]+"', f'versionName = "{__import__("os").environ.get("KSZ_VERSION_NAME", "0.7.1-ksz-alpha")}"', 'versionName'),
 ]
 for pattern, replacement, label in patches:
     s, n = re.subn(pattern, replacement, s, count=1)
     if n != 1:
         raise SystemExit(f'Could not safely patch {label} in upstream app/build.gradle.kts')
+# A stable release key is supplied only by GitHub Actions secrets. Never commit it.
+signing = """
+    signingConfigs {
+        create("kszRelease") {
+            storeFile = file(System.getenv("KSZ_STORE_FILE") ?: "ksz-release.jks")
+            storePassword = System.getenv("KSZ_STORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("KSZ_KEY_ALIAS") ?: ""
+            keyPassword = System.getenv("KSZ_KEY_PASSWORD") ?: ""
+        }
+    }
+"""
+if 'signingConfigs {' not in s:
+    s = s.replace('android {', 'android {', 1)
+    s = s.replace('    buildTypes {', signing + '\n    buildTypes {', 1)
+release_marker = '        release {\n            buildConfigField'
+if release_marker not in s: raise new Error("release block not found")
+s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            buildConfigField', 1)
 gradle.write_text(s, encoding='utf-8')
 
 root_build = root / 'build.gradle.kts'
