@@ -690,6 +690,7 @@ method = '''    private fun startServiceProbes() {
                 Log.i(TAG, "KSZ restored isolated ${service.name} route after stable shared-route health")
             } else {
                 runCatching { TProxyService.TProxySetKszWorkerAvailable(port, false) }
+                KSZServiceEngineManager.stop(this@ByeDpiVpnService, service)
                 Log.w(TAG, "KSZ kept ${service.name} on shared route; isolated worker did not recover")
             }
         }
