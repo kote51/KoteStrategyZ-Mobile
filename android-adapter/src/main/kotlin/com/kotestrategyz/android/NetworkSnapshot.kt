@@ -50,6 +50,7 @@ data class NetworkSnapshot(
  */
 class KoteNetworkMonitor(
     private val connectivity: ConnectivityManager,
+    private val onNetworkObserved: (Network) -> Unit = {},
     private val onChanged: (List<NetworkSnapshot>) -> Unit
 ) : AutoCloseable {
     private val lock = Any()
@@ -91,6 +92,7 @@ class KoteNetworkMonitor(
             current[snapshot.networkId] = snapshot
             current.values.toList()
         }
+        onNetworkObserved(network)
         onChanged(all)
     }
 
