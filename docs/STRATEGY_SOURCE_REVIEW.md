@@ -49,3 +49,13 @@ sessions, or calls.
   code copied into the APK.
 - All source licenses and notices are kept in `LICENSES/` and
   `THIRD_PARTY_NOTICES.md`.
+
+
+## Telegram protocol milestone
+
+Flowseal's tg-ws-proxy implementation confirms that the client init packet
+contains a 64-byte obfuscated handshake. The proxy derives an AES-256 key from
+SHA-256(pre-key + 16-byte secret), decrypts with AES-CTR, reads the transport
+tag and signed DC index, and distinguishes media DC sessions. KSZ now has an
+independent Kotlin implementation of this bounded handshake inspection with
+unit tests. The Python relay and WebSocket/fallback stack are not ported yet.
