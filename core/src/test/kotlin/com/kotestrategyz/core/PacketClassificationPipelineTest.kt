@@ -10,7 +10,7 @@ class PacketClassificationPipelineTest {
         val pipeline = PacketClassificationPipeline()
         // DNS response records are covered by DnsResponseParserTest; this test
         // verifies a complete TLS ClientHello can classify an outgoing flow.
-        val packet = tlsPacket("discord.com")
+        val packet = tcpPacket(tlsPayload("discord.com"), 10_000)
         val result = pipeline.inspect(packet, 1_000)
         assertEquals(ServiceId.DISCORD, result?.service)
         assertEquals("discord.com", result?.hostname)
