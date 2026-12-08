@@ -69,6 +69,7 @@ jobs:
           go-version: '1.25.0'
 
       - name: Prepare release signing
+        id: signing
         env:
           KSZ_KEYSTORE_BASE64: ${{ secrets.KSZ_KEYSTORE_BASE64 }}
           KSZ_KEYSTORE_PASSWORD: ${{ secrets.KSZ_KEYSTORE_PASSWORD }}
@@ -76,7 +77,7 @@ jobs:
           KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD }}
         run: |
           if [ -z "$KSZ_KEYSTORE_BASE64" ] || [ -z "$KSZ_KEYSTORE_PASSWORD" ] || [ -z "$KSZ_KEY_ALIAS" ]; then
-            echo "KSZ_SIGNING_READY=false" >> "$GITHUB_ENV"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "Required release secrets are missing; building a debug APK."
             exit 0
           fi
@@ -90,13 +91,13 @@ jobs:
           echo "KSZ_STORE_PASSWORD=$KSZ_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "KSZ_KEY_ALIAS=$KSZ_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "KSZ_KEY_PASSWORD=$KSZ_EFFECTIVE_KEY_PASSWORD" >> "$GITHUB_ENV"
-          echo "KSZ_SIGNING_READY=true" >> "$GITHUB_ENV"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
         working-directory: engine/ByeDPIAndroid
         run: |
           chmod +x gradlew
-          if [ "${KSZ_SIGNING_READY:-false}" = "true" ]; then
+          if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
             ./gradlew --no-daemon clean assembleRelease
           else
             ./gradlew --no-daemon clean assembleDebug
