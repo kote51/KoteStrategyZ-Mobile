@@ -4,6 +4,26 @@ package com.kotestrategyz.core
 interface PerServiceEngine : AutoCloseable {
     fun start(profile: StrategyProfile): Boolean
     fun probe(service: ServiceId): Boolean
+
+    /**
+     * Override in the Android adapter with a real service-specific request
+     * through this engine's local SOCKS endpoint. The fallback is only an
+     * engine liveness probe and must not be presented as end-to-end traffic.
+     */
+    fun probeResult(service: ServiceId, profile: StrategyProfile): ProbeResult {
+        val startedAt = System.nanoTime()
+        val passed = probe(service)
+        val elapsedMs = (System.nanoTime() - startedAt).coerceAtLeast(0L) / 1_000_000L
+        return ProbeResult(
+            service = service,
+            profileId = profile.id,
+            passed = passed,
+            latencyMs = elapsedMs,
+            checkedAtEpochMs = System.currentTimeMillis(),
+            detail = if (passed) "ENGINE_LIVENESS_ONLY" else "ENGINE_LIVENESS_FAILED",
+        )
+    }
+
     fun stop()
     override fun close() = stop()
 }
@@ -101,8 +121,12 @@ class PerServiceStrategyRuntime(
         }
 
         repeat(confirmationsToCommit) {
-            val passed = runCatching { candidateEngine.probe(service) }.getOrDefault(false)
-            if (!passed) {
+            val measured = runCatching { candidateEngine.probeResult(service, candidate) }.getOrNull()
+            if (measured == null ||
+                measured.service != service ||
+                measured.profileId != candidate.id ||
+                !measured.passed
+            ) {
                 runCatching { candidateEngine.close() }
                 return StrategyApplyResult(false, service, slot.active, "CANDIDATE_PROBE_FAILED")
             }
