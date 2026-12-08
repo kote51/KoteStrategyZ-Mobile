@@ -309,6 +309,51 @@ m = m.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/ic_
 m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/ic_kote_launcher"')
 manifest.write_text(m, encoding='utf-8')
 
+vpn_service = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt'
+v = vpn_service.read_text(encoding='utf-8')
+v = v.replace(
+    'import android.content.Intent\\n',
+    'import android.content.Context\\nimport android.content.Intent\\nimport android.net.ConnectivityManager\\n'
+)
+v = v.replace(
+    'import io.github.dovecoteescapee.byedpi.R\\n',
+    'import com.kotestrategyz.android.KoteNetworkMonitor\\nimport io.github.dovecoteescapee.byedpi.R\\n'
+)
+v = v.replace(
+    '    private val byeDpiProxy = ByeDpiProxy()\\n',
+    '    private val byeDpiProxy = ByeDpiProxy()\\n    private var networkMonitor: KoteNetworkMonitor? = null\\n'
+)
+old_create = '''    override fun onCreate() {
+        super.onCreate()
+        registerNotificationChannel(
+'''
+new_create = '''    override fun onCreate() {
+        super.onCreate()
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        networkMonitor = KoteNetworkMonitor(connectivity) { networks ->
+            val summary = networks.joinToString { network ->
+                "${network.kind}(IPv4=${network.hasIpv4}, IPv6=${network.hasIpv6}, validated=${network.validated})"
+            }
+            Log.i(TAG, "Observed networks: $summary")
+        }.also { it.start() }
+        registerNotificationChannel(
+'''
+if old_create not in v:
+    raise SystemExit('Could not safely locate VPN service onCreate')
+v = v.replace(old_create, new_create, 1)
+old_start = '    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {'
+new_start = '''    override fun onDestroy() {
+        networkMonitor?.close()
+        networkMonitor = null
+        super.onDestroy()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {'''
+if old_start not in v:
+    raise SystemExit('Could not safely locate VPN service onStartCommand')
+v = v.replace(old_start, new_start, 1)
+vpn_service.write_text(v, encoding='utf-8')
+
 if not re.search(r'minSdk\s*=\s*21', gradle.read_text(encoding='utf-8')):
     raise SystemExit('Android minSdk is not API 21')
 PY
