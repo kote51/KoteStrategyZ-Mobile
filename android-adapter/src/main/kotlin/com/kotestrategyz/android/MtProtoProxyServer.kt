@@ -88,7 +88,7 @@ class MtProtoProxyServer(
             relayTransport.send(session.relayInit)
             client.soTimeout = 0
 
-            val splitter = if (transport.isWebSocket) MtProtoPacketSplitter(parsed.transport) else null
+            val splitter = if (relayTransport.isWebSocket) MtProtoPacketSplitter(parsed.transport) else null
             val clientToRelay = Thread({
                 try {
                     val input = client.getInputStream()
@@ -103,7 +103,7 @@ class MtProtoProxyServer(
                         val packets = splitter?.split(relayEncrypted, plain) ?: listOf(relayEncrypted)
                         packets.forEach(relayTransport::send)
                     }
-                    splitter?.flush()?.forEach(transport::send)
+                    splitter?.flush()?.forEach(relayTransport::send)
                 } catch (error: Exception) {
                     if (running.get()) android.util.Log.d(TAG, "MTProto client stream ended", error)
                 } finally {
@@ -125,7 +125,7 @@ class MtProtoProxyServer(
                 } catch (error: Exception) {
                     if (running.get()) android.util.Log.d(TAG, "MTProto relay stream ended", error)
                 } finally {
-                    runCatching { transport.close() }
+                    runCatching { relayTransport.close() }
                     runCatching { client.close() }
                 }
             }, "KSZ-MTProto-Down")
