@@ -408,6 +408,8 @@ m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIco
 m = m.replace('android:label="@string/app_name"', 'android:label="@string/app_name" android:description="@string/app_description"')
 if 'KSZStrategyTestService' not in m:
     m = m.replace('    </application>', '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:process=":ksz_strategy_test" android:exported="false" />\n    </application>')
+if 'org.amnezia.awg.backend.GoBackend$VpnService' not in m:
+    m = m.replace('    </application>', '        <service android:name="org.amnezia.awg.backend.GoBackend$VpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="true"><intent-filter><action android:name="android.net.VpnService" /></intent-filter></service>\\n    </application>')
 manifest.write_text(m, encoding='utf-8')
 
 vpn_service = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt'
