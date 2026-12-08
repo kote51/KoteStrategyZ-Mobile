@@ -346,7 +346,7 @@ v = v.replace(
 )
 v = v.replace(
     'import kotlinx.coroutines.Job' + NL,
-    'import kotlinx.coroutines.Job' + NL + 'import kotlinx.coroutines.cancelAndJoin' + NL + 'import kotlinx.coroutines.delay' + NL
+    'import kotlinx.coroutines.Job' + NL + 'import kotlinx.coroutines.cancelAndJoin' + NL + 'import kotlinx.coroutines.delay' + NL + 'import kotlinx.coroutines.withTimeout' + NL
 )
 v = v.replace(
     '    private val byeDpiProxy = ByeDpiProxy()' + NL,
@@ -505,7 +505,12 @@ method = '''    private fun startServiceProbes() {
                 stopping = true
                 try {
                     runCatching { stopTun2Socks() }
-                    runCatching { stopProxy() }
+                    val currentProxyJob = proxyJob
+                    if (currentProxyJob != null) {
+                        runCatching { byeDpiProxy.stopProxy() }
+                        withTimeout(5_000) { currentProxyJob.join() }
+                        proxyJob = null
+                    }
                 } finally {
                     stopping = false
                 }
