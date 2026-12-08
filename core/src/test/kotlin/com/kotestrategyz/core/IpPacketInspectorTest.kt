@@ -58,9 +58,9 @@ class IpPacketInspectorTest {
         put16(packet, 4, 8 + payload.size)
         packet[6] = 17
         // 2001:db8::1 -> 2001:db8::2
-        packet[8] = 0x20; packet[9] = 0x01; packet[10] = 0x0d; packet[11] = 0xb8
+        packet[8] = 0x20.toByte(); packet[9] = 0x01.toByte(); packet[10] = 0x0d.toByte(); packet[11] = 0xb8.toByte()
         packet[23] = 1
-        packet[24] = 0x20; packet[25] = 0x01; packet[26] = 0x0d; packet[27] = 0xb8
+        packet[24] = 0x20.toByte(); packet[25] = 0x01.toByte(); packet[26] = 0x0d.toByte(); packet[27] = 0xb8.toByte()
         packet[39] = 2
         put16(packet, 40, 53000); put16(packet, 42, 53)
         put16(packet, 44, 8 + payload.size)
