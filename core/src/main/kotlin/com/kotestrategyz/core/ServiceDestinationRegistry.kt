@@ -14,6 +14,7 @@ class ServiceDestinationRegistry(
     private val classifier: ServiceHostClassifier = ServiceHostClassifier(),
     private val maxAddresses: Int = 4096,
     private val maxTtlSeconds: Long = 86_400,
+    private val maxMappings: Int = 65_536,
 ) {
     private data class HostMapping(
         val service: ServiceId,
@@ -21,10 +22,12 @@ class ServiceDestinationRegistry(
     )
 
     private val byAddress = object : LinkedHashMap<String, MutableMap<String, HostMapping>>(16, 0.75f, true) {}
+    private var totalMappings = 0
 
     init {
         require(maxAddresses > 0)
         require(maxTtlSeconds > 0)
+        require(maxMappings > 0)
     }
 
     @Synchronized
@@ -43,7 +46,13 @@ class ServiceDestinationRegistry(
         addresses.forEach { raw ->
             val address = normalizeAddress(raw) ?: return@forEach
             val mappings = byAddress.getOrPut(address) { LinkedHashMap() }
+            val before = mappings.size
             mappings.entries.removeAll { it.value.expiresAtEpochMs <= nowEpochMs }
+            totalMappings -= before - mappings.size
+            if (!mappings.containsKey(normalizedHost) && totalMappings >= maxMappings) {
+                return@forEach
+            }
+            if (!mappings.containsKey(normalizedHost)) totalMappings++
             mappings[normalizedHost] = HostMapping(service, expiry)
             accepted++
         }
@@ -55,7 +64,9 @@ class ServiceDestinationRegistry(
     fun classifyAddress(address: String, nowEpochMs: Long): ServiceId? {
         val normalizedAddress = normalizeAddress(address) ?: return null
         val mappings = byAddress[normalizedAddress] ?: return null
+        val before = mappings.size
         mappings.entries.removeAll { it.value.expiresAtEpochMs <= nowEpochMs }
+        totalMappings -= before - mappings.size
         if (mappings.isEmpty()) {
             byAddress.remove(normalizedAddress)
             return null
@@ -72,7 +83,9 @@ class ServiceDestinationRegistry(
             val entry = iterator.next()
             val before = entry.value.size
             entry.value.entries.removeAll { it.value.expiresAtEpochMs <= nowEpochMs }
-            removed += before - entry.value.size
+            val expired = before - entry.value.size
+            removed += expired
+            totalMappings -= expired
             if (entry.value.isEmpty()) iterator.remove()
         }
         return removed
@@ -82,13 +95,17 @@ class ServiceDestinationRegistry(
     fun size(): Int = byAddress.size
 
     @Synchronized
-    fun clear() = byAddress.clear()
+    fun clear() {
+        byAddress.clear()
+        totalMappings = 0
+    }
 
     private fun trimToLimit() {
         while (byAddress.size > maxAddresses) {
             val oldest = byAddress.entries.iterator()
             if (!oldest.hasNext()) break
-            oldest.next()
+            val removed = oldest.next()
+            totalMappings -= removed.value.size
             oldest.remove()
         }
     }
