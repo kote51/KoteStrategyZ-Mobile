@@ -51,6 +51,8 @@ gradle.write_text(s, encoding='utf-8')
 
 strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
+if '<string name="mtproto_proxy_button">' not in s:
+    s = s.replace('</resources>', '    <string name="mtproto_proxy_button">Подключить Telegram через KSZ</string>\\n</resources>')
 for key, value in {
     'app_name': 'KSZ',
     'notification_title': 'KSZ',
