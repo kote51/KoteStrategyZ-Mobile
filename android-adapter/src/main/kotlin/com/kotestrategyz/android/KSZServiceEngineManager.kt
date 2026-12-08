@@ -51,7 +51,9 @@ object KSZServiceEngineManager {
 
             val verified = LinkedHashMap<ServiceId, Int>()
             for ((service, profile) in profiles) {
-                val state = withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
+                val state = runCatching {
+                    withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
+                }.getOrNull()
                 if (state == null) {
                     stop(context, service)
                     continue
