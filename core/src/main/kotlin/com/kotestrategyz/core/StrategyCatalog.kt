@@ -29,7 +29,7 @@ object StrategyCatalog {
         return services.flatMap { service ->
             candidates.mapIndexed { index, args ->
                 StrategyProfile(
-                    id = "bbdpi-${index + 1}".padEnd(10, '0') + "-${service.name.lowercase()}",
+                    id = "bbdpi-${(index + 1).toString().padStart(3, '0')}-${service.name.lowercase()}",
                     service = service,
                     engineArgs = listOf("ciadpi") + args,
                     description = "ByeByeDPI community preset #${index + 1}; Android-compatible flags only",
