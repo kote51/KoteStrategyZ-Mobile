@@ -900,7 +900,7 @@ vpn_service.write_text(v, encoding='utf-8')
 manifest = root / 'app/src/main/AndroidManifest.xml'
 manifest_text = manifest.read_text(encoding='utf-8')
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in manifest_text:
-    activity = '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\\n'
+    activity = '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n'
     manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
 if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
     service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\\n'
