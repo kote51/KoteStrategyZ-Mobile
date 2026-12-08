@@ -87,7 +87,7 @@ class KSZStrategyTestService : Service() {
         val proxy = ByeDpiProxy()
         val command = (listOf("-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
             .joinToString(" ")
-            .replace("{sni}", "google.com")
+            .replace("{sni}", serviceSni(targetService))
         val proxyPreferences = ByeDpiProxyCmdPreferences(command)
         val proxyJob = scope.launch { proxy.startProxy(proxyPreferences) }
 
@@ -109,6 +109,13 @@ class KSZStrategyTestService : Service() {
             runCatching { proxy.stopProxy() }
             runCatching { proxyJob.cancelAndJoin() }
         }
+    }
+
+    private fun serviceSni(service: ServiceId): String = when (service) {
+        ServiceId.YOUTUBE -> "www.youtube.com"
+        ServiceId.DISCORD -> "discord.com"
+        ServiceId.TELEGRAM -> "telegram.org"
+        else -> "www.google.com"
     }
 
     private suspend fun waitForSocksProxy(proxyJob: Job) {
