@@ -49,13 +49,13 @@ Build on KSZ's existing DNS/TCP/TLS diagnostics rather than importing a web-only
 
 ### 3. Per-service routing and domain attribution
 
-The existing ServiceEngineRouteTable is only a portable table; the live Android TUN path still uses the shared proxy.
+The PR branch now patches the pinned hev-socks5-tunnel TCP session path to dispatch confidently classified flows to three isolated loopback SOCKS workers. The portable route table remains a tested model, while UDP/QUIC and unknown traffic retain the shared proxy.
 
 For correct service attribution:
-1. Capture DNS answers used by the VPN and maintain a bounded IP-to-domain map with TTL, query type, and network generation.
+1. Capture UDP DNS answers used by the VPN and maintain a bounded IP-to-domain map with TTL and CNAME attribution; clear the cache when the observed physical-network/IP/DNS fingerprint changes.
 2. Handle CNAME chains, multiple A/AAAA answers, cache replacement, expiry, and address reuse.
 3. Classify TCP flows from the mapped destination plus the existing domain rules.
-4. Send only confidently classified YouTube/Discord/Telegram TCP flows to their isolated loopback SOCKS endpoints (18101/18102/18103).
+4. Send confidently classified YouTube/Discord/Telegram TCP flows to their isolated loopback SOCKS endpoints (18101/18102/18103); retain sticky routing for each TCP session.
 5. Unknown, stale, ambiguous, IP-literal, UDP/QUIC, and unsupported flows must stay on the existing shared safe-default route.
 6. Never silently retry a failed per-service route through a different service engine. Fall back only to the explicitly configured shared safe-default endpoint and log the reason.
 7. Keep flow-to-engine selection sticky for the lifetime of a TCP connection.
@@ -88,18 +88,19 @@ A future profile importer may support AmneziaWG .conf and Mihomo YAML as explici
 4. Add a SOCKS5 relay adapter for the three isolated engine ports; verify full CONNECT and target reachability, not only greeting.
 5. Keep UDP/QUIC on the safe default until its own routing and lifecycle tests exist.
 6. Add a transport abstraction and evaluate maintained MASQUE H2/H3 implementations separately. Do not bundle an unverified protocol implementation.
-7. Add service-specific live probes, traffic-health monitoring, automatic rollback, and transition journal.
+7. Service-specific active HTTPS/DC probes, latency-aware hysteresis, isolated candidate trials and last-known-good rollback are implemented in the PR branch; a durable transition journal and passive user-traffic monitoring remain future work.
 8. Only after automated tests and signed APK build pass, perform device validation.
 
 ## Current implementation truth
 
-As of this research:
-- Three isolated ByeDPI Android service processes and their manager exist in the PR branch.
-- The portable route table and health/rollback core exist.
-- The actual Android TUN-to-per-service SOCKS dispatch is not connected.
-- The route table does not yet consume a live DNS mapping source.
-- The default candidate probe is engine-liveness-only unless the Android adapter overrides it with real target traffic.
+As of the current PR branch:
+- Three isolated ByeDPI Android service processes are started and verified before the TUN route is published.
+- The pinned hev-socks5-tunnel TCP session path is patched to dispatch classified YouTube, Discord and Telegram flows to loopback ports 18101/18102/18103.
+- UDP DNS answers on port 53 feed a bounded CNAME/A/AAAA attribution cache. Unknown, expired and ambiguous addresses remain on the shared safe-default route.
+- Physical-network/IP/DNS fingerprint changes clear the native DNS cache. Explicit worker liveness broadcasts disable dead workers; SOCKS handshake failures trigger a cooldown.
+- UDP/QUIC, DoH/DoT, DNS-over-TCP, IP-literal and unknown traffic remain on the shared route.
+- Active per-service HTTPS/DC probes, latency-aware hysteresis, isolated candidate tests, two-round promotion, post-apply verification and last-known-good rollback are wired in the generated Android VPN service.
+- Telegram's probe is HTTPS to telegram.org plus TCP reachability to a known DC. It is not a full MTProto handshake test.
+- The local MTProto relay is experimental; it has not passed physical-device end-to-end testing.
 - MASQUE H2/H3 is not implemented in KSZ.
-- The existing shared route remains the live compatibility path.
-
-Do not mark any of the unimplemented items above as complete until code, automated tests, and device evidence exist.
+- The branch has not yet been merged; keep the existing main branch and known-good device baseline untouched until final CI and device validation.
