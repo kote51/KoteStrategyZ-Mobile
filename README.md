@@ -116,3 +116,12 @@ requires `ACCESS_NETWORK_STATE`. It does not yet trigger VPN reconnection or
 prove that a full app service works; those actions require the next integration
 step and end-to-end TLS/HTTP checks. See
 [`ANDROID_NETWORK_ADAPTER_MILESTONE.md`](docs/ANDROID_NETWORK_ADAPTER_MILESTONE.md).
+
+
+### End-to-end service checks
+
+The Android adapter now includes a local-SOCKS5 probe for YouTube, Discord,
+and Telegram. It tests a real hostname-based SOCKS5 CONNECT, verified TLS
+handshake, and a small HTTP endpoint through the local ByeDPI engine, returning
+the shared `ProbeResult` model for independent service-health tracking.
+Probe scheduling and automatic strategy changes are not yet connected.
