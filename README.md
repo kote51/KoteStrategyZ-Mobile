@@ -39,7 +39,7 @@ KSZ сохраняет авторство и лицензии исходных �
 - полноценная обработка Telegram MTProto, Discord UDP/QUIC, DoH/DoT и ECH;
 - проверка APK на Android 5.0/API 21 и на реальных устройствах.
 
-Целевой минимум — Android 5.0 (API 21), но это пока целевой параметр сборки, а не подтверждённая совместимость на каждом устройстве. Нужны отдельные тесты на старых API, ABI и прошивках.
+Фактический минимум APK — Android 7.0 (API 24), поскольку официальный модуль AmneziaWG использует этот minSdk. Совместимость с конкретными прошивками и ABI всё равно требует отдельных проверок на устройствах.
 
 ## Сборка
 
@@ -112,13 +112,13 @@ KSZ готовится к установке обновлений поверх �
 
 ## Android network observation and IPv4/IPv6 probes
 
-Added an Android API 21+ adapter that observes available Wi-Fi / cellular /
-Ethernet networks, reports whether each has IPv4 and/or IPv6 addresses, and
-performs network-bound DNS + TCP reachability probes independently for IPv4
-and IPv6. The adapter is included in the generated Android source tree and
-requires `ACCESS_NETWORK_STATE`. It does not yet trigger VPN reconnection or
-prove that a full app service works; those actions require the next integration
-step and end-to-end TLS/HTTP checks. See
+Added an Android API 24+ adapter that observes validated physical Wi-Fi / cellular /
+Ethernet networks, excludes VPN transports, reports IPv4 / IPv6 availability,
+and performs network-bound DNS + TCP + certificate-verified TLS probes.
+The diagnostics screen exposes the results and IP-family modes. Automatic
+route application is deliberately suppressed when more than one validated
+physical network makes the VPN's underlying route ambiguous. HTTP probes still
+test selected endpoints, not full app protocol behavior such as Telegram MTProto. See
 [`ANDROID_NETWORK_ADAPTER_MILESTONE.md`](docs/ANDROID_NETWORK_ADAPTER_MILESTONE.md).
 
 
