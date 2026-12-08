@@ -457,6 +457,7 @@ method = '''    private fun startServiceProbes() {
         val preferences = getPreferences()
         val previousCommandMode = preferences.getBoolean("byedpi_enable_cmd_settings", false)
         val previousCommand = preferences.getString("byedpi_cmd_args", "") ?: ""
+        val previousProfileId = preferences.getString("ksz_auto_active_profile", "manual") ?: "manual"
         val host = preferences.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
         val port = preferences.getStringNotNull("byedpi_proxy_port", "1080").toIntOrNull() ?: 1080
         val args = (listOf("-i", host, "-p", port.toString()) + profile.engineArgs.drop(1))
@@ -478,6 +479,7 @@ method = '''    private fun startServiceProbes() {
             preferences.edit(commit = true) {
                 putBoolean("byedpi_enable_cmd_settings", previousCommandMode)
                 putString("byedpi_cmd_args", previousCommand)
+                putString("ksz_auto_active_profile", previousProfileId)
             }
             restartEngineInPlace()
             return false
@@ -493,7 +495,7 @@ method = '''    private fun startServiceProbes() {
         preferences.edit(commit = true) {
             putBoolean("byedpi_enable_cmd_settings", previousCommandMode)
             putString("byedpi_cmd_args", previousCommand)
-            putString("ksz_auto_active_profile", "manual")
+            putString("ksz_auto_active_profile", previousProfileId)
         }
         restartEngineInPlace()
         return false
