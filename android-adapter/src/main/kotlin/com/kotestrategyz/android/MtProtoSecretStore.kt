@@ -27,12 +27,12 @@ class MtProtoSecretStore(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_LENGTH = 12
         private const val TAG_BITS = 128
+        private val LOCK = Any()
     }
 
-    @Synchronized
-    fun loadOrCreate(): String {
+    fun loadOrCreate(): String = synchronized(LOCK) {
         preferences.getString(ENCRYPTED_PREF, null)?.let { encoded ->
-            runCatching { decrypt(encoded) }.onSuccess { return it }.onFailure {
+            runCatching { decrypt(encoded) }.onSuccess { return@synchronized it }.onFailure {
                 Log.w(TAG, "Stored MTProto secret could not be decrypted; rotating local secret", it)
                 preferences.edit().remove(ENCRYPTED_PREF).commit()
                 runCatching { deleteKey() }
@@ -41,13 +41,14 @@ class MtProtoSecretStore(
 
         val legacy = preferences.getString(LEGACY_PREF, null)
         val secret = legacy ?: MtProtoProxySettings.generate().secretHex
+        require(secret.matches(Regex("(?i)[0-9a-f]{32}"))) { "Legacy MTProto secret has invalid format" }
         encrypt(secret).also { encrypted ->
             check(preferences.edit()
                 .putString(ENCRYPTED_PREF, encrypted)
                 .remove(LEGACY_PREF)
                 .commit()) { "Could not persist encrypted MTProto secret" }
         }
-        return secret
+        secret
     }
 
     private fun encrypt(value: String): String {
