@@ -25,6 +25,8 @@ class WebSocketFrameCodec(
     fun encodeClientBinary(payload: ByteArray): ByteArray =
         encodeClientFrame(OP_BINARY, payload)
 
+    fun encodeClientClose(): ByteArray = encodeClientFrame(OP_CLOSE, ByteArray(0))
+
     fun readMessage(input: InputStream, output: OutputStream): ByteArray? {
         val data = DataInputStream(input)
         while (true) {
