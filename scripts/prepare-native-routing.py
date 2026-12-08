@@ -132,7 +132,7 @@ patch(tunnel / "src/hev-socks5-tunnel.c", [
      '#include "hev-socks5-session-udp.h"\n#include "ksz-route.h"',
      "tunnel route cache include"),
     ("    unsigned int mtu;\n\n    if (extern_tun_fd >= 0) {",
-     "    unsigned int mtu;\n\n    ksz_route_clear_dns ();\n\n    if (extern_tun_fd >= 0) {",
+     "    unsigned int mtu;\n\n    ksz_route_clear ();\n\n    if (extern_tun_fd >= 0) {",
      "route cache reset at tunnel start"),
     ("    hev_tunnel_close (tun_fd);\n    tun_fd = -1;",
      "    hev_tunnel_close (tun_fd);\n    tun_fd = -1;\n    ksz_route_clear ();",
@@ -247,7 +247,7 @@ native_clear_ksz_routes (JNIEnv *env, jobject thiz)
 {
     (void)env;
     (void)thiz;
-    ksz_route_clear ();
+    ksz_route_clear_dns ();
 }
 """
     if marker not in jni_text:
