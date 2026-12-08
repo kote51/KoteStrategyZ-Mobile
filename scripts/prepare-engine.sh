@@ -321,13 +321,73 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL
 )
 v = v.replace(
+    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
+    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
+    'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
+    'import com.kotestrategyz.core.ServiceHealthPolicy' + NL +
+    'import com.kotestrategyz.core.ServiceHealthState' + NL +
+    'import com.kotestrategyz.core.ServiceId' + NL +
+    'import io.github.dovecoteescapee.byedpi.R' + NL
+)
+v = v.replace(
+    'import kotlinx.coroutines.Job' + NL,
+    'import kotlinx.coroutines.Job' + NL + 'import kotlinx.coroutines.cancelAndJoin' + NL + 'import kotlinx.coroutines.delay' + NL
+)
+v = v.replace(
     '    private val byeDpiProxy = ByeDpiProxy()' + NL,
     '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL
+)
+v = v.replace(
+    '    private var networkMonitor: KoteNetworkMonitor? = null' + NL,
+    '    private var networkMonitor: KoteNetworkMonitor? = null' + NL +
+    '    private var serviceProbeJob: Job? = null' + NL +
+    '    private val serviceHealthPolicy = ServiceHealthPolicy()' + NL +
+    '    private val serviceHealthStates = mutableMapOf<ServiceId, ServiceHealthState>()' + NL
 )
 old_create = '''    override fun onCreate() {
         super.onCreate()
         registerNotificationChannel(
 '''
+method = '''    private fun startServiceProbes() {
+        if (serviceProbeJob != null) return
+        serviceProbeJob = lifecycleScope.launch(Dispatchers.IO) {
+            delay(10_000)
+            while (true) {
+                for (service in ServiceId.values()) {
+                    val result = Socks5ServiceProbe.probe(service, profileId = "active")
+                    val previous = serviceHealthStates[service] ?: ServiceHealthState(service)
+                    val decision = serviceHealthPolicy.apply(previous, result)
+                    serviceHealthStates[service] = decision.state
+                    Log.i(
+                        TAG,
+                        "Service health ${service.name}: ${decision.state.health}, " +
+                            "${result.detail}, ${result.latencyMs}ms"
+                    )
+                }
+                delay(60_000)
+            }
+        }
+    }
+
+'''
+v = v.replace(
+    '    private fun startForeground() {' + NL,
+    method + '    private fun startForeground() {' + NL,
+    1
+)
+v = v.replace(
+    '            startForeground()' + NL,
+    '            startForeground()' + NL + '            startServiceProbes()' + NL,
+    1
+)
+v = v.replace(
+    '        mutex.withLock {' + NL + '            stopping = true',
+    '        serviceProbeJob?.cancelAndJoin()' + NL + '        serviceProbeJob = null' + NL +
+        '        mutex.withLock {' + NL + '            stopping = true',
+    1
+)
+if 'startServiceProbes()' not in v or 'Socks5ServiceProbe.probe' not in v:
+    raise SystemExit('Service probe integration did not apply')
 new_create = '''    override fun onCreate() {
         super.onCreate()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
