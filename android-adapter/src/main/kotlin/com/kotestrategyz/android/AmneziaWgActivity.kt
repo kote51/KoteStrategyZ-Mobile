@@ -228,6 +228,9 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         val diagnosis = when {
             snapshot.handshakeEpochSeconds > 0L -> "Peer ответил. Проверяем обмен данными."
+            snapshot.txBytes > 0L && snapshot.rxBytes == 0L &&
+                snapshot.endpoint?.contains("engage.cloudflareclient.com:4500", ignoreCase = true) == true ->
+                "Есть исходящий трафик, но нет ответа. Для Cloudflare WARP UDP 2408 — основной порт, 4500 — резервный. Следующий безопасный тест — новый профиль с портом 2408; текущий конфиг не меняем."
             snapshot.txBytes > 0L && snapshot.rxBytes == 0L ->
                 "Есть исходящий трафик, но нет входящих байтов: проверь UDP-доступность Endpoint и ответ peer."
             snapshot.txBytes == 0L ->
