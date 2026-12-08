@@ -394,6 +394,35 @@ ksz_route_mark_available(unsigned short port)
     pthread_mutex_unlock(&dns_mutex);
 }
 
+static KszService
+lookup_address(int family, const unsigned char *address, int *found)
+{
+    size_t i;
+    KszService result = KSZ_SERVICE_UNKNOWN;
+    time_t now = time(NULL);
+
+    if (found)
+        *found = 0;
+    pthread_mutex_lock(&dns_mutex);
+    for (i = 0; i < KSZ_DNS_CACHE_CAPACITY; i++) {
+        KszDnsEntry *entry = &dns_entries[i];
+        if (entry->expires_at <= now) {
+            if (entry->expires_at)
+                memset(entry, 0, sizeof(*entry));
+            continue;
+        }
+        if (entry->family == family &&
+            memcmp(entry->address, address, family == AF_INET ? 4 : 16) == 0) {
+            result = entry->service;
+            if (found)
+                *found = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&dns_mutex);
+    return result;
+}
+
 static int
 is_known_telegram_dc_ipv4(const unsigned char *address)
 {
