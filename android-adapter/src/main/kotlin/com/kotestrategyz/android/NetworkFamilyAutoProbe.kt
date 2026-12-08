@@ -16,10 +16,9 @@ data class NetworkFamilyAutoResult(
 )
 
 /**
- * Probes every required service endpoint over both families. A family is
- * considered healthy only when all configured endpoints pass DNS, TCP and
- * certificate-verified TLS. The caller applies a changed decision to the native
- * engine; this class never reports a route change by itself.
+ * Runs DNS, TCP and certificate-verified TLS probes bound to one physical
+ * Android Network. A configurable quorum prevents one unrelated endpoint
+ * (for example Telegram Bot API) from disabling an otherwise usable family.
  */
 object NetworkFamilyAutoProbe {
     fun probeServices(
@@ -28,8 +27,12 @@ object NetworkFamilyAutoProbe {
         controller: IpFamilyAutoController,
         mode: IpFamilyMode = IpFamilyMode.AUTO_FAILOVER,
         timeoutMillis: Int = 3500,
+        minimumSuccessfulHosts: Int = ((hosts.size + 1) / 2).coerceAtLeast(1),
     ): NetworkFamilyAutoResult {
         require(hosts.isNotEmpty())
+        require(minimumSuccessfulHosts in 1..hosts.size) {
+            "minimumSuccessfulHosts must be between 1 and hosts.size"
+        }
         val ipv4 = hosts.map { host ->
             NetworkDiagnostics.probe(network, host, AddressFamily.IPV4, timeoutMillis = timeoutMillis)
         }
@@ -37,13 +40,13 @@ object NetworkFamilyAutoProbe {
             NetworkDiagnostics.probe(network, host, AddressFamily.IPV6, timeoutMillis = timeoutMillis)
         }
         fun averageLatency(results: List<NetworkHostDiagnostic>): Long? {
-            val values = results.mapNotNull { it.tls.elapsedMillis }
+            val values = results.filter { it.success }.mapNotNull { it.tls.elapsedMillis }
             return values.takeIf { it.isNotEmpty() }?.average()?.toLong()
         }
         val decision = controller.update(
             mode,
-            IpFamilyProbe(IpFamily.IPV4, ipv4.all { it.success }, averageLatency(ipv4)),
-            IpFamilyProbe(IpFamily.IPV6, ipv6.all { it.success }, averageLatency(ipv6)),
+            IpFamilyProbe(IpFamily.IPV4, ipv4.count { it.success } >= minimumSuccessfulHosts, averageLatency(ipv4)),
+            IpFamilyProbe(IpFamily.IPV6, ipv6.count { it.success } >= minimumSuccessfulHosts, averageLatency(ipv6)),
         )
         return NetworkFamilyAutoResult(ipv4, ipv6, decision)
     }
