@@ -5,6 +5,7 @@ ENGINE_DIR="${ENGINE_DIR:-engine/ByeDPIAndroid}"
 ENGINE_REPO="https://github.com/dovecoteescapee/ByeDPIAndroid.git"
 ENGINE_REF="${ENGINE_REF:-v1.2.0}"
 CORE_SRC="core/src/main/kotlin/com/kotestrategyz/core"
+CATALOG_SRC="strategy-catalog/bye-bye-dpi-proxytest.list"
 APP_CORE="${ENGINE_DIR}/app/src/main/java/com/kotestrategyz/core"
 
 mkdir -p "$(dirname "$ENGINE_DIR")"
@@ -25,6 +26,10 @@ ANDROID_ADAPTER_DST="$ENGINE_DIR/app/src/main/java/com/kotestrategyz/android"
 test -d "$ANDROID_ADAPTER_SRC" || { echo "Android adapter source not found: $ANDROID_ADAPTER_SRC" >&2; exit 1; }
 mkdir -p "$ANDROID_ADAPTER_DST"
 cp "$ANDROID_ADAPTER_SRC"/*.kt "$ANDROID_ADAPTER_DST/"
+CATALOG_DST="$ENGINE_DIR/app/src/main/assets/ksz-bye-bye-dpi-strategies.list"
+test -s "$CATALOG_SRC" || { echo "Strategy catalog missing: $CATALOG_SRC" >&2; exit 1; }
+mkdir -p "$(dirname "$CATALOG_DST")"
+cp "$CATALOG_SRC" "$CATALOG_DST"
 
 python3 - "$ENGINE_DIR" <<'PY'
 from pathlib import Path
@@ -35,8 +40,8 @@ s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
     (r'minSdk\s*=\s*\d+', 'minSdk = 21', 'minSdk'),
-    (r'versionCode\s*=\s*\d+', 'versionCode = 51', 'versionCode'),
-    (r'versionName\s*=\s*"[^"]+"', 'versionName = "0.6.0-brand-alpha"', 'versionName'),
+    (r'versionCode\s*=\s*\d+', 'versionCode = 52', 'versionCode'),
+    (r'versionName\s*=\s*"[^"]+"', 'versionName = "0.7.0-ksz-alpha"', 'versionName'),
 ]
 for pattern, replacement, label in patches:
     s, n = re.subn(pattern, replacement, s, count=1)
@@ -47,8 +52,8 @@ gradle.write_text(s, encoding='utf-8')
 strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
 for key, value in {
-    'app_name': 'KoteStrategyZ',
-    'notification_title': 'KoteStrategyZ',
+    'app_name': 'KSZ',
+    'notification_title': 'KSZ',
     'vpn_connect': 'Включить защиту',
     'vpn_disconnect': 'Отключить защиту',
     'vpn_connected': 'Защита активна',
@@ -58,12 +63,12 @@ for key, value in {
     'proxy_start': 'Запустить прокси',
     'proxy_stop': 'Остановить прокси',
     'settings': 'Настройки',
-    'title_settings': 'Настройки KoteStrategyZ',
+    'title_settings': 'Настройки KSZ',
     'save_logs': 'Сохранить журнал',
     'source_code_link': 'Исходный код и лицензии',
     'byedpi_readme_link': 'О движке и принципе работы',
-    'vpn_channel_name': 'Состояние KoteStrategyZ',
-    'proxy_channel_name': 'Локальный прокси KoteStrategyZ',
+    'vpn_channel_name': 'Состояние KSZ',
+    'proxy_channel_name': 'Локальный прокси KSZ',
     'vpn_notification_content': 'Сетевой профиль активен',
     'proxy_notification_content': 'Локальный прокси работает',
 }.items():
@@ -119,7 +124,7 @@ strings.write_text(s, encoding='utf-8')
         android:layout_height="wrap_content"
         android:layout_marginTop="34dp"
         android:letterSpacing="0.18"
-        android:text="KOTE / NETWORK LAB"
+        android:text="KSZ / NETWORK LAB"
         android:textColor="#32D8F4"
         android:textSize="11sp"
         android:textStyle="bold"
@@ -131,7 +136,7 @@ strings.write_text(s, encoding='utf-8')
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="KoteStrategyZ"
+        android:text="KSZ"
         android:textColor="#FFFFFFFF"
         android:textSize="28sp"
         android:textStyle="bold"
@@ -273,7 +278,7 @@ strings.write_text(s, encoding='utf-8')
         android:layout_height="wrap_content"
         android:layout_marginBottom="24dp"
         android:gravity="center"
-        android:text="KoteStrategyZ · независимый проект на базе ByeDPIAndroid"
+        android:text="KSZ · форк KoteStrategyZ на базе ByeDPIAndroid"
         android:textColor="#71869E"
         android:textSize="11sp"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -435,8 +440,11 @@ if not re.search(r'minSdk\s*=\s*21', gradle.read_text(encoding='utf-8')):
 PY
 
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
+cp THIRD_PARTY_NOTICES.md "$ENGINE_DIR/THIRD_PARTY_NOTICES.md"
+mkdir -p "$ENGINE_DIR/LICENSES"
+cp LICENSES/* "$ENGINE_DIR/LICENSES/"
 cat > "$ENGINE_DIR/KOTESTRATEGYZ-ENGINE-NOTICE.txt" <<'NOTICE'
-KoteStrategyZ Mobile 0.6.0-brand-alpha is an independent fork/derived project
+KSZ (KoteStrategyZ) 0.7.0-ksz-alpha is an independent fork/derived project
 based on ByeDPIAndroid by dovecoteescapee.
 Upstream: https://github.com/dovecoteescapee/ByeDPIAndroid (tag v1.2.0)
 Upstream license: GNU General Public License v3.0 (GPL-3.0).
