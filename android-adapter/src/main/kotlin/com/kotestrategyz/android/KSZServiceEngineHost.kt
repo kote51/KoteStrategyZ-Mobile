@@ -73,7 +73,7 @@ abstract class KSZServiceEngineHost : Service() {
             .joinToString(" ") { token ->
                 if (token.contains(' ') || token.contains('"')) "${token.replace("\\", "\\\\").replace("\"", "\\\"")}" else token
             }
-            .replace("{sni}", "www.youtube.com")
+            .replace("{sni}", serviceSni())
 
         val proxy = engine ?: return
         engineJob = scope.launch {
@@ -97,6 +97,13 @@ abstract class KSZServiceEngineHost : Service() {
                 sendEngineState(profileId, true, READY)
             }
         }
+    }
+
+    private fun serviceSni(): String = when (serviceId) {
+        ServiceId.YOUTUBE -> "www.youtube.com"
+        ServiceId.DISCORD -> "discord.com"
+        ServiceId.TELEGRAM -> "telegram.org"
+        else -> "www.google.com"
     }
 
     private suspend fun waitForSocksReady(job: Job?): Boolean {
