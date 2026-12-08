@@ -39,13 +39,18 @@ class ServiceDestinationRegistry(
     ): Int {
         val service = classifier.classify(host) ?: return 0
         val normalizedHost = normalizeHost(host) ?: return 0
+        purgeExpired(nowEpochMs)
         val ttl = ttlSeconds.coerceIn(1, maxTtlSeconds)
         val expiry = nowEpochMs + ttl * 1000L
         var accepted = 0
 
         addresses.forEach { raw ->
             val address = normalizeAddress(raw) ?: return@forEach
-            val mappings = byAddress.getOrPut(address) { LinkedHashMap() }
+            val existing = byAddress[address]
+            if (existing == null && totalMappings >= maxMappings) return@forEach
+            val mappings = existing ?: LinkedHashMap<String, HostMapping>().also {
+                byAddress[address] = it
+            }
             val before = mappings.size
             mappings.entries.removeAll { it.value.expiresAtEpochMs <= nowEpochMs }
             totalMappings -= before - mappings.size
