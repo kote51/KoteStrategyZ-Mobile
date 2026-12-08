@@ -33,6 +33,16 @@ class VpnConfigParserTest {
         assertFalse(summary.toString().contains(keyA))
     }
 
+    @Test fun normalizesBareIpv4AndIpv6InterfaceAddresses() {
+        val bare = config().replace("10.7.0.2/32, fd00::2/128", "172.16.0.2, 2606:4700:110:8502:5ef9:7ef3:3cc5:c861")
+        val result = VpnConfigParser.parse(bare)
+        assertTrue(result.isValid, result.errors.joinToString())
+        assertEquals(
+            listOf("172.16.0.2/32", "2606:4700:110:8502:5ef9:7ef3:3cc5:c861/128"),
+            result.summary?.addresses,
+        )
+    }
+
     @Test fun detectsAmneziaFromObfuscationDirectives() {
         val result = VpnConfigParser.parse(config(extraPeer = "Jc = 4\nJmin = 40\nJmax = 70\nS1 = 0\nH1 = 123456"))
         assertTrue(result.isValid, result.errors.joinToString())
