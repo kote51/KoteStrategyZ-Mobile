@@ -29,6 +29,31 @@ else
 fi
 rm -rf "$ENGINE_DIR/awg-tunnel"
 cp -R "$AWG_SOURCE/tunnel" "$ENGINE_DIR/awg-tunnel"
+
+# AGP's per-library D8 transform cannot emit the global synthetic required
+# to desugar Java records. AWG uses one record only for an internal stats DTO;
+# replace it with an equivalent immutable class before compiling the library.
+python3 - "$ENGINE_DIR/awg-tunnel/src/main/java/org/amnezia/awg/backend/Statistics.java" <<'PY_AWG_RECORD'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text(encoding="utf-8")
+old = "    public record PeerStats(long rxBytes, long txBytes, long latestHandshakeEpochMillis) { }"
+new = """    public static final class PeerStats {
+        public final long rxBytes;
+        public final long txBytes;
+        public final long latestHandshakeEpochMillis;
+
+        public PeerStats(long rxBytes, long txBytes, long latestHandshakeEpochMillis) {
+            this.rxBytes = rxBytes;
+            this.txBytes = txBytes;
+            this.latestHandshakeEpochMillis = latestHandshakeEpochMillis;
+        }
+    }"""
+if old not in s:
+    raise SystemExit("Expected AmneziaWG PeerStats record not found; refusing unsafe patch")
+p.write_text(s.replace(old, new, 1), encoding="utf-8")
+PY_AWG_RECORD
 cat > "$ENGINE_DIR/awg-tunnel/build.gradle.kts" <<'AWG_GRADLE'
 plugins {
     id("com.android.library")
