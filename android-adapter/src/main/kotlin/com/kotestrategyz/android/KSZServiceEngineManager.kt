@@ -7,6 +7,10 @@ import android.content.IntentFilter
 import android.os.Build
 import com.kotestrategyz.core.ServiceId
 import com.kotestrategyz.core.StrategyProfile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Starts/stops the three native ByeDPI workers. Each component is declared
@@ -17,6 +21,58 @@ import com.kotestrategyz.core.StrategyProfile
  * and publish only verified loopback endpoints.
  */
 object KSZServiceEngineManager {
+    /** Starts all requested workers and returns only endpoints that pass a real service TLS/HTTP probe. */
+    suspend fun startAndVerify(
+        context: Context,
+        profiles: Map<ServiceId, StrategyProfile>,
+        timeoutMillis: Long = 15_000,
+    ): Map<ServiceId, Int> {
+        require(timeoutMillis > 0)
+        require(profiles.isNotEmpty())
+        require(profiles.all { (service, profile) -> service == profile.service && service in targets })
+
+        val pending = profiles.mapValues { CompletableDeferred<EngineState>() }.toMutableMap()
+        val receiver = registerStateReceiver(context) { state ->
+            val profile = profiles[state.service] ?: return@registerStateReceiver
+            if (state.profileId != profile.id) return@registerStateReceiver
+            val gate = pending[state.service] ?: return@registerStateReceiver
+            when {
+                state.running && state.resultCode == KSZServiceEngineHost.ENGINE_READY -> gate.complete(state)
+                !state.running && state.resultCode != KSZServiceEngineHost.ENGINE_STARTING ->
+                    gate.completeExceptionally(IllegalStateException("ENGINE_START_FAILED:${state.service}:${state.resultCode}"))
+            }
+        }
+
+        try {
+            val launched = startAll(context, profiles)
+            if (profiles.keys.any { launched[it] != true }) {
+                throw IllegalStateException("NOT_ALL_SERVICE_ENGINES_STARTED")
+            }
+
+            val verified = LinkedHashMap<ServiceId, Int>()
+            for ((service, profile) in profiles) {
+                val state = withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
+                if (state == null) {
+                    stop(context, service)
+                    continue
+                }
+                val probe = withContext(Dispatchers.IO) {
+                    Socks5ServiceProbe.probe(
+                        service = service,
+                        profileId = profile.id,
+                        proxyHost = "127.0.0.1",
+                        proxyPort = state.port,
+                        timeoutMillis = 4_000,
+                    )
+                }
+                if (probe.passed) verified[service] = state.port else stop(context, service)
+            }
+            return verified
+        } finally {
+            unregisterStateReceiver(context, receiver)
+        }
+    }
+
     data class EngineState(
         val service: ServiceId,
         val profileId: String,
