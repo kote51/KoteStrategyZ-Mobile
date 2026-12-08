@@ -1,0 +1,147 @@
+package com.kotestrategyz.android
+
+import android.app.Activity
+import android.app.Service
+import android.content.Intent
+import android.os.IBinder
+import android.os.ResultReceiver
+import android.util.Log
+import com.kotestrategyz.core.ServiceId
+import io.github.dovecoteescapee.byedpi.core.ByeDpiProxy
+import io.github.dovecoteescapee.byedpi.core.ByeDpiProxyCmdPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
+
+/**
+ * Runs candidate profiles in a separate Android process. Native ByeDPI globals
+ * are therefore isolated from the live VPN process while candidate tests run.
+ */
+class KSZStrategyTestService : Service() {
+    companion object {
+        const val ACTION_TEST = "com.kotestrategyz.mobile.action.TEST_STRATEGY"
+        const val EXTRA_PROFILE_ID = "profile_id"
+        const val EXTRA_ARGS = "strategy_args"
+        const val EXTRA_RECEIVER = "result_receiver"
+        const val EXTRA_SERVICE_NAMES = "service_names"
+        const val EXTRA_SERVICE_RESULTS = "service_results"
+        const val EXTRA_SERVICE_DETAILS = "service_details"
+        private const val TAG = "KSZStrategyTest"
+        private const val TEST_PORT = 18080
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var testJob: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action != ACTION_TEST) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        if (testJob?.isActive == true) {
+            sendResult(intent.getParcelableExtra(EXTRA_RECEIVER), emptyMap(), "TEST_ALREADY_RUNNING")
+            return START_NOT_STICKY
+        }
+
+        val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+        val args = intent.getStringArrayExtra(EXTRA_ARGS)?.toList().orEmpty()
+        val receiver = intent.getParcelableExtra<ResultReceiver>(EXTRA_RECEIVER)
+        testJob = scope.launch {
+            try {
+                val results = runCandidate(profileId, args)
+                sendResult(receiver, results, null)
+            } catch (error: Exception) {
+                Log.w(TAG, "Candidate test failed: $profileId", error)
+                sendResult(receiver, emptyMap(), error.javaClass.simpleName)
+            } finally {
+                stopSelfResult(startId)
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun runCandidate(profileId: String, strategyArgs: List<String>): Map<ServiceId, Pair<Boolean, String>> {
+        require(profileId.isNotBlank())
+        require(strategyArgs.isNotEmpty())
+        val proxy = ByeDpiProxy()
+        val command = (listOf("-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
+            .joinToString(" ")
+            .replace("{sni}", "google.com")
+        val proxyPreferences = ByeDpiProxyCmdPreferences(command)
+        val proxyJob = scope.launch { proxy.startProxy(proxyPreferences) }
+
+        try {
+            waitForSocksProxy(proxyJob)
+            val results = LinkedHashMap<ServiceId, Pair<Boolean, String>>()
+            for (service in ServiceId.values()) {
+                val result = Socks5ServiceProbe.probe(
+                    service = service,
+                    profileId = profileId,
+                    proxyHost = "127.0.0.1",
+                    proxyPort = TEST_PORT,
+                    timeoutMillis = 3000,
+                )
+                results[service] = result.passed to (result.detail ?: "NO_DETAIL")
+            }
+            return results
+        } finally {
+            runCatching { proxy.stopProxy() }
+            runCatching { proxyJob.cancelAndJoin() }
+        }
+    }
+
+    private suspend fun waitForSocksProxy(proxyJob: Job) {
+        repeat(80) {
+            if (proxyJob.isCompleted) throw IllegalStateException("TEST_PROXY_EXITED")
+            val ready = withContext(Dispatchers.IO) {
+                try {
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress("127.0.0.1", TEST_PORT), 250)
+                        socket.soTimeout = 250
+                        socket.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+                        val input = socket.getInputStream()
+                        input.read() == 0x05 && input.read() == 0x00
+                    }
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (ready) return
+            delay(100)
+        }
+        throw IllegalStateException("TEST_PROXY_START_TIMEOUT")
+    }
+
+    private fun sendResult(
+        receiver: ResultReceiver?,
+        results: Map<ServiceId, Pair<Boolean, String>>,
+        error: String?,
+    ) {
+        val names = ServiceId.values().map { it.name }.toTypedArray()
+        val passed = ServiceId.values().map { results[it]?.first == true }.toBooleanArray()
+        val details = ServiceId.values().map { results[it]?.second ?: error ?: "NO_RESULT" }.toTypedArray()
+        val bundle = android.os.Bundle().apply {
+            putStringArray(EXTRA_SERVICE_NAMES, names)
+            putBooleanArray(EXTRA_SERVICE_RESULTS, passed)
+            putStringArray(EXTRA_SERVICE_DETAILS, details)
+            putString("error", error)
+        }
+        receiver?.send(Activity.RESULT_OK, bundle)
+    }
+
+    override fun onDestroy() {
+        testJob?.cancel()
+        scope.cancel()
+        super.onDestroy()
+    }
+}
