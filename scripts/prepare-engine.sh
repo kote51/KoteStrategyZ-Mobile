@@ -648,6 +648,52 @@ if old_start not in v:
 v = v.replace(old_start, new_start, 1)
 vpn_service.write_text(v, encoding='utf-8')
 
+main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
+m = main_activity.read_text(encoding='utf-8')
+m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
+m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.edit' + NL)
+m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
+click_anchor = '        binding.statusButton.setOnClickListener {'
+click_patch = '''        binding.mtprotoProxyButton.setOnClickListener {
+            val (currentStatus, currentMode) = appStatus
+            if (currentStatus != AppStatus.Running || currentMode != Mode.VPN) {
+                Toast.makeText(this, "Сначала включи KSZ", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val preferences = getPreferences()
+            val secret = preferences.getString("ksz_mtproto_secret", null)
+                ?: MtProtoProxySettings.generate().secretHex.also { generated ->
+                    preferences.edit(commit = true) { putString("ksz_mtproto_secret", generated) }
+                }
+            val link = MtProtoProxySettings(secretHex = secret).telegramDeepLink()
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+            } catch (_: Exception) {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, link)
+                }
+                startActivity(Intent.createChooser(share, getString(R.string.mtproto_proxy_button)))
+            }
+        }
+
+        binding.statusButton.setOnClickListener {'''
+if click_anchor not in m:
+    raise SystemExit('Could not safely locate MainActivity status button')
+m = m.replace(click_anchor, click_patch, 1)
+tail = '''            }
+        }
+    }
+}'''
+if tail not in m:
+    raise SystemExit('Could not safely locate MainActivity updateStatus end')
+m = m.replace(tail, '''            }
+        }
+        binding.mtprotoProxyButton.isEnabled = status == AppStatus.Running && mode == Mode.VPN
+    }
+}''', 1)
+main_activity.write_text(m, encoding='utf-8')
+
 if not re.search(r'minSdk\s*=\s*21', gradle.read_text(encoding='utf-8')):
     raise SystemExit('Android minSdk is not API 21')
 PY
