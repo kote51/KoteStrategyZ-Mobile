@@ -29,10 +29,11 @@ class DnsAddressRegistry(
         val host = normalizeHostname(hostname) ?: return null
         if (ttlSeconds <= 0) return null
         val ttl = ttlSeconds.coerceAtMost(maxTtlSeconds)
-        val expiry = if (nowMillis > Long.MAX_VALUE - ttl * 1000L) {
+        val ttlMillis = if (ttl > Long.MAX_VALUE / 1000L) Long.MAX_VALUE else ttl * 1000L
+        val expiry = if (nowMillis > Long.MAX_VALUE - ttlMillis) {
             Long.MAX_VALUE
         } else {
-            nowMillis + ttl * 1000L
+            nowMillis + ttlMillis
         }
         val entry = Entry(host, classifier.classify(host), expiry)
         entries[key] = entry
