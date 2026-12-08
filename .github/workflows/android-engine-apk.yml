@@ -17,6 +17,10 @@ on:
       - '.github/workflows/android-engine-apk.yml'
       - 'README.md'
 
+concurrency:
+  group: ksz-android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
