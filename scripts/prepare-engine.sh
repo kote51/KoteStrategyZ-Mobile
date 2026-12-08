@@ -439,7 +439,7 @@ method = '''    private fun startServiceProbes() {
                         Log.i(TAG, "KSZ strategy committed: ${candidate.id}")
                     } else {
                         val rollback = safeStrategyController.rollbackGlobalAfterLiveFailure(System.currentTimeMillis())
-                        Log.w(TAG, "KSZ strategy rolled back: ${rollback.reason}")
+                        Log.w(TAG, "KSZ strategy rolled back across all services: " + rollback.mapValues { it.value?.id })
                     }
                     return@launch
                 }
