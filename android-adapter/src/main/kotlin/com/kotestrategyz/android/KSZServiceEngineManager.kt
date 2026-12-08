@@ -104,7 +104,10 @@ object KSZServiceEngineManager {
             if (!started) return false
 
             val state = runCatching { withTimeoutOrNull(timeoutMillis) { ready.await() } }.getOrNull()
-                ?: return false
+            if (state == null) {
+                stop(context, profile.service)
+                return false
+            }
             val probe = withContext(Dispatchers.IO) {
                 Socks5ServiceProbe.probe(
                     service = profile.service,
@@ -114,7 +117,11 @@ object KSZServiceEngineManager {
                     timeoutMillis = 4_000,
                 )
             }
-            return probe.passed
+            if (!probe.passed) {
+                stop(context, profile.service)
+                return false
+            }
+            return true
         } finally {
             unregisterStateReceiver(context, receiver)
         }
