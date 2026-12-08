@@ -141,6 +141,8 @@ dns_read_name(const unsigned char *msg, size_t len, size_t *offset,
             return -1;
         while (label--) {
             unsigned char ch = msg[pos++];
+            if (ch <= 0x20U || ch >= 0x7fU || ch == '.')
+                return -1;
             if (ch >= 'A' && ch <= 'Z')
                 ch = (unsigned char)(ch - 'A' + 'a');
             out[written++] = (char)ch;
@@ -248,7 +250,8 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
     offset += 4; /* qtype + qclass */
 
     service = classify_domain(qname);
-    memcpy(chain[0], qname, sizeof(chain[0]));
+    strncpy(chain[0], qname, sizeof(chain[0]) - 1);
+    chain[0][sizeof(chain[0]) - 1] = '\0';
     chain_ttl[0] = KSZ_DNS_TTL_MAX_SECONDS;
 
     /* First parse and bounds-check every answer record. */
@@ -295,7 +298,7 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
             if (parent < 0)
                 continue;
             if (dns_read_name(msg, len, &target_cursor, target, sizeof(target)) < 0 ||
-                target_cursor > record->rdata_offset + record->rdlength)
+                target_cursor != record->rdata_offset + record->rdlength)
                 continue;
             ttl = chain_ttl[parent] < record->ttl ? chain_ttl[parent] : record->ttl;
             {
@@ -306,7 +309,8 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
                         changed = 1;
                     }
                 } else if (chain_count < 16) {
-                    memcpy(chain[chain_count], target, sizeof(chain[chain_count]));
+                    strncpy(chain[chain_count], target, sizeof(chain[chain_count]) - 1);
+                    chain[chain_count][sizeof(chain[chain_count]) - 1] = '\0';
                     chain_ttl[chain_count] = ttl;
                     chain_count++;
                     changed = 1;
