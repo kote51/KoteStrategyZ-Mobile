@@ -601,6 +601,7 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
     'import com.kotestrategyz.android.MtProtoProxySettings' + NL +
+    'import com.kotestrategyz.android.MtProtoSecretStore' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
     'import com.kotestrategyz.core.SafeStrategyController' + NL +
