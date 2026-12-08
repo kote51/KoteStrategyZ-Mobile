@@ -164,7 +164,7 @@ patch(adapter, [
      "import com.kotestrategyz.core.ServiceId\n"
      "import com.kotestrategyz.core.StrategyCatalog",
      "KSZ service engine imports"),
-    ("    private var stopping: Boolean = false",
+    ("    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
      "    private var stopping: Boolean = false\n"
      "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()\n    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
      "service engine readiness state"),
