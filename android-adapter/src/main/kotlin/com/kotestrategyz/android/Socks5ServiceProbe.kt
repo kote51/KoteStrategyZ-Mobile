@@ -76,6 +76,9 @@ object Socks5ServiceProbe {
         require(proxyPort in 1..65535) { "proxyPort out of range" }
         require(timeoutMillis > 0) { "timeout must be positive" }
 
+        if (service == ServiceId.TELEGRAM) {
+            return probeTelegramDc(proxyHost, proxyPort, profileId, timeoutMillis)
+        }
         val endpoint = endpoints[service] ?: return ProbeResult(
             service = service,
             profileId = profileId,
@@ -153,7 +156,40 @@ object Socks5ServiceProbe {
         )
     }
 
-    private fun connectSocks5(socket: Socket, host: String) {
+    private fun probeTelegramDc(
+        proxyHost: String,
+        proxyPort: Int,
+        profileId: String,
+        timeoutMillis: Int,
+    ): ProbeResult {
+        val started = SystemClock.elapsedRealtime()
+        var passed = false
+        var detail = "TELEGRAM_DC_TCP_CONNECT_FAILED"
+        var socket: Socket? = null
+        try {
+            val proxySocket = Socket()
+            socket = proxySocket
+            proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
+            proxySocket.soTimeout = timeoutMillis
+            connectSocks5(proxySocket, "149.154.175.50", 443)
+            passed = true
+            detail = "TELEGRAM_DC_TCP_CONNECT_ONLY"
+        } catch (error: Exception) {
+            detail = error.javaClass.simpleName
+        } finally {
+            try { socket?.close() } catch (_: Exception) { }
+        }
+        return ProbeResult(
+            service = ServiceId.TELEGRAM,
+            profileId = profileId,
+            passed = passed,
+            latencyMs = SystemClock.elapsedRealtime() - started,
+            checkedAtEpochMs = System.currentTimeMillis(),
+            detail = detail,
+        )
+    }
+
+    private fun connectSocks5(socket: Socket, host: String, port: Int = 443) {
         val output = socket.getOutputStream()
         val input = socket.getInputStream()
         output.write(byteArrayOf(0x05, 0x01, 0x00))
@@ -163,17 +199,28 @@ object Socks5ServiceProbe {
             throw IllegalStateException("SOCKS5_NO_AUTH_UNAVAILABLE")
         }
 
-        val hostBytes = host.toByteArray(StandardCharsets.US_ASCII)
-        require(hostBytes.isNotEmpty() && hostBytes.size <= 255) { "Invalid SOCKS5 hostname" }
-        val request = ByteArray(7 + hostBytes.size)
-        request[0] = 0x05
-        request[1] = 0x01
-        request[2] = 0x00
-        request[3] = 0x03
-        request[4] = hostBytes.size.toByte()
-        System.arraycopy(hostBytes, 0, request, 5, hostBytes.size)
-        request[5 + hostBytes.size] = 0x01
-        request[6 + hostBytes.size] = 0xBB.toByte()
+        require(port in 1..65535) { "Invalid SOCKS5 destination port" }
+        val ipv4 = parseIpv4Literal(host)
+        val request = if (ipv4 != null) {
+            byteArrayOf(
+                0x05, 0x01, 0x00, 0x01,
+                ipv4[0], ipv4[1], ipv4[2], ipv4[3],
+                (port shr 8).toByte(), port.toByte(),
+            )
+        } else {
+            val hostBytes = host.toByteArray(StandardCharsets.US_ASCII)
+            require(hostBytes.isNotEmpty() && hostBytes.size <= 255) { "Invalid SOCKS5 hostname" }
+            ByteArray(7 + hostBytes.size).apply {
+                this[0] = 0x05
+                this[1] = 0x01
+                this[2] = 0x00
+                this[3] = 0x03
+                this[4] = hostBytes.size.toByte()
+                System.arraycopy(hostBytes, 0, this, 5, hostBytes.size)
+                this[5 + hostBytes.size] = (port shr 8).toByte()
+                this[6 + hostBytes.size] = port.toByte()
+            }
+        }
         output.write(request)
         output.flush()
 
@@ -191,6 +238,13 @@ object Socks5ServiceProbe {
             else -> throw IllegalStateException("SOCKS5_INVALID_ADDRESS_TYPE")
         }
         readExact(input, 2)
+    }
+
+    private fun parseIpv4Literal(host: String): ByteArray? {
+        val parts = host.split('.')
+        if (parts.size != 4) return null
+        val octets = parts.map { it.toIntOrNull()?.takeIf { value -> value in 0..255 } ?: return null }
+        return ByteArray(4) { octets[it].toByte() }
     }
 
     private fun readExact(input: java.io.InputStream, count: Int): ByteArray {
