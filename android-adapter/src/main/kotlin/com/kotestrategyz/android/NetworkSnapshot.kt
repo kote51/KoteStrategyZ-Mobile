@@ -16,7 +16,8 @@ data class NetworkSnapshot(
     val hasIpv4: Boolean,
     val hasIpv6: Boolean,
     val hasInternetCapability: Boolean,
-    val validated: Boolean
+    val validated: Boolean,
+    val linkFingerprint: String = ""
 ) {
     companion object {
         /**
@@ -33,6 +34,11 @@ data class NetworkSnapshot(
             if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return null
 
             val addresses = links?.linkAddresses?.map { it.address }.orEmpty()
+            val linkFingerprint = buildString {
+                append(addresses.map { it.hostAddress }.sorted().joinToString(","))
+                append("|dns:")
+                append(links?.dnsServers?.map { it.hostAddress }?.sorted()?.joinToString(",").orEmpty())
+            }
             val kind = when {
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> AndroidNetworkKind.WIFI
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> AndroidNetworkKind.CELLULAR
@@ -46,7 +52,8 @@ data class NetworkSnapshot(
                 hasIpv6 = addresses.any { it is Inet6Address && !it.isLinkLocalAddress },
                 hasInternetCapability = true,
                 validated = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                linkFingerprint = linkFingerprint
             )
         }
     }
