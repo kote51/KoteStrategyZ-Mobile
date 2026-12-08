@@ -350,10 +350,10 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL
 )
 v = v.replace(
+    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
-    'import com.kotestrategyz.android.MtProtoProxySettings' + NL,
-    'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
+    'import com.kotestrategyz.android.MtProtoProxySettings' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
     'import com.kotestrategyz.core.SafeStrategyController' + NL +
@@ -373,8 +373,8 @@ v = v.replace(
     'import kotlinx.coroutines.Job' + NL + 'import kotlinx.coroutines.cancelAndJoin' + NL + 'import kotlinx.coroutines.delay' + NL + 'import kotlinx.coroutines.withTimeout' + NL
 )
 v = v.replace(
-    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL,
-    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL,
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL + '    private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL
 )
 v = v.replace(
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL,
