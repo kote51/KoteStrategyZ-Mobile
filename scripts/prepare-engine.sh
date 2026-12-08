@@ -703,12 +703,30 @@ method = '''    private fun startServiceProbes() {
                     service, candidate.id, secondEvidence, System.currentTimeMillis()
                 )
                 if (secondDecision.action == StrategyTrialAction.COMMIT_CANDIDATE) {
-                    // Candidate passed isolated tests, but ByeDPI still has one global native context.
-                    // Never promote a service-specific candidate into the shared live engine.
+                    val applied = runCatching {
+                        KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, candidate)
+                    }.getOrDefault(false)
+                    if (applied) {
+                        safeStrategyController.confirmLiveApply(service)
+                        Log.i(TAG, "KSZ applied verified strategy ${candidate.id} to isolated ${service.name} engine")
+                        return@launch
+                    }
+
                     val rollback = safeStrategyController.rollbackAfterLiveFailure(
                         service, System.currentTimeMillis()
                     )
-                    Log.i(TAG, "KSZ candidate validated but not applied: per-service native context is not wired yet; restored ${service.name} to ${rollback.activeProfile?.id}")
+                    val restored = rollback.activeProfile?.let { previous ->
+                        runCatching {
+                            KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, previous)
+                        }.getOrDefault(false)
+                    } ?: false
+                    if (!restored) {
+                        KSZServiceEngineManager.stop(this@ByeDpiVpnService, service)
+                        readyServicePorts = readyServicePorts - service
+                        Log.w(TAG, "KSZ could not restore ${service.name}; native route will use shared SOCKS fallback")
+                    } else {
+                        Log.i(TAG, "KSZ restored last-known-good ${rollback.activeProfile?.id} for ${service.name}")
+                    }
                     return@launch
                 }
                 if (secondDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
@@ -948,10 +966,9 @@ new_create = '''    override fun onCreate() {
         val strategyLines = assets.open("ksz-bye-bye-dpi-strategies.list")
             .bufferedReader().use { it.readLines() }
         val candidateProfiles = StrategyCatalog.parseByeByeDpi(strategyLines)
-        val baselineProfiles = ServiceId.values().map { service ->
-            StrategyProfile("manual-${service.name.lowercase()}", service, listOf("ciadpi"), "Current saved profile")
-        }
-        safeStrategyController = SafeStrategyController(baselineProfiles + candidateProfiles)
+        // The first catalog profile is also the profile used to start each isolated worker.
+        // Keep the controller's baseline aligned with the actual per-service engine state.
+        safeStrategyController = SafeStrategyController(candidateProfiles)
         registerNotificationChannel(
 '''
 if old_create not in v:
