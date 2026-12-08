@@ -122,13 +122,20 @@ dns_aaaa_reply(unsigned char *out, const char *host, const unsigned char ip[16])
 }
 
 static unsigned short
-route_v4(const unsigned char ip[4])
+route_v4_port(const unsigned char ip[4], unsigned short port)
 {
     struct sockaddr_in address;
     memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
+    address.sin_port = htons(port);
     memcpy(&address.sin_addr, ip, 4);
     return ksz_route_port_for_sockaddr((const struct sockaddr *)&address);
+}
+
+static unsigned short
+route_v4(const unsigned char ip[4])
+{
+    return route_v4_port(ip, 443);
 }
 
 static void
@@ -182,6 +189,24 @@ test_unknown_and_suffix_boundary(void)
 }
 
 static void
+test_telegram_dc_literal_allowlist(void)
+{
+    unsigned char reply[512];
+    const unsigned char dc_ip[4] = { 149, 154, 175, 50 };
+
+    ksz_route_clear();
+    assert(route_v4(dc_ip) == 18103);
+    assert(route_v4_port(dc_ip, 80) == 0);
+
+    /* An explicit unknown DNS answer overrides the static allowlist. */
+    {
+        size_t length = dns_a_reply(reply, "unrelated.invalid", dc_ip);
+        assert(ksz_route_dns_response(reply, length) == 1);
+    }
+    assert(route_v4(dc_ip) == 0);
+}
+
+static void
 test_ipv6_and_dns_source_port(void)
 {
     unsigned char reply[512];
@@ -216,6 +241,7 @@ main(void)
     test_service_mapping_and_conflict();
     test_cname_chain_and_unrelated_answer();
     test_unknown_and_suffix_boundary();
+    test_telegram_dc_literal_allowlist();
     test_ipv6_and_dns_source_port();
     puts("KSZ native route tests passed");
     return 0;
