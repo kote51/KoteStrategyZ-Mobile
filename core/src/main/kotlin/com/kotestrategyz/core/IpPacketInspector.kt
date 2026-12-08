@@ -17,6 +17,10 @@ data class InspectedIpPacket(
     val source: PacketEndpoint,
     val destination: PacketEndpoint,
     val payload: ByteArray,
+    val tcpSequenceNumber: Long? = null,
+    val tcpSyn: Boolean = false,
+    val tcpFin: Boolean = false,
+    val tcpRst: Boolean = false,
 )
 
 /**
@@ -112,11 +116,17 @@ object IpPacketInspector {
             val destinationPort = u16(packet, offset + 2) ?: return null
             val headerLength = ((packet[offset + 12].toInt() ushr 4) and 0x0f) * 4
             if (headerLength < TCP_HEADER_MIN || offset + headerLength > totalLength) return null
+            val sequence = u32(packet, offset + 4) ?: return null
+            val flags = packet[offset + 13].toInt() and 0xff
             return InspectedIpPacket(
                 protocol,
                 PacketEndpoint(sourceAddress, sourcePort),
                 PacketEndpoint(destinationAddress, destinationPort),
                 packet.copyOfRange(offset + headerLength, totalLength),
+                tcpSequenceNumber = sequence,
+                tcpSyn = (flags and 0x02) != 0,
+                tcpFin = (flags and 0x01) != 0,
+                tcpRst = (flags and 0x04) != 0,
             )
         }
 
@@ -138,6 +148,14 @@ object IpPacketInspector {
 
     private fun address(bytes: ByteArray): String? =
         try { InetAddress.getByAddress(bytes).hostAddress } catch (_: Exception) { null }
+
+    private fun u32(data: ByteArray, offset: Int): Long? {
+        if (offset < 0 || offset + 4 > data.size) return null
+        return ((data[offset].toLong() and 0xff) shl 24) or
+            ((data[offset + 1].toLong() and 0xff) shl 16) or
+            ((data[offset + 2].toLong() and 0xff) shl 8) or
+            (data[offset + 3].toLong() and 0xff)
+    }
 
     private fun u16(data: ByteArray, offset: Int): Int? {
         if (offset < 0 || offset + 2 > data.size) return null
