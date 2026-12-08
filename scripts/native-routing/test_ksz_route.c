@@ -95,6 +95,10 @@ test_service_mapping_and_conflict(void)
     ksz_route_clear();
     assert(ksz_route_dns_response(reply, length) == 1);
     assert(route_v4(ip) == 18101);
+    ksz_route_mark_unavailable(18101);
+    assert(route_v4(ip) == 0);
+    ksz_route_mark_available(18101);
+    assert(route_v4(ip) == 18101);
 
     length = dns_a_reply(reply, "cdn.discordapp.net", ip);
     assert(ksz_route_dns_response(reply, length) == 1);
