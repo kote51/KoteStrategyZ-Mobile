@@ -67,9 +67,23 @@ object AmneziaWgController {
         check(activeBackend.getState(tunnel) != Tunnel.State.UP) {
             "AMNEZIAWG_ALREADY_RUNNING"
         }
-        activeBackend.setState(tunnel, Tunnel.State.UP, config)
-        check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
-            "AMNEZIAWG_DID_NOT_START"
+        try {
+            activeBackend.setState(tunnel, Tunnel.State.UP, config)
+            check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
+                "AMNEZIAWG_DID_NOT_START"
+            }
+        } catch (error: Exception) {
+            // A backend exception can occur after VPN establishment (for
+            // example while protecting sockets). Never leave a half-started TUN.
+            runCatching {
+                if (activeBackend.getState(tunnel) == Tunnel.State.UP) {
+                    activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+                }
+            }.onFailure { cleanupError ->
+                error.addSuppressed(cleanupError)
+            }
+            state = Tunnel.State.DOWN
+            throw error
         }
     }
 
