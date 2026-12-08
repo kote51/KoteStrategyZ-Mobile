@@ -56,6 +56,9 @@ patch(tunnel / "src/hev-socks5-session.h", [
 ])
 
 patch(tunnel / "src/hev-socks5-session.c", [
+    ('#include "hev-socks5-session.h"',
+     '#include "hev-socks5-session.h"\\n#include "ksz-route.h"',
+     "session route fallback include"),
     ("    int connect_timeout;\n    int res;",
      "    int connect_timeout;\n    unsigned short upstream_port;\n    int res;",
      "session selected upstream port local"),
@@ -72,8 +75,16 @@ patch(tunnel / "src/hev-socks5-session.c", [
      "        upstream_port = srv->port;\n\n"
      "    hev_socks5_set_timeout (HEV_SOCKS5 (self), connect_timeout);\n\n"
      "    res = hev_socks5_client_connect (HEV_SOCKS5_CLIENT (self), srv->addr,\n"
-     "                                     upstream_port);",
-     "per-session SOCKS upstream selection"),
+     "                                     upstream_port);\\n"
+     "    if (res < 0 && upstream_port != srv->port) {\\n"
+     "        ksz_route_mark_unavailable (upstream_port);\\n"
+     "        upstream_port = srv->port;\\n"
+     "        res = hev_socks5_client_connect (HEV_SOCKS5_CLIENT (self), srv->addr,\\n"
+     "                                         upstream_port);\\n"
+     "    } else if (res == 0 && upstream_port != srv->port) {\\n"
+     "        ksz_route_mark_available (upstream_port);\\n"
+     "    }",
+     "per-session SOCKS upstream selection with safe fallback"),
 ])
 
 patch(tunnel / "src/hev-socks5-session-tcp.c", [
