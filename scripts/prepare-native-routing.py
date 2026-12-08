@@ -170,18 +170,6 @@ patch(adapter, [
      "    @Volatile private var configuredServicePorts: Map<ServiceId, Int> = emptyMap()\n"
      "    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
      "service engine readiness state"),
-    ("    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null",
-     "    private var kszEngineStateReceiver: android.content.BroadcastReceiver? = null\n"
-     "    private val kszNetworkFingerprints = mutableMapOf<Int, String>()\n"
-     "    private val kszNetworkCallback = object : ConnectivityManager.NetworkCallback() {\n"
-     "        override fun onAvailable(network: Network) = refreshKszPhysicalNetwork(network)\n"
-     "        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = refreshKszPhysicalNetwork(network)\n"
-     "        override fun onLinkPropertiesChanged(network: Network, links: android.net.LinkProperties) = refreshKszPhysicalNetwork(network)\n"
-     "        override fun onLost(network: Network) {\n"
-     "            if (kszNetworkFingerprints.remove(network.hashCode()) != null) clearKszDnsRoutes()\n"
-     "        }\n"
-     "    }",
-     "physical network callback state"),
     ("            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "            startForeground()\n"
      "            registerKszEngineStateReceiver()\n"
@@ -336,62 +324,4 @@ native_set_ksz_worker_available (JNIEnv *env, jobject thiz, jint port,
 
 # Clear DNS-derived routing decisions when the physical underlay changes.
 # The TUN must not reuse DNS observations across Wi-Fi/mobile handovers.
-patch(adapter, [
-    ("import android.os.ParcelFileDescriptor",
-     "import android.os.ParcelFileDescriptor\n"
-     "import android.content.Context\n"
-     "import android.net.ConnectivityManager\n"
-     "import android.net.Network\n"
-     "import android.net.NetworkCapabilities\n"
-     "import android.net.NetworkRequest",
-     "physical network callback imports"),
-    ("    private var stopping: Boolean = false",
-     "    private var stopping: Boolean = false\n"
-     "    private val kszNetworkFingerprints = mutableMapOf<Int, String>()\n"
-     "    private val kszNetworkCallback = object : ConnectivityManager.NetworkCallback() {\n"
-     "        override fun onAvailable(network: Network) = refreshKszPhysicalNetwork(network)\n"
-     "        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = refreshKszPhysicalNetwork(network)\n"
-     "        override fun onLinkPropertiesChanged(network: Network, links: android.net.LinkProperties) = refreshKszPhysicalNetwork(network)\n"
-     "        override fun onLost(network: Network) {\n"
-     "            if (kszNetworkFingerprints.remove(network.hashCode()) != null) clearKszDnsRoutes()\n"
-     "        }\n"
-     "    }",
-     "physical network callback state"),
-    ("        super.onCreate()",
-     "        super.onCreate()\n"
-     "        registerKszPhysicalNetworkCallback()",
-     "register physical network callback"),
-    ("    private suspend fun start() {",
-     "    private fun registerKszPhysicalNetworkCallback() {\n"
-     "        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager\n"
-     "        val request = NetworkRequest.Builder()\n"
-     "            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)\n"
-     "            .build()\n"
-     "        runCatching { manager.registerNetworkCallback(request, kszNetworkCallback) }\n"
-     "            .onFailure { Log.w(TAG, \"Could not register KSZ underlay observer\", it) }\n"
-     "    }\n\n"
-     "    private fun refreshKszPhysicalNetwork(network: Network) {\n"
-     "        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager\n"
-     "        val caps = manager.getNetworkCapabilities(network) ?: return\n"
-     "        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||\n"
-     "            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return\n"
-     "        val links = manager.getLinkProperties(network)\n"
-     "        val fingerprint = buildString {\n"
-     "            append(links?.linkAddresses?.map { it.address.hostAddress }?.sorted()?.joinToString(\";\").orEmpty())\n"
-     "            append('|')\n"
-     "            append(links?.dnsServers?.map { it.hostAddress }?.sorted()?.joinToString(\";\").orEmpty())\n"
-     "        }\n"
-     "        val previous = kszNetworkFingerprints.put(network.hashCode(), fingerprint)\n"
-     "        if ((previous != null && previous != fingerprint) ||\n"
-     "            (previous == null && kszNetworkFingerprints.size > 1)) clearKszDnsRoutes()\n"
-     "    }\n\n"
-     "    private fun clearKszDnsRoutes() {\n"
-     "        runCatching { TProxyService.TProxyClearKszRoutes() }\n"
-     "            .onFailure { Log.w(TAG, \"Could not clear stale KSZ DNS routes\", it) }\n"
-     "    }\n\n"
-
-     "    private suspend fun start() {",
-     "underlay handover DNS cache invalidation"),
-])
-
 print("KSZ native per-service routing patch applied")
