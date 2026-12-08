@@ -20,12 +20,12 @@ object KSZStrategyTestClient {
             val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
                 override fun onReceiveResult(resultCode: Int, resultData: android.os.Bundle?) {
                     if (!continuation.isActive) return
-                    val names = resultData?.getStringArray(KSZStrategyTestService.EXTRA_SERVICE_NAMES).orEmpty()
-                    val passed = resultData?.getBooleanArray(KSZStrategyTestService.EXTRA_SERVICE_RESULTS).orEmpty()
-                    val values = names.indices.associateNotNull { index ->
+                    val names = resultData?.getStringArray(KSZStrategyTestService.EXTRA_SERVICE_NAMES) ?: emptyArray()
+                    val passed = resultData?.getBooleanArray(KSZStrategyTestService.EXTRA_SERVICE_RESULTS) ?: booleanArrayOf()
+                    val values = mutableMapOf<ServiceId, Boolean>()
+                    for (index in names.indices) {
                         val service = runCatching { ServiceId.valueOf(names[index]) }.getOrNull()
-                        val success = passed.getOrNull(index)
-                        if (service != null && success != null) service to success else null
+                        if (service != null && index < passed.size) values[service] = passed[index]
                     }
                     continuation.resume(values)
                 }
