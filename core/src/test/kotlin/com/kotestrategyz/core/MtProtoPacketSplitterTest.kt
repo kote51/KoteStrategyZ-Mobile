@@ -79,6 +79,11 @@ class MtProtoPacketSplitterTest {
     private fun intermediate(payload: ByteArray): ByteArray =
         byteArrayOf(payload.size.toByte(), 0, 0, 0) + payload
 
-    private fun assertByteArrayListEquals(expected: List<ByteArray>, actual: List<ByteArray>) {\n        assertEquals(expected.size, actual.size)\n        expected.zip(actual).forEach { (left, right) -> assertContentEquals(left, right) }\n    }\n\n    private fun encrypt(input: ByteArray): ByteArray =
+    private fun assertByteArrayListEquals(expected: List<ByteArray>, actual: List<ByteArray>) {
+        assertEquals(expected.size, actual.size)
+        expected.zip(actual).forEach { (left, right) -> assertContentEquals(left, right) }
+    }
+
+    private fun encrypt(input: ByteArray): ByteArray =
         ByteArray(input.size) { index -> (input[index].toInt() xor 0x5a).toByte() }
 }
