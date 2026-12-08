@@ -53,6 +53,7 @@ strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
 for key, value in {
     'app_name': 'KSZ',
+    'app_description': 'KSZ — форк ByeDPIAndroid by dovecoteescapee; авторство и лицензии компонентов указаны в документации.',
     'notification_title': 'KSZ',
     'vpn_connect': 'Включить защиту',
     'vpn_disconnect': 'Отключить защиту',
@@ -278,7 +279,7 @@ strings.write_text(s, encoding='utf-8')
         android:layout_height="wrap_content"
         android:layout_marginBottom="24dp"
         android:gravity="center"
-        android:text="KSZ · форк KoteStrategyZ на базе ByeDPIAndroid"
+        android:text="Форк ByeDPIAndroid · dovecoteescapee · GPL-3.0"
         android:textColor="#71869E"
         android:textSize="11sp"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -312,6 +313,7 @@ if 'android.permission.ACCESS_NETWORK_STATE' not in m:
     m = m.replace('    <uses-permission android:name="android.permission.INTERNET" />', '    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />')
 m = m.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/ic_kote_launcher"')
 m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/ic_kote_launcher"')
+m = m.replace('android:label="@string/app_name"', 'android:label="@string/app_name" android:description="@string/app_description"')
 if 'KSZStrategyTestService' not in m:
     m = m.replace('    </application>', '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:process=":ksz_strategy_test" android:exported="false" />\n    </application>')
 manifest.write_text(m, encoding='utf-8')
