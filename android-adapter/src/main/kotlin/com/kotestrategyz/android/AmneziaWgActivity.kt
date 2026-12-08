@@ -1,11 +1,13 @@
 package com.kotestrategyz.android
 
-import android.os.Bundle
+import android.graphics.Color
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.graphics.Color
+import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -16,16 +18,22 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Minimal KSZ screen for importing and controlling a real AmneziaWG tunnel. */
+/** KSZ screen for importing and controlling a real AmneziaWG tunnel. */
 class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var action: Button
     private var pendingConfig: String? = null
     private var busy = false
     private var statusRefreshJob: Job? = null
+    private var statusPinned = false
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) readAndAuthorize(uri)
+        if (uri != null) {
+            statusPinned = false
+            readAndAuthorize(uri)
+        } else {
+            showStatus("Файл не выбран. Нажми «Импортировать конфиг», чтобы повторить.")
+        }
     }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -33,7 +41,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             pendingConfig?.let { config ->
                 pendingConfig = null
                 connect(config)
-            }
+            } ?: showStatus("Конфигурация потеряна. Импортируй файл ещё раз.")
         } else {
             pendingConfig = null
             showStatus("Разрешение Android VPN не выдано")
@@ -66,14 +74,20 @@ class AmneziaWgActivity : AppCompatActivity() {
             textSize = 15f
             setTextColor(Color.rgb(174, 193, 214))
             gravity = Gravity.CENTER
-            text = "Импортируй конфигурацию AmneziaWG (.conf)"
+            text = "Выбери конфигурацию AmneziaWG в формате .conf"
         }
         action = Button(this).apply {
-            text = "Выбрать .conf"
+            text = "Импортировать конфиг (.conf)"
             isAllCaps = false
             setOnClickListener {
-                if (AmneziaWgController.isRunning()) disconnect()
-                else filePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
+                if (AmneziaWgController.isRunning()) {
+                    statusPinned = false
+                    disconnect()
+                } else {
+                    statusPinned = false
+                    status.text = "Открываю выбор файла…"
+                    filePicker.launch(arrayOf("*/*"))
+                }
             }
         }
         root.addView(eyebrow)
@@ -83,10 +97,16 @@ class AmneziaWgActivity : AppCompatActivity() {
         setContentView(root)
     }
 
-    private fun readAndAuthorize(uri: android.net.Uri) {
+    private fun readAndAuthorize(uri: Uri) {
+        status.text = "Файл выбран. Читаю и проверяю конфигурацию…"
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val config = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                val fileName = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    } ?: "выбранный файл"
+
+                val config = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                     val result = StringBuilder()
                     val buffer = CharArray(8192)
                     while (true) {
@@ -97,10 +117,22 @@ class AmneziaWgActivity : AppCompatActivity() {
                         }
                         result.append(buffer, 0, count)
                     }
-                    result.toString()
-                } ?: throw IllegalStateException("Не удалось открыть файл")
-                val permission = withContext(Dispatchers.Main) { AmneziaWgController.authorizationIntent(this@AmneziaWgActivity) }
+                    result.toString().removePrefix("\uFEFF")
+                } ?: throw IllegalStateException("Android не смог открыть выбранный файл")
+
+                val parsed = com.kotestrategyz.core.VpnConfigParser.parse(config)
+                require(parsed.isValid) {
+                    "Файл прочитан, но конфигурация не прошла проверку: " +
+                        parsed.errors.take(4).joinToString("; ")
+                }
+                require(parsed.summary?.protocol == com.kotestrategyz.core.VpnProtocol.AMNEZIA_WG) {
+                    "Это обычный WireGuard-конфиг, а не AmneziaWG. Нужен экспорт именно AmneziaWG (.conf)."
+                }
+
                 withContext(Dispatchers.Main) {
+                    statusPinned = false
+                    status.text = "Конфиг «$fileName» прочитан и проверен. Запрашиваю разрешение VPN…"
+                    val permission = AmneziaWgController.authorizationIntent(this@AmneziaWgActivity)
                     if (permission != null) {
                         pendingConfig = config
                         vpnPermission.launch(permission)
@@ -110,32 +142,35 @@ class AmneziaWgActivity : AppCompatActivity() {
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
-                    showStatus("Ошибка импорта: ${error.message}")
+                    showStatus("Импорт не выполнен: ${error.message ?: error.javaClass.simpleName}")
                 }
             }
         }
     }
 
     private fun connect(config: String) {
-        setBusy(true, "Проверяю конфигурацию и запускаю AWG…")
+        statusPinned = false
+        setBusy(true, "Конфиг проверен. Запускаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 AmneziaWgController.connect(this@AmneziaWgActivity, config)
                 withContext(Dispatchers.Main) {
-                    setBusy(false, "AmneziaWG подключён")
+                    setBusy(false, "AmneziaWG запущен")
                     refreshState()
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
-                    setBusy(false, "Не удалось подключить: ${error.message}")
+                    setBusy(false, "Ошибка запуска")
                     refreshState()
+                    showStatus("Не удалось запустить AmneziaWG: ${error.message ?: error.javaClass.simpleName}")
                 }
             }
         }
     }
 
     private fun disconnect() {
-        setBusy(true, "Отключаю…")
+        statusPinned = false
+        setBusy(true, "Отключаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 AmneziaWgController.disconnect()
@@ -145,8 +180,8 @@ class AmneziaWgActivity : AppCompatActivity() {
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
-                    setBusy(false, "Ошибка отключения: ${error.message}")
-                    refreshState()
+                    setBusy(false, "Ошибка отключения")
+                    showStatus("Ошибка отключения: ${error.message ?: error.javaClass.simpleName}")
                 }
             }
         }
@@ -170,19 +205,19 @@ class AmneziaWgActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshState() {
-        if (!::status.isInitialized || busy) return
+        if (!::status.isInitialized || busy || statusPinned) return
         val state = withContext(Dispatchers.IO) {
             val connected = AmneziaWgController.isRunning()
             connected to if (connected) AmneziaWgController.lastHandshakeEpochSeconds() else -3L
         }
-        if (busy) return
+        if (busy || statusPinned) return
         val (connected, handshake) = state
         if (!connected || handshake == -3L) {
             status.text = "Туннель отключён. Импортируй свой файл конфигурации .conf."
-            action.text = "Выбрать .conf"
+            action.text = "Импортировать конфиг (.conf)"
             return
         }
-        action.text = "Отключить"
+        action.text = "Отключить AmneziaWG"
         status.text = when {
             handshake == 0L -> "Туннель поднят. Ожидаю первый handshake от peer…"
             handshake == -1L -> "Туннель поднят. Время handshake пока недоступно."
@@ -203,6 +238,9 @@ class AmneziaWgActivity : AppCompatActivity() {
     }
 
     private fun showStatus(value: String) {
+        statusPinned = true
         status.text = value
+        action.isEnabled = true
+        action.text = "Импортировать конфиг (.conf)"
     }
 }
