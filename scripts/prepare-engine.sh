@@ -861,14 +861,35 @@ new_create = '''    override fun onCreate() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                     val controller = familyControllers.computeIfAbsent(networkId) { IpFamilyAutoController() }
-                    val result = NetworkFamilyAutoProbe.probeServices(network, targets, controller)
+                    val preferences = getPreferences()
+                    val familyMode = when (preferences.getString("ksz_ip_family_mode", "auto_failover")) {
+                        "auto" -> com.kotestrategyz.core.IpFamilyMode.AUTO
+                        "ipv4" -> com.kotestrategyz.core.IpFamilyMode.IPV4_ONLY
+                        "ipv6" -> com.kotestrategyz.core.IpFamilyMode.IPV6_ONLY
+                        else -> com.kotestrategyz.core.IpFamilyMode.AUTO_FAILOVER
+                    }
+                    val result = NetworkFamilyAutoProbe.probeServices(
+                        network, targets, controller, mode = familyMode, minimumSuccessfulHosts = 2
+                    )
                     var routeApplied = false
                     val selectedFamily = when (result.decision.selected) {
                         com.kotestrategyz.core.IpFamily.IPV4 -> "ipv4"
                         com.kotestrategyz.core.IpFamily.IPV6 -> "ipv6"
                         null -> null
                     }
-                    if (connectivity.activeNetwork == network && selectedFamily != null && result.decision.changed) {
+                    // If Wi-Fi and cellular are both validated, the Android app
+                    // cannot safely infer which physical network the active VPN
+                    // is actually using. Diagnose both, but never switch routes
+                    // based on an ambiguous underlying-network choice.
+                    val validatedPhysical = connectivity.allNetworks.filter { candidate ->
+                        val caps = connectivity.getNetworkCapabilities(candidate)
+                        caps != null &&
+                            !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    }
+                    val isSolePhysicalNetwork = validatedPhysical.size == 1 && validatedPhysical[0] == network
+                    if (isSolePhysicalNetwork && selectedFamily != null && result.decision.changed) {
                         val preferences = getPreferences()
                         val previousFamily = preferences.getString("ksz_auto_ip_family", "auto") ?: "auto"
                         if (previousFamily != selectedFamily) {
