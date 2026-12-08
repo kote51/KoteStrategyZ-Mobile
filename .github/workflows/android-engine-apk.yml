@@ -1,4 +1,4 @@
-﻿name: KoteStrategyZ Mobile - engine APK
+﻿name: KSZ Android - engine APK
 
 on:
   workflow_dispatch:
@@ -8,6 +8,11 @@ on:
       - 'scripts/**'
       - 'core/**'
       - 'android-adapter/**'
+      - 'strategy-catalog/**'
+      - 'LICENSE'
+      - 'LICENSES/**'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'docs/**'
       - '.github/workflows/core-tests.yml'
       - '.github/workflows/android-engine-apk.yml'
       - 'README.md'
@@ -49,17 +54,19 @@ jobs:
       - name: Stage APK and source
         run: |
           mkdir -p dist
-          cp engine/ByeDPIAndroid/app/build/outputs/apk/debug/app-debug.apk dist/KoteStrategyZ-Mobile-0.6.0-brand-alpha-engine-alpha.apk
+          cp engine/ByeDPIAndroid/app/build/outputs/apk/debug/app-debug.apk dist/KSZ-Android-0.7.0-ksz-alpha.apk
           cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
           cp engine/ByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
+          cp engine/ByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
+          cp -R engine/ByeDPIAndroid/LICENSES dist/
           git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' -czf dist/KoteStrategyZ-Mobile-0.6.0-brand-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh
+          tar --exclude='.git' -czf dist/KSZ-Android-0.7.0-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: KoteStrategyZ-Mobile-0.6.0-brand-alpha-engine-alpha
+          name: KSZ-Android-0.7.0-ksz-alpha
           path: dist/*
           if-no-files-found: error
           retention-days: 30
