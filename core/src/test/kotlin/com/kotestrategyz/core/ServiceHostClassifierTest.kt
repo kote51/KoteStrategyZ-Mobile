@@ -13,6 +13,14 @@ class ServiceHostClassifierTest {
         assertEquals(ServiceId.DISCORD, classifier.classify("cdn.discordapp.com"))
         assertEquals(ServiceId.TELEGRAM, classifier.classify("api.telegram.org"))
         assertEquals(ServiceId.TELEGRAM, classifier.classify("t.me"))
+        assertEquals(ServiceId.INSTAGRAM, classifier.classify("i.instagram.com"))
+        assertEquals(ServiceId.TIKTOK, classifier.classify("v16.tiktokcdn.com"))
+        assertEquals(ServiceId.X, classifier.classify("pbs.twimg.com"))
+        assertEquals(ServiceId.FACEBOOK, classifier.classify("graph.facebook.com"))
+        assertEquals(ServiceId.WHATSAPP, classifier.classify("web.whatsapp.com"))
+        assertEquals(ServiceId.TWITCH, classifier.classify("usher.ttvnw.net"))
+        assertEquals(ServiceId.SPOTIFY, classifier.classify("api.spotify.com"))
+        assertEquals(ServiceId.ROBLOX, classifier.classify("assetgame.roblox.com"))
     }
 
     @Test fun matchingUsesDnsLabelBoundaries() {
