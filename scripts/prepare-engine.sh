@@ -853,11 +853,11 @@ if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
     raise SystemExit('Android minSdk is not API 24 (required by the official AWG backend)')
 PY
 
-cp "$AWG_SOURCE/COPYING" "$ENGINE_DIR/LICENSES/AMNEZIAWG-ANDROID-APACHE-2.0.txt"
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
 cp THIRD_PARTY_NOTICES.md "$ENGINE_DIR/THIRD_PARTY_NOTICES.md"
 mkdir -p "$ENGINE_DIR/LICENSES"
 cp LICENSES/* "$ENGINE_DIR/LICENSES/"
+cp "$AWG_SOURCE/COPYING" "$ENGINE_DIR/LICENSES/AMNEZIAWG-ANDROID-APACHE-2.0.txt"
 cat > "$ENGINE_DIR/KOTESTRATEGYZ-ENGINE-NOTICE.txt" <<'NOTICE'
 KSZ (KoteStrategyZ) 0.7.0-ksz-alpha is an independent fork/derived project
 based on ByeDPIAndroid by dovecoteescapee.
