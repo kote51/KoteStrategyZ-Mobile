@@ -862,7 +862,7 @@ new_create = '''    override fun onCreate() {
                     val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                     val controller = familyControllers.computeIfAbsent(networkId) { IpFamilyAutoController() }
                     val preferences = getPreferences()
-                    val familyMode = when (getSharedPreferences("ksz_network_settings", MODE_PRIVATE).getString("ksz_ip_family_mode", "auto_failover")) {
+                    val familyMode = when (getSharedPreferences("ksz_network_settings", Context.MODE_PRIVATE).getString("ksz_ip_family_mode", "auto_failover")) {
                         "auto" -> com.kotestrategyz.core.IpFamilyMode.AUTO
                         "ipv4" -> com.kotestrategyz.core.IpFamilyMode.IPV4_ONLY
                         "ipv6" -> com.kotestrategyz.core.IpFamilyMode.IPV6_ONLY
@@ -916,6 +916,12 @@ new_create = '''    override fun onCreate() {
             }
             Log.i(TAG, "Observed networks: $summary")
         }.also { it.start() }
+        lifecycleScope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(60_000)
+                networkMonitor?.refreshAll()
+            }
+        }
         val strategyLines = assets.open("ksz-bye-bye-dpi-strategies.list")
             .bufferedReader().use { it.readLines() }
         val candidateProfiles = StrategyCatalog.parseByeByeDpi(strategyLines)
