@@ -24,9 +24,11 @@ class PacketClassificationPipelineTest {
 
     private fun tlsPacket(hostname: String): ByteArray {
         val name = hostname.toByteArray(Charsets.US_ASCII)
-        val serverName = byteArrayOf(0, 0, ((name.size + 5) ushr 8).toByte(), (name.size + 5).toByte(),
-            0, ((name.size + 3) ushr 8).toByte(), (name.size + 3).toByte(),
-            0, name.size.toByte()) + name
+        val serverName = byteArrayOf(
+            0, 0, 0, (name.size + 5).toByte(), // extension type and length
+            0, (name.size + 3).toByte(), // server-name list length
+            0, 0, name.size.toByte(), // host_name type and name length
+        ) + name
         val extensions = serverName
         val helloBody = byteArrayOf(
             0x03, 0x03, // legacy version
