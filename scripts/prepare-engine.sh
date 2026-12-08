@@ -677,6 +677,9 @@ method = '''    private fun startServiceProbes() {
                 val candidate = start.candidateProfile
                 if (start.action != StrategyTrialAction.TEST_CANDIDATE || candidate == null) {
                     Log.i(TAG, "KSZ auto strategy: no candidate for ${service.name}: ${start.reason}")
+                    if (start.reason == "NO_ELIGIBLE_CANDIDATE") {
+                        fallbackServiceRoute(service, start.reason)
+                    }
                     return@launch
                 }
                 Log.i(TAG, "KSZ isolated test: ${service.name} -> ${candidate.id}")
@@ -732,14 +735,14 @@ method = '''    private fun startServiceProbes() {
                         }.getOrDefault(false)
                     } ?: false
                     if (!restored) {
-                        KSZServiceEngineManager.stop(this@ByeDpiVpnService, service)
-                        readyServicePorts = readyServicePorts - service
+                        fallbackServiceRoute(service, "LAST_KNOWN_GOOD_RESTORE_FAILED")
                         Log.w(TAG, "KSZ could not restore ${service.name}; native route will use shared SOCKS fallback")
+                        return@launch
                     } else {
                         readyServicePorts = readyServicePorts + (service to routePort)
                         Log.i(TAG, "KSZ restored last-known-good ${rollback.activeProfile?.id} for ${service.name}")
+                        return@repeat
                     }
-                    return@launch
                 }
                 if (secondDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
                     Log.i(TAG, "KSZ rejected ${candidate.id}: ${secondDecision.reason}")
@@ -748,6 +751,7 @@ method = '''    private fun startServiceProbes() {
                 safeStrategyController.cancelTrial(service, System.currentTimeMillis(), "NO_CONFIRMATION")
                 return@repeat
             }
+            fallbackServiceRoute(service, "NO_HEALTHY_CANDIDATE_AFTER_3_TRIALS")
         }
     }
 
