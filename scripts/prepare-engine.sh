@@ -162,7 +162,7 @@ ag = app_gradle.read_text(encoding='utf-8')
 # Enable core-library desugaring consistently in the application and AWG library.
 if 'isCoreLibraryDesugaringEnabled = true' not in ag:
     ag, n = re.subn(
-        r'(compileOptions\s*\{[^}]*targetCompatibility\s*=\s*JavaVersion\.VERSION_17[^}]*)(\})',
+        r'(compileOptions\s*\{[^}]*)(\})',
         r'\1        isCoreLibraryDesugaringEnabled = true\n    \2',
         ag, count=1, flags=re.S
     )
