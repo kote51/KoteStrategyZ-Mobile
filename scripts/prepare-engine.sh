@@ -572,7 +572,7 @@ mtproto_methods = '''    private fun startMtProtoProxy() {
 '''
 v = v.replace(
     '    private fun startForeground() {' + NL,
-    method + '    private fun startForeground() {' + NL,
+    method + mtproto_methods + '    private fun startForeground() {' + NL,
     1
 )
 v = v.replace(
@@ -634,6 +634,7 @@ if old_create not in v:
 v = v.replace(old_create, new_create, 1)
 old_start = '    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {'
 new_start = '''    override fun onDestroy() {
+        stopMtProtoProxy()
         networkMonitor?.close()
         networkMonitor = null
         super.onDestroy()
