@@ -154,6 +154,26 @@ class PerServiceStrategyRuntime(
         return StrategyApplyResult(true, service, fallback, "ROLLED_BACK")
     }
 
+    /**
+     * Feeds measured service traffic health into the rollback controller.
+     * Snapshots for a stale profile are ignored so a late probe cannot roll
+     * back a newer strategy selection.
+     */
+    @Synchronized
+    fun recordTrafficHealth(health: TrafficHealthSnapshot): StrategyApplyResult {
+        val slot = slots.getValue(health.service)
+        if (slot.active?.id != health.profileId) {
+            return StrategyApplyResult(false, health.service, slot.active, "STALE_PROFILE_HEALTH")
+        }
+        return when (health.health) {
+            TrafficHealth.WARMING_UP ->
+                StrategyApplyResult(false, health.service, slot.active, "WAITING_FOR_HEALTH_SAMPLES")
+            TrafficHealth.HEALTHY -> recordLiveProbe(health.service, passed = true)
+            TrafficHealth.DEGRADED, TrafficHealth.UNAVAILABLE ->
+                recordLiveProbe(health.service, passed = false)
+        }
+    }
+
     @Synchronized
     fun snapshot(service: ServiceId): PerServiceStrategyState {
         val slot = slots.getValue(service)
