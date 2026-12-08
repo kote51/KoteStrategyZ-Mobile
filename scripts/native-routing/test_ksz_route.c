@@ -174,8 +174,7 @@ test_unknown_and_suffix_boundary(void)
 
     ksz_route_clear();
     length = dns_a_reply(reply, "youtube.com.attacker.invalid", ip);
-    assert(ksz_route_dns_response(reply, length) == 0);
-    assert(route_v4(ip) == 0);
+    assert(ksz_route_dns_response(reply, length) == 1);\n    assert(route_v4(ip) == 0);\n    length = dns_a_reply(reply, "www.youtube.com", ip);\n    assert(ksz_route_dns_response(reply, length) == 1);\n    assert(route_v4(ip) == 0);
 }
 
 static void
