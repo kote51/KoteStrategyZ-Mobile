@@ -162,14 +162,14 @@ ag = app_gradle.read_text(encoding='utf-8')
 # Enable core-library desugaring in the app as required by the AWG AAR.
 if 'isCoreLibraryDesugaringEnabled = true' not in ag:
     ag, n = re.subn(
-        r'(compileOptions\\s*\\{[^}]*)(\\})',
-        r'\\1        isCoreLibraryDesugaringEnabled = true\\n    \\2',
+        r'(compileOptions\s*\{[^}]*)(\})',
+        r'\1        isCoreLibraryDesugaringEnabled = true\n    \2',
         ag, count=1, flags=re.S
     )
     if n != 1:
         raise SystemExit("Could not enable core library desugaring in app module")
 if 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' not in ag:
-    ag = ag.replace('dependencies {', 'dependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
+    ag = ag.replace('dependencies {', 'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
 # Keep the AWG module on its upstream Java 17 configuration; no desugaring shim.
 if 'implementation(project(":awg-tunnel"))' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation(project(":awg-tunnel"))', 1)
