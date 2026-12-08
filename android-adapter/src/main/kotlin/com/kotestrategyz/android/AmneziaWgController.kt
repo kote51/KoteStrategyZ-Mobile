@@ -1,0 +1,74 @@
+package com.kotestrategyz.android
+
+import android.content.Context
+import android.net.VpnService
+import com.kotestrategyz.core.VpnConfigParser
+import io.github.dovecoteescapee.byedpi.services.ServiceManager
+import org.amnezia.awg.backend.GoBackend
+import org.amnezia.awg.backend.Tunnel
+import org.amnezia.awg.config.Config
+import java.io.BufferedReader
+import java.io.StringReader
+
+/**
+ * Adapter over the official AmneziaWG Android userspace backend.
+ *
+ * The AWG backend owns the single Android VpnService tunnel while connected.
+ * The ByeDPI VpnService must therefore be stopped first; simultaneous TUN
+ * instances are deliberately not attempted.
+ */
+object AmneziaWgController {
+    private const val MAX_CONFIG_CHARS = 256 * 1024
+    private val lock = Any()
+    @Volatile private var backend: GoBackend? = null
+    @Volatile private var state: Tunnel.State = Tunnel.State.DOWN
+
+    private val tunnel = object : Tunnel {
+        override fun getName(): String = "kszawg"
+        override fun onStateChange(newState: Tunnel.State) {
+            state = newState
+        }
+    }
+
+    fun authorizationIntent(context: Context) = VpnService.prepare(context)
+
+    fun isRunning(): Boolean = synchronized(lock) {
+        val current = backend ?: return@synchronized false
+        runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
+    }
+
+    /** Must be called off the main thread after VpnService authorization. */
+    fun connect(context: Context, configText: String) = synchronized(lock) {
+        require(configText.isNotBlank() && configText.length <= MAX_CONFIG_CHARS) {
+            "AWG_CONFIG_SIZE_INVALID"
+        }
+        check(VpnService.prepare(context) == null) { "VPN_PERMISSION_REQUIRED" }
+
+        // Validate the protocol and reject ordinary WireGuard profiles here.
+        val portable = VpnConfigParser.parse(configText)
+        check(portable.isValid) { portable.errors.joinToString("; ") }
+        check(portable.summary?.protocol == com.kotestrategyz.core.VpnProtocol.AMNEZIA_WG) {
+            "AMNEZIAWG_CONFIG_REQUIRED"
+        }
+
+        // The official parser understands the full AWG 3.1 configuration grammar.
+        val config = Config.parse(BufferedReader(StringReader(configText)))
+
+        // A single app-owned VPN TUN is allowed. Stop KSZ's DPI TUN before AWG starts.
+        ServiceManager.stop(context.applicationContext)
+        Thread.sleep(1200)
+
+        val activeBackend = backend ?: GoBackend(context.applicationContext).also { backend = it }
+        activeBackend.setState(tunnel, Tunnel.State.UP, config)
+        check(activeBackend.getState(tunnel) == Tunnel.State.UP) { "AMNEZIAWG_DID_NOT_START" }
+    }
+
+    /** Must be called off the main thread. */
+    fun disconnect() = synchronized(lock) {
+        val activeBackend = backend ?: return@synchronized
+        if (runCatching { activeBackend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)) {
+            activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+        }
+        state = Tunnel.State.DOWN
+    }
+}
