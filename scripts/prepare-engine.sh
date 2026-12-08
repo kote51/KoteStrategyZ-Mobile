@@ -597,9 +597,6 @@ stop_replacement = '''    private suspend fun stop() {
             stopping = true
             stopMtProtoProxy()
 '''
-if old not in s) {
-    raise SystemExit('old stop injection not found')
-}
 if stop_anchor not in v:
     raise SystemExit('unique VPN stop method anchor not found')
 v = v.replace(stop_anchor, stop_replacement, 1)
