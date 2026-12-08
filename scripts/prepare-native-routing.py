@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Apply the KoteStrategyZ DNS-aware TCP dispatcher to pinned hev-socks5-tunnel."""
+from pathlib import Path
+import shutil
+import sys
+
+root = Path(sys.argv[1]).resolve()
+tunnel = root / "app/src/main/jni/hev-socks5-tunnel"
+adapter = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt"
+source_root = Path("scripts/native-routing")
+
+if not (tunnel / "src/hev-socks5-tunnel.c").is_file():
+    raise SystemExit(f"Pinned hev-socks5-tunnel source not found: {tunnel}")
+
+def patch(path, replacements):
+    text = path.read_text(encoding="utf-8")
+    for old, new, label in replacements:
+        if old not in text:
+            raise SystemExit(f"Refusing unsafe patch: {label} marker missing in {path}")
+        text = text.replace(old, new, 1)
+    path.write_text(text, encoding="utf-8")
+
+shutil.copy2(source_root / "ksz-route.c", tunnel / "src/ksz-route.c")
+shutil.copy2(source_root / "ksz-route.h", tunnel / "src/ksz-route.h")
+
+patch(tunnel / "src/hev-config.h", [
+    ("    unsigned char pipeline;\n    char addr[256];",
+     "    unsigned char pipeline;\n"
+     "    unsigned short ksz_youtube_port;\n"
+     "    unsigned short ksz_discord_port;\n"
+     "    unsigned short ksz_telegram_port;\n"
+     "    char addr[256];", "per-service route ports"),
+])
+
+patch(tunnel / "src/hev-config.c", [
+    ('        else if (0 == strcmp (key, "mark"))\n            mark = value;',
+     '        else if (0 == strcmp (key, "mark"))\n'
+     '            mark = value;\n'
+     '        else if (0 == strcmp (key, "ksz-youtube-port"))\n'
+     '            srv.ksz_youtube_port = (unsigned short)strtoul (value, NULL, 10);\n'
+     '        else if (0 == strcmp (key, "ksz-discord-port"))\n'
+     '            srv.ksz_discord_port = (unsigned short)strtoul (value, NULL, 10);\n'
+     '        else if (0 == strcmp (key, "ksz-telegram-port"))\n'
+     '            srv.ksz_telegram_port = (unsigned short)strtoul (value, NULL, 10);',
+     "per-service route config parsing"),
+])
+
+patch(tunnel / "src/hev-socks5-session.h", [
+    ("    HevTask *task;\n    HevSocks5Session *self;",
+     "    HevTask *task;\n    HevSocks5Session *self;\n    int route_port;",
+     "session route port storage"),
+    ("    HevListNode *(*get_node) (HevSocks5Session *self);",
+     "    HevListNode *(*get_node) (HevSocks5Session *self);\n"
+     "    int (*get_route_port) (HevSocks5Session *self);",
+     "session route port interface"),
+])
+
+patch(tunnel / "src/hev-socks5-session.c", [
+    ("    int connect_timeout;\n    int res;",
+     "    int connect_timeout;\n    unsigned short upstream_port;\n    int res;",
+     "session selected upstream port local"),
+    ("    hev_socks5_set_timeout (HEV_SOCKS5 (self), connect_timeout);\n\n"
+     "    res = hev_socks5_client_connect (HEV_SOCKS5_CLIENT (self), srv->addr,\n"
+     "                                     srv->port);",
+     "    iface = HEV_OBJECT_GET_IFACE (self, HEV_SOCKS5_SESSION_TYPE);\n"
+     "    upstream_port = (unsigned short)iface->get_route_port (self);\n"
+     "    if (upstream_port != srv->ksz_youtube_port &&\n"
+     "        upstream_port != srv->ksz_discord_port &&\n"
+     "        upstream_port != srv->ksz_telegram_port)\n"
+     "        upstream_port = 0;\n"
+     "    if (!upstream_port)\n"
+     "        upstream_port = srv->port;\n\n"
+     "    hev_socks5_set_timeout (HEV_SOCKS5 (self), connect_timeout);\n\n"
+     "    res = hev_socks5_client_connect (HEV_SOCKS5_CLIENT (self), srv->addr,\n"
+     "                                     upstream_port);",
+     "per-session SOCKS upstream selection"),
+])
+
+patch(tunnel / "src/hev-socks5-session-tcp.c", [
+    ('#include "hev-socks5-session-tcp.h"',
+     '#include "hev-socks5-session-tcp.h"\n#include "ksz-route.h"',
+     "native route classifier include"),
+    ("static HevTask *\nhev_socks5_session_tcp_get_task",
+     "static int\nhev_socks5_session_tcp_get_route_port (HevSocks5Session *base)\n"
+     "{\n    HevSocks5SessionTCP *self = HEV_SOCKS5_SESSION_TCP (base);\n"
+     "    return self->data.route_port;\n}\n\n"
+     "static HevTask *\nhev_socks5_session_tcp_get_task",
+     "TCP route-port getter"),
+    ("    self->data.self = self;\n\n    return 0;",
+     "    self->data.self = self;\n"
+     "    self->data.route_port = ksz_route_port_for_sockaddr (addr);\n\n"
+     "    return 0;",
+     "TCP destination classification"),
+    ("        siptr->get_node = hev_socks5_session_tcp_get_node;",
+     "        siptr->get_node = hev_socks5_session_tcp_get_node;\n"
+     "        siptr->get_route_port = hev_socks5_session_tcp_get_route_port;",
+     "TCP route getter registration"),
+])
+
+patch(tunnel / "src/hev-socks5-session-udp.c", [
+    ('#include "hev-socks5-session-udp.h"',
+     '#include "hev-socks5-session-udp.h"\n#include "ksz-route.h"',
+     "UDP DNS observer include"),
+    ("    buf->len = res;\n    buf->tot_len = res;",
+     "    ksz_route_dns_response_from (saddr, buf->payload, (size_t)res);\n"
+     "    buf->len = res;\n    buf->tot_len = res;",
+     "DNS answer observation"),
+    ("static HevTask *\nhev_socks5_session_udp_get_task",
+     "static int\nhev_socks5_session_udp_get_route_port (HevSocks5Session *base)\n"
+     "{\n    (void)base;\n    return 0;\n}\n\n"
+     "static HevTask *\nhev_socks5_session_udp_get_task",
+     "UDP safe-default route getter"),
+    ("        siptr->get_node = hev_socks5_session_udp_get_node;",
+     "        siptr->get_node = hev_socks5_session_udp_get_node;\n"
+     "        siptr->get_route_port = hev_socks5_session_udp_get_route_port;",
+     "UDP route getter registration"),
+])
+
+patch(tunnel / "src/hev-socks5-tunnel.c", [
+    ('#include "hev-socks5-session-udp.h"',
+     '#include "hev-socks5-session-udp.h"\n#include "ksz-route.h"',
+     "tunnel route cache include"),
+    ("    unsigned int mtu;\n\n    if (extern_tun_fd >= 0) {",
+     "    unsigned int mtu;\n\n    ksz_route_clear ();\n\n    if (extern_tun_fd >= 0) {",
+     "route cache reset at tunnel start"),
+    ("    hev_tunnel_close (tun_fd);\n    tun_fd = -1;",
+     "    hev_tunnel_close (tun_fd);\n    tun_fd = -1;\n    ksz_route_clear ();",
+     "route cache reset at tunnel stop"),
+])
+
+# Android side: bring up each service engine before starting the TUN and
+# publish only service ports that passed a service-specific TLS/HTTP probe.
+if not adapter.is_file():
+    raise SystemExit(f"Android VPN service source missing: {adapter}")
+patch(adapter, [
+    ("import io.github.dovecoteescapee.byedpi.utility.*",
+     "import io.github.dovecoteescapee.byedpi.utility.*\n"
+     "import com.kotestrategyz.android.KSZServiceEngineManager\n"
+     "import com.kotestrategyz.core.ServiceId\n"
+     "import com.kotestrategyz.core.StrategyCatalog",
+     "KSZ service engine imports"),
+    ("    private var stopping: Boolean = false",
+     "    private var stopping: Boolean = false\n"
+     "    private var readyServicePorts: Map<ServiceId, Int> = emptyMap()",
+     "service engine readiness state"),
+    ("            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
+     "            readyServicePorts = startServiceEngines()\n"
+     "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
+     "start isolated engines before TUN"),
+    ("                stopTun2Socks()\n                stopProxy()",
+     "                stopTun2Socks()\n                stopProxy()\n"
+     "                KSZServiceEngineManager.stopAll(this)\n"
+     "                readyServicePorts = emptyMap()",
+     "stop isolated engines after TUN"),
+    ("        |   port: $port\n        |   udp: udp",
+     "        |   port: $port\n"
+     "        |   ksz-youtube-port: ${readyServicePorts[ServiceId.YOUTUBE] ?: 0}\n"
+     "        |   ksz-discord-port: ${readyServicePorts[ServiceId.DISCORD] ?: 0}\n"
+     "        |   ksz-telegram-port: ${readyServicePorts[ServiceId.TELEGRAM] ?: 0}\n"
+     "        |   udp: udp",
+     "publish only healthy service routes"),
+])
+
+# Insert a small loader immediately before startForeground(). The per-service
+# manager returns only workers that are both SOCKS-ready and end-to-end healthy.
+text = adapter.read_text(encoding="utf-8")
+if "private suspend fun startServiceEngines()" not in text:
+    marker = "    private fun startForeground() {"
+    helper = """    private suspend fun startServiceEngines(): Map<ServiceId, Int> {
+        val services = listOf(ServiceId.YOUTUBE, ServiceId.DISCORD, ServiceId.TELEGRAM)
+        val lines = assets.open("ksz-bye-bye-dpi-strategies.list").bufferedReader().use { it.readLines() }
+        val profiles = StrategyCatalog.parseByeByeDpi(
+            lines,
+            services = services,
+            maxProfilesPerService = 1,
+        ).associateBy { it.service }
+        if (!profiles.keys.containsAll(services)) {
+            Log.w(TAG, "No Android-compatible profile for every service; keeping shared route")
+            return emptyMap()
+        }
+        return try {
+            KSZServiceEngineManager.startAndVerify(this, profiles)
+        } catch (error: Exception) {
+            Log.w(TAG, "Per-service engines unavailable; keeping shared route", error)
+            emptyMap()
+        }
+    }
+
+"""
+    if marker not in text:
+        raise SystemExit("Refusing unsafe patch: VPN foreground marker missing")
+    text = text.replace(marker, helper + marker, 1)
+    adapter.write_text(text, encoding="utf-8")
+
+print("KSZ native per-service routing patch applied")
