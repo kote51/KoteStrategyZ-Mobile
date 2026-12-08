@@ -50,7 +50,7 @@ class ServiceDomainClassifier(
                 "facebook.com", "fb.com", "fbcdn.net", "fbsbx.com", "messenger.com",
             ),
             ServiceId.WHATSAPP to setOf("whatsapp.com", "whatsapp.net"),
-            ServiceId.TWITCH to setOf("twitch.tv", "twitchcdn.net", "jtvnw.net"),
+            ServiceId.TWITCH to setOf("twitch.tv", "twitchcdn.net", "ttvnw.net", "jtvnw.net"),
             ServiceId.SPOTIFY to setOf("spotify.com", "scdn.co", "spotifycdn.com", "spotify.net"),
             ServiceId.ROBLOX to setOf("roblox.com", "rbxcdn.com", "rbx.com"),
         )
