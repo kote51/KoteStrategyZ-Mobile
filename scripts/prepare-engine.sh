@@ -630,7 +630,7 @@ v = v.replace(
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL +
     '    private var serviceProbeJob: Job? = null' + NL +
     '    private val serviceHealthPolicy = ServiceHealthPolicy()' + NL +
-    '    private var autoStrategyJob: Job? = null' + NL + '    private var lastAutoAttemptAt = 0L' + NL + '    private val serviceHealthStates = ConcurrentHashMap<ServiceId, ServiceHealthState>()' + NL + '    private lateinit var safeStrategyController: SafeStrategyController' + NL
+    '    private var autoStrategyJob: Job? = null' + NL + '    private var lastAutoAttemptAt = 0L' + NL + '    private val lastRouteRestoreAt = ConcurrentHashMap<ServiceId, Long>()' + NL + '    private val serviceHealthStates = ConcurrentHashMap<ServiceId, ServiceHealthState>()' + NL + '    private lateinit var safeStrategyController: SafeStrategyController' + NL
 )
 old_create = '''    override fun onCreate() {
         super.onCreate()
@@ -653,6 +653,11 @@ method = '''    private fun startServiceProbes() {
                     val previous = serviceHealthStates[service] ?: ServiceHealthState(service)
                     val decision = serviceHealthPolicy.apply(previous, result)
                     serviceHealthStates[service] = decision.state
+                    if (decision.state.health == ServiceHealth.HEALTHY &&
+                        service in configuredServicePorts && service !in readyServicePorts
+                    ) {
+                        maybeRestoreServiceRoute(service)
+                    }
                     Log.i(TAG, "Service health ${service.name}: ${decision.state.health}, ${result.detail}, ${result.latencyMs}ms")
                     if (decision.state.health == ServiceHealth.DEGRADED) {
                         if (service in configuredServicePorts) {
@@ -663,6 +668,29 @@ method = '''    private fun startServiceProbes() {
                     }
                 }
                 delay(60_000)
+            }
+        }
+    }
+
+    private fun maybeRestoreServiceRoute(service: ServiceId) {
+        if (autoStrategyJob?.isActive == true) return
+        val port = configuredServicePorts[service] ?: return
+        val now = System.currentTimeMillis()
+        val previousAttempt = lastRouteRestoreAt[service] ?: 0L
+        if (now - previousAttempt < 60_000L) return
+        lastRouteRestoreAt[service] = now
+        val profile = safeStrategyController.activeProfile(service) ?: return
+        autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
+            val restored = runCatching {
+                KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, profile)
+            }.getOrDefault(false)
+            if (restored) {
+                readyServicePorts = readyServicePorts + (service to port)
+                runCatching { TProxyService.TProxySetKszWorkerAvailable(port, true) }
+                Log.i(TAG, "KSZ restored isolated ${service.name} route after stable shared-route health")
+            } else {
+                runCatching { TProxyService.TProxySetKszWorkerAvailable(port, false) }
+                Log.w(TAG, "KSZ kept ${service.name} on shared route; isolated worker did not recover")
             }
         }
     }
