@@ -250,8 +250,7 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
     offset += 4; /* qtype + qclass */
 
     service = classify_domain(qname);
-    strncpy(chain[0], qname, sizeof(chain[0]) - 1);
-    chain[0][sizeof(chain[0]) - 1] = '\0';
+    memcpy(chain[0], qname, strlen(qname) + 1);
     chain_ttl[0] = KSZ_DNS_TTL_MAX_SECONDS;
 
     /* First parse and bounds-check every answer record. */
@@ -309,8 +308,7 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
                         changed = 1;
                     }
                 } else if (chain_count < 16) {
-                    strncpy(chain[chain_count], target, sizeof(chain[chain_count]) - 1);
-                    chain[chain_count][sizeof(chain[chain_count]) - 1] = '\0';
+                    memcpy(chain[chain_count], target, strlen(target) + 1);
                     chain_ttl[chain_count] = ttl;
                     chain_count++;
                     changed = 1;
