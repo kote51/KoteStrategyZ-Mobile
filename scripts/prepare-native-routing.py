@@ -205,4 +205,49 @@ if "private suspend fun startServiceEngines()" not in text:
     text = text.replace(marker, helper + marker, 1)
     adapter.write_text(text, encoding="utf-8")
 
+
+# Expose a thread-safe DNS-route cache reset to Android when the physical
+# network set changes. This prevents old DNS answers from crossing Wi-Fi/mobile
+# handovers while keeping the route cache inside the native TUN process.
+tproxy = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/core/TProxyService.kt"
+if not tproxy.is_file():
+    raise SystemExit(f"Upstream TProxyService source missing: {tproxy}")
+patch(tproxy, [
+    ("    external fun TProxyGetStats(): LongArray\n}",
+     "    external fun TProxyGetStats(): LongArray\n\n"
+     "    @JvmStatic\n"
+     "    external fun TProxyClearKszRoutes()\n}",
+     "native DNS route reset API"),
+])
+
+patch(tunnel / "src/hev-jni.c", [
+    ('#include "hev-main.h"\n\n#include "hev-jni.h"',
+     '#include "hev-main.h"\n#include "ksz-route.h"\n\n#include "hev-jni.h"',
+     "native DNS route reset include"),
+    ("static jlongArray native_get_stats (JNIEnv *env, jobject thiz);",
+     "static jlongArray native_get_stats (JNIEnv *env, jobject thiz);\n"
+     "static void native_clear_ksz_routes (JNIEnv *env, jobject thiz);",
+     "native DNS route reset declaration"),
+    ('    { "TProxyGetStats", "()[J", (void *)native_get_stats },',
+     '    { "TProxyGetStats", "()[J", (void *)native_get_stats },\n'
+     '    { "TProxyClearKszRoutes", "()V", (void *)native_clear_ksz_routes },',
+     "native DNS route reset registration"),
+])
+jni = tunnel / "src/hev-jni.c"
+jni_text = jni.read_text(encoding="utf-8")
+if "native_clear_ksz_routes (JNIEnv *env, jobject thiz)\n{" not in jni_text:
+    marker = "\n#endif /* ANDROID */"
+    implementation = """
+static void
+native_clear_ksz_routes (JNIEnv *env, jobject thiz)
+{
+    (void)env;
+    (void)thiz;
+    ksz_route_clear ();
+}
+"""
+    if marker not in jni_text:
+        raise SystemExit("Native JNI end marker missing")
+    jni.write_text(jni_text.replace(marker, implementation + marker, 1), encoding="utf-8")
+
 print("KSZ native per-service routing patch applied")
