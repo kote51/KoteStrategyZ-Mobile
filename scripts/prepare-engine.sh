@@ -42,6 +42,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
     externalNativeBuild {
         cmake {
@@ -65,6 +66,7 @@ dependencies {
     implementation("androidx.annotation:annotation:1.7.1")
     implementation("androidx.collection:collection:1.4.0")
     compileOnly("com.google.code.findbugs:jsr305:3.0.2")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 AWG_GRADLE
 
@@ -157,6 +159,17 @@ settings.write_text(ss, encoding='utf-8')
 
 app_gradle = root / 'app/build.gradle.kts'
 ag = app_gradle.read_text(encoding='utf-8')
+# Enable core-library desugaring consistently in the application and AWG library.
+if 'isCoreLibraryDesugaringEnabled = true' not in ag:
+    ag, n = re.subn(
+        r'(compileOptions\\s*\\{[^}]*targetCompatibility\\s*=\\s*JavaVersion\\.VERSION_17[^}]*)(\\})',
+        r'\\1        isCoreLibraryDesugaringEnabled = true\\n    \\2',
+        ag, count=1, flags=re.S
+    )
+    if n != 1:
+        raise SystemExit("Could not enable core library desugaring in app module")
+if 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' not in ag:
+    ag = ag.replace('dependencies {', 'dependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
 if 'implementation(project(":awg-tunnel"))' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation(project(":awg-tunnel"))', 1)
 if 'com.google.code.gson:gson:2.11.0' not in ag:
