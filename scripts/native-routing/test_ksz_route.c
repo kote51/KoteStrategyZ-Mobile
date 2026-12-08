@@ -154,6 +154,10 @@ test_service_mapping_and_conflict(void)
     assert(route_v4(ip) == 18101);
     ksz_route_set_worker_available(18101, 0);
     assert(route_v4(ip) == 0);
+    ksz_route_clear_dns();
+    length = dns_a_reply(reply, "r1---sn.googlevideo.com", ip);
+    assert(ksz_route_dns_response(reply, length) == 1);
+    assert(route_v4(ip) == 0); /* network handover cache clear must not revive a dead worker */
     ksz_route_set_worker_available(18101, 1);
     assert(route_v4(ip) == 18101);
 
