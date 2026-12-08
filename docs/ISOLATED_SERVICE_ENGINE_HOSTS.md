@@ -20,7 +20,7 @@ Status: implementation added to PR #2; CI and physical-device validation are req
 ## Health and rollback
 
 - Startup checks are per-service; a failed worker does not prevent other verified workers from being routed.
-- Periodic HTTPS probes follow the route currently used by that service.
+- Periodic HTTPS/DC reachability probes follow the route currently used by that service. Two consecutive failures or sustained latency regression degrade health; two good samples recover it.
 - A degraded service can trigger isolated candidate testing in a separate native process. The candidate must pass two complete endpoint-probe rounds before it is applied to that service's worker.
 - The live worker replacement is followed by another service-specific TLS/HTTP probe.
 - If applying a candidate fails, KSZ restores the last-known-good profile. If restoration fails or no candidate is healthy, that service is stopped and new TCP connections fall back to the shared SOCKS route.
@@ -32,7 +32,7 @@ Status: implementation added to PR #2; CI and physical-device validation are req
 - The native cache is bounded to 4096 entries and caps DNS TTL at 600 seconds. It is cleared when the TUN tunnel starts/stops and when the observed physical-network, IP-address or DNS-resolver fingerprint changes. Pending late DNS replies from a previous network are not yet correlated to their original query generation.
 - UDP and QUIC are deliberately not split across service workers. Voice, HTTP/3 and other UDP flows remain on the shared route.
 - A service-specific HTTPS probe is active endpoint traffic, not passive inspection of the user's application traffic.
-- Telegram's current probe performs HTTPS to telegram.org and TCP/443 connect to one known DC IPv4 through the worker. The DC check is not an MTProto handshake or proof of Telegram app login/messaging.
+- Telegram's current probe performs HTTPS to telegram.org and tries up to two known DC IPv4 addresses over TCP through the worker. A successful DC TCP connect is required, but this is not an MTProto handshake or proof of Telegram app login/messaging.
 - The MTProto relay remains experimental and has not passed physical-device end-to-end testing.
 - No physical-device test has yet verified this new native dispatcher on Xiaomi 15T / Android 16. Keep the existing shared route as the fallback until those tests pass.
 
