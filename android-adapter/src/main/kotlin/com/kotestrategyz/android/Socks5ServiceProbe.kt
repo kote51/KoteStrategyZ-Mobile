@@ -21,8 +21,8 @@ private data class ProbeEndpoint(
 
 /**
  * Service-specific reachability checks through a local ByeDPI SOCKS5 listener.
- * Most services use TLS + a small HTTP request; Telegram uses TCP connect-only
- * to a known DC IPv4 endpoint and is not an MTProto handshake test.
+ * Most services use TLS + a small HTTP request. Telegram checks telegram.org
+ * over HTTPS and a known DC over TCP; the latter is not an MTProto handshake test.
  */
 object Socks5ServiceProbe {
     private val endpoints = mapOf(
@@ -31,6 +31,9 @@ object Socks5ServiceProbe {
         },
         ServiceId.DISCORD to ProbeEndpoint("discord.com", "/api/v10/gateway") {
             it == 200
+        },
+        ServiceId.TELEGRAM to ProbeEndpoint("telegram.org", "/") {
+            it in 200..499
         },
         ServiceId.INSTAGRAM to ProbeEndpoint("www.instagram.com", "/") {
             it in 200..399
@@ -73,9 +76,6 @@ object Socks5ServiceProbe {
         require(proxyPort in 1..65535) { "proxyPort out of range" }
         require(timeoutMillis > 0) { "timeout must be positive" }
 
-        if (service == ServiceId.TELEGRAM) {
-            return probeTelegramDc(proxyHost, proxyPort, profileId, timeoutMillis)
-        }
         val endpoint = endpoints[service] ?: return ProbeResult(
             service = service,
             profileId = profileId,
@@ -141,6 +141,14 @@ object Socks5ServiceProbe {
             detail = error.javaClass.simpleName
         } finally {
             try { socket?.close() } catch (_: Exception) { }
+        }
+
+        if (service == ServiceId.TELEGRAM) {
+            val webPassed = passed
+            val webDetail = detail
+            val dc = probeTelegramDc(proxyHost, proxyPort, profileId, timeoutMillis)
+            passed = webPassed && dc.passed
+            detail = "WEB:${webDetail.orEmpty()};DC:${dc.detail.orEmpty()}"
         }
 
         return ProbeResult(
