@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <netinet/in.h>
 
@@ -152,6 +153,8 @@ cache_address(int family, const unsigned char *address, KszService service,
     size_t i;
     size_t free_slot = KSZ_DNS_CACHE_CAPACITY;
     size_t oldest_slot = 0;
+    time_t oldest_expiry = 0;
+    int have_oldest = 0;
     time_t now = time(NULL);
     time_t expires;
 
@@ -179,8 +182,11 @@ cache_address(int family, const unsigned char *address, KszService service,
             pthread_mutex_unlock(&dns_mutex);
             return;
         }
-        if (dns_entries[oldest_slot].expires_at > entry->expires_at)
+        if (!have_oldest || entry->expires_at < oldest_expiry) {
             oldest_slot = i;
+            oldest_expiry = entry->expires_at;
+            have_oldest = 1;
+        }
     }
 
     i = free_slot != KSZ_DNS_CACHE_CAPACITY ? free_slot : oldest_slot;
@@ -284,6 +290,26 @@ lookup_address(int family, const unsigned char *address)
     }
     pthread_mutex_unlock(&dns_mutex);
     return result;
+}
+
+int
+ksz_route_dns_response_from(const struct sockaddr *source,
+                            const unsigned char *message, size_t length)
+{
+    unsigned short port = 0;
+
+    if (!source)
+        return 0;
+    if (source->sa_family == AF_INET) {
+        const struct sockaddr_in *v4 = (const struct sockaddr_in *)source;
+        port = ntohs(v4->sin_port);
+    } else if (source->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)source;
+        port = ntohs(v6->sin6_port);
+    }
+    if (port != 53)
+        return 0;
+    return ksz_route_dns_response(message, length);
 }
 
 unsigned short
