@@ -76,7 +76,9 @@ KSZ готовится к установке обновлений поверх �
 
 ## Независимое состояние движков по сервисам
 
-Добавлен `ServiceEngineRegistry`: отдельные состояния запуска/работы/остановки для YouTube, Discord и Telegram, с generation ID для игнорирования запоздавших callback от старого экземпляра. Это проверяемая модель control plane; она пока не создаёт JNI-экземпляры и не переключает живой трафик. Подробности: [SERVICE_ENGINE_LIFECYCLE_MILESTONE.md](docs/SERVICE_ENGINE_LIFECYCLE_MILESTONE.md).
+`ServiceEngineRegistry` и `PerServiceStrategyRuntime` предоставляют независимые слоты профилей, проверку кандидата, promotion и откат для каждого сервиса. Каталог классификации расширен на YouTube, Discord, Telegram, Instagram, TikTok, X/Twitter, Facebook/Messenger, WhatsApp, Twitch, Spotify и Roblox; `OTHER` зарезервирован под пользовательские правила. DNS-классификаторы используют границы доменных меток и не пытаются угадывать неизвестные или неоднозначные CDN-адреса.
+
+**Важное ограничение:** это уже расширенный portable control plane и набор правил классификации, но пока не независимые живые JNI-движки. Текущий upstream ByeDPI использует глобальное нативное состояние; до реализации opaque native context на каждый сервис нельзя безопасно объявлять раздельную маршрутизацию работающей или включать автоматическое применение профиля в общий движок. Живой TUN/SOCKS-поток также ещё не подключён к классификатору. Подробности: [SERVICE_ENGINE_LIFECYCLE_MILESTONE.md](docs/SERVICE_ENGINE_LIFECYCLE_MILESTONE.md) и [NATIVE_ENGINE_ISOLATION_DESIGN.md](docs/NATIVE_ENGINE_ISOLATION_DESIGN.md).
 
 
 ## Автоматический выбор IPv4 / IPv6
