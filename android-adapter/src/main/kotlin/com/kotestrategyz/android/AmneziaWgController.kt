@@ -2,6 +2,9 @@ package com.kotestrategyz.android
 
 import android.content.Context
 import android.net.VpnService
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.SystemClock
 import com.kotestrategyz.core.VpnConfigParser
 import io.github.dovecoteescapee.byedpi.services.ServiceManager
@@ -27,6 +30,18 @@ object AmneziaWgController {
     private val lock = Any()
     @Volatile private var backend: GoBackend? = null
     @Volatile private var state: Tunnel.State = Tunnel.State.DOWN
+    @Volatile private var configuredEndpoint: String? = null
+
+    data class Diagnostics(
+        val running: Boolean,
+        val handshakeEpochSeconds: Long,
+        val rxBytes: Long,
+        val txBytes: Long,
+        val endpoint: String?,
+        val network: String,
+        val validatedInternet: Boolean,
+        val backendVersion: String
+    )
 
     private val tunnel = object : Tunnel {
         override fun getName(): String = "kszawg"
@@ -40,6 +55,34 @@ object AmneziaWgController {
     fun isRunning(): Boolean = synchronized(lock) {
         val current = backend ?: return@synchronized false
         runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
+    }
+
+    /** Snapshot of native peer counters plus the active Android network. Call off the main thread. */
+    fun diagnostics(context: Context): Diagnostics = synchronized(lock) {
+        val current = backend
+        val running = current != null && runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
+        val handshake = if (running && current != null) runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L) else -3L
+        val stats = if (running && current != null) runCatching { current.getStatistics(tunnel) }.getOrNull() else null
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val capabilities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+        } else null
+        val transports = buildList {
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) add("Wi-Fi")
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) add("мобильная сеть")
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true) add("Ethernet")
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) add("VPN")
+        }.ifEmpty { listOf("не определена") }.joinToString(" + ")
+        Diagnostics(
+            running = running,
+            handshakeEpochSeconds = handshake,
+            rxBytes = stats?.totalRx() ?: 0L,
+            txBytes = stats?.totalTx() ?: 0L,
+            endpoint = configuredEndpoint,
+            network = transports,
+            validatedInternet = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+            backendVersion = if (running && current != null) runCatching { current.getVersion() }.getOrDefault("недоступна") else "—"
+        )
     }
 
     /**
@@ -68,6 +111,8 @@ object AmneziaWgController {
 
         // The official parser understands the full AWG 3.1 configuration grammar.
         val config = Config.parse(BufferedReader(StringReader(configText)))
+        // Keep only the public peer endpoint for diagnostics; never retain private keys.
+        configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)").find(configText)?.groupValues?.get(1)
 
         // Android permits one active VpnService TUN per app/user. Stop either
         // KSZ mode and wait for its own service status to confirm teardown.
@@ -123,5 +168,6 @@ object AmneziaWgController {
             activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
         }
         state = Tunnel.State.DOWN
+        configuredEndpoint = null
     }
 }
