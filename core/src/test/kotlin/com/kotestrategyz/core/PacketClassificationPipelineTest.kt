@@ -8,10 +8,7 @@ class PacketClassificationPipelineTest {
     @Test
     fun unknownFlowCanBeClassifiedWhenHostnameAppearsLater() {
         val pipeline = PacketClassificationPipeline()
-        // DNS response records are covered by DnsResponseParserTest; this test
-        // verifies a complete TLS ClientHello can classify an outgoing flow.
-        val packet = tcpPacket(tlsPayload("discord.com"), 10_000)
-        val result = pipeline.inspect(packet, 1_000)
+        val result = pipeline.inspect(tcpPacket(tlsPayload("discord.com"), 10_000), 1_000)
         assertEquals(ServiceId.DISCORD, result?.service)
         assertEquals("discord.com", result?.hostname)
     }
@@ -30,34 +27,52 @@ class PacketClassificationPipelineTest {
     }
 
     @Test
-    fun rejectsMalformedIpPacket() {
+    fun olderNetworkGenerationCannotReplaceCurrentClassificationState() {
         val pipeline = PacketClassificationPipeline()
-        assertNull(pipeline.inspect(byteArrayOf(0x45), 0))
+        assertEquals(
+            ServiceId.YOUTUBE,
+            pipeline.inspect(tcpPacket(tlsPayload("youtube.com"), 10_000), 1_000, networkGeneration = 12)?.service,
+        )
+        assertNull(
+            pipeline.inspect(tcpPacket(tlsPayload("telegram.org"), 10_000), 1_001, networkGeneration = 11),
+        )
+    }
+
+    @Test
+    fun networkChangeClearsTcpAndFlowClassificationState() {
+        val pipeline = PacketClassificationPipeline()
+        assertEquals(
+            ServiceId.DISCORD,
+            pipeline.inspect(tcpPacket(tlsPayload("discord.com"), 10_000), 1_000, networkGeneration = 1)?.service,
+        )
+        assertEquals(
+            ServiceId.TELEGRAM,
+            pipeline.inspect(tcpPacket(tlsPayload("telegram.org"), 10_000), 1_001, networkGeneration = 2)?.service,
+        )
+    }
+
+    @Test
+    fun rejectsMalformedIpPacket() {
+        assertNull(PacketClassificationPipeline().inspect(byteArrayOf(0x45), 0))
     }
 
     private fun tlsPayload(hostname: String): ByteArray {
         val name = hostname.toByteArray(Charsets.US_ASCII)
         val serverName = byteArrayOf(
-            0, 0, 0, (name.size + 5).toByte(), // extension type and length
-            0, (name.size + 3).toByte(), // server-name list length
-            0, 0, name.size.toByte(), // host_name type and name length
+            0, 0, 0, (name.size + 5).toByte(),
+            0, (name.size + 3).toByte(),
+            0, 0, name.size.toByte(),
         ) + name
         val extensions = serverName
-        val helloBody = byteArrayOf(
-            0x03, 0x03, // legacy version
-        ) + ByteArray(32) + byteArrayOf(
-            0, // session id
-            0, 2, 0x13, 0x01, // cipher suites
-            1, 0, // compression
+        val helloBody = byteArrayOf(0x03, 0x03) + ByteArray(32) + byteArrayOf(
+            0, 0, 2, 0x13, 0x01, 1, 0,
             (extensions.size ushr 8).toByte(), extensions.size.toByte(),
         ) + extensions
         val hello = byteArrayOf(
             1, (helloBody.size ushr 16).toByte(),
             (helloBody.size ushr 8).toByte(), helloBody.size.toByte(),
         ) + helloBody
-        return byteArrayOf(
-            22, 3, 1, (hello.size ushr 8).toByte(), hello.size.toByte()
-        ) + hello
+        return byteArrayOf(22, 3, 1, (hello.size ushr 8).toByte(), hello.size.toByte()) + hello
     }
 
     private fun tcpPacket(tls: ByteArray, sequence: Int): ByteArray {
