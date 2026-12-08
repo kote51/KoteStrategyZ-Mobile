@@ -673,7 +673,10 @@ method = '''    private fun startServiceProbes() {
         lastAutoAttemptAt = now
         autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
             val health = serviceHealthStates[service]?.health ?: ServiceHealth.UNKNOWN
-            val protected = ServiceId.values().filter { it != service }.toSet()
+            val protected = serviceHealthStates.values
+                .filter { it.service != service && it.health == ServiceHealth.HEALTHY }
+                .map { it.service }
+                .toSet()
             repeat(3) {
                 val start = safeStrategyController.beginTrial(service, health, protected, System.currentTimeMillis())
                 val candidate = start.candidateProfile
