@@ -90,7 +90,7 @@ abstract class KSZServiceEngineHost : Service() {
                 stopSelfResult(startId)
             }
         }
-        sendEngineState(profileId, false, STARTING)
+        sendEngineState(profileId, false, ENGINE_STARTING)
         scope.launch {
             val ready = waitForSocksReady(engineJob)
             if (ready && engineJob?.isActive == true) {
