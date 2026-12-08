@@ -50,7 +50,7 @@ class MtProtoHandshakeInspectorTest {
 
     private fun fixture(dc: Int, media: Boolean, transport: MtProtoTransport): ByteArray {
         val random = Random(1000L + dc + if (media) 100 else 0)
-        val chosenCipherSeed = ByteArray(48).also(random::nextBytes)
+        val chosenCipherSeed = ByteArray(48).also { random.nextBytes(it) }
         val preKey = chosenCipherSeed.copyOfRange(0, 32)
         val iv = chosenCipherSeed.copyOfRange(32, 48)
         val keyMaterial = preKey + secret
@@ -59,7 +59,7 @@ class MtProtoHandshakeInspectorTest {
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
         val stream = cipher.doFinal(ByteArray(64))
 
-        val plain = ByteArray(64).also(random::nextBytes)
+        val plain = ByteArray(64).also { random.nextBytes(it) }
         for (index in 0 until 48) {
             plain[index + 8] = (chosenCipherSeed[index].toInt() xor stream[index + 8].toInt()).toByte()
         }
