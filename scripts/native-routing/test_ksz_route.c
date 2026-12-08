@@ -192,18 +192,27 @@ static void
 test_telegram_dc_literal_allowlist(void)
 {
     unsigned char reply[512];
-    const unsigned char dc_ip[4] = { 149, 154, 175, 50 };
+    static const unsigned char dc_ips[][4] = {
+        {149, 154, 175, 50},
+        {149, 154, 167, 51},
+        {149, 154, 175, 100},
+        {149, 154, 167, 91},
+        {149, 154, 171, 5},
+        {91, 105, 192, 100}
+    };
+    size_t i;
 
     ksz_route_clear();
-    assert(route_v4(dc_ip) == 18103);
-    assert(route_v4_port(dc_ip, 80) == 0);
+    for (i = 0; i < sizeof(dc_ips) / sizeof(dc_ips[0]); i++)
+        assert(route_v4(dc_ips[i]) == 18103);
+    assert(route_v4_port(dc_ips[0], 80) == 0);
 
     /* An explicit unknown DNS answer overrides the static allowlist. */
     {
-        size_t length = dns_a_reply(reply, "unrelated.invalid", dc_ip);
+        size_t length = dns_a_reply(reply, "unrelated.invalid", dc_ips[0]);
         assert(ksz_route_dns_response(reply, length) == 1);
     }
-    assert(route_v4(dc_ip) == 0);
+    assert(route_v4(dc_ips[0]) == 0);
 }
 
 static void
