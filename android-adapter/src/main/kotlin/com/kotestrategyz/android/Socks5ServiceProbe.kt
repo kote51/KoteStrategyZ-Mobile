@@ -89,7 +89,11 @@ object Socks5ServiceProbe {
             val status = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
                 ?: throw IllegalStateException("INVALID_HTTP_STATUS")
             passed = endpoint.acceptedStatus(status)
-            detail = when {\n                !passed -> "UNEXPECTED_HTTP_$status"\n                service == ServiceId.TELEGRAM -> "TELEGRAM_API_ONLY_HTTP_$status"\n                else -> "HTTP_$status"\n            }
+            detail = when {
+                !passed -> "UNEXPECTED_HTTP_$status"
+                service == ServiceId.TELEGRAM -> "TELEGRAM_API_ONLY_HTTP_$status"
+                else -> "HTTP_$status"
+            }
         } catch (error: Exception) {
             detail = error.javaClass.simpleName
         } finally {
