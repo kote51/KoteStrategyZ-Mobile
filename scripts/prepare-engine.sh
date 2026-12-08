@@ -29,8 +29,8 @@ s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
     (r'minSdk\s*=\s*\d+', 'minSdk = 21', 'minSdk'),
-    (r'versionCode\s*=\s*\d+', 'versionCode = 50', 'versionCode'),
-    (r'versionName\s*=\s*"[^"]+"', 'versionName = "0.5.0-core-alpha"', 'versionName'),
+    (r'versionCode\s*=\s*\d+', 'versionCode = 51', 'versionCode'),
+    (r'versionName\s*=\s*"[^"]+"', 'versionName = "0.6.0-brand-alpha"', 'versionName'),
 ]
 for pattern, replacement, label in patches:
     s, n = re.subn(pattern, replacement, s, count=1)
@@ -40,12 +40,266 @@ gradle.write_text(s, encoding='utf-8')
 
 strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
-for key in ('app_name', 'notification_title'):
+for key, value in {
+    'app_name': 'KoteStrategyZ',
+    'notification_title': 'KoteStrategyZ',
+    'vpn_connect': 'Включить защиту',
+    'vpn_disconnect': 'Отключить защиту',
+    'vpn_connected': 'Защита активна',
+    'vpn_disconnected': 'Защита отключена',
+    'proxy_up': 'Локальный прокси запущен',
+    'proxy_down': 'Локальный прокси остановлен',
+    'proxy_start': 'Запустить прокси',
+    'proxy_stop': 'Остановить прокси',
+    'settings': 'Настройки',
+    'title_settings': 'Настройки KoteStrategyZ',
+    'save_logs': 'Сохранить журнал',
+    'source_code_link': 'Исходный код и лицензии',
+    'byedpi_readme_link': 'О движке и принципе работы',
+    'vpn_channel_name': 'Состояние KoteStrategyZ',
+    'proxy_channel_name': 'Локальный прокси KoteStrategyZ',
+    'vpn_notification_content': 'Сетевой профиль активен',
+    'proxy_notification_content': 'Локальный прокси работает',
+}.items():
     pattern = rf'(<string\s+name="{key}">)[^<]*(</string>)'
-    s, n = re.subn(pattern, r'\1KoteStrategyZ Mobile\2', s, count=1)
+    s, n = re.subn(pattern, lambda m: m.group(1) + value + m.group(2), s, count=1)
     if n != 1:
-        raise SystemExit(f'Could not safely patch {key}')
+        raise SystemExit(f'Could not safely patch string {key}')
 strings.write_text(s, encoding='utf-8')
+
+# Independent KoteStrategyZ visual identity. IDs used by MainActivity are preserved.
+(root / 'app/src/main/res/values/colors.xml').write_text("""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF050A14</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="kote_navy">#07111F</color>
+    <color name="kote_panel">#101E31</color>
+    <color name="kote_cyan">#32D8F4</color>
+    <color name="kote_amber">#FFB547</color>
+    <color name="kote_muted">#9FB2C8</color>
+</resources>
+""", encoding='utf-8')
+
+(root / 'app/src/main/res/values/themes.xml').write_text("""<resources>
+    <style name="Theme.ByeDPI" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
+        <item name="colorPrimary">#10233A</item>
+        <item name="colorPrimaryVariant">#07111F</item>
+        <item name="colorOnPrimary">#FFFFFFFF</item>
+        <item name="colorSecondary">#32D8F4</item>
+        <item name="colorSecondaryVariant">#159BB8</item>
+        <item name="colorOnSecondary">#07111F</item>
+        <item name="android:statusBarColor">#050A14</item>
+        <item name="android:navigationBarColor">#050A14</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#07111F</item>
+    </style>
+</resources>
+""", encoding='utf-8')
+
+(root / 'app/src/main/res/layout/activity_main.xml').write_text("""<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#07111F"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    tools:context=".activities.MainActivity">
+
+    <TextView
+        android:id="@+id/brand_kicker"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="34dp"
+        android:letterSpacing="0.18"
+        android:text="KOTE / NETWORK LAB"
+        android:textColor="#32D8F4"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <TextView
+        android:id="@+id/brand_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="KoteStrategyZ"
+        android:textColor="#FFFFFFFF"
+        android:textSize="28sp"
+        android:textStyle="bold"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/brand_kicker" />
+
+    <TextView
+        android:id="@+id/brand_subtitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:text="Управление сетевыми стратегиями"
+        android:textColor="#9FB2C8"
+        android:textSize="14sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/brand_title" />
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/status_panel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="36dp"
+        app:cardBackgroundColor="#101E31"
+        app:cardCornerRadius="24dp"
+        app:cardElevation="0dp"
+        app:strokeColor="#24415A"
+        app:strokeWidth="1dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/brand_subtitle">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="22dp">
+
+            <TextView
+                android:id="@+id/status_caption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="СОСТОЯНИЕ СИСТЕМЫ"
+                android:textColor="#9FB2C8"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/status_button"
+                android:layout_width="0dp"
+                android:layout_height="58dp"
+                android:layout_marginTop="22dp"
+                android:textAllCaps="false"
+                android:text="Включить защиту"
+                android:textColor="#07111F"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                app:backgroundTint="#32D8F4"
+                app:cornerRadius="16dp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/status_caption"
+                tools:ignore="HardcodedText" />
+
+            <TextView
+                android:id="@+id/status_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="Защита отключена"
+                android:textColor="#FFFFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/status_button"
+                tools:text="@string/vpn_disconnected" />
+
+            <TextView
+                android:id="@+id/connection_hint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:gravity="center"
+                android:text="Локальный режим · без удалённого VPN-сервера"
+                android:textColor="#9FB2C8"
+                android:textSize="12sp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/status_text" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/endpoint_panel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        app:cardBackgroundColor="#0C1929"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="0dp"
+        app:strokeColor="#1B344C"
+        app:strokeWidth="1dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/status_panel">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ЛОКАЛЬНЫЙ УЗЕЛ"
+                android:textColor="#FFB547"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/proxy_address"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="127.0.0.1:1080"
+                android:textColor="#FFFFFFFF"
+                android:textSize="16sp"
+                android:typeface="monospace"
+                tools:text="127.0.0.1:1080" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <TextView
+        android:id="@+id/footer_note"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="24dp"
+        android:gravity="center"
+        android:text="KoteStrategyZ · независимый проект на базе ByeDPIAndroid"
+        android:textColor="#71869E"
+        android:textSize="11sp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>
+""", encoding='utf-8')
+
+(root / 'app/src/main/res/drawable/ic_kote_launcher.xml').write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#07111F" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#10233A" android:pathData="M13,13h82v82h-82z" />
+    <path android:fillColor="#32D8F4" android:pathData="M19,18L42,35L54,29L66,35L89,18L86,53L79,75L54,91L29,75L22,53z" />
+    <path android:fillColor="#F4F7FC" android:pathData="M24,23L43,39L54,34L65,39L84,23L80,55L72,72L54,85L36,72L28,55z" />
+    <path android:fillColor="#F2A0A9" android:pathData="M27,27L43,41L39,58L31,53zM81,27L65,41L69,58L77,53z" />
+    <path android:fillColor="#07111F" android:pathData="M31,53Q41,43 50,54Q42,66 31,53zM77,53Q67,43 58,54Q66,66 77,53z" />
+    <path android:fillColor="#32D8F4" android:pathData="M37,53Q42,49 46,54Q42,59 37,53zM71,53Q66,49 62,54Q66,59 71,53z" />
+    <path android:fillColor="#FFB547" android:pathData="M50,66L58,66L54,72z" />
+    <path android:fillColor="#07111F" android:pathData="M54,71L54,76M54,75Q47,81 42,75M54,75Q61,81 66,75" android:strokeColor="#07111F" android:strokeWidth="1.5" />
+    <path android:fillColor="#32D8F4" android:pathData="M18,88Q54,100 90,88L88,92Q54,104 20,92z" />
+</vector>
+""", encoding='utf-8')
+
+manifest = root / 'app/src/main/AndroidManifest.xml'
+m = manifest.read_text(encoding='utf-8')
+m = m.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/ic_kote_launcher"')
+m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/ic_kote_launcher"')
+manifest.write_text(m, encoding='utf-8')
 
 if not re.search(r'minSdk\s*=\s*21', gradle.read_text(encoding='utf-8')):
     raise SystemExit('Android minSdk is not API 21')
@@ -53,14 +307,15 @@ PY
 
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
 cat > "$ENGINE_DIR/KOTESTRATEGYZ-ENGINE-NOTICE.txt" <<'NOTICE'
-KoteStrategyZ Mobile 0.5.0-core-alpha uses ByeDPIAndroid by dovecoteescapee.
-Upstream project: https://github.com/dovecoteescapee/ByeDPIAndroid
+KoteStrategyZ Mobile 0.6.0-brand-alpha is an independent fork/derived project
+based on ByeDPIAndroid by dovecoteescapee.
+Upstream: https://github.com/dovecoteescapee/ByeDPIAndroid (tag v1.2.0)
 Upstream license: GNU General Public License v3.0 (GPL-3.0).
 The upstream project includes ByeDPI and hev-socks5-tunnel submodules; their
-license notices are retained in the checked-out source tree. This build changes
-applicationId, app label, notification title and app version, and embeds the
-project-owned portable Kotlin strategy-policy core. The core is compiled into
-the Android app but per-service packet classification, independent live
-transport policies and service-specific probes are not yet integrated.
-Corresponding source and submodules must accompany distribution of binaries.
+license notices are retained in the checked-out source tree. KoteStrategyZ
+changes the Android package identity, application UI, theme, app icon, labels,
+and version, and embeds the project-owned portable Kotlin strategy-policy core.
+The core is compiled into the Android app but per-service packet classification,
+independent live transport policies and service-specific probes are not yet
+integrated. Corresponding source and submodules must accompany distribution.
 NOTICE
