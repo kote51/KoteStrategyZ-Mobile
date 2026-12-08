@@ -25,7 +25,19 @@ class FlowRouteRegistry(
         require(flowKey.isNotBlank()) { "Flow key must not be blank" }
         val now = clock()
         purgeExpired(now)
-        routes[flowKey]?.let { return it.service }
+        val existing = routes[flowKey]
+        if (existing != null) {
+            // Keep a known service decision stable, but allow an initially
+            // incomplete/unknown flow to become classified when later packets
+            // reveal SNI or a DNS-derived hostname.
+            if (existing.service != null) return existing.service
+            val observed = classifier.classify(hostname)
+            if (observed != null) {
+                routes[flowKey] = Entry(observed, now + ttlMillis)
+                return observed
+            }
+            return null
+        }
 
         val service = classifier.classify(hostname)
         routes[flowKey] = Entry(service, now + ttlMillis)
