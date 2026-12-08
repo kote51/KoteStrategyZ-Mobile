@@ -144,7 +144,6 @@ object Socks5ServiceProbe {
         }
 
         if (service == ServiceId.TELEGRAM) {
-            val webPassed = passed
             val webDetail = detail
             val dc = probeTelegramDc(proxyHost, proxyPort, profileId, timeoutMillis)
             passed = dc.passed
