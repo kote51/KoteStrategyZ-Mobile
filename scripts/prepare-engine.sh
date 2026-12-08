@@ -580,13 +580,29 @@ v = v.replace(
     '            startForeground()' + NL + '            startServiceProbes()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL,
     1
 )
-v = v.replace(
-    '        mutex.withLock {' + NL + '            stopping = true',
-    '        autoStrategyJob?.cancelAndJoin()' + NL + '        autoStrategyJob = null' + NL +
-        '        serviceProbeJob?.cancelAndJoin()' + NL + '        serviceProbeJob = null' + NL +
-        '        mutex.withLock {' + NL + '            stopping = true' + NL + '            stopMtProtoProxy()',
-    1
-)
+stop_anchor = '''    private suspend fun stop() {
+        Log.i(TAG, "Stopping")
+
+        mutex.withLock {
+            stopping = true
+'''
+stop_replacement = '''    private suspend fun stop() {
+        Log.i(TAG, "Stopping")
+
+        autoStrategyJob?.cancelAndJoin()
+        autoStrategyJob = null
+        serviceProbeJob?.cancelAndJoin()
+        serviceProbeJob = null
+        mutex.withLock {
+            stopping = true
+            stopMtProtoProxy()
+'''
+if old not in s) {
+    raise SystemExit('old stop injection not found')
+}
+if stop_anchor not in v:
+    raise SystemExit('unique VPN stop method anchor not found')
+v = v.replace(stop_anchor, stop_replacement, 1)
 if 'startServiceProbes()' not in v or 'Socks5ServiceProbe.probe' not in v:
     raise SystemExit('Service probe integration did not apply')
 seen_imports = set()
