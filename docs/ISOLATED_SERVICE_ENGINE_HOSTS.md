@@ -1,30 +1,46 @@
-# Isolated Android Service Engine Hosts
+# Native per-service routing milestone
 
-## Implemented foundation
+Status: implementation added to PR #2; CI and physical-device validation are required before treating it as release-ready.
 
-- YouTube, Discord and Telegram now have dedicated Android Service components.
-- The build integration registers each component with a distinct Android process: :ksz_youtube_engine, :ksz_discord_engine, :ksz_telegram_engine.
-- Each process creates its own ByeDpiProxy instance and therefore its own copy of the upstream process-global native ByeDPI state.
-- Each worker binds a unique loopback SOCKS port: 18101, 18102, 18103.
-- Worker startup is reported as ready only after a SOCKS5 greeting/handshake succeeds.
-- SNI placeholders are replaced with a service-specific hostname.
-- KSZServiceEngineManager starts/stops workers and receives package-scoped state broadcasts.
+## Active path
 
-## Not yet connected to live traffic
+- Three isolated ByeDPI workers run in dedicated Android processes:
+  - YouTube: loopback SOCKS5 127.0.0.1:18101
+  - Discord: loopback SOCKS5 127.0.0.1:18102
+  - Telegram: loopback SOCKS5 127.0.0.1:18103
+- The VPN service starts workers before creating the TUN route.
+- A worker is published only after SOCKS5 greeting succeeds and a service-specific TLS/HTTP probe passes.
+- The generated upstream hev-socks5-tunnel source is patched at TCP session creation. Each accepted TCP flow receives one upstream port and keeps it for that flow's lifetime.
+- UDP DNS replies from source port 53 are inspected. The bounded DNS cache associates A/AAAA answers with the queried service domain.
+- Recognized YouTube, Discord and Telegram destinations route to their corresponding loopback worker.
+- Unknown domains, IP literals, expired mappings, shared/ambiguous CDN addresses and all UDP/QUIC flows use the existing shared SOCKS endpoint.
+- If a selected worker's loopback connection fails, the native dispatcher marks that worker unavailable for a short cooldown and retries the same flow through the shared SOCKS endpoint.
 
-This milestone does not make the three engines active routes for applications yet.
+## Health and rollback
 
-The current upstream TUN adapter still sends traffic to its existing shared SOCKS endpoint. The portable PacketClassificationPipeline is not yet called from the upstream TUN packet loop, and the ServiceEngineRouteTable is not yet connected to a live SOCKS/TUN dispatcher.
+- Startup checks are per-service; a failed worker does not prevent other verified workers from being routed.
+- Periodic HTTPS probes follow the route currently used by that service.
+- A degraded service can trigger isolated candidate testing in a separate native process. The candidate must pass two complete endpoint-probe rounds before it is applied to that service's worker.
+- The live worker replacement is followed by another service-specific TLS/HTTP probe.
+- If applying a candidate fails, KSZ restores the last-known-good profile. If restoration fails or no candidate is healthy, that service is stopped and new TCP connections fall back to the shared SOCKS route.
+- Other service workers are not restarted when one service changes strategy.
 
-Until that integration and device validation are complete:
-- the existing shared engine remains the live traffic path;
-- the isolated workers are an available process/lifecycle foundation, not proof of per-app routing;
-- unknown, UDP and IP-only flows must not be silently sent to the wrong service engine.
+## Deliberate limitations
 
-## Required next integration
+- DNS attribution currently covers ordinary UDP DNS responses on port 53 and A/AAAA answers. DoH, DoT, DNS-over-TCP, IP-literal destinations and encrypted DNS cannot be classified by this observer and use the shared route.
+- The native cache is bounded to 4096 entries and caps DNS TTL at 600 seconds. It is cleared when the TUN tunnel starts/stops; a network handover does not yet proactively clear it.
+- UDP and QUIC are deliberately not split across service workers. Voice, HTTP/3 and other UDP flows remain on the shared route.
+- A service-specific HTTPS probe is active endpoint traffic, not passive inspection of the user's application traffic.
+- Telegram's current endpoint probe is Telegram Bot API reachability only. It is not proof of Telegram app MTProto support.
+- The MTProto relay remains experimental and has not passed physical-device end-to-end testing.
+- No physical-device test has yet verified this new native dispatcher on Xiaomi 15T / Android 16. Keep the existing shared route as the fallback until those tests pass.
 
-1. Feed TUN packet observations into DNS/SNI classification while preserving TCP flow identity.
-2. Route classified TCP flows to the matching worker's SOCKS port.
-3. Preserve a safe default route for unknown traffic and define explicit UDP handling.
-4. Verify startup/stop/restart races, endpoint liveness and profile binding.
-5. Run Android device tests on Wi-Fi and cellular before enabling the dispatcher by default.
+## Validation checklist
+
+1. Confirm the C route classifier unit tests pass for IPv4/IPv6, domain boundaries, shared CDN ambiguity, cooldown and fallback.
+2. Build the generated Android app against the pinned hev-socks5-tunnel source.
+3. Confirm each worker binds only to loopback and no service route is published before its HTTPS probe succeeds.
+4. Verify TCP routing for each domain family and confirm unknown/IP-literal traffic stays on the shared port.
+5. Verify UDP/QUIC remains on the shared port.
+6. Force one worker to stop and confirm new connections fall back without affecting other services.
+7. Test Wi-Fi/cellular handover, DNS cache expiry, profile replacement, rollback and VPN stop/restart on a physical device.
