@@ -34,8 +34,35 @@ object Socks5ServiceProbe {
         },
         ServiceId.TELEGRAM to ProbeEndpoint("api.telegram.org", "/") {
             it in 200..399
+        },
+        ServiceId.INSTAGRAM to ProbeEndpoint("www.instagram.com", "/") {
+            it in 200..399
+        },
+        ServiceId.TIKTOK to ProbeEndpoint("www.tiktok.com", "/") {
+            it in 200..399
+        },
+        ServiceId.X to ProbeEndpoint("x.com", "/") {
+            it in 200..399
+        },
+        ServiceId.FACEBOOK to ProbeEndpoint("www.facebook.com", "/") {
+            it in 200..399
+        },
+        ServiceId.WHATSAPP to ProbeEndpoint("web.whatsapp.com", "/") {
+            it in 200..399
+        },
+        ServiceId.TWITCH to ProbeEndpoint("www.twitch.tv", "/") {
+            it in 200..399
+        },
+        ServiceId.SPOTIFY to ProbeEndpoint("open.spotify.com", "/") {
+            it in 200..399
+        },
+        ServiceId.ROBLOX to ProbeEndpoint("www.roblox.com", "/") {
+            it in 200..399
         }
     )
+
+    /** OTHER is user-defined and has no safe default endpoint to probe. */
+    fun supports(service: ServiceId): Boolean = service in endpoints
 
     fun probe(
         service: ServiceId,
@@ -49,7 +76,14 @@ object Socks5ServiceProbe {
         require(proxyPort in 1..65535) { "proxyPort out of range" }
         require(timeoutMillis > 0) { "timeout must be positive" }
 
-        val endpoint = endpoints.getValue(service)
+        val endpoint = endpoints[service] ?: return ProbeResult(
+            service = service,
+            profileId = profileId,
+            passed = false,
+            latencyMs = 0,
+            checkedAtEpochMs = System.currentTimeMillis(),
+            detail = "NO_CONFIGURED_PROBE_ENDPOINT",
+        )
         val started = SystemClock.elapsedRealtime()
         var detail: String? = null
         var passed = false
