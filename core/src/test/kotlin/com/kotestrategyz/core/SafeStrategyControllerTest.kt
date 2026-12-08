@@ -88,4 +88,40 @@ class SafeStrategyControllerTest {
         assertNotNull(start.candidateProfile)
         assertTrue(controller.activeProfile(ServiceId.TELEGRAM)!!.id == "tg-safe")
     }
+    @Test
+    fun globalCommitAndRollbackKeepAllServicesOnOneSharedProfile() {
+        val profiles = ServiceId.values().flatMap { service ->
+            listOf(
+                profile("manual-${service.name.lowercase()}", service),
+                profile("bbdpi-001-${service.name.lowercase()}", service),
+                profile("bbdpi-002-${service.name.lowercase()}", service),
+            )
+        }
+        val controller = SafeStrategyController(profiles)
+        val start = controller.beginTrial(
+            ServiceId.TELEGRAM, ServiceHealth.DEGRADED, setOf(ServiceId.YOUTUBE, ServiceId.DISCORD), 10
+        )
+        val candidate = start.candidateProfile!!
+        val evidence = ServiceId.values().associateWith { true }
+        controller.recordCandidateEvidence(ServiceId.TELEGRAM, candidate.id, evidence, 11)
+        controller.recordCandidateEvidence(ServiceId.TELEGRAM, candidate.id, evidence, 12)
+        controller.confirmGlobalLiveApply(candidate)
+
+        assertTrue(controller.activeProfile(ServiceId.YOUTUBE)!!.id.startsWith("bbdpi-001"))
+        assertTrue(controller.activeProfile(ServiceId.DISCORD)!!.id.startsWith("bbdpi-001"))
+        assertTrue(controller.activeProfile(ServiceId.TELEGRAM)!!.id.startsWith("bbdpi-001"))
+
+        val next = controller.beginTrial(
+            ServiceId.TELEGRAM, ServiceHealth.DEGRADED, setOf(ServiceId.YOUTUBE, ServiceId.DISCORD), 20
+        )
+        val second = next.candidateProfile!!
+        controller.recordCandidateEvidence(ServiceId.TELEGRAM, second.id, evidence, 21)
+        controller.recordCandidateEvidence(ServiceId.TELEGRAM, second.id, evidence, 22)
+        controller.rollbackGlobalAfterLiveFailure(23)
+
+        assertTrue(controller.activeProfile(ServiceId.YOUTUBE)!!.id.startsWith("bbdpi-001"))
+        assertTrue(controller.activeProfile(ServiceId.DISCORD)!!.id.startsWith("bbdpi-001"))
+        assertTrue(controller.activeProfile(ServiceId.TELEGRAM)!!.id.startsWith("bbdpi-001"))
+    }
+
 }
