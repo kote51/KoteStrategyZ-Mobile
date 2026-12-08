@@ -862,7 +862,7 @@ new_create = '''    override fun onCreate() {
                     val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                     val controller = familyControllers.computeIfAbsent(networkId) { IpFamilyAutoController() }
                     val preferences = getPreferences()
-                    val familyMode = when (preferences.getString("ksz_ip_family_mode", "auto_failover")) {
+                    val familyMode = when (getSharedPreferences("ksz_network_settings", MODE_PRIVATE).getString("ksz_ip_family_mode", "auto_failover")) {
                         "auto" -> com.kotestrategyz.core.IpFamilyMode.AUTO
                         "ipv4" -> com.kotestrategyz.core.IpFamilyMode.IPV4_ONLY
                         "ipv6" -> com.kotestrategyz.core.IpFamilyMode.IPV6_ONLY
@@ -944,10 +944,23 @@ vpn_service.write_text(v, encoding='utf-8')
 
 # Register KSZ-owned Android components. The strategy test service runs in a
 # separate process so its ByeDPI native globals cannot overwrite the live VPN.
+layout = root / 'app/src/main/res/layout/activity_main.xml'
+layout_text = layout.read_text(encoding='utf-8')
+if 'diagnostics_button' not in layout_text:
+    layout_text = layout_text.replace(
+        'app:layout_constraintBottom_toTopOf="@id/footer_note"\n        app:layout_constraintStart_toStartOf="parent"\n        app:layout_constraintEnd_toEndOf="parent" />\n\n    <TextView\n        android:id="@+id/footer_note"',
+        'app:layout_constraintBottom_toTopOf="@id/diagnostics_button"\n        app:layout_constraintStart_toStartOf="parent"\n        app:layout_constraintEnd_toEndOf="parent" />\n\n    <com.google.android.material.button.MaterialButton\n        android:id="@+id/diagnostics_button"\n        android:layout_width="0dp"\n        android:layout_height="48dp"\n        android:layout_marginBottom="14dp"\n        android:text="Сеть и диагностика"\n        android:textAllCaps="false"\n        android:textColor="#FFFFFFFF"\n        app:backgroundTint="#183149"\n        app:cornerRadius="14dp"\n        app:layout_constraintTop_toBottomOf="@id/awg_button"\n        app:layout_constraintBottom_toTopOf="@id/footer_note"\n        app:layout_constraintStart_toStartOf="parent"\n        app:layout_constraintEnd_toEndOf="parent" />\n\n    <TextView\n        android:id="@+id/footer_note"',
+        1
+    )
+    layout.write_text(layout_text, encoding='utf-8')
+
 manifest = root / 'app/src/main/AndroidManifest.xml'
 manifest_text = manifest.read_text(encoding='utf-8')
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in manifest_text:
     activity = '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n'
+    manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
+if 'com.kotestrategyz.android.NetworkDiagnosticsActivity' not in manifest_text:
+    activity = '        <activity android:name="com.kotestrategyz.android.NetworkDiagnosticsActivity" android:exported="false" />\n'
     manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
 if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
     service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\n'
@@ -958,7 +971,7 @@ main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activ
 m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.edit' + NL)
-m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
+m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
 click_anchor = '        binding.statusButton.setOnClickListener {'
 click_patch = '''        binding.awgButton.setOnClickListener {
             if (appStatus.first == AppStatus.Running) {
@@ -966,6 +979,10 @@ click_patch = '''        binding.awgButton.setOnClickListener {
             } else {
                 startActivity(Intent(this, AmneziaWgActivity::class.java))
             }
+        }
+
+        binding.diagnosticsButton.setOnClickListener {
+            startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
         }
 
         binding.mtprotoProxyButton.setOnClickListener {
