@@ -75,11 +75,13 @@ jobs:
           KSZ_KEY_ALIAS: ${{ secrets.KSZ_KEY_ALIAS }}
           KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD }}
         run: |
-          if [ -z "$KSZ_KEYSTORE_BASE64" ] || [ -z "$KSZ_KEYSTORE_PASSWORD" ] || [ -z "$KSZ_KEY_ALIAS" ] || [ -z "$KSZ_KEY_PASSWORD" ]; then
+          if [ -z "$KSZ_KEYSTORE_BASE64" ] || [ -z "$KSZ_KEYSTORE_PASSWORD" ] || [ -z "$KSZ_KEY_ALIAS" ]; then
             echo "KSZ_SIGNING_READY=false" >> "$GITHUB_ENV"
-            echo "Release secrets are incomplete; building an unsigned-for-release debug APK."
+            echo "Required release secrets are missing; building a debug APK."
             exit 0
           fi
+          # keytool uses the keystore password when the key password prompt was left empty.
+          KSZ_EFFECTIVE_KEY_PASSWORD="${KSZ_KEY_PASSWORD:-$KSZ_KEYSTORE_PASSWORD}"
           echo "$KSZ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
           test -s "$RUNNER_TEMP/ksz-release.jks"
           keytool -list -keystore "$RUNNER_TEMP/ksz-release.jks" -storepass "$KSZ_KEYSTORE_PASSWORD" -alias "$KSZ_KEY_ALIAS" >/dev/null
@@ -87,7 +89,7 @@ jobs:
           echo "KSZ_STORE_FILE=$RUNNER_TEMP/ksz-release.jks" >> "$GITHUB_ENV"
           echo "KSZ_STORE_PASSWORD=$KSZ_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "KSZ_KEY_ALIAS=$KSZ_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "KSZ_KEY_PASSWORD=$KSZ_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "KSZ_KEY_PASSWORD=$KSZ_EFFECTIVE_KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "KSZ_SIGNING_READY=true" >> "$GITHUB_ENV"
 
       - name: Build APK
