@@ -37,7 +37,7 @@ class DnsAddressRegistryTest {
     fun capsTtlAndSupportsRemovalAndPurge() {
         val registry = DnsAddressRegistry(maxTtlSeconds = 10)
         registry.remember("1.1.1.1", "discord.com", 100, 0)
-        assertEquals(10_000, registry.resolve("1.1.1.1", 9_999)?.expiresAtMillis)
+        assertEquals(10_000L, registry.resolve("1.1.1.1", 9_999)?.expiresAtMillis)
         assertEquals(1, registry.purgeExpired(10_000))
         registry.remember("8.8.8.8", "youtube.com", 10, 0)
         assertTrue(registry.remove("8.8.8.8"))
