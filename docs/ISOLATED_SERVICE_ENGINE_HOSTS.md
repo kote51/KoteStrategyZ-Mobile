@@ -32,7 +32,7 @@ Status: implementation added to PR #2; CI and physical-device validation are req
 - The native cache is bounded to 4096 entries and caps DNS TTL at 600 seconds. It is cleared when the TUN tunnel starts/stops; a network handover does not yet proactively clear it.
 - UDP and QUIC are deliberately not split across service workers. Voice, HTTP/3 and other UDP flows remain on the shared route.
 - A service-specific HTTPS probe is active endpoint traffic, not passive inspection of the user's application traffic.
-- Telegram's current endpoint probe is Telegram Bot API reachability only. It is not proof of Telegram app MTProto support.
+- Telegram's current probe is a TCP/443 connect to one known DC IPv4 through the worker. It is not an MTProto handshake or proof of Telegram app login/messaging.
 - The MTProto relay remains experimental and has not passed physical-device end-to-end testing.
 - No physical-device test has yet verified this new native dispatcher on Xiaomi 15T / Android 16. Keep the existing shared route as the fallback until those tests pass.
 
