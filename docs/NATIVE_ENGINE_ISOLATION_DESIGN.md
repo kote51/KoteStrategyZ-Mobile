@@ -78,3 +78,7 @@ The fake HTTP/UDP templates and IP option sentinel are currently read-only in th
 The portable core now includes `ServiceHostClassifier` with conservative, label-boundary matching for known YouTube, Discord, and Telegram domains. It normalizes case, trailing dots, and IDN hostnames; IP literals and unknown domains intentionally return no service. Unit tests cover suffix-boundary spoofing and unknown destinations.
 
 This classifier is a routing prerequisite only. It is not yet connected to DNS observation, an IP-to-domain cache, the TUN/SOCKS data plane, or independent live engine processes. Unknown destinations must continue through the existing safe fallback path until those pieces are implemented and tested together.
+
+## DNS-to-destination mapping rules
+
+The new `ServiceDestinationRegistry` stores bounded, TTL-expiring DNS observations. It associates an IP address with a service only while all non-expired host mappings for that address agree. If a CDN IP is observed for more than one service, classification returns unknown rather than choosing whichever DNS response arrived last. This avoids silently routing shared infrastructure through an arbitrary strategy. The registry is a core primitive and is not yet wired into packet capture or SOCKS CONNECT dispatch.
