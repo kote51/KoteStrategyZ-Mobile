@@ -48,3 +48,27 @@ The current upstream stop path resets shared parameters immediately after shutdo
 ## Scope boundary
 
 This isolates native instances; it does not by itself route packets to the right service. The Kotlin classifier, DNS/SNI pipeline, and a TUN/SOCKS routing adapter still need to be connected. Discord UDP/QUIC and Telegram MTProto require separate protocol handling and validation.
+
+
+## Confirmed upstream global-state inventory (ByeDPIAndroid v1.2.0)
+
+The source audit at upstream ByeDPI commit `078842b084853bc30f33eaaec7acc510cf67e560` confirms:
+
+| File | Shared state used |
+|---|---|
+| `main.c` | `params`, mutable fake TLS packet template, immutable fake HTTP/UDP templates, `ip_option` |
+| `proxy.c` | `params`, global `NOT_EXIT` |
+| `desync.c` | `params`, fake TLS/HTTP/UDP templates |
+| `extend.c` | `params` including per-IP desync cache/mempool |
+| Android `utils.c` | global default-parameter template and reset helper |
+| Android `native-lib.c` | JNI creates listener from globals; stop currently calls global reset |
+
+The current JNI API returns a listener file descriptor, not an engine handle. `jniStopProxy(fd)` shuts down that descriptor and immediately calls `reset_params()`. That cleanup is unsafe for concurrent instances because the parameter arrays and mempool belong to the process-global state.
+
+### Concrete refactor boundary
+
+A per-instance context must own at least `struct params`, the mutable fake-TLS packet copy, listener descriptor, and stop flag. The Android JNI layer must maintain a synchronized handle-to-context registry. Every JNI call must activate the correct context on its calling thread; in particular, the event-loop worker thread must activate the same context independently of the thread that created it.
+
+A thread-local active-context accessor can minimize invasive changes to the legacy call graph, but only if every event-loop and callback path stays on the owning worker thread and no asynchronous helper accesses the context without activation. The context registry must protect handle lookup and lifetime. Stop must only signal/shutdown; freeing allocations is a separate destroy operation after the worker has exited.
+
+The fake HTTP/UDP templates and IP option sentinel are currently read-only in the inspected source; fake TLS is modified by the JNI fake-SNI path and therefore must be copied per context. This inventory must be revisited if later patches introduce writes to currently read-only templates.
