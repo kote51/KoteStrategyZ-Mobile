@@ -550,6 +550,26 @@ method = '''    private fun startServiceProbes() {
     }
 '''
 
+mtproto_methods = '''    private fun startMtProtoProxy() {
+        if (mtProtoProxyServer?.isRunning() == true) return
+        val preferences = getPreferences()
+        val secret = preferences.getString("ksz_mtproto_secret", null)
+            ?: MtProtoProxySettings.generate().secretHex.also { generated ->
+                preferences.edit(commit = true) { putString("ksz_mtproto_secret", generated) }
+            }
+        val settings = MtProtoProxySettings(secretHex = secret)
+        val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) })
+        server.start()
+        mtProtoProxyServer = server
+        Log.i(TAG, "KSZ local Telegram MTProto proxy ready: ${settings.telegramDeepLink()}")
+    }
+
+    private fun stopMtProtoProxy() {
+        mtProtoProxyServer?.close()
+        mtProtoProxyServer = null
+    }
+
+'''
 v = v.replace(
     '    private fun startForeground() {' + NL,
     method + '    private fun startForeground() {' + NL,
@@ -557,14 +577,14 @@ v = v.replace(
 )
 v = v.replace(
     '            startForeground()' + NL,
-    '            startForeground()' + NL + '            startServiceProbes()' + NL,
+    '            startForeground()' + NL + '            startServiceProbes()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL,
     1
 )
 v = v.replace(
     '        mutex.withLock {' + NL + '            stopping = true',
     '        autoStrategyJob?.cancelAndJoin()' + NL + '        autoStrategyJob = null' + NL +
         '        serviceProbeJob?.cancelAndJoin()' + NL + '        serviceProbeJob = null' + NL +
-        '        mutex.withLock {' + NL + '            stopping = true',
+        '        mutex.withLock {' + NL + '            stopping = true' + NL + '            stopMtProtoProxy()',
     1
 )
 if 'startServiceProbes()' not in v or 'Socks5ServiceProbe.probe' not in v:
