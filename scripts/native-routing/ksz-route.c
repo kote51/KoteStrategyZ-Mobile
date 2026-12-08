@@ -160,8 +160,7 @@ cache_address(int family, const unsigned char *address, KszService service,
     time_t now = time(NULL);
     time_t expires;
 
-    if (service == KSZ_SERVICE_UNKNOWN || service == KSZ_SERVICE_AMBIGUOUS ||
-        !address || ttl == 0)
+    if (service == KSZ_SERVICE_AMBIGUOUS || !address || ttl == 0)
         return;
     if (ttl > KSZ_DNS_TTL_MAX_SECONDS)
         ttl = KSZ_DNS_TTL_MAX_SECONDS;
@@ -248,8 +247,6 @@ ksz_route_dns_response(const unsigned char *msg, size_t len)
     offset += 4; /* qtype + qclass */
 
     service = classify_domain(qname);
-    if (service == KSZ_SERVICE_UNKNOWN)
-        return 0;
     memcpy(chain[0], qname, sizeof(chain[0]));
     chain_ttl[0] = KSZ_DNS_TTL_MAX_SECONDS;
 
