@@ -13,7 +13,7 @@ Status: implementation added to PR #2; CI and physical-device validation are req
 - The generated upstream hev-socks5-tunnel source is patched at TCP session creation. Each accepted TCP flow receives one upstream port and keeps it for that flow's lifetime.
 - UDP DNS replies from source port 53 are inspected. The bounded DNS cache follows validated CNAME chains and associates A/AAAA answers with the queried service domain. Unknown-domain answers are retained as ambiguity guards so a shared IP is not assigned to a service engine.
 - Recognized YouTube, Discord and Telegram destinations route to their corresponding loopback worker.
-- Unknown domains, IP literals, expired mappings and shared/ambiguous CDN addresses use the existing shared SOCKS endpoint. Exact Telegram DC IPv4 addresses from the MTProto route catalog are also recognized on TCP/443 when no DNS ambiguity record exists.
+- Unknown domains, IP literals, expired mappings and shared/ambiguous CDN addresses use the existing shared SOCKS endpoint. Exact Telegram DC IPv4 addresses from the MTProto route catalog are also recognized on TCP when no DNS ambiguity record exists.
 - All UDP/QUIC flows use the existing shared SOCKS endpoint.
 - If a selected worker's loopback TCP connect fails, the native dispatcher marks that worker unavailable for a short cooldown and retries the same flow through the shared SOCKS endpoint. If the SOCKS handshake fails after TCP connect, that flow is closed, the worker is cooled down, and new flows use the shared route.
 
