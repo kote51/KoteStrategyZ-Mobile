@@ -1047,12 +1047,7 @@ new_start = '''    override fun onDestroy() {
         }
         runCatching { KSZServiceEngineManager.stopAll(this) }
         unregisterKszEngineStateReceiver()
-        runCatching {
-            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            manager.unregisterNetworkCallback(kszNetworkCallback)
-        }
-        kszNetworkFingerprints.clear()
-        clearKszDnsRoutes()
+        runCatching { TProxyService.TProxyClearKszRoutes() }
         networkMonitor?.close()
         networkMonitor = null
         super.onDestroy()
