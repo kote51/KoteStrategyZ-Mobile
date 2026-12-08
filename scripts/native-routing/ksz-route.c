@@ -17,6 +17,7 @@
 
 #define KSZ_DNS_CACHE_CAPACITY 4096
 #define KSZ_DNS_TTL_MAX_SECONDS 600
+#define KSZ_WORKER_COOLDOWN_SECONDS 30
 #define DNS_HEADER_SIZE 12
 #define DNS_TYPE_A 1
 #define DNS_TYPE_CNAME 5
@@ -40,6 +41,7 @@ typedef struct {
 
 static KszDnsEntry dns_entries[KSZ_DNS_CACHE_CAPACITY];
 static pthread_mutex_t dns_mutex = PTHREAD_MUTEX_INITIALIZER;
+static time_t worker_unavailable_until[3];
 
 static int
 domain_suffix(const char *host, const char *suffix)
@@ -312,6 +314,35 @@ ksz_route_dns_response_from(const struct sockaddr *source,
     return ksz_route_dns_response(message, length);
 }
 
+static int
+worker_index(unsigned short port)
+{
+    if (port == 18101) return 0;
+    if (port == 18102) return 1;
+    if (port == 18103) return 2;
+    return -1;
+}
+
+void
+ksz_route_mark_unavailable(unsigned short port)
+{
+    int index = worker_index(port);
+    if (index < 0) return;
+    pthread_mutex_lock(&dns_mutex);
+    worker_unavailable_until[index] = time(NULL) + KSZ_WORKER_COOLDOWN_SECONDS;
+    pthread_mutex_unlock(&dns_mutex);
+}
+
+void
+ksz_route_mark_available(unsigned short port)
+{
+    int index = worker_index(port);
+    if (index < 0) return;
+    pthread_mutex_lock(&dns_mutex);
+    worker_unavailable_until[index] = 0;
+    pthread_mutex_unlock(&dns_mutex);
+}
+
 unsigned short
 ksz_route_port_for_sockaddr(const struct sockaddr *address)
 {
@@ -336,11 +367,24 @@ ksz_route_port_for_sockaddr(const struct sockaddr *address)
         return 0;
     }
 
-    switch (service) {
-    case KSZ_SERVICE_YOUTUBE: return 18101;
-    case KSZ_SERVICE_DISCORD: return 18102;
-    case KSZ_SERVICE_TELEGRAM: return 18103;
-    default: return 0;
+    {
+        unsigned short port;
+        int index;
+        switch (service) {
+        case KSZ_SERVICE_YOUTUBE: port = 18101; break;
+        case KSZ_SERVICE_DISCORD: port = 18102; break;
+        case KSZ_SERVICE_TELEGRAM: port = 18103; break;
+        default: return 0;
+        }
+        index = worker_index(port);
+        if (index >= 0) {
+            int unavailable;
+            pthread_mutex_lock(&dns_mutex);
+            unavailable = worker_unavailable_until[index] > time(NULL);
+            pthread_mutex_unlock(&dns_mutex);
+            if (unavailable) return 0;
+        }
+        return port;
     }
 }
 
@@ -349,5 +393,6 @@ ksz_route_clear(void)
 {
     pthread_mutex_lock(&dns_mutex);
     memset(dns_entries, 0, sizeof(dns_entries));
+    memset(worker_unavailable_until, 0, sizeof(worker_unavailable_until));
     pthread_mutex_unlock(&dns_mutex);
 }
