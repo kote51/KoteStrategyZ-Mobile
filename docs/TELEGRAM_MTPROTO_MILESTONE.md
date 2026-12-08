@@ -12,7 +12,7 @@ Status: experimental transport implementation, wired into the generated Android 
 - TLS WebSocket connector with SNI/hostname verification, bounded handshake headers and DC-IP pinning.
 - Loopback MTProto proxy server bound only to 127.0.0.1. Outbound relay sockets are passed through the VpnService protect callback to prevent a TUN loop.
 - Build script wires server start/stop into ByeDpiVpnService. It starts with VPN activation and stops on VPN stop/revoke/service destruction; a failed proxy start is logged without failing the VPN.
-- A random 16-byte secret is persisted in app preferences. The MainActivity button is enabled only while KSZ VPN and the local MTProto listener are both running; it opens the generated tg://proxy setup link in Telegram (or offers to share it).
+- A random 16-byte secret is encrypted with AES-GCM using an Android Keystore key; legacy plaintext preference values are migrated and removed. The MainActivity button is enabled only while KSZ VPN and the local MTProto listener are both running; it opens the generated tg://proxy setup link in Telegram (or offers to share it).
 
 ## Explicitly not complete
 
