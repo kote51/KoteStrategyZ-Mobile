@@ -27,8 +27,10 @@ data class InspectedIpPacket(
  * Bounded IPv4/IPv6 packet decoder for a VPN TUN adapter.
  *
  * It deliberately rejects fragmented IP packets: callers must not classify a
- * partial DNS message or TLS ClientHello as if it were complete. TCP stream
- * reassembly and IP fragment reassembly belong in the data-plane adapter.
+ * partial DNS message as if it were complete. TCP sequence metadata is exposed
+ * so the bounded TCP payload accumulator can join contiguous segments. IP
+ * fragment reassembly and full TCP retransmission/window handling remain outside
+ * this inspector.
  */
 object IpPacketInspector {
     private const val IPV4 = 4
