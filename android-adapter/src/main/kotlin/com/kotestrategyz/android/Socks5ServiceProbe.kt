@@ -20,9 +20,9 @@ private data class ProbeEndpoint(
 )
 
 /**
- * End-to-end TLS + HTTP health checks through the app's local ByeDPI SOCKS5
- * listener. Call only while the local proxy is running. No data is uploaded
- * except the ordinary small HTTP request to the selected service endpoint.
+ * Service-specific reachability checks through a local ByeDPI SOCKS5 listener.
+ * Most services use TLS + a small HTTP request; Telegram uses TCP connect-only
+ * to a known DC IPv4 endpoint and is not an MTProto handshake test.
  */
 object Socks5ServiceProbe {
     private val endpoints = mapOf(
@@ -62,7 +62,7 @@ object Socks5ServiceProbe {
     )
 
     /** OTHER is user-defined and has no safe default endpoint to probe. */
-    fun supports(service: ServiceId): Boolean = service in endpoints
+    fun supports(service: ServiceId): Boolean = service == ServiceId.TELEGRAM || service in endpoints
 
     fun probe(
         service: ServiceId,
