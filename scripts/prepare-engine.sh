@@ -328,10 +328,18 @@ v = v.replace(
 v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
+    'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
+    'import com.kotestrategyz.core.SafeStrategyController' + NL +
+    'import com.kotestrategyz.core.ServiceHealth' + NL +
     'import com.kotestrategyz.core.ServiceHealthPolicy' + NL +
     'import com.kotestrategyz.core.ServiceHealthState' + NL +
     'import com.kotestrategyz.core.ServiceId' + NL +
+    'import com.kotestrategyz.core.StrategyCatalog' + NL +
+    'import com.kotestrategyz.core.StrategyProfile' + NL +
+    'import com.kotestrategyz.core.StrategyTrialAction' + NL +
+    'import androidx.core.content.edit' + NL +
+    'import java.util.concurrent.ConcurrentHashMap' + NL +
     'import io.github.dovecoteescapee.byedpi.R' + NL
 )
 v = v.replace(
@@ -347,7 +355,7 @@ v = v.replace(
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL +
     '    private var serviceProbeJob: Job? = null' + NL +
     '    private val serviceHealthPolicy = ServiceHealthPolicy()' + NL +
-    '    private val serviceHealthStates = mutableMapOf<ServiceId, ServiceHealthState>()' + NL
+    '    private var autoStrategyJob: Job? = null' + NL + '    private var lastAutoAttemptAt = 0L' + NL + '    private val serviceHealthStates = ConcurrentHashMap<ServiceId, ServiceHealthState>()' + NL + '    private lateinit var safeStrategyController: SafeStrategyController' + NL
 )
 old_create = '''    override fun onCreate() {
         super.onCreate()
