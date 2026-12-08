@@ -558,6 +558,25 @@ m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIco
 m = m.replace('android:label="@string/app_name"', 'android:label="@string/app_name" android:description="@string/app_description"')
 if 'KSZStrategyTestService' not in m:
     m = m.replace('    </application>', '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:process=":ksz_strategy_test" android:exported="false" />\n    </application>')
+# Keep each ByeDPI native engine in its own process because the upstream C
+# parameters and event loop are process-global, not per Java object.
+isolated_engines = [
+    ('KSZYoutubeEngineService', ':ksz_youtube_engine'),
+    ('KSZDiscordEngineService', ':ksz_discord_engine'),
+    ('KSZTelegramEngineService', ':ksz_telegram_engine'),
+]
+for class_name, process_name in isolated_engines:
+    if class_name not in m:
+        service = (
+            f'        <service android:name="com.kotestrategyz.android.{class_name}" '
+            f'android:process="{process_name}" android:exported="false" '
+            f'android:foregroundServiceType="specialUse">\\n'
+            f'            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" '
+            f'android:value="KSZ isolated service proxy engine" />\\n'
+            f'        </service>\\n'
+        )
+        m = m.replace('    </application>', service + '    </application>', 1)
+
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in m:
     m = m.replace('    </application>', '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n    </application>')
 manifest.write_text(m, encoding='utf-8')
