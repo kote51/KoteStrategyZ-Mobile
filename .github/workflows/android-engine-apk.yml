@@ -1,9 +1,9 @@
-name: KoteStrategyZ Mobile — engine APK
+﻿name: KoteStrategyZ Mobile - engine APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
     paths:
       - 'scripts/**'
       - '.github/workflows/android-engine-apk.yml'
@@ -16,7 +16,7 @@ jobs:
   build-engine:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout KoteStrategyZ build recipe
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -25,20 +25,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
 
-      - name: Install Android NDK and CMake
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'ndk;26.1.10909125' 'cmake;3.22.1'
-
-      - name: Fetch and brand GPL engine source
+      - name: Fetch engine source
         run: ./scripts/prepare-engine.sh
 
-      - name: Build APK with upstream Gradle wrapper
+      - name: Build APK
         working-directory: engine/ByeDPIAndroid
         run: chmod +x gradlew && ./gradlew --no-daemon clean assembleDebug
 
-      - name: Stage APK, checksum, and corresponding source
+      - name: Stage APK and source
         run: |
           mkdir -p dist
           cp engine/ByeDPIAndroid/app/build/outputs/apk/debug/app-debug.apk dist/KoteStrategyZ-Mobile-0.4.0-engine-alpha.apk
@@ -48,7 +47,7 @@ jobs:
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
           tar --exclude='.git' -czf dist/KoteStrategyZ-Mobile-0.4.0-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh
 
-      - name: Upload APK and source bundle
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KoteStrategyZ-Mobile-0.4.0-engine-alpha
