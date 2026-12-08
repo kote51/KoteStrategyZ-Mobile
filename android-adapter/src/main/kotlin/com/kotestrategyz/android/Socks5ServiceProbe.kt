@@ -147,7 +147,7 @@ object Socks5ServiceProbe {
             val webPassed = passed
             val webDetail = detail
             val dc = probeTelegramDc(proxyHost, proxyPort, profileId, timeoutMillis)
-            passed = webPassed && dc.passed
+            passed = dc.passed
             detail = "WEB:${webDetail.orEmpty()};DC:${dc.detail.orEmpty()}"
         }
 
