@@ -424,23 +424,6 @@ strings.write_text(s, encoding='utf-8')
         app:backgroundTint="#24415A"
         app:cornerRadius="16dp"
         app:layout_constraintTop_toBottomOf="@id/mtproto_proxy_button"
-        app:layout_constraintBottom_toTopOf="@id/awg_button"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/awg_button"
-        android:layout_width="0dp"
-        android:layout_height="52dp"
-        android:layout_marginBottom="16dp"
-        android:text="@string/awg_connect_button"
-        android:textAllCaps="false"
-        android:textColor="#FFFFFFFF"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        app:backgroundTint="#24415A"
-        app:cornerRadius="16dp"
-        app:layout_constraintTop_toBottomOf="@id/mtproto_proxy_button"
         app:layout_constraintBottom_toTopOf="@id/footer_note"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
@@ -856,23 +839,7 @@ m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.edit' + NL)
 m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
-click_anchor = '        binding.awgButton.setOnClickListener {
-            if (appStatus.first == AppStatus.Running) {
-                Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
-            } else {
-                startActivity(Intent(this, AmneziaWgActivity::class.java))
-            }
-        }
-
-        binding.awgButton.setOnClickListener {
-            if (appStatus.first == AppStatus.Running) {
-                Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
-            } else {
-                startActivity(Intent(this, com.kotestrategyz.android.AmneziaWgActivity::class.java))
-            }
-        }
-
-        binding.statusButton.setOnClickListener {'
+click_anchor = '        binding.statusButton.setOnClickListener {'
 click_patch = '''        binding.awgButton.setOnClickListener {
             if (appStatus.first == AppStatus.Running) {
                 Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
