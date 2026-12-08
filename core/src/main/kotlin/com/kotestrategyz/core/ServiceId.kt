@@ -1,4 +1,20 @@
 package com.kotestrategyz.core
 
-/** Services managed independently by KoteStrategyZ. */
-enum class ServiceId { YOUTUBE, DISCORD, TELEGRAM }
+/**
+ * Independent routing/strategy slots. OTHER is a reserved user-defined bucket;
+ * it is never selected by hostname heuristics without an explicit rule.
+ */
+enum class ServiceId {
+    YOUTUBE,
+    DISCORD,
+    TELEGRAM,
+    INSTAGRAM,
+    TIKTOK,
+    X,
+    FACEBOOK,
+    WHATSAPP,
+    TWITCH,
+    SPOTIFY,
+    ROBLOX,
+    OTHER,
+}
