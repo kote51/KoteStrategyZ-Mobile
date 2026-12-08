@@ -124,4 +124,4 @@ The Android adapter now includes a local-SOCKS5 probe for YouTube, Discord,
 and Telegram. It tests a real hostname-based SOCKS5 CONNECT, verified TLS
 handshake, and a small HTTP endpoint through the local ByeDPI engine, returning
 the shared `ProbeResult` model for independent service-health tracking.
-Probe scheduling and automatic strategy changes are not yet connected.
+The VPN service now runs these probes after startup and every 60 seconds while active, feeding the independent service-health policy and logging each service separately. Automatic strategy rollback and UI display remain to be integrated.
