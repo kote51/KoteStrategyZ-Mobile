@@ -20,6 +20,12 @@ test -d "$CORE_SRC" || { echo "Portable core source not found: $CORE_SRC" >&2; e
 mkdir -p "$APP_CORE"
 cp "$CORE_SRC"/*.kt "$APP_CORE/"
 
+ANDROID_ADAPTER_SRC="android-adapter/src/main/kotlin/com/kotestrategyz/android"
+ANDROID_ADAPTER_DST="$ENGINE_DIR/app/src/main/java/com/kotestrategyz/android"
+test -d "$ANDROID_ADAPTER_SRC" || { echo "Android adapter source not found: $ANDROID_ADAPTER_SRC" >&2; exit 1; }
+mkdir -p "$ANDROID_ADAPTER_DST"
+cp "$ANDROID_ADAPTER_SRC"/*.kt "$ANDROID_ADAPTER_DST/"
+
 python3 - "$ENGINE_DIR" <<'PY'
 from pathlib import Path
 import re, sys
@@ -297,6 +303,8 @@ strings.write_text(s, encoding='utf-8')
 
 manifest = root / 'app/src/main/AndroidManifest.xml'
 m = manifest.read_text(encoding='utf-8')
+if 'android.permission.ACCESS_NETWORK_STATE' not in m:
+    m = m.replace('    <uses-permission android:name="android.permission.INTERNET" />', '    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />')
 m = m.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/ic_kote_launcher"')
 m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/ic_kote_launcher"')
 manifest.write_text(m, encoding='utf-8')
