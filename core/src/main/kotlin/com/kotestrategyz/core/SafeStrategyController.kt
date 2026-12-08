@@ -159,6 +159,37 @@ class SafeStrategyController(
     }
 
     @Synchronized
+    fun confirmGlobalLiveApply(profile: StrategyProfile) {
+        val profileFamily = profile.id.substringBeforeLast("-")
+        ServiceId.values().forEach { service ->
+            val matching = byService[service].orEmpty().firstOrNull {
+                it.id.substringBeforeLast("-") == profileFamily
+            }
+            if (matching != null) {
+                active[service] = matching.id
+                lastKnownGood[service] = matching.id
+                trials.remove(service)
+            }
+        }
+    }
+
+    @Synchronized
+    fun rollbackGlobalAfterLiveFailure(nowEpochMs: Long): Map<ServiceId, StrategyProfile?> {
+        val restored = LinkedHashMap<ServiceId, StrategyProfile?>()
+        ServiceId.values().forEach { service ->
+            val failedId = active[service]
+            val previousId = lastKnownGood[service]
+            if (failedId != null && previousId != null && failedId != previousId) {
+                cooldownUntil[service to failedId] = nowEpochMs + candidateCooldownMillis
+                active[service] = previousId
+            }
+            trials.remove(service)
+            restored[service] = activeProfile(service)
+        }
+        return restored
+    }
+
+    @Synchronized
     fun rollbackAfterLiveFailure(service: ServiceId, nowEpochMs: Long): StrategyTrialDecision {
         val failedId = active[service]
         val previousId = lastKnownGood[service]
