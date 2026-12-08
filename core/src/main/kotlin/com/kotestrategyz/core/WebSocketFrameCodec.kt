@@ -31,6 +31,7 @@ class WebSocketFrameCodec(
             val first = data.readUnsignedByte()
             val second = data.readUnsignedByte()
             val fin = first and 0x80 != 0
+            if (first and 0x70 != 0) throw IllegalArgumentException("Unsupported WebSocket RSV bits")
             val opcode = first and 0x0f
             val masked = second and 0x80 != 0
             var length = (second and 0x7f).toLong()
