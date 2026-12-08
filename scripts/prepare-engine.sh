@@ -435,10 +435,10 @@ method = '''    private fun startServiceProbes() {
                 if (secondDecision.action == StrategyTrialAction.COMMIT_CANDIDATE) {
                     val applied = applyStrategyCandidate(candidate)
                     if (applied) {
-                        safeStrategyController.confirmLiveApply(service)
+                        safeStrategyController.confirmGlobalLiveApply(candidate)
                         Log.i(TAG, "KSZ strategy committed: ${candidate.id}")
                     } else {
-                        val rollback = safeStrategyController.rollbackAfterLiveFailure(service, System.currentTimeMillis())
+                        val rollback = safeStrategyController.rollbackGlobalAfterLiveFailure(System.currentTimeMillis())
                         Log.w(TAG, "KSZ strategy rolled back: ${rollback.reason}")
                     }
                     return@launch
