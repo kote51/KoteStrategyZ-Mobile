@@ -8,44 +8,42 @@ import com.kotestrategyz.core.IpFamilyMode
 import com.kotestrategyz.core.IpFamilyProbe
 
 data class NetworkFamilyAutoResult(
-    val ipv4: NetworkHostDiagnostic,
-    val ipv6: NetworkHostDiagnostic,
+    val ipv4: List<NetworkHostDiagnostic>,
+    val ipv6: List<NetworkHostDiagnostic>,
     val decision: IpFamilyDecision,
-    /** False until the native transport can bind its own sockets to this family. */
+    /** Set by the service only after the native engine has actually been restarted. */
     val routeApplied: Boolean = false,
 )
 
 /**
- * Runs paired IPv4/IPv6 DNS+TCP+TLS probes and feeds their end-to-end outcomes
- * into the anti-flap policy. This is a recommendation/diagnostic layer only:
- * it never claims that the native ByeDPI socket route has been changed.
+ * Probes every required service endpoint over both families. A family is
+ * considered healthy only when all configured endpoints pass DNS, TCP and
+ * certificate-verified TLS. The caller applies a changed decision to the native
+ * engine; this class never reports a route change by itself.
  */
 object NetworkFamilyAutoProbe {
-    fun probe(
+    fun probeServices(
         network: Network,
-        host: String,
+        hosts: List<String>,
         controller: IpFamilyAutoController,
         mode: IpFamilyMode = IpFamilyMode.AUTO_FAILOVER,
         timeoutMillis: Int = 3500,
     ): NetworkFamilyAutoResult {
-        val ipv4 = NetworkDiagnostics.probe(
-            network, host, AddressFamily.IPV4, timeoutMillis = timeoutMillis
-        )
-        val ipv6 = NetworkDiagnostics.probe(
-            network, host, AddressFamily.IPV6, timeoutMillis = timeoutMillis
-        )
+        require(hosts.isNotEmpty())
+        val ipv4 = hosts.map { host ->
+            NetworkDiagnostics.probe(network, host, AddressFamily.IPV4, timeoutMillis = timeoutMillis)
+        }
+        val ipv6 = hosts.map { host ->
+            NetworkDiagnostics.probe(network, host, AddressFamily.IPV6, timeoutMillis = timeoutMillis)
+        }
+        fun averageLatency(results: List<NetworkHostDiagnostic>): Long? {
+            val values = results.mapNotNull { it.tls.elapsedMillis }
+            return values.takeIf { it.isNotEmpty() }?.average()?.toLong()
+        }
         val decision = controller.update(
             mode,
-            IpFamilyProbe(
-                IpFamily.IPV4,
-                ipv4.success,
-                ipv4.tls.elapsedMillis,
-            ),
-            IpFamilyProbe(
-                IpFamily.IPV6,
-                ipv6.success,
-                ipv6.tls.elapsedMillis,
-            ),
+            IpFamilyProbe(IpFamily.IPV4, ipv4.all { it.success }, averageLatency(ipv4)),
+            IpFamilyProbe(IpFamily.IPV6, ipv6.all { it.success }, averageLatency(ipv6)),
         )
         return NetworkFamilyAutoResult(ipv4, ipv6, decision)
     }
