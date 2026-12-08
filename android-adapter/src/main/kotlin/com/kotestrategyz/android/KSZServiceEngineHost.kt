@@ -48,6 +48,14 @@ abstract class KSZServiceEngineHost : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startEngine(intent, startId)
+            ACTION_REPLACE -> {
+                val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+                startForeground(notificationId(), notification(profileId))
+                scope.launch {
+                    stopEngine()
+                    withContext(Dispatchers.Main) { startEngine(intent, startId) }
+                }
+            }
             ACTION_STOP -> scope.launch {
                 stopEngine()
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -173,14 +181,15 @@ abstract class KSZServiceEngineHost : Service() {
     private fun notificationId(): Int = 5100 + serviceId.ordinal
 
     override fun onDestroy() {
-        scope.launch { stopEngine() }
-        scope.cancel()
+        val cleanup = scope.launch { stopEngine() }
+        cleanup.invokeOnCompletion { scope.cancel() }
         super.onDestroy()
     }
 
     companion object {
         const val ACTION_START = "com.kotestrategyz.mobile.action.START_SERVICE_ENGINE"
         const val ACTION_STOP = "com.kotestrategyz.mobile.action.STOP_SERVICE_ENGINE"
+        const val ACTION_REPLACE = "com.kotestrategyz.mobile.action.REPLACE_SERVICE_ENGINE"
         const val ACTION_STATE = "com.kotestrategyz.mobile.action.SERVICE_ENGINE_STATE"
         const val EXTRA_PROFILE_ID = "ksz_engine_profile_id"
         const val EXTRA_ARGS = "ksz_engine_args"
