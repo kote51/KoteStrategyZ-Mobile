@@ -152,7 +152,7 @@ class NetworkDiagnosticsActivity : Activity() {
                     )
                     report.append("\nIPv4 — ${result.ipv4.count { it.success }}/${hosts.size} узла")
                     result.ipv4.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail}; TLS ${item.tls.detail}")
+                        report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms; TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
                     }
                     report.append("\nIPv6 — ${result.ipv6.count { it.success }}/${hosts.size} узла")
                     result.ipv6.forEach { item ->
