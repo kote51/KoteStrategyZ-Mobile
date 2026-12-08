@@ -27,8 +27,9 @@ import java.net.Socket
  * is process-global, so one process per service gives each engine its own
  * native globals and SOCKS listener.
  *
- * The VPN/TUN router must not publish this endpoint until a SOCKS handshake
- * succeeds. This host does not itself route traffic from the VPN.
+ * The VPN/TUN router publishes this loopback endpoint only after its SOCKS
+ * handshake and a service-specific TLS/HTTP probe have both succeeded. The
+ * native dispatcher, not this Android Service, selects per-flow upstreams.
  */
 abstract class KSZServiceEngineHost : Service() {
     protected abstract val serviceId: ServiceId
