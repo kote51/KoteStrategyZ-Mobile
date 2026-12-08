@@ -971,7 +971,7 @@ new_create = '''    override fun onCreate() {
             lastDiagnosticsAt.keys.filter { it !in liveNetworkIds }.forEach(lastDiagnosticsAt::remove)
             familyControllers.keys.filter { it !in liveNetworkIds }.forEach(familyControllers::remove)
             val fingerprint = networks.sortedBy { it.networkId }.joinToString("|") { network ->
-                "\${network.networkId}:\${network.kind}:\${network.hasIpv4}:\${network.hasIpv6}:\${network.validated}"
+                "${network.networkId}:${network.kind}:${network.hasIpv4}:${network.hasIpv6}:${network.validated}"
             }
             val networkSetChanged = synchronized(networkFingerprintLock) {
                 val previous = previousNetworkFingerprint
