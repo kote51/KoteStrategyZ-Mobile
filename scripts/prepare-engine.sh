@@ -600,7 +600,7 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
-    'import com.kotestrategyz.android.MtProtoProxySettings' + NL +
+    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL +
     'import com.kotestrategyz.android.MtProtoSecretStore' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
@@ -1116,11 +1116,7 @@ click_patch = '''        binding.awgButton.setOnClickListener {
                 Toast.makeText(this, "Сначала включи KSZ", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val preferences = getPreferences()
-            val secret = preferences.getString("ksz_mtproto_secret", null)
-                ?: MtProtoProxySettings.generate().secretHex.also { generated ->
-                    preferences.edit(commit = true) { putString("ksz_mtproto_secret", generated) }
-                }
+            val secret = MtProtoSecretStore(getPreferences()).loadOrCreate()
             val link = MtProtoProxySettings(secretHex = secret).telegramDeepLink()
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
