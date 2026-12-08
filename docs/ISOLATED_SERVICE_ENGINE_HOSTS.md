@@ -15,7 +15,7 @@ Status: implementation added to PR #2; CI and physical-device validation are req
 - Recognized YouTube, Discord and Telegram destinations route to their corresponding loopback worker.
 - Unknown domains, IP literals, expired mappings and shared/ambiguous CDN addresses use the existing shared SOCKS endpoint. Exact Telegram DC IPv4 addresses from the MTProto route catalog are also recognized on TCP/443 when no DNS ambiguity record exists.
 - All UDP/QUIC flows use the existing shared SOCKS endpoint.
-- If a selected worker's loopback connection fails, the native dispatcher marks that worker unavailable for a short cooldown and retries the same flow through the shared SOCKS endpoint.
+- If a selected worker's loopback TCP connect fails, the native dispatcher marks that worker unavailable for a short cooldown and retries the same flow through the shared SOCKS endpoint. If the SOCKS handshake fails after TCP connect, that flow is closed, the worker is cooled down, and new flows use the shared route.
 
 ## Health and rollback
 
@@ -29,10 +29,10 @@ Status: implementation added to PR #2; CI and physical-device validation are req
 ## Deliberate limitations
 
 - DNS attribution currently covers ordinary UDP DNS responses on port 53 and A/AAAA answers. DoH, DoT, DNS-over-TCP, IP-literal destinations and encrypted DNS cannot be classified by this observer and use the shared route.
-- The native cache is bounded to 4096 entries and caps DNS TTL at 600 seconds. It is cleared when the TUN tunnel starts/stops; a network handover does not yet proactively clear it.
+- The native cache is bounded to 4096 entries and caps DNS TTL at 600 seconds. It is cleared when the TUN tunnel starts/stops and when the observed physical-network, IP-address or DNS-resolver fingerprint changes. Pending late DNS replies from a previous network are not yet correlated to their original query generation.
 - UDP and QUIC are deliberately not split across service workers. Voice, HTTP/3 and other UDP flows remain on the shared route.
 - A service-specific HTTPS probe is active endpoint traffic, not passive inspection of the user's application traffic.
-- Telegram's current probe is a TCP/443 connect to one known DC IPv4 through the worker. It is not an MTProto handshake or proof of Telegram app login/messaging.
+- Telegram's current probe performs HTTPS to telegram.org and TCP/443 connect to one known DC IPv4 through the worker. The DC check is not an MTProto handshake or proof of Telegram app login/messaging.
 - The MTProto relay remains experimental and has not passed physical-device end-to-end testing.
 - No physical-device test has yet verified this new native dispatcher on Xiaomi 15T / Android 16. Keep the existing shared route as the fallback until those tests pass.
 
