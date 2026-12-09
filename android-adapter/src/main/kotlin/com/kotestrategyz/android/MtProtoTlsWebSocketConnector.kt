@@ -7,6 +7,8 @@ import com.kotestrategyz.core.WebSocketFrameCodec
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
@@ -38,16 +40,56 @@ class MtProtoTlsWebSocketConnector(
         require(connectAddress.isNotBlank() && !connectAddress.contains('/') && !connectAddress.contains(':'))
         require(path.startsWith("/") && !path.contains("\r") && !path.contains("\n"))
         record("mtproto_ws_connect_started", details = mapOf("endpoint" to host))
-        val raw = Socket()
+        // AWG profiles currently validated by KSZ guarantee a full IPv4 route,
+        // not an IPv6 default route. A hostname Socket connect may select AAAA
+        // first on Wi-Fi and silently bypass/fail outside the AWG tunnel. Resolve
+        // explicitly and try every IPv4 address while preserving hostname for SNI.
+        val ipv4 = try {
+            InetAddress.getAllByName(connectAddress).filterIsInstance<Inet4Address>()
+        } catch (error: Exception) {
+            record("mtproto_ws_dns_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName))
+            throw IOException("MTPROTO_WS_IPV4_DNS_FAILED", error)
+        }
+        if (ipv4.isEmpty()) throw IOException("MTPROTO_WS_NO_IPV4_ADDRESS")
+        record("mtproto_ws_dns_resolved", details = mapOf(
+            "endpoint" to host,
+            "ipv4_count" to ipv4.size.toString(),
+            "ipv6_ignored" to "true"
+        ))
+        var lastError: Exception? = null
+        var raw: Socket? = null
+        var tls: SSLSocket? = null
+        for (address in ipv4) {
+            val candidate = Socket()
+            try {
+                if (!prepareSocket(candidate)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
+                candidate.tcpNoDelay = true
+                record("mtproto_ws_ipv4_attempt", details = mapOf("endpoint" to host, "address" to address.hostAddress.orEmpty()))
+                candidate.connect(InetSocketAddress(address, 443), connectTimeoutMillis)
+                raw = candidate
+                record("mtproto_ws_tcp_connected", details = mapOf("endpoint" to host, "family" to "IPv4"))
+                candidate.soTimeout = connectTimeoutMillis
+                tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(candidate, host, 443, true) as SSLSocket
+                break
+            } catch (error: Exception) {
+                lastError = error
+                record("mtproto_ws_ipv4_attempt_failed", "WARN", mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "reason" to error.javaClass.simpleName
+                ))
+                runCatching { candidate.close() }
+            }
+        }
+        val connectedRaw = raw ?: throw IOException("MTPROTO_WS_IPV4_CONNECT_FAILED", lastError)
+        val connectedTls = tls ?: run {
+            runCatching { connectedRaw.close() }
+            throw IOException("MTPROTO_WS_TLS_SOCKET_FAILED")
+        }
         try {
-            if (!prepareSocket(raw)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
-            raw.tcpNoDelay = true
-            raw.connect(InetSocketAddress(connectAddress, 443), connectTimeoutMillis)
-            record("mtproto_ws_tcp_connected", details = mapOf("endpoint" to host))
-            raw.soTimeout = connectTimeoutMillis
-
-            val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(raw, host, 443, true) as SSLSocket
+            connectedTls.let { socket ->
+            val tls = socket
             configureSni(tls, host)
             tls.startHandshake()
             record("mtproto_ws_tls_ready", details = mapOf("endpoint" to host))
@@ -92,9 +134,10 @@ class MtProtoTlsWebSocketConnector(
             tls.soTimeout = 0
             record("mtproto_ws_upgrade_succeeded", details = mapOf("endpoint" to host))
             return MtProtoWebSocketConnection(tls)
+            }
         } catch (error: Exception) {
             record("mtproto_ws_connect_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120)))
-            runCatching { raw.close() }
+            runCatching { connectedRaw.close() }
             throw error
         }
     }
