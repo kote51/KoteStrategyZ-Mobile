@@ -53,6 +53,7 @@ class AmneziaMtProtoRelayService : Service() {
                     eventContext = applicationContext,
                 )
                 server.start()
+                prefs.edit().putBoolean("ksz_mtproto_proxy_running", true).putBoolean("ksz_mtproto_proxy_healthy", false).apply()
                 relay = server
                 KszEventLog.record(applicationContext, "mtproto_awg_relay_started", details = mapOf("port" to settings.port.toString(), "routing" to "android_vpn_awg"))
                 val probe = MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 12_000, context = applicationContext)
@@ -88,6 +89,10 @@ class AmneziaMtProtoRelayService : Service() {
     override fun onDestroy() {
         runCatching { relay?.close() }
         relay = null
+        PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
+            .putBoolean("ksz_mtproto_proxy_running", false)
+            .putBoolean("ksz_mtproto_proxy_healthy", false)
+            .apply()
         KszEventLog.record(applicationContext, "mtproto_awg_relay_stopped")
         scope.cancel()
         super.onDestroy()
