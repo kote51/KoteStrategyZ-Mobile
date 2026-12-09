@@ -14,6 +14,15 @@ Status: experimental transport implementation, wired into the generated Android 
 - Build script wires server start/stop into ByeDpiVpnService. It starts with VPN activation and stops on VPN stop/revoke/service destruction; a failed proxy start is logged without failing the VPN.
 - A random 16-byte secret is encrypted with AES-GCM using an Android Keystore key; legacy plaintext preference values are migrated and removed. The MainActivity button is enabled only while KSZ VPN and the local MTProto listener are both running; it opens the generated tg://proxy setup link in Telegram (or offers to share it).
 
+## Recovery hardening added in the current branch
+
+- Listener health now checks the bound loopback socket and live accept thread, not only an in-memory running flag.
+- A service watchdog recreates a missing/dead listener while the KSZ VPN is connected.
+- A detected underlay/network change closes stale relay sessions and rebinds the local listener so Telegram can establish fresh MTProto sessions.
+- This is listener/session recovery, not transparent continuation of an interrupted MTProto session. Existing client connections are closed; Telegram must reconnect and begin a new obfuscated handshake.
+- The TUN dispatcher now keeps all three service ports in its native configuration while marking unverified workers unavailable. A worker that failed initial startup can therefore be verified and re-enabled later without rebuilding the TUN configuration.
+- The Telegram service probe reports DC TCP reachability explicitly as TCP-only; it is not counted or described as an MTProto handshake.
+
 ## Explicitly not complete
 
 - The UI currently exposes only a one-tap Telegram proxy import action; it does not yet show relay health, active client count, or a dedicated on/off switch.
