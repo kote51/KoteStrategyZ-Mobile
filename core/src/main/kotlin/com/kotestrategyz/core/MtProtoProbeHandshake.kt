@@ -1,0 +1,44 @@
+package com.kotestrategyz.core
+
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Creates an ephemeral obfuscated2 client init for an active MTProto transport
+ * probe. The supplied secret is probe-local; it is not the Telegram account key.
+ */
+object MtProtoProbeHandshake {
+    fun create(
+        secret: ByteArray,
+        dcId: Int,
+        transport: MtProtoTransport = MtProtoTransport.INTERMEDIATE,
+        random: SecureRandom = SecureRandom(),
+    ): ByteArray {
+        require(secret.size == MtProtoHandshakeInspector.SECRET_SIZE) { "MTProto probe secret must be 16 bytes" }
+        require(dcId in 1..5 || dcId == 203) { "Unsupported Telegram DC: $dcId" }
+
+        val seed = ByteArray(48).also(random::nextBytes)
+        val key = MessageDigest.getInstance("SHA-256")
+            .digest(seed.copyOfRange(0, 32) + secret)
+        val iv = seed.copyOfRange(32, 48)
+        val stream = aesCtr(key, iv, Cipher.ENCRYPT_MODE).doFinal(ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE))
+        val plain = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE).also(random::nextBytes)
+
+        for (index in seed.indices) {
+            plain[index + 8] = (seed[index].toInt() xor stream[index + 8].toInt()).toByte()
+        }
+        transport.tag.copyInto(plain, 56)
+        plain[60] = dcId.toByte()
+        plain[61] = (dcId shr 8).toByte()
+
+        return aesCtr(key, iv, Cipher.ENCRYPT_MODE).doFinal(plain)
+    }
+
+    private fun aesCtr(key: ByteArray, iv: ByteArray, mode: Int): Cipher =
+        Cipher.getInstance("AES/CTR/NoPadding").apply {
+            init(mode, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        }
+}
