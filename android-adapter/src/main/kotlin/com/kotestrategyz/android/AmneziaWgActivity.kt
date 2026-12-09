@@ -173,7 +173,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         setBusy(true, "Отключаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                AmneziaWgController.disconnect()
+                AmneziaWgController.disconnect(applicationContext)
                 withContext(Dispatchers.Main) {
                     setBusy(false, "AmneziaWG отключён")
                     refreshState()
