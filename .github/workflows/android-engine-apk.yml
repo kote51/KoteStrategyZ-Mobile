@@ -70,6 +70,8 @@ jobs:
 
       - name: Test MTProto listener and TUN route recovery wiring
         run: python3 scripts/test_mtproto_recovery.py
+      - name: Test agreed Android UI navigation
+        run: python3 scripts/test_ui_navigation.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
