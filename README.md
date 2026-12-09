@@ -1,123 +1,121 @@
-# KSZ — KoteStrategyZ Mobile 0.7.1-ksz-alpha
+# KoteStrategyZ Mobile (KSZ)
 
-**KoteStrategyZ Mobile (KSZ)** — Android-приложение на базе ByeDPIAndroid с собственным интерфейсом, сетевым control plane, диагностикой и дополнительным транспортом AmneziaWG / экспериментальным Telegram MTProto relay.
+**KSZ** — экспериментальное Android-приложение для локальной DPI-обработки трафика на базе ByeDPIAndroid, управления сетевыми профилями и диагностики. Дополнительно в проект включены AmneziaWG и экспериментальный локальный Telegram MTProto relay.
 
-> **Статус проекта:** разработка и тестирование. Прохождение CI подтверждает сборку и автоматические проверки, но не заменяет проверку на реальном Android-устройстве. Не считайте YouTube, Discord или Telegram гарантированно работающими, пока не пройдены device-level тесты.
+> **Статус: alpha / активная разработка.** Успешная сборка и автоматические тесты подтверждают отдельные части кода, но не гарантируют работу YouTube, Discord или Telegram на конкретном операторе и устройстве. Для этого нужны реальные end-to-end испытания.
 
-## Происхождение и лицензии
+## Что представляет собой приложение
 
-Android-транспорт основан на [ByeDPIAndroid](https://github.com/dovecoteescapee/ByeDPIAndroid), закреплённый upstream tag `v1.2.0`; используются его ByeDPI и `hev-socks5-tunnel` submodules. Для AmneziaWG используется официальный Android userspace backend [amnezia-vpn/amneziawg-android](https://github.com/amnezia-vpn/amneziawg-android), tag `v3.1.20260814`.
+KSZ использует Android `VpnService` для локальной обработки трафика. Сам по себе режим ByeDPI **не является удалённым VPN**: он не скрывает публичный IP-адрес и не шифрует весь трафик до удалённого сервера.
 
-KSZ — независимый проект, не официальный клиент ByeDPIAndroid или Amnezia. Сохраняются upstream-авторство, лицензии и уведомления. При распространении бинарных сборок необходимо предоставлять соответствующий исходный код и соблюдать GPL-3.0 и лицензии вложенных компонентов. См. `THIRD_PARTY_NOTICES.md`, `LICENSES/` и файлы лицензий в артефакте.
+- Application ID: `com.kotestrategyz.mobile`.
+- Минимальная версия: Android 7.0 / API 24.
+- Ветка текущей разработки: `fix/ksz-network-routing-foundation`.
+- Интерфейс: русский язык, тёмная navy/cyan тема.
+- Поддерживаемые ABI сборки: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`.
 
-## Что уже реализовано в коде
+## Реализовано в коде
 
-### Приложение и генерация
+### 1. ByeDPI и маршрутизация
 
-- Собственный пакет Android: `com.kotestrategyz.mobile`, имя KSZ, русскоязычный navy/cyan интерфейс и авторская иконка.
-- Главный экран генерируется скриптом `scripts/prepare-engine.sh`; изменения шаблона применяются при каждой CI-сборке.
-- Кнопки главного экрана подключены к реальным действиям:
-  - **AmneziaWG** открывает экран импорта конфигурации и управления туннелем.
-  - **Telegram · MTProto** при активном KSZ VPN открывает Telegram deep link для добавления локального прокси (либо предлагает поделиться ссылкой).
-  - **Сеть и диагностика / Network Lab** открывает отдельный экран диагностики.
-- Минимальный Android API: **24 (Android 7.0)**.
-- Поддерживаемые ABI для раздельных APK: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`.
+- Используются ByeDPI SOCKS5 и `hev-socks5-tunnel` из закреплённого upstream ByeDPIAndroid.
+- Для YouTube, Discord и Telegram предусмотрены отдельные экземпляры ByeDPI workers с раздельным native state.
+- Нативный TCP-диспетчер использует DNS-наблюдения (A/AAAA/CNAME и TTL), чтобы сопоставлять назначения с сервисами.
+- Worker допускается к маршрутизации после проверки готовности; при недоступности отдельного worker новые соединения могут перейти на общий SOCKS-маршрут.
+- Неизвестные и неоднозначные назначения не классифицируются наугад.
+- В portable Kotlin core есть отдельные состояния сервисов, проверки кандидатов стратегий, cooldown/hysteresis и механизм возврата к last-known-good при неудачном применении.
 
-### ByeDPI и маршрутизация сервисов
+**Ограничения:** отдельная диспетчеризация реализована для TCP. UDP/QUIC, DoH/DoT, DNS-over-TCP, IP-literal и назначения без надёжной DNS-привязки не получают отдельный service worker и остаются на общем маршруте. Наличие домена в каталоге классификации не означает, что для приложения уже есть отдельная проверенная стратегия или полноценный worker.
 
-- Используется локальный Android `VpnService`, ByeDPI SOCKS5 и `hev-socks5-tunnel`. Это локальная обработка трафика, а не удалённый VPN: сама по себе она не скрывает публичный IP и не шифрует весь трафик до удалённого сервера.
-- YouTube, Discord и Telegram запускаются в отдельных Android-процессах ByeDPI на loopback-портах `18101`, `18102`, `18103`. Разделение процессов изолирует process-global native state upstream ByeDPI.
-- В закреплённый `hev-socks5-tunnel` добавлена нативная TCP-диспетчеризация: DNS A/AAAA и CNAME-наблюдения с TTL связывают hostname/IP с сервисом, после чего уверенно классифицированные TCP-потоки могут направляться в соответствующий worker.
-- Worker публикуется в таблицу маршрутов только после SOCKS handshake и service-specific probe. Если worker не готов или падает, новые потоки используют общий безопасный SOCKS-маршрут; доступный worker может быть проверен и восстановлен позднее.
-- DNS-кэш ограничен по размеру и TTL и сбрасывается при изменении наблюдаемого fingerprint физической сети, IP-адресов или DNS resolver.
-- Неизвестные, устаревшие и неоднозначные назначения не угадываются: они идут по общему маршруту.
+### 2. AmneziaWG
 
-**Ограничения маршрутизации:** текущая отдельная диспетчеризация относится к TCP. UDP/QUIC (включая Discord voice и HTTP/3), DoH/DoT, DNS-over-TCP, IP-literal и назначения, которые нельзя уверенно связать с hostname, не получают отдельный service worker и остаются на общем маршруте. ECH может скрывать SNI; полноценная IP-фрагментация и общая TCP-реассемблировка не заявляются как готовые функции.
+- В сборку включён Android userspace backend AmneziaWG.
+- Экран AmneziaWG поддерживает импорт `.conf`, запрос системного VPN-разрешения, подключение и отключение туннеля, повторное подключение сохранённой конфигурации и отображение состояния.
+- KSZ ByeDPI и AmneziaWG используют один системный VPN slot Android и не могут работать как два независимых активных TUN одновременно. Перед запуском AmneziaWG локальный режим KSZ останавливается.
+- В коде предусмотрен отдельный foreground service для MTProto relay при активном AmneziaWG. Перед соединением relay пытается привязать сокет к Android VPN Network; если туннель или сеть не найдены, операция завершается с диагностическим событием.
+- В текущей реализации выбирается первая найденная VPN-сеть с INTERNET capability. Отдельная проверка идентичности этой сети именно как сети AmneziaWG ещё не реализована; сценарии с несколькими VPN-сетями требуют дополнительной проверки.
 
-### Проверки сервисов и выбор стратегий
+Наличие backend и экрана импорта не является доказательством, что любой пользовательский конфиг подключится или маршрутизирует Telegram: это зависит от AllowedIPs, маршрутов и доступности peer.
 
-- Portable Kotlin core содержит независимые слоты стратегий и health-state для YouTube, Discord и Telegram.
-- Реализованы service-specific HTTPS/DC probes через локальный SOCKS, задержка/cooldown и hysteresis для переходов состояния.
-- Кандидатная стратегия проверяется в отдельном процессе, не меняя активный профиль во время испытания. Для принятия требуются два успешных раунда; после live apply выполняется повторная проверка, а при сбое предусмотрен возврат к last-known-good.
-- При отказе отдельного worker новые соединения переводятся на общий маршрут; после восстановления возможна повторная проверка и публикация worker.
-- Каталог правил классификации также содержит Instagram, TikTok, X/Twitter, Facebook/Messenger, WhatsApp, Twitch, Spotify и Roblox. Наличие доменов в каталоге **не означает**, что для этих приложений уже настроены отдельные живые workers, стратегии или полноценные проверки.
+### 3. Telegram MTProto relay — экспериментально
 
-### AmneziaWG
+- Есть локальный MTProto listener на `127.0.0.1`.
+- Реализованы обработка obfuscated2 handshake, AES-CTR контекст, DC route catalog, abridged/intermediate framing и WebSocket binary framing.
+- Реализованы WebSocket TLS relay с проверкой hostname и TCP fallback.
+- В режиме ByeDPI исходящие relay-сокеты выводятся из собственного TUN, чтобы избежать петли.
+- Для режима AmneziaWG relay пытается привязать исходящие сокеты к VPN Network; при ошибке не должен молча переходить на обычный маршрут.
+- Секрет прокси создаётся локально и хранится через Android Keystore.
+- Listener запускается автоматически в соответствующем режиме; Telegram не переключается на него сам — пользователь должен импортировать локальную proxy-ссылку в Telegram.
+- Есть проверки listener/relay, watchdog и восстановление после части отказов.
 
-- В сборку включается официальный Android userspace backend AmneziaWG.
-- Есть отдельный экран импорта `.conf`, запрос Android VPN permission, подключение/отключение и отображение состояния туннеля.
-- AmneziaWG использует отдельный Android VPN tunnel; его нельзя одновременно запустить вместе с KSZ ByeDPI VPN через второй VPN slot.
-- При активном AmneziaWG отдельный foreground service может держать локальный MTProto relay без второго VPN. Его исходящие сокеты намеренно не вызывают `VpnService.protect()`, поэтому Android направляет их через текущий AWG TUN.
-- Автоматический резерв MTProto включается только если AWG-конфигурация содержит полный IPv4-маршрут (`0.0.0.0/0` или эквивалентную пару /1). Для split-tunnel профилей fallback не объявляется активным.
-- Импорт и сборка backend реализованы; реальное подключение, маршрутизация Telegram через конкретный пользовательский конфиг и стабильность на устройстве ещё требуют device-level проверки.
+**Что пока не готово / не доказано:** нет полноценной панели состояния relay и счётчика клиентов, нет отдельного переключателя relay. Не завершены реальные проверки импорта прокси, авторизации Telegram, сообщений, медиа, reconnect и перехода Wi-Fi ↔ мобильная сеть. Автоматические тесты handshake/recovery не доказывают работу аккаунта, звонков или доставки медиа. Реализация экспериментальная и не является полной копией tg-ws-proxy.
 
-### Telegram MTProto relay — экспериментальная функция
+**Кнопка на главном экране:** сейчас она открывает экран AmneziaWG. На этом экране находится действие для открытия Telegram с локальной proxy-ссылкой, если listener запущен. Это не отдельный MTProto экран и не автоматическое включение прокси в Telegram.
 
-- Реализованы obfuscated2 init inspection, AES-CTR contexts, DC endpoint map, abridged/intermediate packet framing и WebSocket binary framing.
-- Есть loopback listener на `127.0.0.1`, TLS WebSocket relay с hostname verification и TCP fallback; исходящие relay sockets защищаются от повторного попадания в TUN.
-- Секрет создаётся локально и хранится с AES-GCM через Android Keystore; предусмотрена миграция старого plaintext preference.
-- В режиме ByeDPI listener запускается вместе с KSZ VPN и выводит relay-сокеты из своего TUN. В режиме AmneziaWG listener работает в отдельном foreground service, а исходящие relay-сокеты остаются внутри AWG TUN.
-- Кнопка Telegram доступна в обоих режимах, когда соответствующий локальный listener поднят. Telegram должен импортировать локальную proxy-ссылку; один только запуск listener не переключает Telegram на прокси автоматически.
-- Добавлены listener/relay health checks, watchdog, проверка obfuscated2 handshake до Telegram DC и восстановление listener/session после сбоя. При обрыве активной сессии Telegram должен переподключиться.
-- Автоматические тесты проверяют core и wiring/recovery. Протокольные проверки транспорта не доказывают авторизацию аккаунта, отправку сообщений, звонки или доставку медиа.
+### 4. Network Lab и журнал событий
 
-**Не завершено для MTProto:** нет полноценного экрана состояния/счётчика клиентов и отдельного переключателя relay; не пройдены реальные device-level тесты импорта прокси, входа, сообщений, медиа, reconnect и Wi-Fi/mobile handover на Xiaomi 15T / Android 16. Реализация relay минимальная, не полная копия tg-ws-proxy: нет worker pools, Cloudflare fronting, fake TLS camouflage и H2 fallback. Функция остаётся экспериментальной.
+- Диагностика проверяет физические Android-сети, стараясь исключать VPN transport.
+- Есть DNS/TCP/TLS проверки IPv4 и IPv6 и режимы AUTO, AUTO_FAILOVER, IPv4-only и IPv6-only.
+- Результаты диагностики можно скопировать или сохранить в `.txt`.
+- Есть просмотр истории событий приложения и копирование журнала.
+- Журнал использует фиксированные имена событий и разрешённые поля; конфигурации, ключи и пароли не должны записываться в него.
 
-### Network Lab и IPv4/IPv6
+Network Lab проверяет сетевую доступность выбранных endpoint-ов. Это не полноценный тест протокола Telegram и не гарантия, что конкретное приложение работает.
 
-- Экран диагностики проверяет подтверждённые физические Android-сети, исключая VPN transport.
-- Есть DNS/TCP/TLS проверки для IPv4 и IPv6 по выбранным endpoint-ам, режимы AUTO, AUTO_FAILOVER, IPv4-only и IPv6-only.
-- Результаты можно скопировать или сохранить в `.txt`.
-- При неоднозначности underlying physical route (например, несколько одновременно подтверждённых физических сетей) автоматическое применение семейства адресов ограничивается, чтобы не угадывать маршрут.
-- Это endpoint connectivity diagnostics, а не доказательство работы полного протокола конкретного приложения. Telegram в обычном Network Lab HTTPS-проверке не равен MTProto session test.
+### 5. Восстановление и диагностика ошибок
 
-### Автовосстановление
+- Для отдельных workers предусмотрены проверки готовности и переход на общий маршрут при отказе.
+- Для MTProto listener/relay предусмотрены watchdog и восстановление listener/session после ряда сбоев.
+- Ошибки запуска native engine записываются с этапом и кодом причины, без записи секретных аргументов стратегии.
+- Полная автономная смена всех профилей и восстановление во всех сетевых сценариях пока не подтверждены на устройствах.
 
-- Для MTProto listener/relay реализован watchdog и восстановление listener/session.
-- Для отдельных service workers предусмотрены проверки готовности, fail-to-shared fallback и повторная проверка после восстановления.
-- Более общие portable recovery policies для сетей и профилей существуют, но не все сценарии автоматически применяются Android `VpnService`. Не следует считать полную автономную смену всех сетевых профилей завершённой без device tests.
+## Автоматические проверки и сборка
 
-## Что подтверждено автоматическими проверками
+Workflow [android-engine-apk.yml](.github/workflows/android-engine-apk.yml) выполняет portable Kotlin core tests, нативный тест классификатора маршрутов, проверки wiring/failover и MTProto recovery, затем собирает APK.
 
-В workflow `.github/workflows/android-engine-apk.yml` выполняются:
-- portable Kotlin core unit tests;
-- native per-service route classifier test;
-- generated Android service failover wiring test;
-- MTProto listener and TUN route recovery wiring test;
-- Android APK build;
-- release keystore validation и release signing, если настроены GitHub Actions Secrets;
-- раздельные ABI builds и проверка, что в каждом APK присутствуют native libraries только целевой ABI;
-- staging APK/source bundle, size reports и SHA-256 checksums.
+- Основной APK собирается как universal APK.
+- Дополнительно собираются отдельные APK для `armeabi-v7a`, `arm64-v8a`, `x86` и `x86_64`.
+- Если release secrets настроены, CI использует release-подпись; если нет — собирает debug APK. Debug APK нельзя считать постоянной release-подписью.
+- Workflow подготавливает SHA-256 checksums и архив соответствующего исходного кода с лицензиями.
+- Артефакты появляются только после завершения workflow и шага Upload artifact. Статус `queued` или `in_progress` не означает, что APK уже доступен.
 
-Последние успешные шаги нужно смотреть в [GitHub Actions](https://github.com/kote51/KoteStrategyZ-Mobile/actions). Статус `queued` или `in_progress` не является готовым релизом. Текущий workflow должен завершить все четыре ABI-сборки и загрузить артефакты, прежде чем можно утверждать, что набор APK готов.
+Смотри [GitHub Actions](https://github.com/kote51/KoteStrategyZ-Mobile/actions).
 
-## Что ещё не подтверждено на реальном устройстве
+### Совместимость
 
-- Полный end-to-end результат YouTube / Discord / Telegram после новых изменений и независимых workers.
-- Реальный импорт AmneziaWG-конфига, соединение и восстановление после смены сети.
-- MTProto proxy import в Telegram, авторизация, сообщения, медиа и reconnect.
-- Wi-Fi/mobile handover и поведение на разных Android-прошивках и ABI.
-- Стабильность длительной работы, расход батареи и фоновые ограничения Android.
+Минимальный API 24 означает, что приложение рассчитано на Android 7.0 и новее. Но это не гарантирует совместимость с каждым устройством: имеют значение ABI процессора, доступность системных VPN API, прошивка и ограничения фоновой работы. Успешная CI-сборка не заменяет тест на реальном телефоне.
 
-Известная исходная проверка на Xiaomi 15T / Android 16: на Wi-Fi YouTube и Discord работали, Telegram — нет; на мобильной сети МегаФон при включённом IPv6 в приложении YouTube работал, Discord и Telegram — нет. Это результаты прежнего baseline, а не подтверждение текущей ветки.
+## Что ещё необходимо проверить на устройствах
 
-## Сборка и подпись
+- Установку и запуск на разных ABI и версиях Android.
+- Реальную работу YouTube, Discord и Telegram отдельно на Wi-Fi и мобильной сети.
+- Импорт и подключение AmneziaWG, handshake peer и корректность маршрутов AllowedIPs.
+- MTProto: импорт ссылки в Telegram, авторизацию, сообщения, медиа, reconnect и смену сети.
+- Длительную работу, восстановление после потери сети и ограничения фоновой работы производителя.
 
-CI собирает universal APK и отдельные APK для четырёх ABI. Release keystore передаётся только через GitHub Actions Secrets; файл ключа и пароли не хранятся в репозитории. Один постоянный ключ должен использоваться для всех ABI и последующих обновлений. Если секреты подписи отсутствуют, workflow явно переключается на debug APK — такой файл нельзя выдавать за подписанный release.
+Известный прежний baseline на Xiaomi 15T / Android 16: по Wi-Fi пользователь сообщал о работе YouTube и Discord при неработающем Telegram; на мобильной сети МегаФон при включённом IPv6 в приложении работал YouTube, Discord и Telegram не работали. Это результаты прежнего теста, а не подтверждение текущей версии.
 
-Для обновления поверх установленной версии должны совпадать package ID и signing certificate. Первый переход с debug-версии на release-подпись может потребовать переустановки. Подробности: [docs/ANDROID_UPDATES.md](docs/ANDROID_UPDATES.md).
+## Сборка и постоянная подпись
 
-## Сборка локально
+Для подписанных релизов используется workflow [android-release.yml](.github/workflows/android-release.yml), запускаемый тегом вида `v0.7.1`. Он требует постоянный keystore через GitHub Actions Secrets:
 
-CI использует JDK 17, Android SDK/NDK и скрипт подготовки upstream. Для воспроизведения сборки используйте workflow и закреплённые версии в `.github/workflows/android-engine-apk.yml` и `scripts/prepare-engine.sh`. Не запускайте Gradle напрямую до подготовки upstream дерева и submodules.
+- `KSZ_SIGNING_KEYSTORE_BASE64`
+- `KSZ_STORE_PASSWORD`
+- `KSZ_KEY_ALIAS`
+- `KSZ_KEY_PASSWORD`
 
-## Репозиторий и статус разработки
+Keystore и пароли нельзя хранить в репозитории или отправлять в чат. Для обновления установленного приложения должны совпадать Application ID и сертификат подписи, а новый `versionCode` должен быть выше. Инструкция: [docs/ANDROID_UPDATES.md](docs/ANDROID_UPDATES.md).
 
-- Исходный код: https://github.com/kote51/KoteStrategyZ-Mobile
-- Рабочая ветка разработки: `fix/ksz-network-routing-foundation`
+## Upstream и лицензии
+
+- ByeDPIAndroid: [dovecoteescapee/ByeDPIAndroid](https://github.com/dovecoteescapee/ByeDPIAndroid), tag `v1.2.0`.
+- AmneziaWG Android backend: [amnezia-vpn/amneziawg-android](https://github.com/amnezia-vpn/amneziawg-android), tag `v3.1.20260814`.
+- KSZ — самостоятельный проект, не официальный клиент ByeDPIAndroid или Amnezia.
+- Проект распространяется с учётом GPL-3.0 и лицензий включённых компонентов. См. [LICENSE](LICENSE), [LICENSES](LICENSES/) и [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Ссылки
+
+- Репозиторий: https://github.com/kote51/KoteStrategyZ-Mobile
+- Рабочая ветка: `fix/ksz-network-routing-foundation`
 - Pull Request: https://github.com/kote51/KoteStrategyZ-Mobile/pull/2
-- Основная ветка `main` остаётся базовой; изменения разработки проверяются через PR.
-
-## Лицензия
-
-Соблюдайте GPL-3.0 upstream ByeDPIAndroid и лицензии всех включённых зависимостей. При публикации бинарных файлов прикладывайте соответствующий исходный код, upstream notices и license files.
+- Канал автора: https://t.me/kote51mur
