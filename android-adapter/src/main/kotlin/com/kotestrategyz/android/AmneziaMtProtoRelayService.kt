@@ -209,14 +209,10 @@ class AmneziaMtProtoRelayService : Service() {
         KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR", mapOf("reason" to reason, "stage" to stage) + extra)
     }
 
-    private fun onDefaultNetworkChanged(event: String, network: Network) {
+    private fun onUnderlayNetworkChanged(event: String, network: Network) {
         val id = network.toString()
-        if (lastNetworkId == id && event == "capabilities") return
-        val previous = lastNetworkId
-        if (previous == id && event != "lost") return
-        lastNetworkId = if (event == "lost") null else id
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
-            mapOf("event" to event, "network" to id, "previous" to (previous ?: "none")))
+            mapOf("event" to event, "network" to id))
         scope.launch {
             if (!AmneziaWgController.isRunning() || relay == null) return@launch
             val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
