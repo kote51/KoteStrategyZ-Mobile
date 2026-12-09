@@ -644,6 +644,9 @@ method = '''    private fun startServiceProbes() {
             val proxyPort = proxyPreferences.getStringNotNull("byedpi_proxy_port", "1080")
                 .toIntOrNull() ?: 1080
             while (true) {
+                if (status == ServiceStatus.Connected && mtProtoProxyServer?.isRunning() != true) {
+                    restartMtProtoProxy("WATCHDOG")
+                }
                 for (service in ServiceId.values()) {
                     // Measure the path that actually carries this service. A shared
                     // proxy probe cannot detect a dead/degraded isolated worker.
@@ -883,8 +886,12 @@ method = '''    private fun startServiceProbes() {
     }
 '''
 
-mtproto_methods = '''    private fun startMtProtoProxy() {
+mtproto_methods = '''    @Synchronized
+    private fun startMtProtoProxy() {
         if (mtProtoProxyServer?.isRunning() == true) return
+        // Dispose a stale listener before binding the fixed loopback port again.
+        runCatching { mtProtoProxyServer?.close() }
+        mtProtoProxyServer = null
         val preferences = getPreferences()
         val secret = MtProtoSecretStore(preferences).loadOrCreate()
         val settings = MtProtoProxySettings(secretHex = secret)
@@ -895,10 +902,26 @@ mtproto_methods = '''    private fun startMtProtoProxy() {
         Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
     }
 
+    @Synchronized
     private fun stopMtProtoProxy() {
         mtProtoProxyServer?.close()
         mtProtoProxyServer = null
         getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }
+    }
+
+    @Synchronized
+    private fun restartMtProtoProxy(reason: String) {
+        if (status != ServiceStatus.Connected) return
+        val previous = mtProtoProxyServer
+        mtProtoProxyServer = null
+        runCatching { previous?.close() }
+        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }
+        runCatching { startMtProtoProxy() }
+            .onSuccess { Log.i(TAG, "KSZ MTProto listener restored: $reason; Telegram can reconnect") }
+            .onFailure {
+                getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }
+                Log.w(TAG, "KSZ MTProto listener recovery failed: $reason", it)
+            }
     }
 
 '''
@@ -1031,6 +1054,11 @@ new_create = '''    override fun onCreate() {
                 previous != null && previous != fingerprint
             }
             if (networkSetChanged) {
+                if (status == ServiceStatus.Connected) {
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        restartMtProtoProxy("NETWORK_CHANGED")
+                    }
+                }
                 runCatching { TProxyService.TProxyClearKszRoutes() }
                     .onFailure { Log.w(TAG, "Could not clear native DNS routes after network change", it) }
                 serviceHealthStates.entries.forEach { entry ->
