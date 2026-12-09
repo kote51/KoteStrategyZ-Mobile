@@ -600,7 +600,7 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
-    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL +
+    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoProxyHealthProbe' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
     'import com.kotestrategyz.core.SafeStrategyController' + NL +
@@ -644,8 +644,17 @@ method = '''    private fun startServiceProbes() {
             val proxyPort = proxyPreferences.getStringNotNull("byedpi_proxy_port", "1080")
                 .toIntOrNull() ?: 1080
             while (true) {
-                if (status == ServiceStatus.Connected && mtProtoProxyServer?.isRunning() != true) {
-                    restartMtProtoProxy("WATCHDOG")
+                if (status == ServiceStatus.Connected) {
+                    val listenerRunning = mtProtoProxyServer?.isRunning() == true
+                    val relayProbe = if (listenerRunning) probeMtProtoProxy() else null
+                    if (!listenerRunning) {
+                        restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")
+                    } else if (relayProbe?.passed != true) {
+                        restartMtProtoProxy("WATCHDOG_RELAY_FAILED:${relayProbe?.detail ?: "NO_RESULT"}")
+                    } else {
+                        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", true) }
+                        Log.i(TAG, "KSZ MTProto relay health OK: ${relayProbe.latencyMs}ms")
+                    }
                 }
                 for (service in ServiceId.values()) {
                     // Measure the path that actually carries this service. A shared
@@ -895,10 +904,10 @@ mtproto_methods = '''    @Synchronized
         val preferences = getPreferences()
         val secret = MtProtoSecretStore(preferences).loadOrCreate()
         val settings = MtProtoProxySettings(secretHex = secret)
-        val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) })
+        val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) }, connectTimeoutMillis = 4_000)
         server.start()
         mtProtoProxyServer = server
-        preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true) }
+        preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true); putBoolean("ksz_mtproto_proxy_healthy", false) }
         Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
     }
 
@@ -906,7 +915,15 @@ mtproto_methods = '''    @Synchronized
     private fun stopMtProtoProxy() {
         mtProtoProxyServer?.close()
         mtProtoProxyServer = null
-        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }
+        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
+    }
+
+    private fun probeMtProtoProxy(): MtProtoRelayProbeResult {
+        val secret = MtProtoSecretStore(getPreferences()).loadOrCreate()
+        return MtProtoProxyHealthProbe.probe(
+            MtProtoProxySettings(secretHex = secret),
+            timeoutMillis = 10_000,
+        )
     }
 
     @Synchronized
@@ -915,13 +932,17 @@ mtproto_methods = '''    @Synchronized
         val previous = mtProtoProxyServer
         mtProtoProxyServer = null
         runCatching { previous?.close() }
-        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }
-        runCatching { startMtProtoProxy() }
-            .onSuccess { Log.i(TAG, "KSZ MTProto listener restored: $reason; Telegram can reconnect") }
-            .onFailure {
-                getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }
-                Log.w(TAG, "KSZ MTProto listener recovery failed: $reason", it)
-            }
+        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
+        runCatching {
+            startMtProtoProxy()
+            val probe = probeMtProtoProxy()
+            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
+            if (!probe.passed) throw IllegalStateException("MTPROTO_RELAY_PROBE_FAILED:${probe.detail}")
+            Log.i(TAG, "KSZ MTProto relay recovered and verified: $reason; ${probe.latencyMs}ms")
+        }.onFailure {
+            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+            Log.w(TAG, "KSZ MTProto relay recovery failed: $reason", it)
+        }
     }
 
 '''
