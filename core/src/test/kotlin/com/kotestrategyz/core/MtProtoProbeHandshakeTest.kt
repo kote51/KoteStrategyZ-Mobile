@@ -2,6 +2,7 @@ package com.kotestrategyz.core
 
 import java.security.SecureRandom
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
@@ -19,7 +20,13 @@ class MtProtoProbeHandshakeTest {
             val parsed = assertNotNull(MtProtoHandshakeInspector.inspect(packet, secret))
             assertEquals(dcId, parsed.dcId)
             assertEquals(MtProtoTransport.INTERMEDIATE, parsed.transport)
-            assertNotNull(MtProtoCryptoSession.create(packet, secret))
+            val session = assertNotNull(MtProtoCryptoSession.create(packet, secret))
+            val serverPlain = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE) { (it * 5 + dcId).toByte() }
+            val encryptedReply = session.encryptToClient(serverPlain)
+            assertContentEquals(
+                serverPlain,
+                MtProtoProbeHandshake.decryptServerHandshake(packet, secret, encryptedReply),
+            )
         }
     }
 }
