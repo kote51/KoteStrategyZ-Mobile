@@ -964,7 +964,7 @@ v = v.replace(
     1
 )
 v = v.replace(
-    '            startForeground()' + NL,
+    '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL,
     '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            startServiceProbes()' + NL,
     1
 )
