@@ -1,5 +1,6 @@
 package com.kotestrategyz.android
 
+import android.content.Context
 import android.os.SystemClock
 import com.kotestrategyz.core.MtProtoPlainProbe
 import com.kotestrategyz.core.MtProtoProbeClient
@@ -17,9 +18,10 @@ data class MtProtoRelayProbeResult(
 
 /** End-to-end health check requiring a nonce-matched Telegram resPQ response. */
 object MtProtoProxyHealthProbe {
-    fun probe(settings: MtProtoProxySettings, timeoutMillis: Int = 15_000): MtProtoRelayProbeResult {
+    fun probe(settings: MtProtoProxySettings, timeoutMillis: Int = 15_000, context: Context? = null): MtProtoRelayProbeResult {
         require(timeoutMillis > 0)
         val started = SystemClock.elapsedRealtime()
+        context?.let { KszEventLog.record(it, "mtproto_probe_started", details = mapOf("port" to settings.port.toString())) }
         val secret = settings.secretBytes()
         val transport = MtProtoTransport.INTERMEDIATE
         val init = MtProtoProbeHandshake.create(secret, dcId = 2, transport = transport)
@@ -39,11 +41,15 @@ object MtProtoProxyHealthProbe {
             if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
                 throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
             }
-            MtProtoRelayProbeResult(true, SystemClock.elapsedRealtime() - started, "MTPROTO_LOCAL_RELAY_RESPQ_OK")
+            val elapsed = SystemClock.elapsedRealtime() - started
+            context?.let { KszEventLog.record(it, "mtproto_probe_succeeded", details = mapOf("result" to "resPQ_nonce_matched", "duration_ms" to elapsed.toString())) }
+            MtProtoRelayProbeResult(true, elapsed, "MTPROTO_LOCAL_RELAY_RESPQ_OK")
         } catch (error: Exception) {
+            val elapsed = SystemClock.elapsedRealtime() - started
+            context?.let { KszEventLog.record(it, "mtproto_probe_failed", "WARN", mapOf("reason" to error.javaClass.simpleName, "duration_ms" to elapsed.toString())) }
             MtProtoRelayProbeResult(
                 false,
-                SystemClock.elapsedRealtime() - started,
+                elapsed,
                 error.javaClass.simpleName + (error.message?.let { ":$it" } ?: ""),
             )
         } finally {
