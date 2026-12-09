@@ -1233,12 +1233,31 @@ if 'com.kotestrategyz.android.NetworkDiagnosticsActivity' not in manifest_text:
 if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
     service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\n'
     manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
+if 'androidx.core.content.FileProvider' not in manifest_text:
+    provider = """        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ksz_file_paths" />
+        </provider>
+"""
+    manifest_text = manifest_text.replace('</application>', provider + '    </application>', 1)
+paths_file = root / 'app/src/main/res/xml/ksz_file_paths.xml'
+paths_file.parent.mkdir(parents=True, exist_ok=True)
+paths_file.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="shared_logs" path="." />
+</paths>
+""", encoding='utf-8')
 manifest.write_text(manifest_text, encoding='utf-8')
 
 main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
 m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
-m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.edit' + NL)
+m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.FileProvider' + NL + 'import androidx.core.content.edit' + NL)
 m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
 click_anchor = '        binding.statusButton.setOnClickListener {'
 click_patch = '''        binding.awgButton.setOnClickListener {
@@ -1288,15 +1307,23 @@ click_patch = '''        binding.awgButton.setOnClickListener {
                 append(history.ifBlank { "Событий Telegram-релея пока нет. Включи KSZ в режиме VPN и запусти Telegram-прокси.\\n" })
                 append("\\nСекреты, ключи и содержимое конфигурации не экспортируются.\\n")
             }
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "KSZ Telegram relay log")
-                putExtra(Intent.EXTRA_TEXT, report)
+            try {
+                val logFile = java.io.File(cacheDir, "ksz-telegram-log.txt")
+                logFile.writeText(report, Charsets.UTF_8)
+                val logUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", logFile)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "KSZ Telegram relay log")
+                    putExtra(Intent.EXTRA_STREAM, logUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(share, "Поделиться логом Telegram"))
+            } catch (error: Exception) {
+                Toast.makeText(this, "Не удалось подготовить лог: ${error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
             }
-            startActivity(Intent.createChooser(share, "Поделиться логом Telegram"))
         }
 
-        binding.statusButton.setOnClickListener {'''
+                binding.statusButton.setOnClickListener {'''
 if click_anchor not in m:
     raise SystemExit('Could not safely locate MainActivity status button')
 m = m.replace(click_anchor, click_patch, 1)
