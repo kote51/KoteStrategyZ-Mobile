@@ -40,7 +40,7 @@ required_prepare = [
     "keeping the local MTProto listener alive",
     "KSZ MTProto relay recovered and verified",
     "MtProtoProxyHealthProbe.probe(",
-    "MTPROTO_RELAY_PROBE_FAILED",
+    "@Synchronized\n    private fun probeMtProtoProxy(): MtProtoRelayProbeResult",
     "probeMtProtoProxy()",
     "runCatching { probeMtProtoProxy() }.getOrNull()",
 ]
