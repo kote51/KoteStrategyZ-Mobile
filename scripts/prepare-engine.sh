@@ -995,9 +995,24 @@ mtproto_methods = '''    @Synchronized
         if (status != ServiceStatus.Connected) return
         mtProtoRecoveryJob?.cancel()
         mtProtoRecoveryJob = lifecycleScope.launch(Dispatchers.IO) {
-            // Coalesce bursts of ConnectivityManager callbacks during Wi-Fi/cellular handover.
+            // Coalesce ConnectivityManager callbacks during Wi-Fi/cellular handover.
+            // A network change does not invalidate the loopback listener: outbound
+            // relay sockets are opened on demand and follow the current protected route.
+            // Restart only if the local accept loop is actually down; restarting a
+            // healthy listener here destroys Telegram clients and causes a reconnect storm.
             delay(2_500)
-            if (status == ServiceStatus.Connected) restartMtProtoProxy(reason)
+            if (status == ServiceStatus.Connected) {
+                if (mtProtoProxyServer?.isRunning() != true) {
+                    restartMtProtoProxy("NETWORK_CHANGED_LISTENER_DOWN")
+                } else {
+                    KszEventLog.record(
+                        this@ByeDpiVpnService,
+                        "mtproto_network_changed_listener_kept",
+                        "INFO",
+                        mapOf("network" to mtProtoNetworkLabel(), "reason" to reason),
+                    )
+                }
+            }
         }
     }
 
