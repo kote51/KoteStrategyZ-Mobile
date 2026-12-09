@@ -68,6 +68,9 @@ jobs:
       - name: Test generated Android service failover wiring
         run: python3 scripts/test_health_fallback.py
 
+      - name: Test MTProto listener and TUN route recovery wiring
+        run: python3 scripts/test_mtproto_recovery.py
+
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
