@@ -22,5 +22,13 @@ enum class ServiceId {
     PERPLEXITY,
     GROK,
     DEEPSEEK,
+    THREADS,
+    LINKEDIN,
+    REDDIT,
+    SNAPCHAT,
+    PINTEREST,
+    SIGNAL,
+    VIBER,
+    VIMEO,
     OTHER,
 }
