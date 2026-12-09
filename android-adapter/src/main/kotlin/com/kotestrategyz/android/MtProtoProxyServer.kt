@@ -21,11 +21,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Optional loopback MTProto proxy. Telegram must be configured once with the
- * generated tg://proxy link. All outbound relay sockets are VPN-protected.
+ * generated tg://proxy link. The socket-preparation callback decides whether an
+ * upstream socket bypasses KSZ's own TUN or is left to route through AmneziaWG.
  */
 class MtProtoProxyServer(
     private val settings: MtProtoProxySettings,
-    private val protectSocket: (Socket) -> Boolean,
+    private val prepareSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
     maxConcurrentClients: Int = 4,
     private val eventContext: Context? = null,
@@ -236,7 +237,7 @@ class MtProtoProxyServer(
             }
             throw IOException("MTPROTO_UPSTREAM_COOLDOWN_" + waitMs + "MS")
         }
-        val connector = MtProtoTlsWebSocketConnector(protectSocket, connectTimeoutMillis, eventContext = eventContext)
+        val connector = MtProtoTlsWebSocketConnector(prepareSocket, connectTimeoutMillis, eventContext = eventContext)
         for (host in route.websocketHosts) {
             try {
                 // The WebSocket hostname is a separate HTTPS endpoint; do not pin it to the raw MTProto DC IP.
@@ -254,7 +255,7 @@ class MtProtoProxyServer(
         record("mtproto_tcp_fallback_started", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
         val socket = Socket()
         try {
-            if (!protectSocket(socket)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
+            if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), connectTimeoutMillis)
             socket.soTimeout = 0
