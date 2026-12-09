@@ -149,7 +149,7 @@ jobs:
                   raise SystemExit(f"Expected exactly one ABI filter line: {line}")
           for line in required:
               if 'arm64-v8a' not in line:
-                  source = source.replace(line + "\\n", "")
+                  source = source.replace(line + "\n", "")
           path.write_text(source, encoding="utf-8")
           PY_ABI
           if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
