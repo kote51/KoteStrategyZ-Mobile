@@ -21,7 +21,7 @@ Status: experimental transport implementation, wired into the generated Android 
 - A detected underlay/network change closes stale relay sessions and rebinds the local listener so Telegram can establish fresh MTProto sessions.
 - This is listener/session recovery, not transparent continuation of an interrupted MTProto session. Existing client connections are closed; Telegram must reconnect and begin a new obfuscated handshake.
 - The TUN dispatcher now keeps all three service ports in its native configuration while marking unverified workers unavailable. A worker that failed initial startup can therefore be verified and re-enabled later without rebuilding the TUN configuration.
-- The Telegram service probe reports DC TCP reachability explicitly as TCP-only; it is not counted or described as an MTProto handshake.
+- The Telegram service probe now generates an ephemeral obfuscated2 init, routes it through the selected SOCKS worker to Telegram DCs, and requires a 64-byte encrypted server handshake response. This confirms transport-level MTProto reachability, not account authorization, messaging or media delivery.
 
 ## Explicitly not complete
 
