@@ -4,6 +4,7 @@ data class PacketClassification(
     val service: ServiceId?,
     val hostname: String?,
     val dnsAddressesLearned: Int = 0,
+    val trafficKind: PacketTrafficKind = PacketTrafficKind.TCP,
 )
 
 /**
@@ -48,7 +49,7 @@ class PacketClassificationPipeline(
 
         if (decoded.protocol == TransportProtocol.UDP && decoded.destination.port == DNS_PORT) {
             hostname = HostnameExtractor.dnsQuestionHostname(decoded.payload)
-            return PacketClassification(classifier.classify(hostname), hostname, learned)
+            return PacketClassification(classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS)
         }
 
         if (decoded.protocol == TransportProtocol.TCP && decoded.destination.port == TLS_PORT) {
@@ -74,7 +75,7 @@ class PacketClassificationPipeline(
         ).sorted()
         val flowKey = "$networkGeneration|${decoded.protocol.name}|${endpoints[0]}|${endpoints[1]}"
         val service = flowRoutes.bind(flowKey, hostname)
-        return PacketClassification(service, hostname, learned)
+        return PacketClassification(service, hostname, learned, decoded.trafficKind)
     }
 
     @Synchronized
