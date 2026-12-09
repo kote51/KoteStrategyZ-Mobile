@@ -57,6 +57,7 @@ class AmneziaMtProtoRelayService : Service() {
                 relay = server
                 KszEventLog.record(applicationContext, "mtproto_awg_relay_started", details = mapOf("port" to settings.port.toString(), "routing" to "android_vpn_awg"))
                 val probe = MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 12_000, context = applicationContext)
+                prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", probe.passed).apply()
                 KszEventLog.record(
                     applicationContext,
                     if (probe.passed) "mtproto_awg_relay_verified" else "mtproto_awg_relay_probe_failed",
