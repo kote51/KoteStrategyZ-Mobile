@@ -997,7 +997,8 @@ for line in v.splitlines():
         seen_imports.add(line)
     deduplicated.append(line)
 v = NL.join(deduplicated) + NL
-new_create = '''    override fun onCreate() {
+new_create = '''    @Suppress("DEPRECATION")
+    override fun onCreate() {
         super.onCreate()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val lastDiagnosticsAt = ConcurrentHashMap<Int, Long>()
@@ -1013,7 +1014,6 @@ new_create = '''    override fun onCreate() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                     val controller = familyControllers.computeIfAbsent(networkId) { IpFamilyAutoController() }
-                    val preferences = getPreferences()
                     val familyMode = when (getSharedPreferences("ksz_network_settings", Context.MODE_PRIVATE).getString("ksz_ip_family_mode", "auto_failover")) {
                         "auto" -> com.kotestrategyz.core.IpFamilyMode.AUTO
                         "ipv4" -> com.kotestrategyz.core.IpFamilyMode.IPV4_ONLY

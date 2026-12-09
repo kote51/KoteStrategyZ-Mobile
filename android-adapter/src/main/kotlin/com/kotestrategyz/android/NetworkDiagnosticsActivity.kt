@@ -137,6 +137,7 @@ class NetworkDiagnosticsActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun runDiagnostics() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"

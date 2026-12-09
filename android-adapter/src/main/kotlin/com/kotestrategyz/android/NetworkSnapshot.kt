@@ -101,6 +101,7 @@ class KoteNetworkMonitor(
     }
 
     /** Re-evaluate known networks periodically so saved mode changes take effect without a handover. */
+    @Suppress("DEPRECATION")
     fun refreshAll() {
         connectivity.allNetworks.forEach(::refresh)
     }

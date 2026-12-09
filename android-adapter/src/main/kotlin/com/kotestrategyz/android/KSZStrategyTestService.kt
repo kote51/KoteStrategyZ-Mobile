@@ -3,6 +3,7 @@ package com.kotestrategyz.android
 import android.app.Activity
 import android.app.Service
 import android.content.Intent
+import android.os.Build
 import android.os.IBinder
 import android.os.ResultReceiver
 import android.util.Log
@@ -51,7 +52,7 @@ class KSZStrategyTestService : Service() {
         }
         val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
         val args = intent.getStringArrayExtra(EXTRA_ARGS)?.toList().orEmpty()
-        val receiver = intent.getParcelableExtra<ResultReceiver>(EXTRA_RECEIVER)
+        val receiver = intent.resultReceiverExtra()
         val targetService = intent.getStringExtra(EXTRA_TARGET_SERVICE)
             ?.let { runCatching { ServiceId.valueOf(it) }.getOrNull() }
         if (targetService == null || !Socks5ServiceProbe.supports(targetService)) {
@@ -76,6 +77,14 @@ class KSZStrategyTestService : Service() {
         }
         return START_NOT_STICKY
     }
+
+    @Suppress("DEPRECATION")
+    private fun Intent.resultReceiverExtra(): ResultReceiver? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(EXTRA_RECEIVER, ResultReceiver::class.java)
+        } else {
+            getParcelableExtra(EXTRA_RECEIVER)
+        }
 
     private suspend fun runCandidate(
         profileId: String,

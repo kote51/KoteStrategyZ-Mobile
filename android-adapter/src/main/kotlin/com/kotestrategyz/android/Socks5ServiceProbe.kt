@@ -90,13 +90,12 @@ object Socks5ServiceProbe {
             detail = "NO_CONFIGURED_PROBE_ENDPOINT",
         )
         val started = SystemClock.elapsedRealtime()
-        var detail: String? = null
+        var detail: String
         var passed = false
         var socket: Socket? = null
+        val proxySocket = Socket()
 
         try {
-            val proxySocket = Socket()
-            socket = proxySocket
             proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
             proxySocket.soTimeout = timeoutMillis
             connectSocks5(proxySocket, endpoint.host)
@@ -146,13 +145,14 @@ object Socks5ServiceProbe {
             detail = error.javaClass.simpleName
         } finally {
             try { socket?.close() } catch (_: Exception) { }
+            try { proxySocket.close() } catch (_: Exception) { }
         }
 
         if (service == ServiceId.TELEGRAM) {
             val webDetail = detail
             val dc = probeTelegramMtProto(proxyHost, proxyPort, profileId, timeoutMillis)
             passed = dc.passed
-            detail = "WEB:${webDetail.orEmpty()};MTPROTO:${dc.detail.orEmpty()}"
+            detail = "WEB:${webDetail};MTPROTO:${dc.detail.orEmpty()}"
         }
 
         return ProbeResult(

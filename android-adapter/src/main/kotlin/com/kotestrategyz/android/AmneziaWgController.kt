@@ -58,6 +58,7 @@ object AmneziaWgController {
     }
 
     /** Snapshot of native peer counters plus the active Android network. Call off the main thread. */
+    @Suppress("DEPRECATION")
     fun diagnostics(context: Context): Diagnostics = synchronized(lock) {
         val current = backend
         val running = current != null && runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
