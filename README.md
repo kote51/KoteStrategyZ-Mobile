@@ -46,16 +46,19 @@ KSZ — независимый проект, не официальный кли�
 
 - В сборку включается официальный Android userspace backend AmneziaWG.
 - Есть отдельный экран импорта `.conf`, запрос Android VPN permission, подключение/отключение и отображение состояния туннеля.
-- AmneziaWG использует отдельный VPN tunnel; его нельзя одновременно считать активным вместе с KSZ ByeDPI VPN через один Android VPN slot.
-- Импорт и сборка backend реализованы; реальное подключение с конкретным пользовательским конфигом и стабильность на устройстве ещё требуют device-level проверки.
+- AmneziaWG использует отдельный Android VPN tunnel; его нельзя одновременно запустить вместе с KSZ ByeDPI VPN через второй VPN slot.
+- При активном AmneziaWG отдельный foreground service может держать локальный MTProto relay без второго VPN. Его исходящие сокеты намеренно не вызывают `VpnService.protect()`, поэтому Android направляет их через текущий AWG TUN.
+- Автоматический резерв MTProto включается только если AWG-конфигурация содержит полный IPv4-маршрут (`0.0.0.0/0` или эквивалентную пару /1). Для split-tunnel профилей fallback не объявляется активным.
+- Импорт и сборка backend реализованы; реальное подключение, маршрутизация Telegram через конкретный пользовательский конфиг и стабильность на устройстве ещё требуют device-level проверки.
 
 ### Telegram MTProto relay — экспериментальная функция
 
 - Реализованы obfuscated2 init inspection, AES-CTR contexts, DC endpoint map, abridged/intermediate packet framing и WebSocket binary framing.
 - Есть loopback listener на `127.0.0.1`, TLS WebSocket relay с hostname verification и TCP fallback; исходящие relay sockets защищаются от повторного попадания в TUN.
 - Секрет создаётся локально и хранится с AES-GCM через Android Keystore; предусмотрена миграция старого plaintext preference.
-- Listener запускается вместе с KSZ VPN, а кнопка Telegram активна только когда VPN и локальный listener запущены. Telegram должен импортировать локальную proxy-ссылку; один только запуск listener не переключает Telegram на прокси автоматически.
-- Добавлены listener/relay health checks, watchdog, проверка obfuscated2 handshake до Telegram DC и восстановление listener/session после сбоя или смены underlay сети. При восстановлении существующая MTProto-сессия не продолжается прозрачно: клиент должен переподключиться.
+- В режиме ByeDPI listener запускается вместе с KSZ VPN и выводит relay-сокеты из своего TUN. В режиме AmneziaWG listener работает в отдельном foreground service, а исходящие relay-сокеты остаются внутри AWG TUN.
+- Кнопка Telegram доступна в обоих режимах, когда соответствующий локальный listener поднят. Telegram должен импортировать локальную proxy-ссылку; один только запуск listener не переключает Telegram на прокси автоматически.
+- Добавлены listener/relay health checks, watchdog, проверка obfuscated2 handshake до Telegram DC и восстановление listener/session после сбоя. При обрыве активной сессии Telegram должен переподключиться.
 - Автоматические тесты проверяют core и wiring/recovery. Протокольные проверки транспорта не доказывают авторизацию аккаунта, отправку сообщений, звонки или доставку медиа.
 
 **Не завершено для MTProto:** нет полноценного экрана состояния/счётчика клиентов и отдельного переключателя relay; не пройдены реальные device-level тесты импорта прокси, входа, сообщений, медиа, reconnect и Wi-Fi/mobile handover на Xiaomi 15T / Android 16. Реализация relay минимальная, не полная копия tg-ws-proxy: нет worker pools, Cloudflare fronting, fake TLS camouflage и H2 fallback. Функция остаётся экспериментальной.
