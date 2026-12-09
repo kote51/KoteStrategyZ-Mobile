@@ -12,7 +12,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.VpnTransportInfo
-import android.os.Build
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -205,11 +204,12 @@ class AmneziaMtProtoRelayService : Service() {
         val id = network.toString()
         if (lastNetworkId == id && event == "capabilities") return
         val previous = lastNetworkId
+        if (previous == id && event != "lost") return
         lastNetworkId = if (event == "lost") null else id
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
             mapOf("event" to event, "network" to id, "previous" to (previous ?: "none")))
         scope.launch {
-            if (!AmneziaWgController.isRunning()) return@launch
+            if (!AmneziaWgController.isRunning() || relay == null) return@launch
             val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
             prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
                 .putString("ksz_mtproto_proxy_state", "RECOVERING")
