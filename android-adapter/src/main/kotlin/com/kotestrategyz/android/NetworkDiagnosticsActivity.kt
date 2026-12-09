@@ -2,6 +2,10 @@ package com.kotestrategyz.android
 
 import android.app.Activity
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.widget.Toast
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -26,6 +30,8 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var modeGroup: RadioGroup
     private lateinit var runButton: Button
+    private var latestReport: String = ""
+    private val createLogRequestCode = 7412
     private val settings by lazy {
         getSharedPreferences("ksz_network_settings", Context.MODE_PRIVATE)
     }
@@ -90,6 +96,28 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(runButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
         ).apply { topMargin = dp(18) })
+
+        val logActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val copyLogButton = Button(this).apply {
+            text = "Скопировать лог"
+            isAllCaps = false
+            setOnClickListener { copyLog() }
+        }
+        val saveLogButton = Button(this).apply {
+            text = "Сохранить .txt"
+            isAllCaps = false
+            setOnClickListener { saveLog() }
+        }
+        logActions.addView(copyLogButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginEnd = dp(6)
+        })
+        logActions.addView(saveLogButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(6)
+        })
+        root.addView(logActions)
 
         output = label(
             "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
@@ -169,10 +197,67 @@ class NetworkDiagnosticsActivity : Activity() {
     }
 
     private fun publish(value: String) {
+        val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+            .format(java.util.Date())
+        latestReport = buildString {
+            append("KOTESTRATEGYZ — NETWORK LAB\n")
+            append("Время формирования: ").append(timestamp).append("\n")
+            append("Устройство: ").append(android.os.Build.MANUFACTURER).append(" ")
+                .append(android.os.Build.MODEL).append("\n")
+            append("Android: ").append(android.os.Build.VERSION.RELEASE)
+                .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
+            append("========================================\n")
+            append(value)
+            append("\n========================================\n")
+            append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
+        }
         runOnUiThread {
             output.text = value
             runButton.isEnabled = true
             runButton.text = "Повторить диагностику"
+        }
+    }
+
+    private fun copyLog() {
+        val report = latestReport.ifBlank {
+            "KOTESTRATEGYZ — NETWORK LAB\nДиагностика ещё не запускалась."
+        }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("KoteStrategyZ Network Lab", report))
+        Toast.makeText(this, "Лог скопирован", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveLog() {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, "KoteStrategyZ_NetworkLab_" + stamp + ".txt")
+        }
+        try {
+            startActivityForResult(intent, createLogRequestCode)
+        } catch (error: Exception) {
+            Toast.makeText(this, "Не удалось открыть сохранение: " + error.javaClass.simpleName,
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != createLogRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                it.write(latestReport.ifBlank {
+                    "KOTESTRATEGYZ — NETWORK LAB\nДиагностика ещё не запускалась."
+                })
+            } ?: throw IllegalStateException("Не удалось открыть файл")
+            Toast.makeText(this, "Лог сохранён", Toast.LENGTH_SHORT).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Ошибка сохранения: " + error.javaClass.simpleName,
+                Toast.LENGTH_LONG).show()
         }
     }
 
