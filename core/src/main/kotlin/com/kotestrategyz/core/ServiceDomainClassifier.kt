@@ -53,6 +53,18 @@ class ServiceDomainClassifier(
             ServiceId.TWITCH to setOf("twitch.tv", "twitchcdn.net", "ttvnw.net", "jtvnw.net"),
             ServiceId.SPOTIFY to setOf("spotify.com", "scdn.co", "spotifycdn.com", "spotify.net"),
             ServiceId.ROBLOX to setOf("roblox.com", "rbxcdn.com", "rbx.com"),
+            ServiceId.OPENAI to setOf(
+                "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com",
+            ),
+            ServiceId.GEMINI to setOf(
+                "gemini.google.com", "ai.google.dev", "generativelanguage.googleapis.com",
+            ),
+            ServiceId.CLAUDE to setOf(
+                "claude.ai", "anthropic.com", "claudeusercontent.com",
+            ),
+            ServiceId.PERPLEXITY to setOf("perplexity.ai", "pplx.ai"),
+            ServiceId.GROK to setOf("grok.com", "x.ai"),
+            ServiceId.DEEPSEEK to setOf("deepseek.com", "deepseek.ai"),
         )
     }
 }
