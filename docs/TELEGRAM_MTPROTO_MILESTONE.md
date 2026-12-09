@@ -27,7 +27,7 @@ Status: experimental transport implementation, wired into the generated Android 
 
 - The UI currently exposes only a one-tap Telegram proxy import action; it does not yet show relay health, active client count, or a dedicated on/off switch.
 - The proxy listener starts automatically with the KSZ VPN service. Traffic uses it only after the user imports/activates the local proxy in Telegram.
-- No live end-to-end Telegram handshake, login, messaging, media transfer, reconnect or network-switch test has been completed.
+- The new live MTProto probe has not yet been executed on the Xiaomi 15T. No on-device login, messaging, media transfer, reconnect or Wi-Fi/cellular handover test has been completed.
 - The WebSocket/TCP fallback behavior is a minimal implementation, not a feature-complete port of tg-ws-proxy (no worker pools, Cloudflare fronting, fake TLS camouflage or H2 fallback).
 - Android API 21 TLS/SNI behavior and real carrier behavior still require device testing.
 
