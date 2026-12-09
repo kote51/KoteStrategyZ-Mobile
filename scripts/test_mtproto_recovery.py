@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Regression checks for MTProto listener recovery and dynamic TUN route recovery."""
+from pathlib import Path
+
+native = Path("scripts/prepare-native-routing.py").read_text(encoding="utf-8")
+prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
+server = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt").read_text(encoding="utf-8")
+probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Socks5ServiceProbe.kt").read_text(encoding="utf-8")
+
+required_native = [
+    "configuredServicePorts = mapOf(ServiceId.YOUTUBE to 18101, ServiceId.DISCORD to 18102, ServiceId.TELEGRAM to 18103)",
+    "configuredServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, false) }",
+    "readyServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, true) }",
+]
+missing = [f"native TUN: {item}" for item in required_native if item not in native]
+if missing:
+    raise SystemExit("Missing TUN recovery wiring: " + "; ".join(missing))
+
+disabled = native.index("configuredServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, false) }")
+enabled = native.index("readyServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, true) }")
+if disabled > enabled:
+    raise SystemExit("All isolated routes must be disabled before only verified workers are enabled")
+
+required_prepare = [
+    "private fun restartMtProtoProxy(reason: String)",
+    'restartMtProtoProxy("WATCHDOG")',
+    'restartMtProtoProxy("NETWORK_CHANGED")',
+    "Telegram can reconnect",
+]
+missing = [f"MTProto recovery: {item}" for item in required_prepare if item not in prepare]
+if missing:
+    raise SystemExit("Missing MTProto recovery wiring: " + "; ".join(missing))
+
+if "server.isBound && !server.isClosed && thread.isAlive" not in server:
+    raise SystemExit("MTProto listener health does not validate the bound socket and accept thread")
+
+if "TELEGRAM_DC_TCP_ONLY_NOT_MTPROTO" not in probe:
+    raise SystemExit("Telegram reachability probe must not be presented as an MTProto handshake")
+
+print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
