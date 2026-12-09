@@ -425,6 +425,11 @@ class AmneziaWgActivity : AppCompatActivity() {
                 "Нет исходящего трафика к peer. Проверь, создаётся ли сетевой запрос на телефоне."
             else -> "Пока нет подтверждения ответа peer. Сравни результат на Wi-Fi и мобильной сети."
         }
+        val prefs = mainPreferences()
+        val mtState = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
+        val mtHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false)
+        val mtClients = prefs.getInt("ksz_mtproto_proxy_clients", 0)
+        val mtError = prefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
         status.text = buildString {
             appendLine("Туннель: поднят")
             appendLine("Сеть: ${snapshot.network} (интернет подтверждён: ${if (snapshot.validatedInternet) "да" else "нет/неизвестно"})")
@@ -432,6 +437,10 @@ class AmneziaWgActivity : AppCompatActivity() {
             appendLine(handshakeLine)
             appendLine("Отправлено: ${formatBytes(snapshot.txBytes)} · получено: ${formatBytes(snapshot.rxBytes)}")
             appendLine("Backend: ${snapshot.backendVersion}")
+            appendLine()
+            appendLine("MTProto relay: ${when (mtState) { "READY" -> if (mtHealthy) "работает" else "проверяется"; "DEGRADED" -> "есть сбой"; "RECOVERING" -> "восстановление"; "ROUTE_ERROR" -> "ошибка маршрута"; "FAILED" -> "остановлен с ошибкой"; "STOPPED" -> "не запущен"; else -> mtState }}")
+            appendLine("Клиенты Telegram: ${mtClients}")
+            if (mtError.isNotBlank()) appendLine("Причина: ${mtError}")
             append(diagnosis)
         }
     }
