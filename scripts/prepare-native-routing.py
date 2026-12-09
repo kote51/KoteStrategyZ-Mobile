@@ -40,8 +40,56 @@ patch(tunnel / "src/hev-config.c", [
      '            srv.ksz_youtube_port = (unsigned short)strtoul (value, NULL, 10);\n'
      '        else if (0 == strcmp (key, "ksz-discord-port"))\n'
      '            srv.ksz_discord_port = (unsigned short)strtoul (value, NULL, 10);\n'
-     '        else if (0 == strcmp (key, "ksz-telegram-port"))\n'
-     '            srv.ksz_telegram_port = (unsigned short)strtoul (value, NULL, 10);',
+                 '        else if (0 == strcmp (key, "ksz-youtube-port"))\n'
+            '            srv.ksz_youtube_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-discord-port"))\n'
+            '            srv.ksz_discord_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-telegram-port"))\n'
+            '            srv.ksz_telegram_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-instagram-port"))\n'
+            '            srv.ksz_instagram_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-tiktok-port"))\n'
+            '            srv.ksz_tiktok_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-x-port"))\n'
+            '            srv.ksz_x_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-facebook-port"))\n'
+            '            srv.ksz_facebook_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-whatsapp-port"))\n'
+            '            srv.ksz_whatsapp_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-twitch-port"))\n'
+            '            srv.ksz_twitch_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-spotify-port"))\n'
+            '            srv.ksz_spotify_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-roblox-port"))\n'
+            '            srv.ksz_roblox_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-openai-port"))\n'
+            '            srv.ksz_openai_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-gemini-port"))\n'
+            '            srv.ksz_gemini_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-claude-port"))\n'
+            '            srv.ksz_claude_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-perplexity-port"))\n'
+            '            srv.ksz_perplexity_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-grok-port"))\n'
+            '            srv.ksz_grok_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-deepseek-port"))\n'
+            '            srv.ksz_deepseek_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-threads-port"))\n'
+            '            srv.ksz_threads_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-linkedin-port"))\n'
+            '            srv.ksz_linkedin_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-reddit-port"))\n'
+            '            srv.ksz_reddit_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-snapchat-port"))\n'
+            '            srv.ksz_snapchat_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-pinterest-port"))\n'
+            '            srv.ksz_pinterest_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-signal-port"))\n'
+            '            srv.ksz_signal_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-viber-port"))\n'
+            '            srv.ksz_viber_port = (unsigned short)strtoul (value, NULL, 10);' +
+            '        else if (0 == strcmp (key, "ksz-vimeo-port"))\n'
+            '            srv.ksz_vimeo_port = (unsigned short)strtoul (value, NULL, 10);',
      "per-service route config parsing"),
 ])
 
@@ -67,9 +115,7 @@ patch(tunnel / "src/hev-socks5-session.c", [
      "                                     srv->port);",
      "    iface = HEV_OBJECT_GET_IFACE (self, HEV_SOCKS5_SESSION_TYPE);\n"
      "    upstream_port = (unsigned short)iface->get_route_port (self);\n"
-     "    if (upstream_port != srv->ksz_youtube_port &&\n"
-     "        upstream_port != srv->ksz_discord_port &&\n"
-     "        upstream_port != srv->ksz_telegram_port)\n"
+     "    if (!ksz_route_is_worker_port (upstream_port))\n"
      "        upstream_port = 0;\n"
      "    if (!upstream_port)\n"
      "        upstream_port = srv->port;\n\n"
@@ -174,7 +220,7 @@ patch(adapter, [
      "            startForeground()\n"
      "            registerKszEngineStateReceiver()\n"
      "            readyServicePorts = startServiceEngines()\n"
-     "            configuredServicePorts = mapOf(ServiceId.YOUTUBE to 18101, ServiceId.DISCORD to 18102, ServiceId.TELEGRAM to 18103)\n"
+     "            configuredServicePorts = mapOf(ServiceId.YOUTUBE to 18101, ServiceId.DISCORD to 18102, ServiceId.TELEGRAM to 18103, ServiceId.INSTAGRAM to 18104, ServiceId.TIKTOK to 18105, ServiceId.X to 18106, ServiceId.FACEBOOK to 18107, ServiceId.WHATSAPP to 18108, ServiceId.TWITCH to 18109, ServiceId.SPOTIFY to 18110, ServiceId.ROBLOX to 18111, ServiceId.OPENAI to 18112, ServiceId.GEMINI to 18113, ServiceId.CLAUDE to 18114, ServiceId.PERPLEXITY to 18115, ServiceId.GROK to 18116, ServiceId.DEEPSEEK to 18117, ServiceId.THREADS to 18118, ServiceId.LINKEDIN to 18119, ServiceId.REDDIT to 18120, ServiceId.SNAPCHAT to 18121, ServiceId.PINTEREST to 18122, ServiceId.SIGNAL to 18123, ServiceId.VIBER to 18124, ServiceId.VIMEO to 18125)\n"
      "            configuredServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, false) }\n"
      "            readyServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, true) }\n"
      "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
