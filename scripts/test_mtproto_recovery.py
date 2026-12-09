@@ -9,12 +9,19 @@ probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Socks5Se
 relay_probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 
 required_native = [
-    "configuredServicePorts = mapOf(ServiceId.YOUTUBE to 18101, ServiceId.DISCORD to 18102, ServiceId.TELEGRAM to 18103)",
+    "configuredServicePorts = mapOf(",
     "configuredServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, false) }",
     "readyServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, true) }",
     "ksz-youtube-port: ${configuredServicePorts[ServiceId.YOUTUBE] ?: 0}",
     "ksz-discord-port: ${configuredServicePorts[ServiceId.DISCORD] ?: 0}",
     "ksz-telegram-port: ${configuredServicePorts[ServiceId.TELEGRAM] ?: 0}",
+    "ksz-openai-port: ${configuredServicePorts[ServiceId.OPENAI] ?: 0}",
+    "ksz-gemini-port: ${configuredServicePorts[ServiceId.GEMINI] ?: 0}",
+    "ksz-claude-port: ${configuredServicePorts[ServiceId.CLAUDE] ?: 0}",
+    "ksz-deepseek-port: ${configuredServicePorts[ServiceId.DEEPSEEK] ?: 0}",
+    "ksz-threads-port: ${configuredServicePorts[ServiceId.THREADS] ?: 0}",
+    "ksz-reddit-port: ${configuredServicePorts[ServiceId.REDDIT] ?: 0}",
+    "ksz-vimeo-port: ${configuredServicePorts[ServiceId.VIMEO] ?: 0}",
 ]
 missing = [f"native TUN: {item}" for item in required_native if item not in native]
 if missing:
