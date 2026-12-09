@@ -18,11 +18,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** KSZ screen for importing and controlling a real AmneziaWG tunnel. */
+/** KSZ screen for importing, securely saving and reusing a working AmneziaWG tunnel. */
 class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var status: TextView
-    private lateinit var action: Button
+    private lateinit var savedAction: Button
+    private lateinit var importAction: Button
     private var pendingConfig: String? = null
+    private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
     private var statusRefreshJob: Job? = null
     private var statusPinned = false
@@ -32,16 +34,17 @@ class AmneziaWgActivity : AppCompatActivity() {
             statusPinned = false
             readAndAuthorize(uri)
         } else {
-            showStatus("Файл не выбран. Нажми «Импортировать конфиг», чтобы повторить.")
+            showStatus("Файл не выбран. Можно повторить импорт.")
         }
     }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
-            pendingConfig?.let { config ->
-                pendingConfig = null
-                connect(config)
-            } ?: showStatus("Конфигурация потеряна. Импортируй файл ещё раз.")
+            val config = pendingConfig
+            val name = pendingConfigName
+            pendingConfig = null
+            if (config != null) connect(config, name)
+            else showStatus("Конфигурация потеряна. Импортируй файл ещё раз.")
         } else {
             pendingConfig = null
             showStatus("Разрешение Android VPN не выдано")
@@ -74,15 +77,26 @@ class AmneziaWgActivity : AppCompatActivity() {
             textSize = 15f
             setTextColor(Color.rgb(174, 193, 214))
             gravity = Gravity.CENTER
-            text = "Выбери конфигурацию AmneziaWG в формате .conf"
+            text = "Импортируй конфиг AmneziaWG или подключи последний успешно проверенный."
         }
-        action = Button(this).apply {
-            text = "Импортировать конфиг (.conf)"
+        savedAction = Button(this).apply {
+            text = "Подключить последний успешный конфиг"
             isAllCaps = false
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
                     statusPinned = false
                     disconnect()
+                } else {
+                    connectSaved()
+                }
+            }
+        }
+        importAction = Button(this).apply {
+            text = "Добавить конфиг (.conf)"
+            isAllCaps = false
+            setOnClickListener {
+                if (AmneziaWgController.isRunning()) {
+                    showStatus("Сначала отключи текущий туннель, затем можно заменить конфиг.")
                 } else {
                     statusPinned = false
                     status.text = "Открываю выбор файла…"
@@ -93,8 +107,29 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(eyebrow)
         root.addView(heading)
         root.addView(status, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(action, LinearLayout.LayoutParams(-1, 56))
+        root.addView(savedAction, LinearLayout.LayoutParams(-1, 56))
+        root.addView(importAction, LinearLayout.LayoutParams(-1, 56).apply { topMargin = 10 })
         setContentView(root)
+        refreshSavedLabel()
+    }
+
+    private fun connectSaved() {
+        setBusy(true, "Читаю сохранённый конфиг…")
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val saved = SavedAmneziaConfigStore.load(applicationContext)
+                    ?: throw IllegalStateException("Сохранённого рабочего конфига пока нет. Сначала импортируй .conf.")
+                withContext(Dispatchers.Main) {
+                    setBusy(false, "Подключаю: ${saved.displayName}")
+                    connect(saved.text, saved.displayName)
+                }
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    setBusy(false, "Сохранённый конфиг недоступен")
+                    showStatus(error.message ?: error.javaClass.simpleName)
+                }
+            }
+        }
     }
 
     private fun readAndAuthorize(uri: Uri) {
@@ -104,7 +139,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 val fileName = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { cursor ->
                         if (cursor.moveToFirst()) cursor.getString(0) else null
-                    } ?: "выбранный файл"
+                    } ?: "AmneziaWG.conf"
 
                 val config = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                     val result = StringBuilder()
@@ -131,13 +166,14 @@ class AmneziaWgActivity : AppCompatActivity() {
 
                 withContext(Dispatchers.Main) {
                     statusPinned = false
-                    status.text = "Конфиг «$fileName» прочитан и проверен. Запрашиваю разрешение VPN…"
+                    status.text = "Конфиг «$fileName» проверен. Запрашиваю разрешение VPN…"
                     val permission = AmneziaWgController.authorizationIntent(this@AmneziaWgActivity)
                     if (permission != null) {
                         pendingConfig = config
+                        pendingConfigName = fileName
                         vpnPermission.launch(permission)
                     } else {
-                        connect(config)
+                        connect(config, fileName)
                     }
                 }
             } catch (error: Exception) {
@@ -148,24 +184,56 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
     }
 
-    private fun connect(config: String) {
+    private fun connect(config: String, displayName: String) {
         statusPinned = false
-        setBusy(true, "Конфиг проверен. Запускаю AmneziaWG…")
+        setBusy(true, "Запускаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
+                val connectStartedAt = System.currentTimeMillis() / 1000L
                 AmneziaWgController.connect(this@AmneziaWgActivity, config)
+                val peerConfirmed = waitForPeerHandshake(connectStartedAt)
+                var saved = false
+                if (peerConfirmed) {
+                    // Replace last-known-good only after a fresh peer handshake.
+                    SavedAmneziaConfigStore.save(applicationContext, config, displayName)
+                    KszEventLog.record(applicationContext, "awg_last_known_good_saved")
+                    saved = true
+                } else {
+                    KszEventLog.record(applicationContext, "awg_connected_without_peer_confirmation", "WARN")
+                }
                 withContext(Dispatchers.Main) {
-                    setBusy(false, "AmneziaWG запущен")
+                    setBusy(false, if (saved) "Подключено. Конфиг сохранён." else "Туннель запущен, но peer не подтвердил связь.")
+                    refreshSavedLabel()
                     refreshState()
+                    if (!saved) {
+                        statusPinned = true
+                        status.text = "Туннель поднят, но свежий handshake от сервера не получен за 30 секунд. Этот конфиг НЕ сохранён как рабочий; предыдущий сохранённый конфиг не затронут."
+                    }
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
-                    setBusy(false, "Ошибка запуска")
+                    setBusy(false, "Ошибка подключения")
                     refreshState()
-                    showStatus("Не удалось запустить AmneziaWG: ${error.message ?: error.javaClass.simpleName}")
+                    showStatus(
+                        if (AmneziaWgController.isRunning()) {
+                            "Туннель поднят, но конфиг не удалось сохранить: ${error.message ?: error.javaClass.simpleName}"
+                        } else {
+                            "Не удалось подключить AmneziaWG: ${error.message ?: error.javaClass.simpleName}"
+                        }
+                    )
                 }
             }
         }
+    }
+
+    /** Require a fresh peer handshake, not merely the local VPN interface entering UP. */
+    private suspend fun waitForPeerHandshake(connectStartedAt: Long): Boolean {
+        repeat(30) {
+            val snapshot = AmneziaWgController.diagnostics(applicationContext)
+            if (snapshot.running && snapshot.handshakeEpochSeconds >= connectStartedAt - 5L) return true
+            delay(1_000)
+        }
+        return false
     }
 
     private fun disconnect() {
@@ -210,12 +278,21 @@ class AmneziaWgActivity : AppCompatActivity() {
             AmneziaWgController.diagnostics(applicationContext)
         }
         if (busy || statusPinned) return
+        refreshSavedLabel()
         if (!snapshot.running) {
-            status.text = "Туннель отключён. Импортируй свой файл конфигурации .conf."
-            action.text = "Импортировать конфиг (.conf)"
+            status.text = if (SavedAmneziaConfigStore.hasSaved(applicationContext)) {
+                "Туннель отключён. Последний успешный конфиг сохранён и готов к повторному подключению."
+            } else {
+                "Туннель отключён. Добавь конфиг .conf; после подтверждения связи он сохранится автоматически."
+            }
+            savedAction.text = "Подключить последний успешный конфиг"
+            savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
+            importAction.isEnabled = true
             return
         }
-        action.text = "Отключить AmneziaWG"
+        savedAction.text = "Отключить AmneziaWG"
+        savedAction.isEnabled = true
+        importAction.isEnabled = false
         val handshakeLine = when {
             snapshot.handshakeEpochSeconds > 0L -> {
                 val age = (System.currentTimeMillis() / 1000L - snapshot.handshakeEpochSeconds).coerceAtLeast(0L)
@@ -227,10 +304,10 @@ class AmneziaWgActivity : AppCompatActivity() {
             else -> "Handshake: туннель не активен"
         }
         val diagnosis = when {
-            snapshot.handshakeEpochSeconds > 0L -> "Peer ответил. Проверяем обмен данными."
+            snapshot.handshakeEpochSeconds > 0L -> "Peer ответил. Туннель работает."
             snapshot.txBytes > 0L && snapshot.rxBytes == 0L &&
                 snapshot.endpoint?.contains("engage.cloudflareclient.com:4500", ignoreCase = true) == true ->
-                "Есть исходящий трафик, но нет ответа. Для Cloudflare WARP UDP 2408 — основной порт, 4500 — резервный. Следующий безопасный тест — новый профиль с портом 2408; текущий конфиг не меняем."
+                "Есть исходящий трафик, но нет входящих байтов: проверь UDP-доступность Endpoint."
             snapshot.txBytes > 0L && snapshot.rxBytes == 0L ->
                 "Есть исходящий трафик, но нет входящих байтов: проверь UDP-доступность Endpoint и ответ peer."
             snapshot.txBytes == 0L ->
@@ -248,6 +325,17 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshSavedLabel() {
+        if (!::savedAction.isInitialized || AmneziaWgController.isRunning()) return
+        val saved = runCatching { SavedAmneziaConfigStore.load(applicationContext) }.getOrNull()
+        savedAction.text = if (saved != null) {
+            "Подключить: ${saved.displayName}"
+        } else {
+            "Подключить последний успешный конфиг"
+        }
+        savedAction.isEnabled = saved != null && !busy
+    }
+
     private fun formatBytes(value: Long): String {
         if (value < 1024L) return "$value Б"
         val units = listOf("КиБ", "МиБ", "ГиБ", "ТиБ")
@@ -263,14 +351,16 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun setBusy(value: Boolean, message: String) {
         busy = value
         status.text = message
-        action.isEnabled = !value
-        if (value) action.text = "Подожди…"
+        savedAction.isEnabled = !value
+        importAction.isEnabled = !value && !AmneziaWgController.isRunning()
+        if (value) savedAction.text = "Подожди…"
     }
 
     private fun showStatus(value: String) {
         statusPinned = true
         status.text = value
-        action.isEnabled = true
-        action.text = "Импортировать конфиг (.conf)"
+        savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
+        importAction.isEnabled = !AmneziaWgController.isRunning()
+        refreshSavedLabel()
     }
 }
