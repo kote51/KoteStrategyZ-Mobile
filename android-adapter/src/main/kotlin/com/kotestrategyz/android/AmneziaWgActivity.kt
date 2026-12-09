@@ -14,6 +14,7 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.PreferenceManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -175,12 +176,8 @@ class AmneziaWgActivity : AppCompatActivity() {
         refreshSavedLabel()
     }
 
-    /**
-     * Activity.getPreferences() in the generated MainActivity uses this local-class
-     * preference file. Keep the existing MTProto secret and relay state shared.
-     */
-    private fun mainPreferences() =
-        getSharedPreferences("activities.MainActivity_preferences", MODE_PRIVATE)
+    /** The relay service stores its running flag and encrypted secret in default app preferences. */
+    private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
 
     private fun openTelegramProxy() {
         if (!AmneziaWgController.isRunning()) {
