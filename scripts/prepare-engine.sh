@@ -1349,7 +1349,7 @@ main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activ
 m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.FileProvider' + NL + 'import androidx.core.content.edit' + NL)
-m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
+m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.AmneziaWgController' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
 click_anchor = '        binding.statusButton.setOnClickListener {'
 click_patch = '''        binding.awgButton.setOnClickListener {
             if (appStatus.first == AppStatus.Running) {
@@ -1373,8 +1373,13 @@ click_patch = '''        binding.awgButton.setOnClickListener {
 
         binding.mtprotoProxyButton.setOnClickListener {
             val (currentStatus, currentMode) = appStatus
-            if (currentStatus != AppStatus.Running || currentMode != Mode.VPN) {
-                Toast.makeText(this, "Сначала включи KSZ", Toast.LENGTH_SHORT).show()
+            val awgActive = AmneziaWgController.isRunning()
+            if (!awgActive && (currentStatus != AppStatus.Running || currentMode != Mode.VPN)) {
+                Toast.makeText(this, "Сначала включи KSZ или AmneziaWG", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (awgActive && !getPreferences().getBoolean("ksz_mtproto_proxy_running", false)) {
+                Toast.makeText(this, "Резервный MTProto через AmneziaWG ещё запускается", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             val secret = MtProtoSecretStore(getPreferences()).loadOrCreate()
@@ -1426,7 +1431,7 @@ if tail not in m:
     raise SystemExit('Could not safely locate MainActivity updateStatus end')
 m = m.replace(tail, '''            }
         }
-        binding.mtprotoProxyButton.isEnabled = status == AppStatus.Running && mode == Mode.VPN && getPreferences().getBoolean("ksz_mtproto_proxy_running", false)
+        binding.mtprotoProxyButton.isEnabled = getPreferences().getBoolean("ksz_mtproto_proxy_running", false) && ((status == AppStatus.Running && mode == Mode.VPN) || AmneziaWgController.isRunning())
     }
 }''', 1)
 main_activity.write_text(m, encoding='utf-8')
