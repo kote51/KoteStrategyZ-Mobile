@@ -55,6 +55,15 @@ if "server.isBound && !server.isClosed && thread.isAlive" not in server:
 if "mtproto_tcp_fallback_failed" not in server:
     raise SystemExit("MTProto TCP fallback failures are not recorded with endpoint details")
 
+event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
+for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed"']:
+    if key not in event_log:
+        raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
+if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
+    raise SystemExit("MTProto session failure logging is not rate-limited")
+if 'if (transport != null) record("mtproto_client_session_closed")' not in server:
+    raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
+
 required_backoff = [
     "@Synchronized\n    private fun connectRelay",
     "mtproto_relay_circuit_open",
