@@ -5,7 +5,7 @@ import java.net.InetAddress
 /** Transport protocol understood by the bounded TUN packet inspector. */
 enum class TransportProtocol(val ipNumber: Int) { TCP(6), UDP(17) }
 
-enum class PacketTrafficKind { TCP, UDP, DNS, QUIC_INITIAL }
+enum class PacketTrafficKind { UNKNOWN, TCP, UDP, DNS, QUIC_INITIAL }
 
 /** One endpoint of an inspected IP packet. */
 data class PacketEndpoint(val address: String, val port: Int)
