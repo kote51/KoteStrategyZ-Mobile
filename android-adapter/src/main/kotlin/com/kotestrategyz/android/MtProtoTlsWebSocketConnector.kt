@@ -1,5 +1,6 @@
 package com.kotestrategyz.android
 
+import android.content.Context
 import android.os.Build
 import android.util.Base64
 import com.kotestrategyz.core.WebSocketFrameCodec
@@ -25,6 +26,7 @@ class MtProtoTlsWebSocketConnector(
     private val protectSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
+    private val eventContext: Context? = null,
 ) {
     fun connect(
         host: String,
@@ -34,17 +36,20 @@ class MtProtoTlsWebSocketConnector(
         require(host.isNotBlank() && !host.contains('/') && !host.contains(':'))
         require(connectAddress.isNotBlank() && !connectAddress.contains('/') && !connectAddress.contains(':'))
         require(path.startsWith("/") && !path.contains("\r") && !path.contains("\n"))
+        record("mtproto_ws_connect_started", details = mapOf("endpoint" to host))
         val raw = Socket()
         try {
             if (!protectSocket(raw)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress(connectAddress, 443), connectTimeoutMillis)
+            record("mtproto_ws_tcp_connected", details = mapOf("endpoint" to host))
             raw.soTimeout = connectTimeoutMillis
 
             val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, host, 443, true) as SSLSocket
             configureSni(tls, host)
             tls.startHandshake()
+            record("mtproto_ws_tls_ready", details = mapOf("endpoint" to host))
             if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
                 throw SSLException("WebSocket TLS hostname verification failed")
             }
@@ -84,11 +89,17 @@ class MtProtoTlsWebSocketConnector(
             if (protocol != null && protocol != "binary") throw IOException("Unexpected WebSocket subprotocol")
             if (headers.containsKey("sec-websocket-extensions")) throw IOException("Unexpected WebSocket extension")
             tls.soTimeout = 0
+            record("mtproto_ws_upgrade_succeeded", details = mapOf("endpoint" to host))
             return MtProtoWebSocketConnection(tls)
         } catch (error: Exception) {
+            record("mtproto_ws_connect_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName))
             runCatching { raw.close() }
             throw error
         }
+    }
+
+    private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {
+        eventContext?.let { KszEventLog.record(it, event, level, details) }
     }
 
     private fun configureSni(socket: SSLSocket, host: String) {
