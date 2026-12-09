@@ -40,6 +40,8 @@ class MtProtoProxyServer(
     private var nextRelayAttemptAtMs = 0L
     private var lastCooldownLogAtMs = 0L
     private var lastAdmissionCooldownLogAtMs = 0L
+    private var lastSessionFailureLogAtMs = 0L
+    private var suppressedSessionFailures = 0L
 
     @Synchronized
     fun start() {
@@ -172,16 +174,32 @@ class MtProtoProxyServer(
             clientToRelay.join()
             relayToClient.join()
         } catch (error: Exception) {
-            record("mtproto_client_session_failed", "WARN", mapOf(
-                "reason" to error.javaClass.simpleName,
-                "detail" to (error.message ?: "no_message").take(120)
-            ))
+            recordSessionFailure(error)
             if (running.get()) android.util.Log.w(TAG, "MTProto session rejected", error)
         } finally {
             runCatching { transport?.close() }
             runCatching { client.close() }
-            record("mtproto_client_session_closed")
+            // A failed pre-relay attempt is already represented by the aggregated
+            // failure event. Emit "closed" only for a session that reached a relay.
+            if (transport != null) record("mtproto_client_session_closed")
         }
+    }
+
+    @Synchronized
+    private fun recordSessionFailure(error: Exception) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastSessionFailureLogAtMs < 5_000L) {
+            suppressedSessionFailures++
+            return
+        }
+        val suppressed = suppressedSessionFailures
+        suppressedSessionFailures = 0L
+        lastSessionFailureLogAtMs = now
+        record("mtproto_client_session_failed", "WARN", mapOf(
+            "reason" to error.javaClass.simpleName,
+            "detail" to (error.message ?: "no_message").take(120),
+            "suppressed" to suppressed.toString()
+        ))
     }
 
     @Synchronized
