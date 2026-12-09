@@ -32,8 +32,8 @@ class MtProtoProxyServer(
     private val running = AtomicBoolean(false)
     private val handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()
-    private var listener: ServerSocket? = null
-    private var acceptThread: Thread? = null
+    @Volatile private var listener: ServerSocket? = null
+    @Volatile private var acceptThread: Thread? = null
 
     @Synchronized
     fun start() {
@@ -83,7 +83,12 @@ class MtProtoProxyServer(
         }
     }
 
-    fun isRunning(): Boolean = running.get()
+    /** True only while the loopback socket is bound and its accept loop is alive. */
+    fun isRunning(): Boolean {
+        val server = listener ?: return false
+        val thread = acceptThread ?: return false
+        return running.get() && server.isBound && !server.isClosed && thread.isAlive
+    }
 
     private fun handleClient(client: Socket) {
         var transport: RelayTransport? = null
