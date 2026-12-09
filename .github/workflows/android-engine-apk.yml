@@ -124,53 +124,35 @@ jobs:
           fi
 
 
-      - name: Build ARM64-only APK
+      - name: Build per-ABI APKs
         working-directory: engine/ByeDPIAndroid
         run: |
           set -euo pipefail
-          GRADLE_FILE=app/build.gradle.kts
-          BACKUP="$RUNNER_TEMP/ksz-app-build.gradle.kts"
-          cp "$GRADLE_FILE" "$BACKUP"
-          restore_gradle() { cp "$BACKUP" "$GRADLE_FILE"; }
-          trap restore_gradle EXIT
-          python3 - "$GRADLE_FILE" <<'PY_ABI'
-          from pathlib import Path
-          import sys
-          path = Path(sys.argv[1])
-          source = path.read_text(encoding="utf-8")
-          required = [
-              '            abiFilters.add("armeabi-v7a")',
-              '            abiFilters.add("arm64-v8a")',
-              '            abiFilters.add("x86")',
-              '            abiFilters.add("x86_64")',
-          ]
-          for line in required:
-              if source.count(line) != 1:
-                  raise SystemExit(f"Expected exactly one ABI filter line: {line}")
-          for line in required:
-              if 'arm64-v8a' not in line:
-                  source = source.replace(line + "\n", "")
-          path.write_text(source, encoding="utf-8")
-          PY_ABI
           if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
-            ./gradlew --no-daemon clean assembleRelease
-            ARM64_APK=app/build/outputs/apk/release/app-release.apk
+            BUILD_TASK=assembleRelease
+            APK_DIR=app/build/outputs/apk/release
+            APK_NAME=app-release.apk
           else
-            ./gradlew --no-daemon clean assembleDebug
-            ARM64_APK=app/build/outputs/apk/debug/app-debug.apk
+            BUILD_TASK=assembleDebug
+            APK_DIR=app/build/outputs/apk/debug
+            APK_NAME=app-debug.apk
           fi
-          cp "$ARM64_APK" ../../dist/KSZ-Android-0.7.1-ksz-alpha-arm64.apk
-          python3 - ../../dist/KSZ-Android-0.7.1-ksz-alpha-arm64.apk <<'PY_CHECK'
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            echo "Building ABI: $abi"
+            KSZ_ABI_FILTERS="$abi" ./gradlew --no-daemon clean "$BUILD_TASK"
+            OUT="../../dist/KSZ-Android-0.7.1-ksz-alpha-$abi.apk"
+            cp "$APK_DIR/$APK_NAME" "$OUT"
+            python3 - "$OUT" "$abi" <<'PY_CHECK'
           import sys, zipfile
-          with zipfile.ZipFile(sys.argv[1]) as apk:
+          apk_path, expected = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(apk_path) as apk:
               abis = {name.split("/")[1] for name in apk.namelist()
                       if name.startswith("lib/") and name.endswith(".so")}
-          if abis != {"arm64-v8a"}:
-              raise SystemExit(f"Expected ARM64-only APK, found ABIs: {sorted(abis)}")
-          print("ARM64-only APK verified: arm64-v8a")
+          if abis != {expected}:
+              raise SystemExit(f"{apk_path}: expected only {expected}, found {sorted(abis)}")
+          print(f"Verified {apk_path}: {expected} only")
           PY_CHECK
-          restore_gradle
-          trap - EXIT
+          done
 
       - name: Stage APK and source
         run: |
@@ -181,7 +163,7 @@ jobs:
           cp -R engine/ByeDPIAndroid/LICENSES dist/
           git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
           python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/APK_SIZE_REPORT.txt
-          python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha-arm64.apk dist/APK_SIZE_REPORT_ARM64.txt
+          for apk in dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do python3 scripts/report-apk-size.py "$apk" "$apk.size.txt"; done
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
           tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/report-apk-size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
