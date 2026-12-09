@@ -59,6 +59,8 @@ class MtProtoTlsWebSocketConnector(
                 append("Sec-WebSocket-Key: ").append(key).append("\r\n")
                 append("Sec-WebSocket-Version: 13\r\n")
                 append("Sec-WebSocket-Protocol: binary\r\n")
+                append("Origin: https://web.telegram.org\r\n")
+                append("User-Agent: Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36\r\n")
                 append("\r\n")
             }
             tls.outputStream.write(request.toByteArray(Charsets.US_ASCII))

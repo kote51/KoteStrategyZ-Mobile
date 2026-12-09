@@ -5,6 +5,7 @@ import com.kotestrategyz.core.ServiceId
 import com.kotestrategyz.core.MtProtoCryptoSession
 import com.kotestrategyz.core.MtProtoDcRouteCatalog
 import com.kotestrategyz.core.MtProtoProbeHandshake
+import com.kotestrategyz.core.MtProtoPlainProbe
 import com.kotestrategyz.core.MtProtoHandshakeInspector
 import android.os.Build
 import android.os.SystemClock
@@ -203,7 +204,7 @@ object Socks5ServiceProbe {
                     passed = true,
                     latencyMs = SystemClock.elapsedRealtime() - started,
                     checkedAtEpochMs = System.currentTimeMillis(),
-                    detail = "MTPROTO_WEBSOCKET_HANDSHAKE_OK_DC${route.dcId}",
+                    detail = "MTPROTO_WEBSOCKET_RESPQ_OK_DC${route.dcId}",
                 )
             } catch (error: Exception) {
                 lastDetail = "WS_DC${route.dcId}:${error.javaClass.simpleName}"
@@ -221,13 +222,21 @@ object Socks5ServiceProbe {
                 proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
                 proxySocket.soTimeout = timeoutMillis
                 connectSocks5(proxySocket, route.fallbackIpv4, route.port)
-                proxySocket.getOutputStream().write(directSession.relayInit)
+                val directTransport = directSession.clientInit.transport
+                val directNonce = MtProtoPlainProbe.newNonce()
+                val directFirstPacket = directSession.encryptToTelegram(
+                    MtProtoPlainProbe.buildReqPq(directTransport, directNonce),
+                )
+                proxySocket.getOutputStream().write(directSession.relayInit + directFirstPacket)
                 proxySocket.getOutputStream().flush()
-                val encryptedResponse = readExact(proxySocket.getInputStream(), MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+                val encryptedResponse = readExact(
+                    proxySocket.getInputStream(),
+                    MtProtoPlainProbe.minReplySize(directTransport),
+                )
                 val decodedResponse = directSession.decryptFromTelegram(encryptedResponse)
-                if (decodedResponse.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE ||
-                    decodedResponse.all { it == 0.toByte() }
-                ) throw IllegalStateException("INVALID_MTPROTO_SERVER_HANDSHAKE")
+                if (!MtProtoPlainProbe.isResPq(decodedResponse, directTransport, directNonce)) {
+                    throw IllegalStateException("INVALID_MTPROTO_SERVER_RESPPQ")
+                }
 
                 return ProbeResult(
                     service = ServiceId.TELEGRAM,
@@ -235,7 +244,7 @@ object Socks5ServiceProbe {
                     passed = true,
                     latencyMs = SystemClock.elapsedRealtime() - started,
                     checkedAtEpochMs = System.currentTimeMillis(),
-                    detail = "MTPROTO_DIRECT_DC_HANDSHAKE_OK_DC${route.dcId}",
+                    detail = "MTPROTO_DIRECT_DC_RESPQ_OK_DC${route.dcId}",
                 )
             } catch (error: Exception) {
                 lastDetail += ";DIRECT_DC${route.dcId}:${error.javaClass.simpleName}"
@@ -288,13 +297,16 @@ object Socks5ServiceProbe {
             val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val key = android.util.Base64.encodeToString(nonce, android.util.Base64.NO_WRAP)
             val request = buildString {
-                append("GET /apiws HTTP/1.1\\r\\n")
-                append("Host: ").append(host).append("\\r\\n")
-                append("Upgrade: websocket\\r\\n")
-                append("Connection: Upgrade\\r\\n")
-                append("Sec-WebSocket-Key: ").append(key).append("\\r\\n")
-                append("Sec-WebSocket-Version: 13\\r\\n")
-                append("Sec-WebSocket-Protocol: binary\\r\\n\\r\\n")
+                append("GET /apiws HTTP/1.1\r\n")
+                append("Host: ").append(host).append("\r\n")
+                append("Upgrade: websocket\r\n")
+                append("Connection: Upgrade\r\n")
+                append("Sec-WebSocket-Key: ").append(key).append("\r\n")
+                append("Sec-WebSocket-Version: 13\r\n")
+                append("Sec-WebSocket-Protocol: binary\r\n")
+                append("Origin: https://web.telegram.org\r\n")
+                append("User-Agent: Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36\r\n")
+                append("\r\n")
             }
             secure.outputStream.write(request.toByteArray(StandardCharsets.US_ASCII))
             secure.outputStream.flush()
@@ -312,7 +324,7 @@ object Socks5ServiceProbe {
                     else if (value == 13) 1 else 0
             }
             val headersText = headerBytes.toString("US-ASCII")
-            val lines = headersText.split("\\r\\n")
+            val lines = headersText.split("\r\n")
             val status = lines.firstOrNull().orEmpty()
             val headers = lines.drop(1).mapNotNull { line ->
                 val colon = line.indexOf(':')
@@ -333,14 +345,20 @@ object Socks5ServiceProbe {
             ) throw IllegalStateException("WEBSOCKET_UPGRADE_REJECTED")
 
             val codec = com.kotestrategyz.core.WebSocketFrameCodec()
+            val mtTransport = session.clientInit.transport
+            val mtNonce = MtProtoPlainProbe.newNonce()
+            val mtFirstPacket = session.encryptToTelegram(
+                MtProtoPlainProbe.buildReqPq(mtTransport, mtNonce),
+            )
             secure.outputStream.write(codec.encodeClientBinary(relayInit))
+            secure.outputStream.write(codec.encodeClientBinary(mtFirstPacket))
             secure.outputStream.flush()
             val encryptedReply = codec.readMessage(secure.inputStream, secure.outputStream)
-                ?: throw IllegalStateException("WEBSOCKET_CLOSED_BEFORE_MTPROTO_REPLY")
+                ?: throw IllegalStateException("WEBSOCKET_CLOSED_BEFORE_MTPROTO_RESPPQ")
             val decodedReply = session.decryptFromTelegram(encryptedReply)
-            if (decodedReply.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE ||
-                decodedReply.all { it == 0.toByte() }
-            ) throw IllegalStateException("INVALID_WEBSOCKET_MTPROTO_REPLY")
+            if (!MtProtoPlainProbe.isResPq(decodedReply, mtTransport, mtNonce)) {
+                throw IllegalStateException("INVALID_WEBSOCKET_MTPROTO_RESPPQ")
+            }
         } finally {
             runCatching { tls?.close() }
             runCatching { raw?.close() }

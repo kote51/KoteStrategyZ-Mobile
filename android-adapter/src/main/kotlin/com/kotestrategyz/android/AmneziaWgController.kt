@@ -187,3 +187,4 @@ object AmneziaWgController {
         configuredEndpoint = null
         context?.let { KszEventLog.record(it, "awg_disconnected") }
 }
+}

@@ -655,15 +655,29 @@ method = '''    private fun startServiceProbes() {
             val proxyHost = proxyPreferences.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
             val proxyPort = proxyPreferences.getStringNotNull("byedpi_proxy_port", "1080")
                 .toIntOrNull() ?: 1080
+            var mtProtoRelayFailures = 0
             while (true) {
                 if (status == ServiceStatus.Connected) {
                     val listenerRunning = mtProtoProxyServer?.isRunning() == true
                     val relayProbe = if (listenerRunning) runCatching { probeMtProtoProxy() }.getOrNull() else null
                     if (!listenerRunning) {
+                        mtProtoRelayFailures = 0
                         restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")
                     } else if (relayProbe?.passed != true) {
-                        restartMtProtoProxy("WATCHDOG_RELAY_FAILED:${relayProbe?.detail ?: "NO_RESULT"}")
+                        mtProtoRelayFailures++
+                        KszEventLog.record(
+                            this@ByeDpiVpnService,
+                            "mtproto_watchdog_probe_failed",
+                            "WARN",
+                            mapOf("attempt" to mtProtoRelayFailures.toString(), "reason" to (relayProbe?.detail ?: "NO_RESULT")),
+                        )
+                        Log.w(TAG, "KSZ MTProto relay probe failed ($mtProtoRelayFailures/3): ${relayProbe?.detail ?: "NO_RESULT"}")
+                        if (mtProtoRelayFailures >= 3) {
+                            mtProtoRelayFailures = 0
+                            restartMtProtoProxy("WATCHDOG_RELAY_FAILED:${relayProbe?.detail ?: "NO_RESULT"}")
+                        }
                     } else {
+                        mtProtoRelayFailures = 0
                         getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", true) }
                         Log.i(TAG, "KSZ MTProto relay health OK: ${relayProbe.latencyMs}ms")
                     }

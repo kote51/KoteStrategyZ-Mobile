@@ -49,23 +49,26 @@ if "server.isBound && !server.isClosed && thread.isAlive" not in server:
 # Assert the actual success paths and cryptographic verification rather than a legacy
 # status label that was removed when WebSocket transport was added.
 required_probe = [
-    "MTPROTO_WEBSOCKET_HANDSHAKE_OK_DC",
-    "MTPROTO_DIRECT_DC_HANDSHAKE_OK_DC",
+    "MTPROTO_WEBSOCKET_RESPQ_OK_DC",
+    "MTPROTO_DIRECT_DC_RESPQ_OK_DC",
     "MtProtoCryptoSession.create(clientInit, secret)",
     "MtProtoProbeHandshake.create(secret, route.dcId)",
-    "MtProtoHandshakeInspector.HANDSHAKE_SIZE",
+    "MtProtoPlainProbe.buildReqPq",
+    "MtProtoPlainProbe.isResPq",
     "decryptFromTelegram",
-    "INVALID_WEBSOCKET_MTPROTO_REPLY",
-    "INVALID_MTPROTO_SERVER_HANDSHAKE",
+    "INVALID_WEBSOCKET_MTPROTO_RESPPQ",
+    "INVALID_MTPROTO_SERVER_RESPPQ",
     "probeTelegramWebSocket(",
 ]
 missing = [f"Telegram transport: {item}" for item in required_probe if item not in probe]
 if missing:
     raise SystemExit("Telegram probe is missing protocol verification: " + "; ".join(missing))
 
-if "MtProtoProbeHandshake.decryptServerHandshake" not in relay_probe:
-    raise SystemExit("Local MTProto relay health probe does not decrypt the server handshake")
-if "MTPROTO_LOCAL_RELAY_HANDSHAKE_OK" not in relay_probe:
-    raise SystemExit("Local MTProto relay health probe has no positive handshake result")
+if "MtProtoProbeClient" not in relay_probe or "MtProtoPlainProbe.isResPq" not in relay_probe:
+    raise SystemExit("Local MTProto relay health probe does not verify a nonce-matched resPQ")
+if "MTPROTO_LOCAL_RELAY_RESPQ_OK" not in relay_probe:
+    raise SystemExit("Local MTProto relay health probe has no positive resPQ result")
+if "mtProtoRelayFailures >= 3" not in prepare:
+    raise SystemExit("MTProto watchdog must tolerate transient probe failures")
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")

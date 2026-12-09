@@ -26,7 +26,7 @@ class MtProtoProxyServer(
     private val settings: MtProtoProxySettings,
     private val protectSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
-    maxConcurrentClients: Int = 4,
+    maxConcurrentClients: Int = 16,
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..16) })
     private val running = AtomicBoolean(false)

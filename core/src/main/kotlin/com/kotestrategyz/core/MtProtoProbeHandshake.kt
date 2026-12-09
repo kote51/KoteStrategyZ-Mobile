@@ -58,3 +58,29 @@ object MtProtoProbeHandshake {
             init(mode, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
         }
 }
+
+/** Stateful client-side obfuscated2 cipher continuation for protocol probes. */
+class MtProtoProbeClient(clientInit: ByteArray, secret: ByteArray) {
+    private val encryptor: Cipher
+    private val decryptor: Cipher
+
+    init {
+        require(clientInit.size == MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+        require(secret.size == MtProtoHandshakeInspector.SECRET_SIZE)
+        val seed = clientInit.copyOfRange(8, 56)
+        encryptor = probeCipher(seed, secret, Cipher.ENCRYPT_MODE)
+        // The init consumed the first 64 bytes of the client-to-proxy stream.
+        encryptor.update(ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE))
+        decryptor = probeCipher(seed.reversedArray(), secret, Cipher.DECRYPT_MODE)
+    }
+
+    fun encrypt(data: ByteArray): ByteArray = encryptor.update(data) ?: ByteArray(0)
+    fun decrypt(data: ByteArray): ByteArray = decryptor.update(data) ?: ByteArray(0)
+
+    private fun probeCipher(seed: ByteArray, secret: ByteArray, mode: Int): Cipher {
+        val key = MessageDigest.getInstance("SHA-256").digest(seed.copyOfRange(0, 32) + secret)
+        return Cipher.getInstance("AES/CTR/NoPadding").apply {
+            init(mode, SecretKeySpec(key, "AES"), IvParameterSpec(seed.copyOfRange(32, 48)))
+        }
+    }
+}

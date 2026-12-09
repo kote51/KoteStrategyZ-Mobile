@@ -1,8 +1,10 @@
 package com.kotestrategyz.android
 
 import android.os.SystemClock
-import com.kotestrategyz.core.MtProtoHandshakeInspector
+import com.kotestrategyz.core.MtProtoPlainProbe
+import com.kotestrategyz.core.MtProtoProbeClient
 import com.kotestrategyz.core.MtProtoProbeHandshake
+import com.kotestrategyz.core.MtProtoTransport
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -13,53 +15,36 @@ data class MtProtoRelayProbeResult(
     val detail: String,
 )
 
-/**
- * End-to-end health check for the local MTProto relay. It connects to the
- * loopback listener, sends a valid obfuscated2 init, and requires a decrypted
- * 64-byte Telegram server handshake to come back through the relay.
- */
+/** End-to-end health check requiring a nonce-matched Telegram resPQ response. */
 object MtProtoProxyHealthProbe {
-    fun probe(
-        settings: MtProtoProxySettings,
-        timeoutMillis: Int = 15_000,
-    ): MtProtoRelayProbeResult {
+    fun probe(settings: MtProtoProxySettings, timeoutMillis: Int = 15_000): MtProtoRelayProbeResult {
         require(timeoutMillis > 0)
         val started = SystemClock.elapsedRealtime()
         val secret = settings.secretBytes()
-        val clientInit = MtProtoProbeHandshake.create(secret, dcId = 2)
+        val transport = MtProtoTransport.INTERMEDIATE
+        val init = MtProtoProbeHandshake.create(secret, dcId = 2, transport = transport)
+        val client = MtProtoProbeClient(init, secret)
+        val nonce = MtProtoPlainProbe.newNonce()
+        val firstPacket = client.encrypt(MtProtoPlainProbe.buildReqPq(transport, nonce))
         var socket: Socket? = null
         return try {
-            val client = Socket()
-            socket = client
-            client.connect(InetSocketAddress(settings.host, settings.port), timeoutMillis)
-            client.soTimeout = timeoutMillis
-            client.getOutputStream().write(clientInit)
-            client.getOutputStream().flush()
-
-            val encryptedReply = readExact(
-                client,
-                MtProtoHandshakeInspector.HANDSHAKE_SIZE,
-            )
-            val decodedReply = MtProtoProbeHandshake.decryptServerHandshake(
-                clientInit,
-                secret,
-                encryptedReply,
-            )
-            if (decodedReply.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE ||
-                decodedReply.all { it == 0.toByte() }
-            ) {
-                throw IOException("INVALID_TELEGRAM_MTPROTO_REPLY")
+            val connected = Socket()
+            socket = connected
+            connected.connect(InetSocketAddress(settings.host, settings.port), timeoutMillis)
+            connected.soTimeout = timeoutMillis
+            connected.getOutputStream().write(init + firstPacket)
+            connected.getOutputStream().flush()
+            val encrypted = readExact(connected, MtProtoPlainProbe.minReplySize(transport))
+            val decoded = client.decrypt(encrypted)
+            if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
+                throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
             }
-            MtProtoRelayProbeResult(
-                passed = true,
-                latencyMs = SystemClock.elapsedRealtime() - started,
-                detail = "MTPROTO_LOCAL_RELAY_HANDSHAKE_OK",
-            )
+            MtProtoRelayProbeResult(true, SystemClock.elapsedRealtime() - started, "MTPROTO_LOCAL_RELAY_RESPQ_OK")
         } catch (error: Exception) {
             MtProtoRelayProbeResult(
-                passed = false,
-                latencyMs = SystemClock.elapsedRealtime() - started,
-                detail = error.javaClass.simpleName,
+                false,
+                SystemClock.elapsedRealtime() - started,
+                error.javaClass.simpleName + (error.message?.let { ":$it" } ?: ""),
             )
         } finally {
             runCatching { socket?.close() }
@@ -71,9 +56,9 @@ object MtProtoProxyHealthProbe {
         val result = ByteArray(count)
         var offset = 0
         while (offset < count) {
-            val read = input.read(result, offset, count - offset)
-            if (read < 0) throw IOException("MTPROTO_RELAY_EOF")
-            offset += read
+            val countRead = input.read(result, offset, count - offset)
+            if (countRead < 0) throw IOException("MTPROTO_RELAY_EOF")
+            offset += countRead
         }
         return result
     }
