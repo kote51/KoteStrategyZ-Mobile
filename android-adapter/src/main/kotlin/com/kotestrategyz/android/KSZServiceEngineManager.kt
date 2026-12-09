@@ -43,14 +43,16 @@ object KSZServiceEngineManager {
         }
 
         try {
-            val launched = startAll(context, profiles)
-            if (profiles.keys.any { launched[it] != true }) {
-                stopAll(context)
-                throw IllegalStateException("NOT_ALL_SERVICE_ENGINES_STARTED")
-            }
+            // Start workers independently. One service failing to launch must not
+            // tear down healthy workers for the other services.
+            val launched = profiles.mapValues { (_, profile) -> start(context, profile) }
 
             val verified = LinkedHashMap<ServiceId, Int>()
             for ((service, profile) in profiles) {
+                if (launched[service] != true) {
+                    stop(context, service)
+                    continue
+                }
                 val state = runCatching {
                     withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
                 }.getOrNull()
