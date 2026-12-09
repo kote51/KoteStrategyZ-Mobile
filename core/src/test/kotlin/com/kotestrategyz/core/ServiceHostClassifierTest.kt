@@ -23,10 +23,23 @@ class ServiceHostClassifierTest {
         assertEquals(ServiceId.ROBLOX, classifier.classify("assetgame.roblox.com"))
     }
 
+    @Test fun classifiesAiProviderDomains() {
+        assertEquals(ServiceId.OPENAI, classifier.classify("chatgpt.com"))
+        assertEquals(ServiceId.OPENAI, classifier.classify("auth.openai.com"))
+        assertEquals(ServiceId.GEMINI, classifier.classify("gemini.google.com"))
+        assertEquals(ServiceId.GEMINI, classifier.classify("generativelanguage.googleapis.com"))
+        assertEquals(ServiceId.CLAUDE, classifier.classify("claude.ai"))
+        assertEquals(ServiceId.CLAUDE, classifier.classify("api.anthropic.com"))
+        assertEquals(ServiceId.PERPLEXITY, classifier.classify("www.perplexity.ai"))
+        assertEquals(ServiceId.GROK, classifier.classify("grok.com"))
+        assertEquals(ServiceId.DEEPSEEK, classifier.classify("chat.deepseek.com"))
+    }
+
     @Test fun matchingUsesDnsLabelBoundaries() {
         assertNull(classifier.classify("notyoutube.com"))
         assertNull(classifier.classify("discord.com.attacker.example"))
         assertNull(classifier.classify("mytelegram.org"))
+        assertNull(classifier.classify("notchatgpt.com"))
     }
 
     @Test fun normalizesCaseTrailingDotAndIdn() {
