@@ -29,6 +29,23 @@ class ServiceEngineRouteTableTest {
     }
 
     @Test
+    fun dnsClassifiedQuicFlowsResolveToTheMatchingServiceEndpoint() {
+        val table = ServiceEngineRouteTable()
+        assertTrue(table.publish(running(ServiceId.YOUTUBE, "yt-quic", 1), "127.0.0.1", 18101))
+        val quic = PacketClassification(
+            service = ServiceId.YOUTUBE,
+            hostname = null,
+            trafficKind = PacketTrafficKind.QUIC_INITIAL,
+        )
+
+        val decision = table.resolve(quic)
+
+        assertEquals(EngineRouteStatus.SERVICE_ENGINE, decision.status)
+        assertEquals(ServiceId.YOUTUBE, decision.requestedService)
+        assertEquals(18101, decision.endpoint?.port)
+    }
+
+    @Test
     fun unknownAndNotReadyServicesUseOnlyExplicitSafeDefault() {
         val table = ServiceEngineRouteTable()
         assertTrue(table.publishSafeDefault("127.0.0.1", 18080, "legacy", 1))
