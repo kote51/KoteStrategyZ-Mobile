@@ -6,6 +6,7 @@ native = Path("scripts/prepare-native-routing.py").read_text(encoding="utf-8")
 prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 server = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt").read_text(encoding="utf-8")
 probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Socks5ServiceProbe.kt").read_text(encoding="utf-8")
+relay_probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 
 required_native = [
     "configuredServicePorts = mapOf(ServiceId.YOUTUBE to 18101, ServiceId.DISCORD to 18102, ServiceId.TELEGRAM to 18103)",
@@ -49,5 +50,10 @@ if "MtProtoCryptoSession.create(clientInit, secret)" not in probe:
     raise SystemExit("Telegram probe does not construct an MTProto crypto session")
 if "MtProtoProbeHandshake.create(secret, route.dcId)" not in probe:
     raise SystemExit("Telegram probe does not generate a protocol-valid obfuscated2 init")
+
+if "MtProtoProbeHandshake.decryptServerHandshake" not in relay_probe:
+    raise SystemExit("Local MTProto relay health probe does not decrypt the server handshake")
+if "MTPROTO_LOCAL_RELAY_HANDSHAKE_OK" not in relay_probe:
+    raise SystemExit("Local MTProto relay health probe has no positive handshake result")
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
