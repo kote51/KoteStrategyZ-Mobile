@@ -7,6 +7,12 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.VpnTransportInfo
+import android.os.Build
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +30,8 @@ import kotlinx.coroutines.launch
 class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var relay: MtProtoProxyServer? = null
+    @Volatile private var lastNetworkId: String? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -31,6 +39,25 @@ class AmneziaMtProtoRelayService : Service() {
         super.onCreate()
         createChannel()
         startForeground(NOTIFICATION_ID, notification())
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (connectivity != null) {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    onDefaultNetworkChanged("available", network)
+                }
+                override fun onLost(network: Network) {
+                    onDefaultNetworkChanged("lost", network)
+                }
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        onDefaultNetworkChanged("capabilities", network)
+                    }
+                }
+            }
+            networkCallback = callback
+            runCatching { connectivity.registerDefaultNetworkCallback(callback) }
+                .onFailure { KszEventLog.record(this, "mtproto_network_callback_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -53,11 +80,21 @@ class AmneziaMtProtoRelayService : Service() {
                     eventContext = applicationContext,
                 )
                 server.start()
-                prefs.edit().putBoolean("ksz_mtproto_proxy_running", true).putBoolean("ksz_mtproto_proxy_healthy", false).apply()
+                prefs.edit()
+                    .putBoolean("ksz_mtproto_proxy_running", true)
+                    .putBoolean("ksz_mtproto_proxy_healthy", false)
+                    .putString("ksz_mtproto_proxy_state", "STARTING")
+                    .putString("ksz_mtproto_proxy_error", "")
+                    .putInt("ksz_mtproto_proxy_clients", 0)
+                    .apply()
                 relay = server
                 KszEventLog.record(applicationContext, "mtproto_awg_relay_started", details = mapOf("port" to settings.port.toString(), "routing" to "android_vpn_awg"))
                 val probe = MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 12_000, context = applicationContext)
-                prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", probe.passed).apply()
+                prefs.edit()
+                    .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
+                    .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
+                    .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                    .apply()
                 KszEventLog.record(
                     applicationContext,
                     if (probe.passed) "mtproto_awg_relay_verified" else "mtproto_awg_relay_probe_failed",
@@ -68,23 +105,31 @@ class AmneziaMtProtoRelayService : Service() {
                         "handshake_age_s" to handshakeAge(),
                     ),
                 )
+                var lastProbeAt = SystemClock.elapsedRealtime()
                 while (isActive && AmneziaWgController.isRunning()) {
                     if (relay?.isRunning() != true) {
-                        runCatching { relay?.close() }
-                        val replacement = MtProtoProxyServer(
-                            settings = settings,
-                            prepareSocket = { socket -> prepareAwgSocket(socket) },
-                            connectTimeoutMillis = 6_000,
-                            eventContext = applicationContext,
-                        )
-                        replacement.start()
-                        relay = replacement
-                        KszEventLog.record(applicationContext, "mtproto_awg_relay_restarted", "WARN")
+                        restartListener(settings, "WATCHDOG_LISTENER_DOWN")
                     }
-                    delay(5_000)
+                    prefs.edit().putInt("ksz_mtproto_proxy_clients", relay?.activeClientCount() ?: 0).apply()
+                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 20_000L) {
+                        lastProbeAt = SystemClock.elapsedRealtime()
+                        val health = MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 8_000, context = applicationContext)
+                        prefs.edit()
+                            .putBoolean("ksz_mtproto_proxy_healthy", health.passed)
+                            .putString("ksz_mtproto_proxy_state", if (health.passed) "READY" else "DEGRADED")
+                            .putString("ksz_mtproto_proxy_error", if (health.passed) "" else health.detail.take(160))
+                            .apply()
+                    }
+                    delay(2_000)
                 }
             }.onFailure {
-                KszEventLog.record(applicationContext, "mtproto_awg_relay_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName))
+                val reason = it.message ?: it.javaClass.simpleName
+                PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
+                    .putBoolean("ksz_mtproto_proxy_healthy", false)
+                    .putString("ksz_mtproto_proxy_state", "FAILED")
+                    .putString("ksz_mtproto_proxy_error", reason.take(160))
+                    .apply()
+                KszEventLog.record(applicationContext, "mtproto_awg_relay_failed", "ERROR", mapOf("reason" to reason.take(120)))
             }
             stopSelf()
         }
@@ -94,9 +139,14 @@ class AmneziaMtProtoRelayService : Service() {
     override fun onDestroy() {
         runCatching { relay?.close() }
         relay = null
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+        networkCallback?.let { callback -> runCatching { connectivity?.unregisterNetworkCallback(callback) } }
+        networkCallback = null
         PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
             .putBoolean("ksz_mtproto_proxy_running", false)
             .putBoolean("ksz_mtproto_proxy_healthy", false)
+            .putString("ksz_mtproto_proxy_state", "STOPPED")
+            .putInt("ksz_mtproto_proxy_clients", 0)
             .apply()
         KszEventLog.record(applicationContext, "mtproto_awg_relay_stopped")
         scope.cancel()
@@ -104,42 +154,104 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     private fun prepareAwgSocket(socket: java.net.Socket): Boolean {
-        // Fail closed: an upstream MTProto socket must never fall back to the
-        // physical default network when the AWG VPN Network cannot be identified.
         if (!AmneziaWgController.isTunnelUp()) {
-            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
-                mapOf("reason" to "awg_tunnel_not_up", "stage" to "pre_bind"))
+            recordRouteFailure("awg_tunnel_not_up", "pre_bind")
             return false
         }
-        val manager = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
-            as? android.net.ConnectivityManager
-        if (manager == null) {
-            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
-                mapOf("reason" to "connectivity_manager_unavailable", "stage" to "lookup"))
-            return false
-        }
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: run { recordRouteFailure("connectivity_manager_unavailable", "lookup"); return false }
         @Suppress("DEPRECATION")
-        val vpn = manager.allNetworks.firstOrNull { network ->
-            val caps = manager.getNetworkCapabilities(network) ?: return@firstOrNull false
-            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
-                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val vpnNetworks = manager.allNetworks.mapNotNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) network to caps else null
         }
-        if (vpn == null) {
-            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
-                mapOf("reason" to "awg_vpn_network_not_found", "stage" to "lookup"))
+        val awgNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            vpnNetworks.singleOrNull { (_, caps) ->
+                (caps.transportInfo as? VpnTransportInfo)?.sessionId == "kszawg"
+            }?.first
+        } else {
+            // Android 7–9 expose no VPN session id. Accept only a single VPN candidate;
+            // ambiguity is a hard failure instead of silently selecting another VPN.
+            vpnNetworks.singleOrNull()?.first
+        }
+        if (awgNetwork == null) {
+            val reason = if (vpnNetworks.isEmpty()) "awg_vpn_network_not_found"
+                else if (vpnNetworks.size > 1) "ambiguous_vpn_networks"
+                else "awg_session_id_mismatch"
+            recordRouteFailure(reason, "lookup", mapOf("vpn_candidates" to vpnNetworks.size.toString()))
             return false
         }
         return try {
-            // bindSocket must happen before connect(); this explicitly selects the
-            // Android VPN Network rather than relying on whichever route is default.
-            vpn.bindSocket(socket)
-            KszEventLog.record(this, "mtproto_awg_socket_bound", details = mapOf("stage" to "vpn_network"))
+            awgNetwork.bindSocket(socket)
+            KszEventLog.record(this, "mtproto_awg_socket_bound", details = mapOf("stage" to "exact_awg_network", "session" to "kszawg"))
             true
         } catch (error: Exception) {
-            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
-                mapOf("reason" to error.javaClass.simpleName, "stage" to "bind"))
+            recordRouteFailure(error.javaClass.simpleName, "bind")
             false
         }
+    }
+
+    private fun recordRouteFailure(reason: String, stage: String, extra: Map<String, String> = emptyMap()) {
+        PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
+            .putBoolean("ksz_mtproto_proxy_healthy", false)
+            .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+            .putString("ksz_mtproto_proxy_error", reason)
+            .apply()
+        KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR", mapOf("reason" to reason, "stage" to stage) + extra)
+    }
+
+    private fun onDefaultNetworkChanged(event: String, network: Network) {
+        val id = network.toString()
+        if (lastNetworkId == id && event == "capabilities") return
+        val previous = lastNetworkId
+        lastNetworkId = if (event == "lost") null else id
+        KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
+            mapOf("event" to event, "network" to id, "previous" to (previous ?: "none")))
+        scope.launch {
+            if (!AmneziaWgController.isRunning()) return@launch
+            val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+            prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                .putString("ksz_mtproto_proxy_state", "RECOVERING")
+                .putString("ksz_mtproto_proxy_error", "Смена сети: проверяем маршрут через AmneziaWG")
+                .apply()
+            runCatching {
+                val current = relay
+                if (current != null && current.isRunning()) {
+                    // Drop stale client sessions; Telegram will reconnect to the same loopback proxy.
+                    current.close()
+                }
+                val secret = MtProtoSecretStore(prefs).loadOrCreate()
+                restartListener(MtProtoProxySettings(secretHex = secret), "UNDERLAY_NETWORK_CHANGED")
+                val probe = MtProtoProxyHealthProbe.probe(
+                    MtProtoProxySettings(secretHex = secret), timeoutMillis = 12_000, context = applicationContext
+                )
+                prefs.edit()
+                    .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
+                    .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
+                    .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                    .apply()
+            }.onFailure { error ->
+                prefs.edit().putString("ksz_mtproto_proxy_state", "RECOVERY_FAILED")
+                    .putString("ksz_mtproto_proxy_error", (error.message ?: error.javaClass.simpleName).take(160)).apply()
+                KszEventLog.record(applicationContext, "mtproto_network_recovery_failed", "ERROR",
+                    mapOf("reason" to (error.message ?: error.javaClass.simpleName).take(120)))
+            }
+        }
+    }
+
+    @Synchronized
+    private fun restartListener(settings: MtProtoProxySettings, reason: String) {
+        runCatching { relay?.close() }
+        val replacement = MtProtoProxyServer(
+            settings = settings,
+            prepareSocket = { socket -> prepareAwgSocket(socket) },
+            connectTimeoutMillis = 6_000,
+            eventContext = applicationContext,
+        )
+        replacement.start()
+        relay = replacement
+        KszEventLog.record(applicationContext, "mtproto_awg_relay_restarted", "WARN", mapOf("reason" to reason))
     }
 
     /** Seconds since last AWG handshake, "never" if none completed, or "unavailable". */
