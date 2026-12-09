@@ -239,7 +239,7 @@ class NetworkDiagnosticsActivity : Activity() {
     }
 
     private fun showEventHistory() {
-        val history = KszEventLog.read(this).ifBlank { "Журнал пока пуст. События появятся после запуска VPN и диагностики." }
+        val history = KszEventLog.read(this).takeLast(24_000).ifBlank { "Журнал пока пуст. События появятся после запуска VPN и диагностики." }
         AlertDialog.Builder(this)
             .setTitle("Постоянный журнал событий")
             .setMessage(history)
@@ -253,14 +253,14 @@ class NetworkDiagnosticsActivity : Activity() {
     }
 
     private fun buildExportText(): String = buildString {
-        append("KOTESTRATEGYZ — NETWORK LAB / EVENT LOG\\n")
-        append("========================================\\n")
-        append("ПОСТОЯННЫЙ ЖУРНАЛ СОБЫТИЙ\\n")
-        append(KszEventLog.read(this@NetworkDiagnosticsActivity).ifBlank { "Журнал пока пуст.\\n" })
-        append("\\nПОСЛЕДНИЙ ОТЧЁТ ДИАГНОСТИКИ\\n")
-        append("========================================\\n")
-        append(latestReport.ifBlank { "Диагностика ещё не запускалась.\\n" })
-        append("\\nСекреты и содержимое VPN-конфигов не сохраняются в журнал.\\n")
+        append("KOTESTRATEGYZ — NETWORK LAB / EVENT LOG\n")
+        append("========================================\n")
+        append("ПОСТОЯННЫЙ ЖУРНАЛ СОБЫТИЙ\n")
+        append(KszEventLog.read(this@NetworkDiagnosticsActivity).ifBlank { "Журнал пока пуст.\n" })
+        append("\nПОСЛЕДНИЙ ОТЧЁТ ДИАГНОСТИКИ\n")
+        append("========================================\n")
+        append(latestReport.ifBlank { "Диагностика ещё не запускалась.\n" })
+        append("\nСекреты и содержимое VPN-конфигов не сохраняются в журнал.\n")
     }
 
     private fun saveLog() {
