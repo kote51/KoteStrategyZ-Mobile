@@ -48,7 +48,7 @@ class AmneziaMtProtoRelayService : Service() {
                     settings = settings,
                     // Returning true permits the socket without VpnService.protect().
                     // This is intentional: the normal app route must enter the AWG TUN.
-                    protectSocket = { AmneziaWgController.isRunning() },
+                    prepareSocket = { AmneziaWgController.isRunning() },
                     connectTimeoutMillis = 6_000,
                     eventContext = applicationContext,
                 )
@@ -68,7 +68,7 @@ class AmneziaMtProtoRelayService : Service() {
                         runCatching { relay?.close() }
                         val replacement = MtProtoProxyServer(
                             settings = settings,
-                            protectSocket = { AmneziaWgController.isRunning() },
+                            prepareSocket = { AmneziaWgController.isRunning() },
                             connectTimeoutMillis = 6_000,
                             eventContext = applicationContext,
                         )
