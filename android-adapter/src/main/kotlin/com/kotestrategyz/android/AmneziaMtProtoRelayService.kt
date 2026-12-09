@@ -12,7 +12,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.net.VpnTransportInfo
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,6 +160,27 @@ class AmneziaMtProtoRelayService : Service() {
         super.onDestroy()
     }
 
+    /** Excludes VPN transports so recovery reacts only to Wi-Fi/cellular/Ethernet changes. */
+    private fun isPhysicalUnderlay(caps: NetworkCapabilities): Boolean {
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    /**
+     * Read VpnTransportInfo.sessionId reflectively: compileSdk 34 does not expose
+     * the concrete VpnTransportInfo type on every supported build toolchain.
+     * On Android 10+ NetworkCapabilities.transportInfo is available.
+     */
+    private fun vpnSessionId(caps: NetworkCapabilities): String? {
+        val info = caps.transportInfo ?: return null
+        return runCatching {
+            info.javaClass.getMethod("getSessionId").invoke(info) as? String
+        }.getOrNull()
+    }
+
     private fun prepareAwgSocket(socket: java.net.Socket): Boolean {
         if (!AmneziaWgController.isTunnelUp()) {
             recordRouteFailure("awg_tunnel_not_up", "pre_bind")
@@ -176,7 +196,7 @@ class AmneziaMtProtoRelayService : Service() {
         }
         val awgNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             vpnNetworks.singleOrNull { (_, caps) ->
-                (caps.transportInfo as? VpnTransportInfo)?.sessionId == "kszawg"
+                vpnSessionId(caps) == "kszawg"
             }?.first
         } else {
             // Android 7–9 expose no VPN session id. Accept only a single VPN candidate;
