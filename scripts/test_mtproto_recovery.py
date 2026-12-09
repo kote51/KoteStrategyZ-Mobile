@@ -33,6 +33,8 @@ required_prepare = [
     'restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")',
     'scheduleMtProtoRecovery("NETWORK_CHANGED")',
     "delay(2_500)",
+    "mtproto_network_changed_listener_kept",
+    'restartMtProtoProxy("NETWORK_CHANGED_LISTENER_DOWN")',
     "private fun probeMtProtoProxy(): MtProtoRelayProbeResult",
     "mtproto_upstream_unreachable",
     "mtproto_recovery_listener_ready_upstream_failed",
@@ -56,6 +58,8 @@ if "mtproto_tcp_fallback_failed" not in server:
 required_backoff = [
     "@Synchronized\n    private fun connectRelay",
     "mtproto_relay_circuit_open",
+    "mtproto_client_rejected_upstream_cooldown",
+    "rejectClientDuringCooldown()",
     "Do not queue every Telegram reconnect until the cooldown expires",
     "maxConcurrentClients: Int = 4",
     "require(it in 1..8)",
