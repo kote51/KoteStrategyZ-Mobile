@@ -10,13 +10,26 @@ text = service.read_text(encoding="utf-8")
 old_probe = """                    val result = Socks5ServiceProbe.probe(
                         service, profileId = profileId, proxyHost = proxyHost, proxyPort = proxyPort
                     )"""
-new_probe = """                    val isolatedPort = readyServicePorts[service]
+new_probe = """                    // Measure the path that actually carries this service. A shared
+                    // proxy probe cannot detect a dead/degraded isolated worker.
+                    val isolatedPort = readyServicePorts[service]
+                    val profileId = if (isolatedPort != null) {
+                        safeStrategyController.activeProfile(service)?.id ?: "isolated"
+                    } else {
+                        proxyPreferences.getString("ksz_auto_active_profile", "manual") ?: "manual"
+                    }
                     val result = Socks5ServiceProbe.probe(
                         service,
                         profileId = profileId,
                         proxyHost = if (isolatedPort == null) proxyHost else "127.0.0.1",
                         proxyPort = isolatedPort ?: proxyPort,
                     )"""
+if old_probe in text:
+    text = text.replace(old_probe, new_probe, 1)
+elif "val isolatedPort = readyServicePorts[service]" in text and "proxyPort = isolatedPort ?: proxyPort" in text:
+    pass  # The prepare script already inserted the complete active-route probe.
+else:
+    raise SystemExit("Service health probe call marker missing or incompatible")
 if old_probe not in text:
     raise SystemExit("Service health probe call marker missing")
 text = text.replace(old_probe, new_probe, 1)
