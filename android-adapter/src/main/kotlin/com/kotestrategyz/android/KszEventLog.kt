@@ -19,7 +19,11 @@ object KszEventLog {
     private const val MAX_BYTES = 512 * 1024
     private const val KEEP_BYTES = 384 * 1024
     private val lock = Any()
-    private val allowedKeys = setOf("service", "result", "reason", "port", "mode", "component", "attempt", "endpoint", "transport", "network", "duration_ms", "dc", "phase")
+    private val allowedKeys = setOf(
+        "service", "result", "reason", "port", "mode", "component", "attempt",
+        "endpoint", "transport", "network", "duration_ms", "dc", "phase",
+        "detail", "wait_ms", "failures", "retry_in_ms", "suppressed"
+    )
 
     fun record(
         context: Context,
