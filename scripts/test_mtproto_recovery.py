@@ -11,6 +11,9 @@ required_native = [
     "configuredServicePorts = mapOf(ServiceId.YOUTUBE to 18101, ServiceId.DISCORD to 18102, ServiceId.TELEGRAM to 18103)",
     "configuredServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, false) }",
     "readyServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, true) }",
+    "ksz-youtube-port: ${configuredServicePorts[ServiceId.YOUTUBE] ?: 0}",
+    "ksz-discord-port: ${configuredServicePorts[ServiceId.DISCORD] ?: 0}",
+    "ksz-telegram-port: ${configuredServicePorts[ServiceId.TELEGRAM] ?: 0}",
 ]
 missing = [f"native TUN: {item}" for item in required_native if item not in native]
 if missing:
