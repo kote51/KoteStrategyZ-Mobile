@@ -154,7 +154,7 @@ if any(s.count(line) != 1 for line in abi_lines):
     raise SystemExit("Expected upstream ABI filter set changed; refusing unsafe patch")
 s = s.replace(abi_lines[0], '            abiFilters.addAll((System.getenv("KSZ_ABI_FILTERS") ?: "armeabi-v7a,arm64-v8a,x86,x86_64").split(",").map { it.trim() }.filter { it.isNotEmpty() })', 1)
 for line in abi_lines[1:]:
-    s = s.replace(line + "\\n", "", 1)
+    s = s.replace(line + "\n", "", 1)
 gradle.write_text(s, encoding='utf-8')
 
 root_build = root / 'build.gradle.kts'
