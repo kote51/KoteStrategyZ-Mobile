@@ -178,7 +178,7 @@ object Socks5ServiceProbe {
             if (result.passed) {
                 return result.copy(
                     latencyMs = elapsed,
-                    detail = "TELEGRAM_DC_TCP_CONNECT_ONLY:$address"
+                    detail = "TELEGRAM_DC_TCP_ONLY_NOT_MTPROTO:$address"
                 )
             }
             lastDetail = result.detail ?: lastDetail
@@ -211,7 +211,7 @@ object Socks5ServiceProbe {
             proxySocket.soTimeout = timeoutMillis
             connectSocks5(proxySocket, address, 443)
             passed = true
-            detail = "TELEGRAM_DC_TCP_CONNECT_ONLY"
+            detail = "TELEGRAM_DC_TCP_ONLY_NOT_MTPROTO"
         } catch (error: Exception) {
             detail = error.javaClass.simpleName
         } finally {
