@@ -117,11 +117,13 @@ object AmneziaWgController {
 
         // The official parser understands the full AWG 3.1 configuration grammar.
         val config = Config.parse(BufferedReader(StringReader(configText)))
+        KszEventLog.record(context, "awg_config_validated")
         // Keep only the public peer endpoint for diagnostics; never retain private keys.
         configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)").find(configText)?.groupValues?.get(1)
 
         // Android permits one active VpnService TUN per app/user. Stop either
         // KSZ mode and wait for its own service status to confirm teardown.
+        KszEventLog.record(context, "awg_connect_requested")
         stopByeDpiAndAwait(context.applicationContext)
 
         val activeBackend = backend ?: GoBackend(context.applicationContext).also { backend = it }
@@ -133,7 +135,9 @@ object AmneziaWgController {
             check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
                 "AMNEZIAWG_DID_NOT_START"
             }
+            KszEventLog.record(context, "awg_connected")
         } catch (error: Exception) {
+            KszEventLog.record(context, "awg_connect_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
             // A backend exception can occur after VPN establishment (for
             // example while protecting sockets). Never leave a half-started TUN.
             runCatching {
@@ -155,6 +159,7 @@ object AmneziaWgController {
     private fun stopByeDpiAndAwait(context: Context) {
         if (appStatus.first != AppStatus.Running) return
 
+        KszEventLog.record(context, "byedpi_stop_for_awg")
         ServiceManager.stop(context)
         val deadline = SystemClock.elapsedRealtime() + BYEDPI_STOP_TIMEOUT_MS
         while (appStatus.first == AppStatus.Running &&
@@ -163,17 +168,22 @@ object AmneziaWgController {
             SystemClock.sleep(STOP_POLL_INTERVAL_MS)
         }
         check(appStatus.first != AppStatus.Running) {
+            KszEventLog.record(context, "byedpi_stop_timeout", "ERROR")
             "BYEDPI_STOP_TIMEOUT"
         }
     }
 
     /** Must be called off the main thread. */
-    fun disconnect() = synchronized(lock) {
-        val activeBackend = backend ?: return@synchronized
+    fun disconnect(context: Context? = null) = synchronized(lock) {
+        val activeBackend = backend ?: run {
+            context?.let { KszEventLog.record(it, "awg_disconnect_requested_but_inactive", "WARN") }
+            return@synchronized
+        }
+        context?.let { KszEventLog.record(it, "awg_disconnect_requested") }
         if (runCatching { activeBackend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)) {
             activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
         }
         state = Tunnel.State.DOWN
         configuredEndpoint = null
-    }
+        context?.let { KszEventLog.record(it, "awg_disconnected") }
 }
