@@ -8,8 +8,8 @@ server = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtPr
 activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 
 required_service = [
-    "VpnTransportInfo",
-    '(caps.transportInfo as? VpnTransportInfo)?.sessionId == "kszawg"',
+    "vpnSessionId",
+    'vpnSessionId(caps) == "kszawg"',
     "vpnNetworks.singleOrNull",
     "ambiguous_vpn_networks",
     "awg_session_id_mismatch",
