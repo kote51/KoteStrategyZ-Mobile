@@ -45,12 +45,23 @@ if missing:
 if "server.isBound && !server.isClosed && thread.isAlive" not in server:
     raise SystemExit("MTProto listener health does not validate the bound socket and accept thread")
 
-if "MTPROTO_OBFUSCATED_HANDSHAKE_OK_DC" not in probe:
-    raise SystemExit("Telegram probe does not verify a real obfuscated MTProto DC handshake")
-if "MtProtoCryptoSession.create(clientInit, secret)" not in probe:
-    raise SystemExit("Telegram probe does not construct an MTProto crypto session")
-if "MtProtoProbeHandshake.create(secret, route.dcId)" not in probe:
-    raise SystemExit("Telegram probe does not generate a protocol-valid obfuscated2 init")
+# The Telegram probe now supports both the TLS WebSocket front door and direct DC TCP.
+# Assert the actual success paths and cryptographic verification rather than a legacy
+# status label that was removed when WebSocket transport was added.
+required_probe = [
+    "MTPROTO_WEBSOCKET_HANDSHAKE_OK_DC",
+    "MTPROTO_DIRECT_DC_HANDSHAKE_OK_DC",
+    "MtProtoCryptoSession.create(clientInit, secret)",
+    "MtProtoProbeHandshake.create(secret, route.dcId)",
+    "MtProtoHandshakeInspector.HANDSHAKE_SIZE",
+    "decryptFromTelegram",
+    "INVALID_WEBSOCKET_MTPROTO_REPLY",
+    "INVALID_MTPROTO_SERVER_HANDSHAKE",
+    "probeTelegramWebSocket(",
+]
+missing = [f"Telegram transport: {item}" for item in required_probe if item not in probe]
+if missing:
+    raise SystemExit("Telegram probe is missing protocol verification: " + "; ".join(missing))
 
 if "MtProtoProbeHandshake.decryptServerHandshake" not in relay_probe:
     raise SystemExit("Local MTProto relay health probe does not decrypt the server handshake")
