@@ -30,9 +30,9 @@ if "ksz-youtube-port: ${readyServicePorts[ServiceId.YOUTUBE] ?: 0}" in native:
 
 required_prepare = [
     "private fun restartMtProtoProxy(reason: String)",
-    'restartMtProtoProxy("WATCHDOG")',
+    'restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")',
     'restartMtProtoProxy("NETWORK_CHANGED")',
-    "Telegram can reconnect",
+    "KSZ MTProto relay recovered and verified",
     "MtProtoProxyHealthProbe.probe(",
     "MTPROTO_RELAY_PROBE_FAILED",
     "probeMtProtoProxy()",
