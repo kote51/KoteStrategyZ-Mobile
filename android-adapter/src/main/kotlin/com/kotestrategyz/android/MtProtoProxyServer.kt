@@ -36,6 +36,8 @@ class MtProtoProxyServer(
     private val clients = ConcurrentHashMap<Socket, Boolean>()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
+    private var consecutiveRelayFailures = 0
+    private var nextRelayAttemptAtMs = 0L
 
     @Synchronized
     fun start() {
@@ -170,13 +172,29 @@ class MtProtoProxyServer(
         }
     }
 
+    @Synchronized
     private fun connectRelay(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
+        // Telegram may immediately reopen the local proxy socket after a failed upstream
+        // connection. Apply bounded exponential backoff so this cannot become a reconnect storm.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val waitMs = (nextRelayAttemptAtMs - now).coerceAtLeast(0L)
+        if (waitMs > 0L) {
+            record("mtproto_relay_retry_throttled", "WARN", mapOf("wait_ms" to waitMs.toString(), "failures" to consecutiveRelayFailures.toString()))
+            try {
+                Thread.sleep(waitMs)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("MTPROTO_RETRY_INTERRUPTED", interrupted)
+            }
+        }
         val connector = MtProtoTlsWebSocketConnector(protectSocket, connectTimeoutMillis, eventContext = eventContext)
         for (host in route.websocketHosts) {
             try {
                 // The WebSocket hostname is a separate HTTPS endpoint; do not pin it to the raw MTProto DC IP.
                 // Keep the hostname for DNS, TLS SNI and certificate verification.
                 val connected = connector.connect(host, route.websocketPath)
+                consecutiveRelayFailures = 0
+                nextRelayAttemptAtMs = 0L
                 record("mtproto_relay_transport_selected", details = mapOf("transport" to "websocket", "endpoint" to host, "dc" to route.dcId.toString()))
                 return WebSocketRelayTransport(connected)
             } catch (error: Exception) {
@@ -186,18 +204,23 @@ class MtProtoProxyServer(
 
         record("mtproto_tcp_fallback_started", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
         val socket = Socket()
-        if (!protectSocket(socket)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
-        socket.tcpNoDelay = true
         try {
+            if (!protectSocket(socket)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
+            socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), connectTimeoutMillis)
+            socket.soTimeout = 0
+            consecutiveRelayFailures = 0
+            nextRelayAttemptAtMs = 0L
+            record("mtproto_relay_transport_selected", details = mapOf("transport" to "tcp", "endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
+            return TcpRelayTransport(socket)
         } catch (error: Exception) {
-            record("mtproto_tcp_fallback_failed", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120)))
+            consecutiveRelayFailures = (consecutiveRelayFailures + 1).coerceAtMost(6)
+            val backoffMs = (1_000L shl (consecutiveRelayFailures - 1)).coerceAtMost(30_000L)
+            nextRelayAttemptAtMs = android.os.SystemClock.elapsedRealtime() + backoffMs
+            record("mtproto_tcp_fallback_failed", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120), "retry_in_ms" to backoffMs.toString()))
             runCatching { socket.close() }
             throw error
         }
-        socket.soTimeout = 0
-        record("mtproto_relay_transport_selected", details = mapOf("transport" to "tcp", "endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
-        return TcpRelayTransport(socket)
     }
 
     override fun close() {
