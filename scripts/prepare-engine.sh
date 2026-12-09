@@ -612,7 +612,7 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
-    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoProxyHealthProbe' + NL + 'import com.kotestrategyz.android.MtProtoRelayProbeResult' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL +
+    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoProxyHealthProbe' + NL + 'import com.kotestrategyz.android.MtProtoRelayProbeResult' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.KszEventLog' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
     'import com.kotestrategyz.core.SafeStrategyController' + NL +
@@ -698,6 +698,7 @@ method = '''    private fun startServiceProbes() {
                             // before trying alternative profiles. Existing TCP sessions
                             // may close; new sessions use the shared SOCKS route.
                             if (service in readyServicePorts) {
+                                KszEventLog.record(this@ByeDpiVpnService, "service_route_fallback", "WARN", mapOf("service" to service.name, "reason" to "SERVICE_PROBE_DEGRADED"))
                                 fallbackServiceRoute(service, "SERVICE_PROBE_DEGRADED")
                             }
                             maybeRunAutoStrategyTrial(service)
@@ -720,16 +721,19 @@ method = '''    private fun startServiceProbes() {
         lastRouteRestoreAt[service] = now
         val profile = safeStrategyController.activeProfile(service) ?: return
         autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
+            KszEventLog.record(this, "service_route_restore_started", details = mapOf("service" to service.name))
             val restored = runCatching {
                 KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, profile)
             }.getOrDefault(false)
             if (restored) {
                 readyServicePorts = readyServicePorts + (service to port)
                 runCatching { TProxyService.TProxySetKszWorkerAvailable(port, true) }
+                KszEventLog.record(this@ByeDpiVpnService, "service_route_restored", details = mapOf("service" to service.name, "port" to port.toString()))
                 Log.i(TAG, "KSZ restored isolated ${service.name} route after stable shared-route health")
             } else {
                 runCatching { TProxyService.TProxySetKszWorkerAvailable(port, false) }
                 KSZServiceEngineManager.stop(this@ByeDpiVpnService, service)
+                KszEventLog.record(this@ByeDpiVpnService, "service_route_restore_failed", "ERROR", mapOf("service" to service.name, "reason" to "worker_verification_failed"))
                 Log.w(TAG, "KSZ kept ${service.name} on shared route; isolated worker did not recover")
             }
         }
@@ -742,6 +746,7 @@ method = '''    private fun startServiceProbes() {
         if (now - previousAttempt < 300_000L) return
         lastAutoAttemptAt[service] = now
         autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
+            KszEventLog.record(this@ByeDpiVpnService, "strategy_auto_trial_started", details = mapOf("service" to service.name))
             val health = serviceHealthStates[service]?.health ?: ServiceHealth.UNKNOWN
             // Each candidate replaces only this service's isolated worker.
             // Other service workers remain untouched and do not need to be tested
@@ -757,6 +762,7 @@ method = '''    private fun startServiceProbes() {
                     }
                     return@launch
                 }
+                KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_testing", details = mapOf("service" to service.name))
                 Log.i(TAG, "KSZ isolated test: ${service.name} -> ${candidate.id}")
                 val firstEvidence = try {
                     KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate, service)
@@ -768,6 +774,7 @@ method = '''    private fun startServiceProbes() {
                     service, candidate.id, firstEvidence, System.currentTimeMillis()
                 )
                 if (firstDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_rejected", "WARN", mapOf("service" to service.name, "reason" to firstDecision.reason))
                     Log.i(TAG, "KSZ rejected ${candidate.id}: ${firstDecision.reason}")
                     return@repeat
                 }
@@ -785,6 +792,7 @@ method = '''    private fun startServiceProbes() {
                     service, candidate.id, secondEvidence, System.currentTimeMillis()
                 )
                 if (secondDecision.action == StrategyTrialAction.COMMIT_CANDIDATE) {
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_passed_trials", details = mapOf("service" to service.name))
                     val routePort = configuredServicePorts[service]
                     if (routePort == null) {
                         safeStrategyController.rollbackAfterLiveFailure(service, System.currentTimeMillis())
@@ -802,6 +810,7 @@ method = '''    private fun startServiceProbes() {
                         return@launch
                     }
 
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_live_apply_failed_rollback_started", "ERROR", mapOf("service" to service.name, "reason" to "live_verification_failed"))
                     val rollback = safeStrategyController.rollbackAfterLiveFailure(
                         service, System.currentTimeMillis()
                     )
@@ -811,17 +820,20 @@ method = '''    private fun startServiceProbes() {
                         }.getOrDefault(false)
                     } ?: false
                     if (!restored) {
+                        KszEventLog.record(this@ByeDpiVpnService, "strategy_rollback_failed", "ERROR", mapOf("service" to service.name, "reason" to "last_known_good_unavailable"))
                         fallbackServiceRoute(service, "LAST_KNOWN_GOOD_RESTORE_FAILED")
                         Log.w(TAG, "KSZ could not restore ${service.name}; native route will use shared SOCKS fallback")
                         return@launch
                     } else {
                         readyServicePorts = readyServicePorts + (service to routePort)
                         TProxyService.TProxySetKszWorkerAvailable(routePort, true)
+                        KszEventLog.record(this@ByeDpiVpnService, "strategy_rollback_restored", "WARN", mapOf("service" to service.name))
                         Log.i(TAG, "KSZ restored last-known-good ${rollback.activeProfile?.id} for ${service.name}")
                         return@repeat
                     }
                 }
                 if (secondDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_rejected", "WARN", mapOf("service" to service.name, "reason" to secondDecision.reason))
                     Log.i(TAG, "KSZ rejected ${candidate.id}: ${secondDecision.reason}")
                     return@repeat
                 }
@@ -918,6 +930,7 @@ mtproto_methods = '''    @Synchronized
         val settings = MtProtoProxySettings(secretHex = secret)
         val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) }, connectTimeoutMillis = 4_000)
         server.start()
+        KszEventLog.record(this, "mtproto_listener_started", details = mapOf("port" to settings.port.toString()))
         mtProtoProxyServer = server
         preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true); putBoolean("ksz_mtproto_proxy_healthy", false) }
         Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
@@ -925,6 +938,7 @@ mtproto_methods = '''    @Synchronized
 
     @Synchronized
     private fun stopMtProtoProxy() {
+        if (mtProtoProxyServer != null) KszEventLog.record(this, "mtproto_listener_stop_requested")
         mtProtoProxyServer?.close()
         mtProtoProxyServer = null
         getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
@@ -941,6 +955,7 @@ mtproto_methods = '''    @Synchronized
     @Synchronized
     private fun restartMtProtoProxy(reason: String) {
         if (status != ServiceStatus.Connected) return
+        KszEventLog.record(this, "mtproto_recovery_started", "WARN", mapOf("reason" to reason))
         val previous = mtProtoProxyServer
         mtProtoProxyServer = null
         runCatching { previous?.close() }
@@ -950,9 +965,11 @@ mtproto_methods = '''    @Synchronized
             val probe = probeMtProtoProxy()
             getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
             if (!probe.passed) throw IllegalStateException("MTPROTO_RELAY_PROBE_FAILED:${probe.detail}")
+            KszEventLog.record(this, "mtproto_recovery_verified", details = mapOf("result" to "success"))
             Log.i(TAG, "KSZ MTProto relay recovered and verified: $reason; ${probe.latencyMs}ms")
         }.onFailure {
             getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+            KszEventLog.record(this, "mtproto_recovery_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName))
             Log.w(TAG, "KSZ MTProto relay recovery failed: $reason", it)
         }
     }
