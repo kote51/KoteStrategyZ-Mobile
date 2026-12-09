@@ -1296,12 +1296,31 @@ if 'android.permission.ACCESS_NETWORK_STATE' not in manifest_text:
         '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <application',
         1
     )
+if 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE' not in manifest_text:
+    manifest_text = manifest_text.replace(
+        '<application',
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n'
+        '    <application',
+        1
+    )
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in manifest_text:
     activity = '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n'
     manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
 if 'com.kotestrategyz.android.NetworkDiagnosticsActivity' not in manifest_text:
     activity = '        <activity android:name="com.kotestrategyz.android.NetworkDiagnosticsActivity" android:exported="false" />\n'
     manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
+if 'com.kotestrategyz.android.AmneziaMtProtoRelayService' not in manifest_text:
+    service = """        <service
+            android:name="com.kotestrategyz.android.AmneziaMtProtoRelayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local Telegram MTProto relay routed through the active AmneziaWG tunnel" />
+        </service>
+"""
+    manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
 if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
     service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\n'
     manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
@@ -1432,10 +1451,14 @@ The app includes KSZ's own Android UI, icon, service health checks and strategy 
 The official AmneziaWG Android tunnel module is pinned to amnezia-vpn/amneziawg-android
 v3.1.20260814 (Apache-2.0), with its upstream source and submodules in awg-upstream.
 AWG and ByeDPI use mutually exclusive Android VpnService tunnels; simultaneous
-DPI+AWG operation is not enabled. KSZ includes three isolated ByeDPI worker processes
-and a DNS-derived TCP dispatcher for YouTube, Discord and Telegram. UDP/QUIC,
-unknown, expired and ambiguous flows retain the shared SOCKS fallback. The routing
-implementation is experimental until physical-device validation is complete.
+DPI+AWG TUN operation is not enabled. When AWG owns the VPN slot, a separate
+foreground MTProto relay may run without protecting its upstream sockets, allowing
+Android to route them through the active AWG TUN according to the profile AllowedIPs.
+Telegram-through-AWG therefore requires the profile to route the Telegram endpoints.
+KSZ includes three isolated ByeDPI worker processes and a DNS-derived TCP dispatcher
+for YouTube, Discord and Telegram. UDP/QUIC, unknown, expired and ambiguous flows
+retain the shared SOCKS fallback. The routing implementation is experimental until
+physical-device validation is complete.
 Flowseal/zapret-discord-youtube and Flowseal/tg-ws-proxy were reviewed but their
 Windows runtime / Python implementation are not bundled. See THIRD_PARTY_NOTICES.md
 and LICENSES/ for component attribution and license texts.
