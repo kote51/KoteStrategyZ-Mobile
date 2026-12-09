@@ -53,6 +53,18 @@ if "server.isBound && !server.isClosed && thread.isAlive" not in server:
 if "mtproto_tcp_fallback_failed" not in server:
     raise SystemExit("MTProto TCP fallback failures are not recorded with endpoint details")
 
+required_backoff = [
+    "@Synchronized\n    private fun connectRelay",
+    "mtproto_relay_retry_throttled",
+    "consecutiveRelayFailures",
+    "nextRelayAttemptAtMs",
+    "retry_in_ms",
+    "coerceAtMost(30_000L)",
+]
+missing = [f"MTProto retry control: {item}" for item in required_backoff if item not in server]
+if missing:
+    raise SystemExit("Missing MTProto reconnect backoff: " + "; ".join(missing))
+
 # The Telegram probe now supports both the TLS WebSocket front door and direct DC TCP.
 # Assert the actual success paths and cryptographic verification rather than a legacy
 # status label that was removed when WebSocket transport was added.
