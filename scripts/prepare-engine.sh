@@ -629,7 +629,7 @@ v = v.replace(
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL +
     '    private var serviceProbeJob: Job? = null' + NL +
     '    private val serviceHealthPolicy = ServiceHealthPolicy()' + NL +
-    '    private var autoStrategyJob: Job? = null' + NL + '    private var lastAutoAttemptAt = 0L' + NL + '    private val lastRouteRestoreAt = ConcurrentHashMap<ServiceId, Long>()' + NL + '    private val serviceHealthStates = ConcurrentHashMap<ServiceId, ServiceHealthState>()' + NL + '    private lateinit var safeStrategyController: SafeStrategyController' + NL
+    '    private var autoStrategyJob: Job? = null' + NL + '    private val lastAutoAttemptAt = ConcurrentHashMap<ServiceId, Long>()' + NL + '    private val lastRouteRestoreAt = ConcurrentHashMap<ServiceId, Long>()' + NL + '    private val serviceHealthStates = ConcurrentHashMap<ServiceId, ServiceHealthState>()' + NL + '    private lateinit var safeStrategyController: SafeStrategyController' + NL
 )
 old_create = '''    override fun onCreate() {
         super.onCreate()
@@ -645,9 +645,19 @@ method = '''    private fun startServiceProbes() {
                 .toIntOrNull() ?: 1080
             while (true) {
                 for (service in ServiceId.values()) {
-                    val profileId = proxyPreferences.getString("ksz_auto_active_profile", "manual") ?: "manual"
+                    // Measure the path that actually carries this service. A shared
+                    // // proxy probe cannot detect a dead/degraded isolated worker.
+                    val isolatedPort = readyServicePorts[service]
+                    val profileId = if (isolatedPort != null) {
+                        safeStrategyController.activeProfile(service)?.id ?: "isolated"
+                    } else {
+                        proxyPreferences.getString("ksz_auto_active_profile", "manual") ?: "manual"
+                    }
                     val result = Socks5ServiceProbe.probe(
-                        service, profileId = profileId, proxyHost = proxyHost, proxyPort = proxyPort
+                        service,
+                        profileId = profileId,
+                        proxyHost = if (isolatedPort == null) proxyHost else "127.0.0.1",
+                        proxyPort = isolatedPort ?: proxyPort,
                     )
                     val previous = serviceHealthStates[service] ?: ServiceHealthState(service)
                     val decision = serviceHealthPolicy.apply(previous, result)
@@ -698,8 +708,9 @@ method = '''    private fun startServiceProbes() {
     private fun maybeRunAutoStrategyTrial(service: ServiceId) {
         if (autoStrategyJob?.isActive == true) return
         val now = System.currentTimeMillis()
-        if (now - lastAutoAttemptAt < 300_000L) return
-        lastAutoAttemptAt = now
+        val previousAttempt = lastAutoAttemptAt[service] ?: 0L
+        if (now - previousAttempt < 300_000L) return
+        lastAutoAttemptAt[service] = now
         autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
             val health = serviceHealthStates[service]?.health ?: ServiceHealth.UNKNOWN
             // Each candidate replaces only this service's isolated worker.
