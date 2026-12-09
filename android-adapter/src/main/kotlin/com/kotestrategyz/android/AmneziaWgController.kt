@@ -136,6 +136,9 @@ object AmneziaWgController {
                 "AMNEZIAWG_DID_NOT_START"
             }
             KszEventLog.record(context, "awg_connected")
+            // Keep the Telegram MTProto relay outside ByeDPI's VpnService lifecycle.
+            // Its unprotected upstream sockets are routed by Android through this AWG TUN.
+            AmneziaMtProtoRelayService.start(context.applicationContext)
         } catch (error: Exception) {
             KszEventLog.record(context, "awg_connect_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
             // A backend exception can occur after VPN establishment (for
@@ -179,7 +182,10 @@ object AmneziaWgController {
             context?.let { KszEventLog.record(it, "awg_disconnect_requested_but_inactive", "WARN") }
             return@synchronized
         }
-        context?.let { KszEventLog.record(it, "awg_disconnect_requested") }
+        context?.let {
+            KszEventLog.record(it, "awg_disconnect_requested")
+            AmneziaMtProtoRelayService.stop(it.applicationContext)
+        }
         if (runCatching { activeBackend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)) {
             activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
         }
