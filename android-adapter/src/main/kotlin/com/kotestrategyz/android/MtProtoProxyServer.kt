@@ -27,10 +27,10 @@ class MtProtoProxyServer(
     private val settings: MtProtoProxySettings,
     private val protectSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
-    maxConcurrentClients: Int = 16,
+    maxConcurrentClients: Int = 4,
     private val eventContext: Context? = null,
 ) : Closeable {
-    private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..16) })
+    private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..8) })
     private val running = AtomicBoolean(false)
     private val handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()
@@ -38,6 +38,7 @@ class MtProtoProxyServer(
     @Volatile private var acceptThread: Thread? = null
     private var consecutiveRelayFailures = 0
     private var nextRelayAttemptAtMs = 0L
+    private var lastCooldownLogAtMs = 0L
 
     @Synchronized
     fun start() {
@@ -179,13 +180,17 @@ class MtProtoProxyServer(
         val now = android.os.SystemClock.elapsedRealtime()
         val waitMs = (nextRelayAttemptAtMs - now).coerceAtLeast(0L)
         if (waitMs > 0L) {
-            record("mtproto_relay_retry_throttled", "WARN", mapOf("wait_ms" to waitMs.toString(), "failures" to consecutiveRelayFailures.toString()))
-            try {
-                Thread.sleep(waitMs)
-            } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw IOException("MTPROTO_RETRY_INTERRUPTED", interrupted)
+            // Do not queue every Telegram reconnect until the cooldown expires. Reject
+            // these local sessions immediately; only a later fresh attempt may probe upstream.
+            if (now - lastCooldownLogAtMs >= 5_000L) {
+                lastCooldownLogAtMs = now
+                record("mtproto_relay_circuit_open", "WARN", mapOf(
+                    "wait_ms" to waitMs.toString(),
+                    "failures" to consecutiveRelayFailures.toString(),
+                    "dc" to route.dcId.toString()
+                ))
             }
+            throw IOException("MTPROTO_UPSTREAM_COOLDOWN_" + waitMs + "MS")
         }
         val connector = MtProtoTlsWebSocketConnector(protectSocket, connectTimeoutMillis, eventContext = eventContext)
         for (host in route.websocketHosts) {
