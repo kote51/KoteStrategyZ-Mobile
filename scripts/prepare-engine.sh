@@ -1240,23 +1240,7 @@ m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.edit' + NL)
 m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
-click_anchor = '        binding.mtprotoLogShareButton.setOnClickListener {
-            val history = KszEventLog.readMtProto(this)
-            val report = buildString {
-                append("KOTESTRATEGYZ — TELEGRAM MTProto LOG\\n")
-                append("========================================\\n")
-                append(history.ifBlank { "Событий Telegram-релея пока нет. Включи KSZ в режиме VPN и запусти Telegram-прокси.\\n" })
-                append("\\nСекреты, ключи и содержимое конфигурации не экспортируются.\\n")
-            }
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "KSZ Telegram relay log")
-                putExtra(Intent.EXTRA_TEXT, report)
-            }
-            startActivity(Intent.createChooser(share, "Поделиться логом Telegram"))
-        }
-
-        binding.statusButton.setOnClickListener {'
+click_anchor = '        binding.statusButton.setOnClickListener {'
 click_patch = '''        binding.awgButton.setOnClickListener {
             if (appStatus.first == AppStatus.Running) {
                 Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
@@ -1294,6 +1278,22 @@ click_patch = '''        binding.awgButton.setOnClickListener {
                 }
                 startActivity(Intent.createChooser(share, getString(R.string.mtproto_proxy_button)))
             }
+        }
+
+        binding.mtprotoLogShareButton.setOnClickListener {
+            val history = KszEventLog.readMtProto(this)
+            val report = buildString {
+                append("KOTESTRATEGYZ — TELEGRAM MTProto LOG\\n")
+                append("========================================\\n")
+                append(history.ifBlank { "Событий Telegram-релея пока нет. Включи KSZ в режиме VPN и запусти Telegram-прокси.\\n" })
+                append("\\nСекреты, ключи и содержимое конфигурации не экспортируются.\\n")
+            }
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "KSZ Telegram relay log")
+                putExtra(Intent.EXTRA_TEXT, report)
+            }
+            startActivity(Intent.createChooser(share, "Поделиться логом Telegram"))
         }
 
         binding.statusButton.setOnClickListener {'''
