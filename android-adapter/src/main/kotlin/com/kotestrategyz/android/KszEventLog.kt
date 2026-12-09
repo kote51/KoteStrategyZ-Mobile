@@ -2,6 +2,7 @@ package com.kotestrategyz.android
 
 import android.content.Context
 import java.io.File
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,12 +44,25 @@ object KszEventLog {
             runCatching {
                 val file = File(context.applicationContext.filesDir, FILE_NAME)
                 file.parentFile?.mkdirs()
-                if (file.exists() && file.length() + line.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
-                    val old = file.readBytes()
-                    val tail = old.takeLast(KEEP_BYTES).toByteArray()
-                    file.writeBytes(tail)
+                RandomAccessFile(file, "rw").use { raf ->
+                    val channel = raf.channel
+                    val fileLock = channel.lock()
+                    try {
+                        val bytes = line.toByteArray(Charsets.UTF_8)
+                        if (raf.length() + bytes.size > MAX_BYTES) {
+                            val keep = minOf(raf.length(), KEEP_BYTES.toLong()).toInt()
+                            val tail = ByteArray(keep)
+                            raf.seek(raf.length() - keep)
+                            raf.readFully(tail)
+                            raf.setLength(0)
+                            raf.write(tail)
+                        }
+                        raf.seek(raf.length())
+                        raf.write(bytes)
+                    } finally {
+                        fileLock.release()
+                    }
                 }
-                file.appendText(line, Charsets.UTF_8)
             }
         }
     }
@@ -56,7 +70,20 @@ object KszEventLog {
     fun read(context: Context): String = synchronized(lock) {
         runCatching {
             val file = File(context.applicationContext.filesDir, FILE_NAME)
-            if (file.isFile) file.readText(Charsets.UTF_8) else ""
+            if (!file.isFile) return@synchronized ""
+            RandomAccessFile(file, "r").use { raf ->
+                val channel = raf.channel
+                val fileLock = channel.lock(0L, Long.MAX_VALUE, true)
+                try {
+                    val length = minOf(raf.length(), MAX_BYTES.toLong()).toInt()
+                    val bytes = ByteArray(length)
+                    raf.seek(raf.length() - length)
+                    raf.readFully(bytes)
+                    String(bytes, Charsets.UTF_8)
+                } finally {
+                    fileLock.release()
+                }
+            }
         }.getOrDefault("")
     }
 
