@@ -92,7 +92,7 @@ class MtProtoTlsWebSocketConnector(
             record("mtproto_ws_upgrade_succeeded", details = mapOf("endpoint" to host))
             return MtProtoWebSocketConnection(tls)
         } catch (error: Exception) {
-            record("mtproto_ws_connect_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName))
+            record("mtproto_ws_connect_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120)))
             runCatching { raw.close() }
             throw error
         }
