@@ -1,5 +1,6 @@
 package com.kotestrategyz.android
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
