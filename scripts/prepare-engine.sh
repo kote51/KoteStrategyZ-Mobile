@@ -634,7 +634,7 @@ v = v.replace(
 )
 v = v.replace(
     '    private val byeDpiProxy = ByeDpiProxy()' + NL,
-    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL + '    @Volatile private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL + '    @Volatile private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL + '    @Volatile private var mtProtoRecoveryJob: Job? = null' + NL
 )
 v = v.replace(
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL,
@@ -959,6 +959,7 @@ mtproto_methods = '''    @Synchronized
         getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
     }
 
+    @Synchronized
     private fun probeMtProtoProxy(): MtProtoRelayProbeResult {
         KszEventLog.record(this, "mtproto_probe_network", details = mapOf("network" to mtProtoNetworkLabel()))
         val secret = MtProtoSecretStore(getPreferences()).loadOrCreate()
@@ -983,6 +984,17 @@ mtproto_methods = '''    @Synchronized
                 else -> null
             }
         }.firstOrNull() ?: "unknown"
+    }
+
+    @Synchronized
+    private fun scheduleMtProtoRecovery(reason: String) {
+        if (status != ServiceStatus.Connected) return
+        mtProtoRecoveryJob?.cancel()
+        mtProtoRecoveryJob = lifecycleScope.launch(Dispatchers.IO) {
+            // Coalesce bursts of ConnectivityManager callbacks during Wi-Fi/cellular handover.
+            delay(2_500)
+            if (status == ServiceStatus.Connected) restartMtProtoProxy(reason)
+        }
     }
 
     @Synchronized
@@ -1139,9 +1151,7 @@ new_create = '''    @Suppress("DEPRECATION")
             if (networkSetChanged) {
                 if (status == ServiceStatus.Connected) {
                     KszEventLog.record(this, "mtproto_network_changed", "WARN", mapOf("network" to mtProtoNetworkLabel()))
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        restartMtProtoProxy("NETWORK_CHANGED")
-                    }
+                    scheduleMtProtoRecovery("NETWORK_CHANGED")
                 }
                 runCatching { TProxyService.TProxyClearKszRoutes() }
                     .onFailure { Log.w(TAG, "Could not clear native DNS routes after network change", it) }
