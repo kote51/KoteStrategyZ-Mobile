@@ -969,7 +969,7 @@ mtproto_methods = '''    @Synchronized
         val preferences = getPreferences()
         val secret = MtProtoSecretStore(preferences).loadOrCreate()
         val settings = MtProtoProxySettings(secretHex = secret)
-        val server = MtProtoProxyServer(settings, protectSocket = { socket -> protectMtProtoSocket(socket) }, connectTimeoutMillis = 4_000, eventContext = this)
+        val server = MtProtoProxyServer(settings, prepareSocket = { socket -> protectMtProtoSocket(socket) }, connectTimeoutMillis = 4_000, eventContext = this)
         server.start()
         KszEventLog.record(this, "mtproto_listener_started", details = mapOf("port" to settings.port.toString(), "network" to mtProtoNetworkLabel()))
         mtProtoProxyServer = server
