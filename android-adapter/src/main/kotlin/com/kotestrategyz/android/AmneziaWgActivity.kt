@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.widget.Button
+import androidx.appcompat.app.AlertDialog
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.os.Bundle
@@ -69,12 +70,34 @@ class AmneziaWgActivity : AppCompatActivity() {
             letterSpacing = 0.08f
             setTextColor(Color.rgb(50, 216, 244))
         }
+        val headingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
         val heading = TextView(this).apply {
             text = "AmneziaWG"
             textSize = 30f
             setTextColor(Color.WHITE)
-            setPadding(0, dp(12), 0, dp(8))
+            setPadding(0, dp(4), 0, dp(4))
         }
+        val infoAction = Button(this).apply {
+            text = "i"
+            isAllCaps = false
+            textSize = 18f
+            setTextColor(Color.rgb(50, 216, 244))
+            minWidth = dp(44)
+            minimumWidth = dp(44)
+            minHeight = dp(44)
+            minimumHeight = dp(44)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(22), Color.rgb(57, 111, 143), dp(1))
+            contentDescription = "Информация о связке AmneziaWG и Telegram"
+            setOnClickListener { showTelegramInfo() }
+        }
+        headingRow.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        headingRow.addView(infoAction, LinearLayout.LayoutParams(dp(44), dp(44)))
         status = TextView(this).apply {
             textSize = 15f
             setTextColor(Color.rgb(220, 232, 245))
@@ -125,7 +148,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
         }
         root.addView(eyebrow)
-        root.addView(heading)
+        root.addView(headingRow, LinearLayout.LayoutParams(-1, -2))
         root.addView(status, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = dp(22)
             bottomMargin = dp(24)
@@ -134,6 +157,23 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
         setContentView(root)
         refreshSavedLabel()
+    }
+
+    private fun showTelegramInfo() {
+        AlertDialog.Builder(this)
+            .setTitle("Telegram через AmneziaWG")
+            .setMessage(
+                "Зачем нужна эта связка\n" +
+                    "Локальный MTProto-прокси помогает подключать Telegram, а AmneziaWG проводит его внешний трафик через VPN-туннель.\n\n" +
+                    "Почему именно так\n" +
+                    "Android обычно разрешает только один активный VPN на профиль. Поэтому AmneziaWG занимает VPN-слот, а MTProto работает как локальный прокси внутри этой схемы.\n\n" +
+                    "Почему используется IPv4\n" +
+                    "Текущий маршрут AmneziaWG проверяется как IPv4-маршрут. В некоторых Wi-Fi-сетях выбор IPv6-адреса может привести к обходу этого маршрута. Для MTProto мы пробуем IPv4, сохраняя имя сервера для TLS. Это мера совместимости, которую ещё проверяем, а не доказанная причина всех сбоев.\n\n" +
+                    "Важно\n" +
+                    "Работа связки зависит от сети и доступности сервера. Если Telegram не подключается, проверь, что в самом Telegram выбран локальный MTProto-прокси."
+            )
+            .setPositiveButton("Понятно", null)
+            .show()
     }
 
     private fun connectSaved() {
