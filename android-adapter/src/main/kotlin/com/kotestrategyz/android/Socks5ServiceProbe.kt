@@ -64,7 +64,21 @@ object Socks5ServiceProbe {
         },
         ServiceId.ROBLOX to ProbeEndpoint("www.roblox.com", "/") {
             it in 200..399
-        }
+        },
+        ServiceId.OPENAI to ProbeEndpoint("chatgpt.com", "/") { it in 200..499 },
+        ServiceId.GEMINI to ProbeEndpoint("gemini.google.com", "/") { it in 200..499 },
+        ServiceId.CLAUDE to ProbeEndpoint("claude.ai", "/") { it in 200..499 },
+        ServiceId.PERPLEXITY to ProbeEndpoint("www.perplexity.ai", "/") { it in 200..499 },
+        ServiceId.GROK to ProbeEndpoint("grok.com", "/") { it in 200..499 },
+        ServiceId.DEEPSEEK to ProbeEndpoint("chat.deepseek.com", "/") { it in 200..499 },
+        ServiceId.THREADS to ProbeEndpoint("www.threads.net", "/") { it in 200..499 },
+        ServiceId.LINKEDIN to ProbeEndpoint("www.linkedin.com", "/") { it in 200..499 },
+        ServiceId.REDDIT to ProbeEndpoint("www.reddit.com", "/") { it in 200..499 },
+        ServiceId.SNAPCHAT to ProbeEndpoint("www.snapchat.com", "/") { it in 200..499 },
+        ServiceId.PINTEREST to ProbeEndpoint("www.pinterest.com", "/") { it in 200..499 },
+        ServiceId.SIGNAL to ProbeEndpoint("signal.org", "/") { it in 200..499 },
+        ServiceId.VIBER to ProbeEndpoint("www.viber.com", "/") { it in 200..499 },
+        ServiceId.VIMEO to ProbeEndpoint("vimeo.com", "/") { it in 200..499 }
     )
 
     /** OTHER is user-defined and has no safe default endpoint to probe. */
