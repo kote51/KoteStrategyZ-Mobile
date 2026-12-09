@@ -1,5 +1,6 @@
 package com.kotestrategyz.android
 
+import android.content.Context
 import com.kotestrategyz.core.MtProtoCryptoSession
 import com.kotestrategyz.core.MtProtoDcRouteCatalog
 import com.kotestrategyz.core.MtProtoHandshakeInspector
@@ -27,6 +28,7 @@ class MtProtoProxyServer(
     private val protectSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
     maxConcurrentClients: Int = 16,
+    private val eventContext: Context? = null,
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..16) })
     private val running = AtomicBoolean(false)
@@ -43,6 +45,7 @@ class MtProtoProxyServer(
             server.reuseAddress = true
             server.bind(InetSocketAddress(InetAddress.getByName(settings.host), settings.port))
             listener = server
+            record("mtproto_listener_bound", details = mapOf("port" to settings.port.toString()))
             acceptThread = Thread({
                 while (running.get()) {
                     try {
@@ -105,6 +108,7 @@ class MtProtoProxyServer(
 
             val relayTransport = connectRelay(route)
             transport = relayTransport
+            record("mtproto_client_session_started", details = mapOf("dc" to parsed.dcId.toString(), "transport" to parsed.transport.name))
             relayTransport.send(session.relayInit)
             client.soTimeout = 0
 
@@ -157,30 +161,36 @@ class MtProtoProxyServer(
             clientToRelay.join()
             relayToClient.join()
         } catch (error: Exception) {
+            record("mtproto_client_session_failed", "WARN", mapOf("reason" to error.javaClass.simpleName))
             if (running.get()) android.util.Log.w(TAG, "MTProto session rejected", error)
         } finally {
             runCatching { transport?.close() }
             runCatching { client.close() }
+            record("mtproto_client_session_closed")
         }
     }
 
     private fun connectRelay(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
-        val connector = MtProtoTlsWebSocketConnector(protectSocket, connectTimeoutMillis)
+        val connector = MtProtoTlsWebSocketConnector(protectSocket, connectTimeoutMillis, eventContext = eventContext)
         for (host in route.websocketHosts) {
             try {
                 // The WebSocket hostname is a separate HTTPS endpoint; do not pin it to the raw MTProto DC IP.
                 // Keep the hostname for DNS, TLS SNI and certificate verification.
-                return WebSocketRelayTransport(connector.connect(host, route.websocketPath))
+                val connected = connector.connect(host, route.websocketPath)
+                record("mtproto_relay_transport_selected", details = mapOf("transport" to "websocket", "endpoint" to host, "dc" to route.dcId.toString()))
+                return WebSocketRelayTransport(connected)
             } catch (error: Exception) {
                 android.util.Log.i(TAG, "Telegram WS endpoint failed: $host", error)
             }
         }
 
+        record("mtproto_tcp_fallback_started", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
         val socket = Socket()
         if (!protectSocket(socket)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
         socket.tcpNoDelay = true
         socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), connectTimeoutMillis)
         socket.soTimeout = 0
+        record("mtproto_relay_transport_selected", details = mapOf("transport" to "tcp", "endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
         return TcpRelayTransport(socket)
     }
 
@@ -188,6 +198,7 @@ class MtProtoProxyServer(
         if (!running.compareAndSet(true, false)) return
         runCatching { listener?.close() }
         listener = null
+        record("mtproto_listener_stopped")
         clients.keys.forEach { runCatching { it.close() } }
         clients.clear()
         handlers.shutdownNow()
@@ -222,6 +233,10 @@ class MtProtoProxyServer(
             return if (count < 0) null else buffer.copyOf(count)
         }
         override fun close() = socket.close()
+    }
+
+    private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {
+        eventContext?.let { KszEventLog.record(it, event, level, details) }
     }
 
     companion object {
