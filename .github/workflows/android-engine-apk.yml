@@ -65,6 +65,9 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -pthread scripts/native-routing/ksz-route.c scripts/native-routing/test_ksz_route.c -o /tmp/ksz-route-test
           /tmp/ksz-route-test
 
+      - name: Test QUIC service classification
+        run: python3 scripts/test_quic_classification.py
+
       - name: Test generated Android service failover wiring
         run: python3 scripts/test_health_fallback.py
 
