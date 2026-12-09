@@ -36,6 +36,7 @@ required_prepare = [
     "MtProtoProxyHealthProbe.probe(",
     "MTPROTO_RELAY_PROBE_FAILED",
     "probeMtProtoProxy()",
+    "runCatching { probeMtProtoProxy() }.getOrNull()",
 ]
 missing = [f"MTProto recovery: {item}" for item in required_prepare if item not in prepare]
 if missing:
