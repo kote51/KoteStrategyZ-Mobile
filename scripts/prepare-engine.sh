@@ -721,7 +721,7 @@ method = '''    private fun startServiceProbes() {
         lastRouteRestoreAt[service] = now
         val profile = safeStrategyController.activeProfile(service) ?: return
         autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
-            KszEventLog.record(this, "service_route_restore_started", details = mapOf("service" to service.name))
+            KszEventLog.record(this@ByeDpiVpnService, "service_route_restore_started", details = mapOf("service" to service.name))
             val restored = runCatching {
                 KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, profile)
             }.getOrDefault(false)
