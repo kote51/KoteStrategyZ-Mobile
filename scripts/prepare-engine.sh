@@ -271,6 +271,12 @@ patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.
     ('        fakeOffset: Int,\n    ): Int', '        fakeOffset: Int,\n        ipFamily: Int,\n    ): Int', 'JNI declaration IP family argument'),
 ])
 
+patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
+    ('        if (fd < 0) {\n            return -1 // TODO: should be error code\n        }',
+     '        if (fd < 0) {\n            return fd // Preserve native parse/listener failure codes for diagnostics.\n        }',
+     'preserve native socket creation failure code'),
+])
+
 strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
 if '<string name="mtproto_proxy_button">' not in s:
