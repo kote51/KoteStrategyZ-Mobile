@@ -179,16 +179,16 @@ class NetworkDiagnosticsActivity : Activity() {
                         timeoutMillis = 2500,
                         minimumSuccessfulHosts = 2,
                     )
-                    report.append("\nIPv4 — ${result.ipv4.count { it.success }}/${hosts.size} узла")
+                    report.append("\nIPv4 — TCP ${result.ipv4.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv4.count { it.success }}/${hosts.size} узла")
                     result.ipv4.forEach { item ->
                         report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms; TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
                     }
-                    report.append("\nIPv6 — ${result.ipv6.count { it.success }}/${hosts.size} узла")
+                    report.append("\nIPv6 — TCP ${result.ipv6.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv6.count { it.success }}/${hosts.size} узла")
                     result.ipv6.forEach { item ->
                         report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail}; TLS ${item.tls.detail}")
                     }
                     report.append("\nРекомендация: ${result.decision.selected ?: "нет доступного семейства"}")
-                        .append(" · ${result.decision.reason}\n")
+                        .append(" · критерий доступности: TCP · ${result.decision.reason}\n")
                 }
                 publish(report.toString().ifBlank { "Не удалось получить сведения о физических сетях." })
             } catch (error: Exception) {
