@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnTransportInfo
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +30,7 @@ import kotlinx.coroutines.launch
 class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var relay: MtProtoProxyServer? = null
-    @Volatile private var lastNetworkId: String? = null
+    private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -42,19 +43,27 @@ class AmneziaMtProtoRelayService : Service() {
         if (connectivity != null) {
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    onDefaultNetworkChanged("available", network)
+                    val caps = connectivity.getNetworkCapabilities(network) ?: return
+                    if (isPhysicalUnderlay(caps) && physicalNetworkIds.add(network.toString())) {
+                        onUnderlayNetworkChanged("available", network)
+                    }
                 }
                 override fun onLost(network: Network) {
-                    onDefaultNetworkChanged("lost", network)
+                    if (physicalNetworkIds.remove(network.toString())) {
+                        onUnderlayNetworkChanged("lost", network)
+                    }
                 }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                        onDefaultNetworkChanged("capabilities", network)
+                    if (isPhysicalUnderlay(caps) && physicalNetworkIds.add(network.toString())) {
+                        onUnderlayNetworkChanged("capabilities", network)
                     }
                 }
             }
             networkCallback = callback
-            runCatching { connectivity.registerDefaultNetworkCallback(callback) }
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            runCatching { connectivity.registerNetworkCallback(request, callback) }
                 .onFailure { KszEventLog.record(this, "mtproto_network_callback_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
         }
     }
