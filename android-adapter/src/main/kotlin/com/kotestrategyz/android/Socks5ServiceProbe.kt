@@ -210,6 +210,10 @@ object Socks5ServiceProbe {
             }
 
             // Keep direct Telegram DC TCP as a secondary compatibility path.
+            // Use a fresh cipher context: a failed WebSocket attempt may already
+            // have consumed part of its receive stream.
+            val directSession = MtProtoCryptoSession.create(clientInit, secret)
+                ?: throw IllegalStateException("MTPROTO_DIRECT_SESSION_INIT_FAILED")
             var socket: Socket? = null
             try {
                 val proxySocket = Socket()
@@ -217,10 +221,10 @@ object Socks5ServiceProbe {
                 proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
                 proxySocket.soTimeout = timeoutMillis
                 connectSocks5(proxySocket, route.fallbackIpv4, route.port)
-                proxySocket.getOutputStream().write(session.relayInit)
+                proxySocket.getOutputStream().write(directSession.relayInit)
                 proxySocket.getOutputStream().flush()
                 val encryptedResponse = readExact(proxySocket.getInputStream(), MtProtoHandshakeInspector.HANDSHAKE_SIZE)
-                val decodedResponse = session.decryptFromTelegram(encryptedResponse)
+                val decodedResponse = directSession.decryptFromTelegram(encryptedResponse)
                 if (decodedResponse.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE ||
                     decodedResponse.all { it == 0.toByte() }
                 ) throw IllegalStateException("INVALID_MTPROTO_SERVER_HANDSHAKE")
