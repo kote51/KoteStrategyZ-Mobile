@@ -270,6 +270,31 @@ test_ipv6_and_dns_source_port(void)
     assert(ksz_route_port_for_sockaddr((const struct sockaddr *)&address6) == 18103);
 }
 
+static void
+test_ai_and_social_service_routes(void)
+{
+    unsigned char reply[512];
+    const unsigned char ip[4] = { 203, 0, 113, 44 };
+    struct { const char *host; unsigned short port; } cases[] = {
+        { "chatgpt.com", 18112 }, { "gemini.google.com", 18113 },
+        { "claude.ai", 18114 }, { "www.perplexity.ai", 18115 },
+        { "grok.com", 18116 }, { "chat.deepseek.com", 18117 },
+        { "www.threads.net", 18118 }, { "www.linkedin.com", 18119 },
+        { "www.reddit.com", 18120 }, { "www.snapchat.com", 18121 },
+        { "www.pinterest.com", 18122 }, { "signal.org", 18123 },
+        { "www.viber.com", 18124 }, { "vimeo.com", 18125 }
+    };
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        size_t length;
+        ksz_route_clear();
+        ksz_route_set_worker_available(cases[i].port, 1);
+        length = dns_a_reply(reply, cases[i].host, ip);
+        assert(ksz_route_dns_response(reply, length) == 1);
+        assert(route_v4(ip) == cases[i].port);
+    }
+}
+
 int
 main(void)
 {
@@ -279,6 +304,7 @@ main(void)
     test_unknown_and_suffix_boundary();
     test_telegram_dc_literal_allowlist();
     test_ipv6_and_dns_source_port();
+    test_ai_and_social_service_routes();
     puts("KSZ native route tests passed");
     return 0;
 }
