@@ -102,16 +102,23 @@ abstract class KSZServiceEngineHost : Service() {
         activeProfileId = profileId
         KszEventLog.record(this, "engine_starting", details = mapOf("service" to serviceId.name, "port" to listenPort.toString()))
         engine = ByeDpiProxy()
-        val command = (listOf("-i", "127.0.0.1", "-p", listenPort.toString()) + args)
-            .joinToString(" ") { token ->
-                if (token.contains(' ') || token.contains('"')) "${token.replace("\\", "\\\\").replace("\"", "\\\"")}" else token
-            }
-            .replace("{sni}", serviceSni())
+        // Pass argv directly. The string constructor reparses a shell command;
+        // that parser can reject otherwise valid catalog tokens and only exposes
+        // a generic native -1 to the caller. Keeping argv boundaries intact also
+        // avoids quoting/escaping ambiguities in strategy parameters.
+        val commandArgs = (listOf("ciadpi", "-i", "127.0.0.1", "-p", listenPort.toString()) + args)
+            .map { token -> token.replace("{sni}", serviceSni()) }
+            .toTypedArray()
+        KszEventLog.record(
+            this,
+            "engine_arguments_prepared",
+            details = mapOf("service" to serviceId.name, "argument_count" to commandArgs.size.toString(), "port" to listenPort.toString()),
+        )
 
         val proxy = engine ?: return
         engineJob = scope.launch {
             val result = runCatching {
-                proxy.startProxy(ByeDpiProxyCmdPreferences(command))
+                proxy.startProxy(ByeDpiProxyCmdPreferences(commandArgs))
             }.getOrElse {
                 Log.e(TAG, "$serviceId engine failed", it)
                 KszEventLog.record(this@KSZServiceEngineHost, "engine_failed", "ERROR", mapOf("service" to serviceId.name, "reason" to it.javaClass.simpleName))
