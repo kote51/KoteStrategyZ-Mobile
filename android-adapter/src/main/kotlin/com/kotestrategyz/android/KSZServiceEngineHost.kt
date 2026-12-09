@@ -142,6 +142,28 @@ abstract class KSZServiceEngineHost : Service() {
         ServiceId.YOUTUBE -> "www.youtube.com"
         ServiceId.DISCORD -> "discord.com"
         ServiceId.TELEGRAM -> "telegram.org"
+        ServiceId.INSTAGRAM -> "www.instagram.com"
+        ServiceId.TIKTOK -> "www.tiktok.com"
+        ServiceId.X -> "x.com"
+        ServiceId.FACEBOOK -> "www.facebook.com"
+        ServiceId.WHATSAPP -> "web.whatsapp.com"
+        ServiceId.TWITCH -> "www.twitch.tv"
+        ServiceId.SPOTIFY -> "open.spotify.com"
+        ServiceId.ROBLOX -> "www.roblox.com"
+        ServiceId.OPENAI -> "chatgpt.com"
+        ServiceId.GEMINI -> "gemini.google.com"
+        ServiceId.CLAUDE -> "claude.ai"
+        ServiceId.PERPLEXITY -> "www.perplexity.ai"
+        ServiceId.GROK -> "grok.com"
+        ServiceId.DEEPSEEK -> "chat.deepseek.com"
+        ServiceId.THREADS -> "www.threads.net"
+        ServiceId.LINKEDIN -> "www.linkedin.com"
+        ServiceId.REDDIT -> "www.reddit.com"
+        ServiceId.SNAPCHAT -> "www.snapchat.com"
+        ServiceId.PINTEREST -> "www.pinterest.com"
+        ServiceId.SIGNAL -> "signal.org"
+        ServiceId.VIBER -> "www.viber.com"
+        ServiceId.VIMEO -> "vimeo.com"
         else -> "www.google.com"
     }
 
@@ -255,4 +277,114 @@ class KSZDiscordEngineService : KSZServiceEngineHost() {
 class KSZTelegramEngineService : KSZServiceEngineHost() {
     override val serviceId = ServiceId.TELEGRAM
     override val listenPort = 18103
+}
+
+class KSZInstagramEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.INSTAGRAM
+    override val listenPort = 18104
+}
+
+class KSZTiktokEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.TIKTOK
+    override val listenPort = 18105
+}
+
+class KSZXEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.X
+    override val listenPort = 18106
+}
+
+class KSZFacebookEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.FACEBOOK
+    override val listenPort = 18107
+}
+
+class KSZWhatsappEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.WHATSAPP
+    override val listenPort = 18108
+}
+
+class KSZTwitchEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.TWITCH
+    override val listenPort = 18109
+}
+
+class KSZSpotifyEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.SPOTIFY
+    override val listenPort = 18110
+}
+
+class KSZRobloxEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.ROBLOX
+    override val listenPort = 18111
+}
+
+class KSZOpenaiEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.OPENAI
+    override val listenPort = 18112
+}
+
+class KSZGeminiEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.GEMINI
+    override val listenPort = 18113
+}
+
+class KSZClaudeEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.CLAUDE
+    override val listenPort = 18114
+}
+
+class KSZPerplexityEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.PERPLEXITY
+    override val listenPort = 18115
+}
+
+class KSZGrokEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.GROK
+    override val listenPort = 18116
+}
+
+class KSZDeepseekEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.DEEPSEEK
+    override val listenPort = 18117
+}
+
+class KSZThreadsEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.THREADS
+    override val listenPort = 18118
+}
+
+class KSZLinkedinEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.LINKEDIN
+    override val listenPort = 18119
+}
+
+class KSZRedditEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.REDDIT
+    override val listenPort = 18120
+}
+
+class KSZSnapchatEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.SNAPCHAT
+    override val listenPort = 18121
+}
+
+class KSZPinterestEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.PINTEREST
+    override val listenPort = 18122
+}
+
+class KSZSignalEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.SIGNAL
+    override val listenPort = 18123
+}
+
+class KSZViberEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.VIBER
+    override val listenPort = 18124
+}
+
+class KSZVimeoEngineService : KSZServiceEngineHost() {
+    override val serviceId = ServiceId.VIMEO
+    override val listenPort = 18125
 }
