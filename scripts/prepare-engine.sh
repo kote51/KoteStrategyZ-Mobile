@@ -673,8 +673,12 @@ method = '''    private fun startServiceProbes() {
                         )
                         Log.w(TAG, "KSZ MTProto relay probe failed ($mtProtoRelayFailures/3): ${relayProbe?.detail ?: "NO_RESULT"}")
                         if (mtProtoRelayFailures >= 3) {
+                            // The loopback listener is still alive. An upstream Telegram
+                            // outage is not repaired by restarting that local listener.
                             mtProtoRelayFailures = 0
-                            restartMtProtoProxy("WATCHDOG_RELAY_FAILED:${relayProbe?.detail ?: "NO_RESULT"}")
+                            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+                            KszEventLog.record(this@ByeDpiVpnService, "mtproto_upstream_unreachable", "ERROR", mapOf("detail" to (relayProbe?.detail ?: "NO_RESULT").take(120), "network" to mtProtoNetworkLabel()))
+                            Log.w(TAG, "Telegram upstream remains unreachable; keeping the local MTProto listener alive")
                         }
                     } else {
                         mtProtoRelayFailures = 0
@@ -1009,9 +1013,13 @@ mtproto_methods = '''    @Synchronized
             startMtProtoProxy()
             val probe = probeMtProtoProxy()
             getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
-            if (!probe.passed) throw IllegalStateException("MTPROTO_RELAY_PROBE_FAILED:${probe.detail}")
-            KszEventLog.record(this, "mtproto_recovery_verified", details = mapOf("result" to "success", "network" to mtProtoNetworkLabel()))
-            Log.i(TAG, "KSZ MTProto relay recovered and verified: $reason; ${probe.latencyMs}ms")
+            if (probe.passed) {
+                KszEventLog.record(this, "mtproto_recovery_verified", details = mapOf("result" to "success", "network" to mtProtoNetworkLabel()))
+                Log.i(TAG, "KSZ MTProto relay recovered and verified: $reason; ${probe.latencyMs}ms")
+            } else {
+                KszEventLog.record(this, "mtproto_recovery_listener_ready_upstream_failed", "WARN", mapOf("detail" to probe.detail.take(120), "network" to mtProtoNetworkLabel()))
+                Log.w(TAG, "KSZ MTProto listener restarted but Telegram upstream is unreachable: ${probe.detail}")
+            }
         }.onFailure {
             getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
             KszEventLog.record(this, "mtproto_recovery_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName, "network" to mtProtoNetworkLabel()))
