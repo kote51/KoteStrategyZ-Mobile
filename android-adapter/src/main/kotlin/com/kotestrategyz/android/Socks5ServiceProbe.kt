@@ -26,8 +26,8 @@ private data class ProbeEndpoint(
 
 /**
  * Service-specific reachability checks through a local ByeDPI SOCKS5 listener.
- * Most services use TLS + a small HTTP request. Telegram checks telegram.org
- * over HTTPS and a known DC over TCP; the latter is not an MTProto handshake test.
+ * Most services use TLS + a small HTTP request. Telegram additionally performs
+ * an obfuscated2 MTProto transport handshake against a Telegram DC.
  */
 object Socks5ServiceProbe {
     private val endpoints = mapOf(
