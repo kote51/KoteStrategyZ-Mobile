@@ -107,16 +107,10 @@ classify_domain(const char *host)
     static const char *signal_domains[] = { "signal.org", "signal.me", "signal.art" };
     static const char *viber_domains[] = { "viber.com", "viber.me", "vb.me" };
     static const char *vimeo_domains[] = { "vimeo.com", "vimeocdn.com" };
-    static const char *youtube_domains[] = { "youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com" };
-    static const char *discord_domains[] = { "discord.com", "discordapp.com", "discord.gg", "discord.media", "discordapp.net", "discordcdn.com" };
-    static const char *telegram_domains[] = { "telegram.org", "t.me", "telegram.me", "telegram.dog", "telegra.ph", "tdesktop.com", "tg.dev", "telesco.pe", "graph.org" };
     size_t i;
 #define MATCH_SERVICE(name, value) \
     for (i = 0; i < sizeof(name##_domains) / sizeof(name##_domains[0]); i++) \
         if (domain_suffix(host, name##_domains[i])) return value
-    MATCH_SERVICE(youtube, KSZ_SERVICE_YOUTUBE);
-    MATCH_SERVICE(discord, KSZ_SERVICE_DISCORD);
-    MATCH_SERVICE(telegram, KSZ_SERVICE_TELEGRAM);
     MATCH_SERVICE(youtube, KSZ_SERVICE_YOUTUBE);
     MATCH_SERVICE(discord, KSZ_SERVICE_DISCORD);
     MATCH_SERVICE(telegram, KSZ_SERVICE_TELEGRAM);
