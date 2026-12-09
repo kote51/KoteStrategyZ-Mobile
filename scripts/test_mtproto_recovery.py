@@ -40,7 +40,11 @@ if missing:
 if "server.isBound && !server.isClosed && thread.isAlive" not in server:
     raise SystemExit("MTProto listener health does not validate the bound socket and accept thread")
 
-if "TELEGRAM_DC_TCP_ONLY_NOT_MTPROTO" not in probe:
-    raise SystemExit("Telegram reachability probe must not be presented as an MTProto handshake")
+if "MTPROTO_OBFUSCATED_HANDSHAKE_OK_DC" not in probe:
+    raise SystemExit("Telegram probe does not verify a real obfuscated MTProto DC handshake")
+if "MtProtoCryptoSession.create(clientInit, secret)" not in probe:
+    raise SystemExit("Telegram probe does not construct an MTProto crypto session")
+if "MtProtoProbeHandshake.create(secret, route.dcId)" not in probe:
+    raise SystemExit("Telegram probe does not generate a protocol-valid obfuscated2 init")
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
