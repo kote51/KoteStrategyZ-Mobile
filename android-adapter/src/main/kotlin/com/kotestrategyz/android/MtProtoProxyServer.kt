@@ -39,6 +39,7 @@ class MtProtoProxyServer(
     private var consecutiveRelayFailures = 0
     private var nextRelayAttemptAtMs = 0L
     private var lastCooldownLogAtMs = 0L
+    private var lastAdmissionCooldownLogAtMs = 0L
 
     @Synchronized
     fun start() {
@@ -53,6 +54,13 @@ class MtProtoProxyServer(
                 while (running.get()) {
                     try {
                         val client = server.accept()
+                        // While Telegram upstream is in backoff, reject new local
+                        // sessions at the accept boundary. Do not create a handler,
+                        // log a failed session, or release a slot for every retry.
+                        if (rejectClientDuringCooldown()) {
+                            runCatching { client.close() }
+                            continue
+                        }
                         if (!clientSlots.tryAcquire()) {
                             runCatching { client.close() }
                             continue
@@ -164,13 +172,31 @@ class MtProtoProxyServer(
             clientToRelay.join()
             relayToClient.join()
         } catch (error: Exception) {
-            record("mtproto_client_session_failed", "WARN", mapOf("reason" to error.javaClass.simpleName))
+            record("mtproto_client_session_failed", "WARN", mapOf(
+                "reason" to error.javaClass.simpleName,
+                "detail" to (error.message ?: "no_message").take(120)
+            ))
             if (running.get()) android.util.Log.w(TAG, "MTProto session rejected", error)
         } finally {
             runCatching { transport?.close() }
             runCatching { client.close() }
             record("mtproto_client_session_closed")
         }
+    }
+
+    @Synchronized
+    private fun rejectClientDuringCooldown(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val waitMs = nextRelayAttemptAtMs - now
+        if (waitMs <= 0L) return false
+        if (now - lastAdmissionCooldownLogAtMs >= 5_000L) {
+            lastAdmissionCooldownLogAtMs = now
+            record("mtproto_client_rejected_upstream_cooldown", "WARN", mapOf(
+                "wait_ms" to waitMs.toString(),
+                "failures" to consecutiveRelayFailures.toString()
+            ))
+        }
+        return true
     }
 
     @Synchronized
