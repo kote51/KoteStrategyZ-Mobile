@@ -136,9 +136,14 @@ object AmneziaWgController {
                 "AMNEZIAWG_DID_NOT_START"
             }
             KszEventLog.record(context, "awg_connected")
-            // Keep the Telegram MTProto relay outside ByeDPI's VpnService lifecycle.
-            // Its unprotected upstream sockets are routed by Android through this AWG TUN.
-            AmneziaMtProtoRelayService.start(context.applicationContext)
+            // The local relay can use AWG only when the profile routes Telegram's
+            // IPv4 endpoints through the tunnel. Refuse to claim AWG fallback for split
+            // profiles that do not cover those destinations.
+            if (routesAllIpv4ThroughAwg(configText)) {
+                AmneziaMtProtoRelayService.start(context.applicationContext)
+            } else {
+                KszEventLog.record(context, "mtproto_awg_relay_skipped", "WARN", mapOf("reason" to "AWG_PROFILE_DOES_NOT_ROUTE_ALL_IPV4"))
+            }
         } catch (error: Exception) {
             KszEventLog.record(context, "awg_connect_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
             // A backend exception can occur after VPN establishment (for
@@ -153,6 +158,16 @@ object AmneziaWgController {
             state = Tunnel.State.DOWN
             throw error
         }
+    }
+
+    private fun routesAllIpv4ThroughAwg(configText: String): Boolean {
+        val allowed = Regex("(?im)^\\s*AllowedIPs\\s*=\\s*([^\\r\\n#]+)")
+            .findAll(configText)
+            .flatMap { it.groupValues[1].split(',').asSequence() }
+            .map { it.trim() }
+            .toSet()
+        return "0.0.0.0/0" in allowed ||
+            ("0.0.0.0/1" in allowed && "128.0.0.0/1" in allowed)
     }
 
     /**
