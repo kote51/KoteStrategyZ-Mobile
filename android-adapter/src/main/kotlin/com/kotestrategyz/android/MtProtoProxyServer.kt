@@ -255,7 +255,7 @@ class MtProtoProxyServer(
         record("mtproto_tcp_fallback_started", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
         val socket = Socket()
         try {
-            if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
+            if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), connectTimeoutMillis)
             socket.soTimeout = 0
