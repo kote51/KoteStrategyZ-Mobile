@@ -969,12 +969,42 @@ mtproto_methods = '''    @Synchronized
         val preferences = getPreferences()
         val secret = MtProtoSecretStore(preferences).loadOrCreate()
         val settings = MtProtoProxySettings(secretHex = secret)
-        val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) }, connectTimeoutMillis = 4_000, eventContext = this)
+        val server = MtProtoProxyServer(settings, protectSocket = { socket -> protectMtProtoSocket(socket) }, connectTimeoutMillis = 4_000, eventContext = this)
         server.start()
         KszEventLog.record(this, "mtproto_listener_started", details = mapOf("port" to settings.port.toString(), "network" to mtProtoNetworkLabel()))
         mtProtoProxyServer = server
         preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true); putBoolean("ksz_mtproto_proxy_healthy", false) }
         Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
+    }
+
+    /**
+     * Relay sockets must bypass this VpnService's TUN. Prefer the platform
+     * VpnService.protect() API; if Android rejects the socket, bind it to a
+     * validated physical underlay before connect instead of retrying a socket
+     * that would loop back into our own TUN.
+     */
+    private fun protectMtProtoSocket(socket: java.net.Socket): Boolean {
+        if (protect(socket)) {
+            KszEventLog.record(this, "mtproto_socket_protected")
+            return true
+        }
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val underlay = manager.allNetworks.firstOrNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@firstOrNull false
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+        } ?: return false
+        return runCatching {
+            underlay.bindSocket(socket)
+            KszEventLog.record(this, "mtproto_socket_bound_underlay", "WARN", mapOf("network" to mtProtoNetworkLabel()))
+            true
+        }.onFailure {
+            KszEventLog.record(this, "mtproto_socket_bypass_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName))
+        }.getOrDefault(false)
     }
 
     @Synchronized
