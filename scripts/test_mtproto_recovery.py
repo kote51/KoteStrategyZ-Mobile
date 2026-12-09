@@ -55,7 +55,10 @@ if "mtproto_tcp_fallback_failed" not in server:
 
 required_backoff = [
     "@Synchronized\n    private fun connectRelay",
-    "mtproto_relay_retry_throttled",
+    "mtproto_relay_circuit_open",
+    "Do not queue every Telegram reconnect until the cooldown expires",
+    "maxConcurrentClients: Int = 4",
+    "require(it in 1..8)",
     "consecutiveRelayFailures",
     "nextRelayAttemptAtMs",
     "retry_in_ms",
