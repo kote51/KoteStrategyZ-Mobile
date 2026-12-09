@@ -62,7 +62,7 @@ class MtProtoTlsWebSocketConnector(
         for (address in ipv4) {
             val candidate = Socket()
             try {
-                if (!prepareSocket(candidate)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
+                if (!prepareSocket(candidate)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
                 candidate.tcpNoDelay = true
                 record("mtproto_ws_ipv4_attempt", details = mapOf("endpoint" to host, "address" to address.hostAddress.orEmpty()))
                 candidate.connect(InetSocketAddress(address, 443), connectTimeoutMillis)
