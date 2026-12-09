@@ -113,9 +113,7 @@ patch(tunnel / "src/hev-socks5-session.c", [
      "                                     srv->port);",
      "    iface = HEV_OBJECT_GET_IFACE (self, HEV_SOCKS5_SESSION_TYPE);\n"
      "    upstream_port = (unsigned short)iface->get_route_port (self);\n"
-     "    if (upstream_port != srv->ksz_youtube_port &&\n"
-     "        upstream_port != srv->ksz_discord_port &&\n"
-     "        upstream_port != srv->ksz_telegram_port)\n"
+     "    if (!ksz_route_is_worker_port (upstream_port))\n"
      "        upstream_port = 0;\n"
      "    if (!upstream_port)\n"
      "        upstream_port = srv->port;\n\n"
