@@ -52,6 +52,9 @@ object AmneziaWgController {
 
     fun authorizationIntent(context: Context) = VpnService.prepare(context)
 
+    /** Lock-free callback-backed state snapshot; never waits for connect(). */
+    fun isTunnelUp(): Boolean = state == Tunnel.State.UP
+
     fun isRunning(): Boolean = synchronized(lock) {
         val current = backend ?: return@synchronized false
         runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)

@@ -28,10 +28,10 @@ class MtProtoProxyServer(
     private val settings: MtProtoProxySettings,
     private val prepareSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
-    maxConcurrentClients: Int = 4,
+    maxConcurrentClients: Int = 64,
     private val eventContext: Context? = null,
 ) : Closeable {
-    private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..8) })
+    private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
     private val handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()

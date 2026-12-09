@@ -117,6 +117,17 @@ abstract class KSZServiceEngineHost : Service() {
 
         val proxy = engine ?: return
         engineJob = scope.launch {
+            val portFree = runCatching {
+                java.net.ServerSocket().use { probe ->
+                    probe.reuseAddress = true
+                    probe.bind(InetSocketAddress("127.0.0.1", listenPort))
+                }
+                true
+            }.getOrDefault(false)
+            if (!portFree) {
+                KszEventLog.record(this@KSZServiceEngineHost, "engine_port_busy", "WARN", mapOf("service" to serviceId.name, "port" to listenPort.toString()))
+            }
+            val startedAt = android.os.SystemClock.elapsedRealtime()
             val result = runCatching {
                 proxy.startProxy(ByeDpiProxyCmdPreferences(commandArgs))
             }.getOrElse {
@@ -125,7 +136,16 @@ abstract class KSZServiceEngineHost : Service() {
                 -1
             }
             Log.i(TAG, "$serviceId engine stopped with code=$result")
-            KszEventLog.record(this@KSZServiceEngineHost, "engine_exited", if (result == 0) "INFO" else "WARN", mapOf("service" to serviceId.name, "result" to result.toString()))
+            KszEventLog.record(
+                this@KSZServiceEngineHost,
+                "engine_exited",
+                if (result == 0) "INFO" else "WARN",
+                mapOf(
+                    "service" to serviceId.name,
+                    "result" to result.toString(),
+                    "uptime_ms" to (android.os.SystemClock.elapsedRealtime() - startedAt).toString(),
+                ) + (if (result == -1) mapOf("cause" to if (portFree) "args_rejected_or_listen_failed" else "port_busy") else emptyMap()),
+            )
             withContext(Dispatchers.Main) {
                 sendEngineState(profileId, false, result)
                 if (activeProfileId == profileId) activeProfileId = null

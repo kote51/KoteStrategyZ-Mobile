@@ -22,7 +22,9 @@ object KszEventLog {
     private val allowedKeys = setOf(
         "service", "result", "reason", "port", "mode", "component", "attempt",
         "endpoint", "transport", "network", "duration_ms", "dc", "phase",
-        "detail", "wait_ms", "failures", "retry_in_ms", "suppressed"
+        "detail", "wait_ms", "failures", "retry_in_ms", "suppressed",
+        "address", "family", "ipv4_count", "ipv6_ignored", "argument_count",
+        "handshake_age_s", "uptime_ms", "cause"
     )
 
     fun record(

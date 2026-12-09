@@ -48,7 +48,7 @@ class AmneziaMtProtoRelayService : Service() {
                     settings = settings,
                     // Returning true permits the socket without VpnService.protect().
                     // This is intentional: the normal app route must enter the AWG TUN.
-                    prepareSocket = { AmneziaWgController.isRunning() },
+                    prepareSocket = { socket -> prepareAwgSocket(socket) },
                     connectTimeoutMillis = 6_000,
                     eventContext = applicationContext,
                 )
@@ -62,14 +62,18 @@ class AmneziaMtProtoRelayService : Service() {
                     applicationContext,
                     if (probe.passed) "mtproto_awg_relay_verified" else "mtproto_awg_relay_probe_failed",
                     if (probe.passed) "INFO" else "WARN",
-                    mapOf("duration_ms" to probe.latencyMs.toString(), "detail" to probe.detail.take(100)),
+                    mapOf(
+                        "duration_ms" to probe.latencyMs.toString(),
+                        "detail" to probe.detail.take(100),
+                        "handshake_age_s" to handshakeAge(),
+                    ),
                 )
                 while (isActive && AmneziaWgController.isRunning()) {
                     if (relay?.isRunning() != true) {
                         runCatching { relay?.close() }
                         val replacement = MtProtoProxyServer(
                             settings = settings,
-                            prepareSocket = { AmneziaWgController.isRunning() },
+                            prepareSocket = { socket -> prepareAwgSocket(socket) },
                             connectTimeoutMillis = 6_000,
                             eventContext = applicationContext,
                         )
@@ -97,6 +101,29 @@ class AmneziaMtProtoRelayService : Service() {
         KszEventLog.record(applicationContext, "mtproto_awg_relay_stopped")
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun prepareAwgSocket(socket: java.net.Socket): Boolean {
+        if (!AmneziaWgController.isTunnelUp()) return false
+        val manager = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return true
+        @Suppress("DEPRECATION")
+        val vpn = manager.allNetworks.firstOrNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@firstOrNull false
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } ?: return true
+        return runCatching { vpn.bindSocket(socket); true }.getOrDefault(false)
+    }
+
+    /** Seconds since last AWG handshake, "never" if none completed, or "unavailable". */
+    private fun handshakeAge(): String {
+        val handshake = AmneziaWgController.lastHandshakeEpochSeconds()
+        return when {
+            handshake > 0 -> (System.currentTimeMillis() / 1000 - handshake).coerceAtLeast(0).toString()
+            handshake == 0L -> "never"
+            else -> "unavailable"
+        }
     }
 
     private fun createChannel() {
