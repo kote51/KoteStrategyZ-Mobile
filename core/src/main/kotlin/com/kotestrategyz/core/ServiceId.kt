@@ -16,5 +16,11 @@ enum class ServiceId {
     TWITCH,
     SPOTIFY,
     ROBLOX,
+    OPENAI,
+    GEMINI,
+    CLAUDE,
+    PERPLEXITY,
+    GROK,
+    DEEPSEEK,
     OTHER,
 }
