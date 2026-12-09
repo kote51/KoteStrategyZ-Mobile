@@ -18,9 +18,6 @@ object KszEventLog {
     private const val MAX_BYTES = 512 * 1024
     private const val KEEP_BYTES = 384 * 1024
     private val lock = Any()
-    private val timestamp = ThreadLocal.withInitial {
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US)
-    }
     private val allowedKeys = setOf("service", "result", "reason", "port", "mode", "component")
 
     fun record(
@@ -36,7 +33,7 @@ object KszEventLog {
             .sortedBy { it.key }
             .joinToString(" ") { (key, value) -> "$key=${safeToken(value, 80)}" }
         val line = buildString {
-            append(timestamp.get().format(Date()))
+            append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date()))
             append(" [").append(safeLevel).append("] ")
             append(safeEvent)
             if (safeDetails.isNotEmpty()) append(' ').append(safeDetails)
