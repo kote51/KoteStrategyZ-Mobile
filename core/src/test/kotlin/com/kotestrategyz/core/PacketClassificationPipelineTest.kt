@@ -52,6 +52,61 @@ class PacketClassificationPipelineTest {
     }
 
     @Test
+    fun classifiesQuicInitialByRecentDnsAddressWithoutGuessingSni() {
+        val pipeline = PacketClassificationPipeline()
+        val dnsReply = dnsAReply("youtube.com", byteArrayOf(203.toByte(), 0, 113, 9))
+        val learned = pipeline.inspect(udpPacket(
+            sourceAddress = byteArrayOf(8, 8, 8, 8), destinationAddress = byteArrayOf(192.toByte(), 0, 2, 10),
+            sourcePort = 53, destinationPort = 53000, payload = dnsReply,
+        ), 1_000)
+        assertEquals(1, learned?.dnsAddressesLearned)
+
+        val quic = pipeline.inspect(udpPacket(
+            sourceAddress = byteArrayOf(192.toByte(), 0, 2, 10), destinationAddress = byteArrayOf(203.toByte(), 0, 113, 9),
+            sourcePort = 53000, destinationPort = 443, payload = quicV1Initial(),
+        ), 1_001)
+        assertEquals(ServiceId.YOUTUBE, quic?.service)
+        assertEquals(PacketTrafficKind.QUIC_INITIAL, quic?.trafficKind)
+        assertNull(quic?.hostname) // QUIC payload is encrypted; attribution is DNS-derived.
+    }
+
+    private fun quicV1Initial() = byteArrayOf(
+        0xc0.toByte(), 0, 0, 0, 1, 0, 0, 0, 1, 0
+    )
+
+    private fun dnsAReply(host: String, ip: ByteArray): ByteArray {
+        val labels = host.split(".").flatMap { label ->
+            listOf(label.length.toByte()) + label.toByteArray(Charsets.US_ASCII).toList()
+        } + 0.toByte()
+        return byteArrayOf(
+            0x12, 0x34, 0x81.toByte(), 0x80.toByte(), 0, 1, 0, 1, 0, 0, 0, 0,
+        ) + labels + byteArrayOf(
+            0, 1, 0, 1, 0xc0.toByte(), 0x0c, 0, 1, 0, 1,
+            0, 0, 0, 60, 0, 4,
+        ) + ip
+    }
+
+    private fun udpPacket(
+        sourceAddress: ByteArray,
+        destinationAddress: ByteArray,
+        sourcePort: Int,
+        destinationPort: Int,
+        payload: ByteArray,
+    ): ByteArray {
+        val packet = ByteArray(20 + 8 + payload.size)
+        packet[0] = 0x45
+        put16(packet, 2, packet.size)
+        packet[9] = 17
+        sourceAddress.copyInto(packet, 12)
+        destinationAddress.copyInto(packet, 16)
+        put16(packet, 20, sourcePort)
+        put16(packet, 22, destinationPort)
+        put16(packet, 24, 8 + payload.size)
+        payload.copyInto(packet, 28)
+        return packet
+    }
+
+    @Test
     fun rejectsMalformedIpPacket() {
         assertNull(PacketClassificationPipeline().inspect(byteArrayOf(0x45), 0))
     }
