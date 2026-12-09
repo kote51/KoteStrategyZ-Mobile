@@ -37,6 +37,22 @@ object MtProtoProbeHandshake {
         return aesCtr(key, iv, Cipher.ENCRYPT_MODE).doFinal(plain)
     }
 
+    /** Decrypts the 64-byte obfuscated2 server reply for a probe client. */
+    fun decryptServerHandshake(
+        clientInit: ByteArray,
+        secret: ByteArray,
+        encryptedResponse: ByteArray,
+    ): ByteArray {
+        require(clientInit.size == MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+        require(secret.size == MtProtoHandshakeInspector.SECRET_SIZE)
+        require(encryptedResponse.size == MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+        val seed = clientInit.copyOfRange(8, 56).reversedArray()
+        val key = MessageDigest.getInstance("SHA-256")
+            .digest(seed.copyOfRange(0, 32) + secret)
+        val iv = seed.copyOfRange(32, 48)
+        return aesCtr(key, iv, Cipher.DECRYPT_MODE).doFinal(encryptedResponse)
+    }
+
     private fun aesCtr(key: ByteArray, iv: ByteArray, mode: Int): Cipher =
         Cipher.getInstance("AES/CTR/NoPadding").apply {
             init(mode, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
