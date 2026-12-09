@@ -46,10 +46,12 @@ object KSZServiceEngineManager {
             // Start workers independently. One service failing to launch must not
             // tear down healthy workers for the other services.
             val launched = profiles.mapValues { (_, profile) -> start(context, profile) }
+            launched.forEach { (service, ok) -> KszEventLog.record(context, "engine_launch_dispatched", if (ok) "INFO" else "ERROR", mapOf("service" to service.name, "result" to ok.toString())) }
 
             val verified = LinkedHashMap<ServiceId, Int>()
             for ((service, profile) in profiles) {
                 if (launched[service] != true) {
+                    KszEventLog.record(context, "engine_launch_failed", "ERROR", mapOf("service" to service.name, "reason" to "start_service_rejected"))
                     stop(context, service)
                     continue
                 }
@@ -57,6 +59,7 @@ object KSZServiceEngineManager {
                     withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
                 }.getOrNull()
                 if (state == null) {
+                    KszEventLog.record(context, "engine_ready_timeout", "ERROR", mapOf("service" to service.name, "reason" to "timeout_or_worker_exit"))
                     stop(context, service)
                     continue
                 }
@@ -69,7 +72,13 @@ object KSZServiceEngineManager {
                         timeoutMillis = 4_000,
                     )
                 }
-                if (probe.passed) verified[service] = state.port else stop(context, service)
+                if (probe.passed) {
+                    verified[service] = state.port
+                    KszEventLog.record(context, "engine_route_verified", details = mapOf("service" to service.name, "port" to state.port.toString()))
+                } else {
+                    KszEventLog.record(context, "engine_route_probe_failed", "ERROR", mapOf("service" to service.name, "reason" to "service_probe_failed"))
+                    stop(context, service)
+                }
             }
             return verified
         } finally {
@@ -104,10 +113,14 @@ object KSZServiceEngineManager {
                 else context.startService(intent)
                 true
             }.getOrDefault(false)
-            if (!started) return false
+            if (!started) {
+                KszEventLog.record(context, "strategy_apply_start_failed", "ERROR", mapOf("service" to profile.service.name, "reason" to "start_service_rejected"))
+                return false
+            }
 
             val state = runCatching { withTimeoutOrNull(timeoutMillis) { ready.await() } }.getOrNull()
             if (state == null) {
+                KszEventLog.record(context, "strategy_apply_timeout", "ERROR", mapOf("service" to profile.service.name, "reason" to "timeout_or_worker_exit"))
                 if (stopOnFailure) stop(context, profile.service)
                 return false
             }
@@ -121,9 +134,11 @@ object KSZServiceEngineManager {
                 )
             }
             if (!probe.passed) {
+                KszEventLog.record(context, "strategy_apply_probe_failed", "ERROR", mapOf("service" to profile.service.name, "reason" to "service_probe_failed"))
                 if (stopOnFailure) stop(context, profile.service)
                 return false
             }
+            KszEventLog.record(context, "strategy_apply_verified", details = mapOf("service" to profile.service.name, "port" to state.port.toString()))
             return true
         } finally {
             unregisterStateReceiver(context, receiver)
@@ -150,11 +165,13 @@ object KSZServiceEngineManager {
         val target = targets[profile.service] ?: return false
         if (profile.engineArgs.isEmpty()) return false
         val intent = engineIntent(context, profile, KSZServiceEngineHost.ACTION_START, target)
-        return runCatching {
+        val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
             true
         }.getOrDefault(false)
+        KszEventLog.record(context, "engine_start_command", if (started) "INFO" else "ERROR", mapOf("service" to profile.service.name, "port" to target.port.toString()))
+        return started
     }
 
     private fun engineIntent(
@@ -181,7 +198,9 @@ object KSZServiceEngineManager {
         val intent = Intent(context, target.component).apply {
             action = KSZServiceEngineHost.ACTION_STOP
         }
-        return runCatching { context.startService(intent) != null }.getOrDefault(false)
+        val stopped = runCatching { context.startService(intent) != null }.getOrDefault(false)
+        KszEventLog.record(context, "engine_stop_command", if (stopped) "INFO" else "WARN", mapOf("service" to service.name, "result" to stopped.toString()))
+        return stopped
     }
 
     fun stopAll(context: Context) {
