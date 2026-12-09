@@ -104,16 +104,42 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     private fun prepareAwgSocket(socket: java.net.Socket): Boolean {
-        if (!AmneziaWgController.isTunnelUp()) return false
+        // Fail closed: an upstream MTProto socket must never fall back to the
+        // physical default network when the AWG VPN Network cannot be identified.
+        if (!AmneziaWgController.isTunnelUp()) {
+            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
+                mapOf("reason" to "awg_tunnel_not_up", "stage" to "pre_bind"))
+            return false
+        }
         val manager = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
-            as? android.net.ConnectivityManager ?: return true
+            as? android.net.ConnectivityManager
+        if (manager == null) {
+            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
+                mapOf("reason" to "connectivity_manager_unavailable", "stage" to "lookup"))
+            return false
+        }
         @Suppress("DEPRECATION")
         val vpn = manager.allNetworks.firstOrNull { network ->
             val caps = manager.getNetworkCapabilities(network) ?: return@firstOrNull false
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
                 caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        } ?: return true
-        return runCatching { vpn.bindSocket(socket); true }.getOrDefault(false)
+        }
+        if (vpn == null) {
+            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
+                mapOf("reason" to "awg_vpn_network_not_found", "stage" to "lookup"))
+            return false
+        }
+        return try {
+            // bindSocket must happen before connect(); this explicitly selects the
+            // Android VPN Network rather than relying on whichever route is default.
+            vpn.bindSocket(socket)
+            KszEventLog.record(this, "mtproto_awg_socket_bound", details = mapOf("stage" to "vpn_network"))
+            true
+        } catch (error: Exception) {
+            KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR",
+                mapOf("reason" to error.javaClass.simpleName, "stage" to "bind"))
+            false
+        }
     }
 
     /** Seconds since last AWG handshake, "never" if none completed, or "unavailable". */
