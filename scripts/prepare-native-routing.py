@@ -175,6 +175,7 @@ patch(adapter, [
      "            registerKszEngineStateReceiver()\n"
      "            readyServicePorts = startServiceEngines()\n"
      "            configuredServicePorts = mapOf(ServiceId.YOUTUBE to 18101, ServiceId.DISCORD to 18102, ServiceId.TELEGRAM to 18103)\n"
+     "            configuredServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, false) }\n"
      "            readyServicePorts.values.forEach { port -> TProxyService.TProxySetKszWorkerAvailable(port, true) }\n"
      "            mutex.withLock {\n                startProxy()\n                startTun2Socks()\n            }",
      "start isolated engines before TUN"),
