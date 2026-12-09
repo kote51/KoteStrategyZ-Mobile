@@ -4,7 +4,7 @@ data class PacketClassification(
     val service: ServiceId?,
     val hostname: String?,
     val dnsAddressesLearned: Int = 0,
-    val trafficKind: PacketTrafficKind = PacketTrafficKind.TCP,
+    val trafficKind: PacketTrafficKind = PacketTrafficKind.UNKNOWN,
 )
 
 /**
