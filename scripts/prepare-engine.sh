@@ -622,7 +622,7 @@ v = v.replace(
 )
 v = v.replace(
     '    private val byeDpiProxy = ByeDpiProxy()' + NL,
-    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL + '    private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL + '    @Volatile private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL
 )
 v = v.replace(
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL,
