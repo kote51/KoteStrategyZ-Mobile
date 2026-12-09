@@ -248,6 +248,14 @@ patch_once('app/src/main/cpp/native-lib.c', [
     ('    params.tfo = tfo;\n', '    params.tfo = tfo;\n    params.ip_family = ip_family;\n', 'JNI IP family assignment'),
 ])
 
+# Preserve distinct native creation failures across JNI. The Kotlin wrapper
+# must not collapse parse and listen failures into the same generic -1.
+patch_once('app/src/main/cpp/native-lib.c', [
+    ('    int res = parse_args(argc, argv);\n    if (res < 0) {\n        uniperror("parse_args");\n        return -1;\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        uniperror("listen_socket");\n        return -1;\n    }',
+     '    int res = parse_args(argc, argv);\n    if (res < 0) {\n        uniperror("parse_args");\n        return -1001; /* KSZ: command-line parsing failed */\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        uniperror("listen_socket");\n        return -1002; /* KSZ: listener creation/bind failed */\n    }',
+     'distinct JNI command-line parse and listener errors'),
+])
+
 # Carry the selected family through both the UI-preferences and custom-command paths.
 proxy_preferences = 'app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxyPreferences.kt'
 patch_once(proxy_preferences, [
