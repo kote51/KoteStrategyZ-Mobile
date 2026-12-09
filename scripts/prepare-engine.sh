@@ -646,7 +646,7 @@ method = '''    private fun startServiceProbes() {
             while (true) {
                 for (service in ServiceId.values()) {
                     // Measure the path that actually carries this service. A shared
-                    // // proxy probe cannot detect a dead/degraded isolated worker.
+                    // proxy probe cannot detect a dead/degraded isolated worker.
                     val isolatedPort = readyServicePorts[service]
                     val profileId = if (isolatedPort != null) {
                         safeStrategyController.activeProfile(service)?.id ?: "isolated"
