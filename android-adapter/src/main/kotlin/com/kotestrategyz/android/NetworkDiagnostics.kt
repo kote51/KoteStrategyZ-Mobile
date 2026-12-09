@@ -67,7 +67,11 @@ object NetworkDiagnostics {
             val dns = DiagnosticStep(false, dnsElapsed, "NO_ADDRESS_FOR_FAMILY")
             return failed(host, family, emptyList(), dns, "DNS_EMPTY")
         }
-        val addresses = resolved.map(InetAddress::getHostAddress)
+        val addresses = resolved.mapNotNull { it.hostAddress }
+        if (addresses.isEmpty()) {
+            val dns = DiagnosticStep(false, dnsElapsed, "NO_ADDRESS_TEXT")
+            return failed(host, family, emptyList(), dns, "DNS_EMPTY")
+        }
         val dns = DiagnosticStep(true, dnsElapsed, "RESOLVED_${resolved.size}")
 
         var lastTcpError = "CONNECT_FAILED"
@@ -78,7 +82,7 @@ object NetworkDiagnostics {
                 raw.connect(InetSocketAddress(address, port), timeoutMillis)
                 val tcpElapsed = SystemClock.elapsedRealtime() - tcpStart
                 val tcp = DiagnosticStep(true, tcpElapsed, "CONNECTED")
-                return runTls(network, raw, host, port, family, addresses, dns, tcp, timeoutMillis)
+                return runTls(raw, host, port, family, addresses, dns, tcp, timeoutMillis)
             } catch (error: Exception) {
                 lastTcpError = error.javaClass.simpleName
             } finally {
@@ -93,7 +97,6 @@ object NetworkDiagnostics {
     }
 
     private fun runTls(
-        network: Network,
         raw: Socket,
         host: String,
         port: Int,

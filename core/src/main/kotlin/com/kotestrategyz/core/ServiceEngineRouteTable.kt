@@ -42,9 +42,7 @@ data class EngineRouteDecision(
  * endpoint before independent service engines are operational.
  */
 class ServiceEngineRouteTable {
-    private val endpoints = ServiceId.values().associateWith {
-        null as ServiceEngineEndpoint?
-    }.toMutableMap()
+    private val endpoints = mutableMapOf<ServiceId, ServiceEngineEndpoint?>()
     private var safeDefault: ServiceEngineEndpoint? = null
 
     @Synchronized
@@ -73,7 +71,8 @@ class ServiceEngineRouteTable {
         val endpoint = runCatching {
             ServiceEngineEndpoint(ServiceId.OTHER, host, port, profileId, generation)
         }.getOrNull() ?: return false
-        if (safeDefault != null && safeDefault!!.generation > generation) return false
+        val current = safeDefault
+        if (current != null && current.generation > generation) return false
         safeDefault = endpoint
         return true
     }

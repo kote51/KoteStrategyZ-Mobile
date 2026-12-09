@@ -126,7 +126,7 @@ class ServiceDestinationRegistry(
                 candidate.contains(':') -> {
                     val parsed = InetAddress.getByName(candidate)
                     if (parsed !is java.net.Inet6Address) return null
-                    parsed.hostAddress.substringBefore('%').lowercase()
+                    parsed.hostAddress?.substringBefore('%')?.lowercase() ?: return null
                 }
                 candidate.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) -> {
                     val octets = candidate.split('.').map { it.toIntOrNull() ?: return null }
