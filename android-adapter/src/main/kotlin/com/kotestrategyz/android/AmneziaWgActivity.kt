@@ -1,6 +1,7 @@
 package com.kotestrategyz.android
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.Gravity
@@ -59,29 +60,40 @@ class AmneziaWgActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(24, 28, 24, 24)
+            setPadding(dp(20), dp(28), dp(20), dp(24))
             setBackgroundColor(Color.rgb(7, 17, 31))
         }
         val eyebrow = TextView(this).apply {
             text = "KOTESTRATEGYZ  /  VPN TUNNEL"
-            textSize = 11f
+            textSize = 12f
+            letterSpacing = 0.08f
             setTextColor(Color.rgb(50, 216, 244))
         }
         val heading = TextView(this).apply {
             text = "AmneziaWG"
-            textSize = 27f
+            textSize = 30f
             setTextColor(Color.WHITE)
-            setPadding(0, 12, 0, 12)
+            setPadding(0, dp(12), 0, dp(8))
         }
         status = TextView(this).apply {
             textSize = 15f
-            setTextColor(Color.rgb(174, 193, 214))
+            setTextColor(Color.rgb(220, 232, 245))
             gravity = Gravity.CENTER
+            setPadding(dp(18), dp(22), dp(18), dp(22))
+            background = roundedBackground(Color.rgb(13, 29, 49), dp(18), Color.rgb(35, 65, 91), dp(1))
             text = "Импортируй конфиг AmneziaWG или подключи последний успешно проверенный."
         }
         savedAction = Button(this).apply {
             text = "Подключить последний успешный конфиг"
             isAllCaps = false
+            textSize = 15f
+            setTextColor(Color.rgb(3, 18, 30))
+            minHeight = dp(58)
+            minimumHeight = dp(58)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(54, 211, 239), dp(16))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
                     statusPinned = false
@@ -92,8 +104,16 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
         }
         importAction = Button(this).apply {
-            text = "Добавить конфиг (.conf)"
+            text = "＋  Добавить конфиг (.conf)"
             isAllCaps = false
+            textSize = 15f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(58)
+            minimumHeight = dp(58)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
                     showStatus("Сначала отключи текущий туннель, затем можно заменить конфиг.")
@@ -106,9 +126,12 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         root.addView(eyebrow)
         root.addView(heading)
-        root.addView(status, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(savedAction, LinearLayout.LayoutParams(-1, 56))
-        root.addView(importAction, LinearLayout.LayoutParams(-1, 56).apply { topMargin = 10 })
+        root.addView(status, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(22)
+            bottomMargin = dp(24)
+        })
+        root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
+        root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
         setContentView(root)
         refreshSavedLabel()
     }
@@ -336,6 +359,18 @@ class AmneziaWgActivity : AppCompatActivity() {
         savedAction.isEnabled = saved != null && !busy
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun roundedBackground(
+        fillColor: Int,
+        cornerRadius: Int,
+        strokeColor: Int? = null,
+        strokeWidth: Int = 0,
+    ) = GradientDrawable().apply {
+        setColor(fillColor)
+        this.cornerRadius = cornerRadius.toFloat()
+        if (strokeColor != null && strokeWidth > 0) setStroke(strokeWidth, strokeColor)
+    }
     private fun formatBytes(value: Long): String {
         if (value < 1024L) return "$value Б"
         val units = listOf("КиБ", "МиБ", "ГиБ", "ТиБ")
