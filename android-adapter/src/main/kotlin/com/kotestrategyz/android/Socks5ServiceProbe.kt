@@ -2,6 +2,10 @@ package com.kotestrategyz.android
 
 import com.kotestrategyz.core.ProbeResult
 import com.kotestrategyz.core.ServiceId
+import com.kotestrategyz.core.MtProtoCryptoSession
+import com.kotestrategyz.core.MtProtoDcRouteCatalog
+import com.kotestrategyz.core.MtProtoProbeHandshake
+import com.kotestrategyz.core.MtProtoHandshakeInspector
 import android.os.Build
 import android.os.SystemClock
 import java.io.BufferedReader
@@ -9,6 +13,7 @@ import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.HttpsURLConnection
@@ -145,9 +150,9 @@ object Socks5ServiceProbe {
 
         if (service == ServiceId.TELEGRAM) {
             val webDetail = detail
-            val dc = probeTelegramDc(proxyHost, proxyPort, profileId, timeoutMillis)
+            val dc = probeTelegramMtProto(proxyHost, proxyPort, profileId, timeoutMillis)
             passed = dc.passed
-            detail = "WEB:${webDetail.orEmpty()};DC:${dc.detail.orEmpty()}"
+            detail = "WEB:${webDetail.orEmpty()};MTPROTO:${dc.detail.orEmpty()}"
         }
 
         return ProbeResult(
@@ -160,70 +165,67 @@ object Socks5ServiceProbe {
         )
     }
 
-    private fun probeTelegramDc(
+    /**
+     * Performs a real obfuscated2 MTProto transport handshake through the
+     * selected SOCKS worker. This verifies Telegram DC protocol response,
+     * not account authorization or message delivery.
+     */
+    private fun probeTelegramMtProto(
         proxyHost: String,
         proxyPort: Int,
         profileId: String,
         timeoutMillis: Int,
     ): ProbeResult {
-        val dcAddresses = listOf("149.154.175.50", "149.154.167.51")
-        val perDcTimeout = (timeoutMillis / dcAddresses.size).coerceAtLeast(750)
-        var elapsed = 0L
-        var lastDetail = "TELEGRAM_DC_TCP_CONNECT_FAILED"
-        for (address in dcAddresses) {
-            val result = probeTelegramDcAddress(
-                proxyHost, proxyPort, profileId, address, perDcTimeout
-            )
-            elapsed += result.latencyMs ?: 0L
-            if (result.passed) {
-                return result.copy(
-                    latencyMs = elapsed,
-                    detail = "TELEGRAM_DC_TCP_ONLY_NOT_MTPROTO:$address"
+        val started = SystemClock.elapsedRealtime()
+        var lastDetail = "MTPROTO_HANDSHAKE_FAILED"
+        val routes = listOf(2, 1).mapNotNull { MtProtoDcRouteCatalog.route(it, isMedia = false) }
+
+        for (route in routes) {
+            var socket: Socket? = null
+            try {
+                val secret = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                val clientInit = MtProtoProbeHandshake.create(secret, route.dcId)
+                val session = MtProtoCryptoSession.create(clientInit, secret)
+                    ?: throw IllegalStateException("MTPROTO_PROBE_SESSION_INIT_FAILED")
+
+                val proxySocket = Socket()
+                socket = proxySocket
+                proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
+                proxySocket.soTimeout = timeoutMillis
+                connectSocks5(proxySocket, route.fallbackIpv4, route.port)
+                proxySocket.getOutputStream().write(session.relayInit)
+                proxySocket.getOutputStream().flush()
+
+                val encryptedResponse = readExact(proxySocket.getInputStream(), MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+                val decodedResponse = session.decryptFromTelegram(encryptedResponse)
+                if (decodedResponse.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE ||
+                    decodedResponse.all { it == 0.toByte() }
+                ) {
+                    throw IllegalStateException("INVALID_MTPROTO_SERVER_HANDSHAKE")
+                }
+
+                return ProbeResult(
+                    service = ServiceId.TELEGRAM,
+                    profileId = profileId,
+                    passed = true,
+                    latencyMs = SystemClock.elapsedRealtime() - started,
+                    checkedAtEpochMs = System.currentTimeMillis(),
+                    detail = "MTPROTO_OBFUSCATED_HANDSHAKE_OK_DC${route.dcId}",
                 )
+            } catch (error: Exception) {
+                lastDetail = "DC${route.dcId}:${error.javaClass.simpleName}"
+            } finally {
+                try { socket?.close() } catch (_: Exception) { }
             }
-            lastDetail = result.detail ?: lastDetail
         }
+
         return ProbeResult(
             service = ServiceId.TELEGRAM,
             profileId = profileId,
             passed = false,
-            latencyMs = elapsed,
-            checkedAtEpochMs = System.currentTimeMillis(),
-            detail = lastDetail,
-        )
-    }
-
-    private fun probeTelegramDcAddress(
-        proxyHost: String,
-        proxyPort: Int,
-        profileId: String,
-        address: String,
-        timeoutMillis: Int,
-    ): ProbeResult {
-        val started = SystemClock.elapsedRealtime()
-        var passed = false
-        var detail = "TELEGRAM_DC_TCP_CONNECT_FAILED"
-        var socket: Socket? = null
-        try {
-            val proxySocket = Socket()
-            socket = proxySocket
-            proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
-            proxySocket.soTimeout = timeoutMillis
-            connectSocks5(proxySocket, address, 443)
-            passed = true
-            detail = "TELEGRAM_DC_TCP_ONLY_NOT_MTPROTO"
-        } catch (error: Exception) {
-            detail = error.javaClass.simpleName
-        } finally {
-            try { socket?.close() } catch (_: Exception) { }
-        }
-        return ProbeResult(
-            service = ServiceId.TELEGRAM,
-            profileId = profileId,
-            passed = passed,
             latencyMs = SystemClock.elapsedRealtime() - started,
             checkedAtEpochMs = System.currentTimeMillis(),
-            detail = detail,
+            detail = lastDetail,
         )
     }
 
