@@ -19,11 +19,12 @@ import javax.net.ssl.SSLSocketFactory
 
 /**
  * TLS WebSocket connector for the Telegram MTProto relay.
- * The caller supplies VpnService.protect(socket) so relay sockets do not
- * re-enter KSZ's own TUN interface.
+ * The caller supplies a socket-preparation policy. In ByeDPI mode it bypasses
+ * KSZ's TUN; in AmneziaWG mode it deliberately leaves sockets unprotected so
+ * Android routes them through the active AWG tunnel.
  */
 class MtProtoTlsWebSocketConnector(
-    private val protectSocket: (Socket) -> Boolean,
+    private val prepareSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
     private val eventContext: Context? = null,
@@ -39,7 +40,7 @@ class MtProtoTlsWebSocketConnector(
         record("mtproto_ws_connect_started", details = mapOf("endpoint" to host))
         val raw = Socket()
         try {
-            if (!protectSocket(raw)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
+            if (!prepareSocket(raw)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress(connectAddress, 443), connectTimeoutMillis)
             record("mtproto_ws_tcp_connected", details = mapOf("endpoint" to host))
