@@ -33,6 +33,14 @@ class ServiceHostClassifierTest {
         assertEquals(ServiceId.PERPLEXITY, classifier.classify("www.perplexity.ai"))
         assertEquals(ServiceId.GROK, classifier.classify("grok.com"))
         assertEquals(ServiceId.DEEPSEEK, classifier.classify("chat.deepseek.com"))
+        assertEquals(ServiceId.THREADS, classifier.classify("www.threads.net"))
+        assertEquals(ServiceId.LINKEDIN, classifier.classify("www.linkedin.com"))
+        assertEquals(ServiceId.REDDIT, classifier.classify("www.reddit.com"))
+        assertEquals(ServiceId.SNAPCHAT, classifier.classify("sc-cdn.net"))
+        assertEquals(ServiceId.PINTEREST, classifier.classify("i.pinimg.com"))
+        assertEquals(ServiceId.SIGNAL, classifier.classify("signal.org"))
+        assertEquals(ServiceId.VIBER, classifier.classify("www.viber.com"))
+        assertEquals(ServiceId.VIMEO, classifier.classify("player.vimeo.com"))
     }
 
     @Test fun matchingUsesDnsLabelBoundaries() {
