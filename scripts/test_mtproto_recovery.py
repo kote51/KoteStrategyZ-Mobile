@@ -32,6 +32,9 @@ required_prepare = [
     'restartMtProtoProxy("WATCHDOG")',
     'restartMtProtoProxy("NETWORK_CHANGED")',
     "Telegram can reconnect",
+    "MtProtoProxyHealthProbe.probe(",
+    "MTPROTO_RELAY_PROBE_FAILED",
+    "probeMtProtoProxy()",
 ]
 missing = [f"MTProto recovery: {item}" for item in required_prepare if item not in prepare]
 if missing:
