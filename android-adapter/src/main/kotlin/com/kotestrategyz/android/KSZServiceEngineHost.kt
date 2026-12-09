@@ -44,13 +44,18 @@ abstract class KSZServiceEngineHost : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        KszEventLog.record(this, "engine_service_created", details = mapOf("service" to serviceId.name))
         createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startEngine(intent, startId)
+            ACTION_START -> {
+                KszEventLog.record(this, "engine_start_requested", details = mapOf("service" to serviceId.name))
+                startEngine(intent, startId)
+            }
             ACTION_REPLACE -> {
+                KszEventLog.record(this, "engine_replace_requested", details = mapOf("service" to serviceId.name))
                 val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
                 startForeground(notificationId(), notification(profileId))
                 scope.launch {
@@ -59,6 +64,7 @@ abstract class KSZServiceEngineHost : Service() {
                 }
             }
             ACTION_STOP -> scope.launch {
+                KszEventLog.record(this@KSZServiceEngineHost, "engine_stop_requested", details = mapOf("service" to serviceId.name))
                 stopEngine()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelfResult(startId)
@@ -87,12 +93,14 @@ abstract class KSZServiceEngineHost : Service() {
         }
         val args = intent.getStringArrayExtra(EXTRA_ARGS)?.toList().orEmpty()
         if (profileId.isBlank() || args.isEmpty()) {
+            KszEventLog.record(this, "engine_start_rejected", "WARN", mapOf("service" to serviceId.name, "reason" to "missing_profile_or_args"))
             stopSelfResult(startId)
             return
         }
 
         startForeground(notificationId(), notification(profileId))
         activeProfileId = profileId
+        KszEventLog.record(this, "engine_starting", details = mapOf("service" to serviceId.name, "port" to listenPort.toString()))
         engine = ByeDpiProxy()
         val command = (listOf("-i", "127.0.0.1", "-p", listenPort.toString()) + args)
             .joinToString(" ") { token ->
@@ -106,9 +114,11 @@ abstract class KSZServiceEngineHost : Service() {
                 proxy.startProxy(ByeDpiProxyCmdPreferences(command))
             }.getOrElse {
                 Log.e(TAG, "$serviceId engine failed", it)
+                KszEventLog.record(this@KSZServiceEngineHost, "engine_failed", "ERROR", mapOf("service" to serviceId.name, "reason" to it.javaClass.simpleName))
                 -1
             }
             Log.i(TAG, "$serviceId engine stopped with code=$result")
+            KszEventLog.record(this@KSZServiceEngineHost, "engine_exited", if (result == 0) "INFO" else "WARN", mapOf("service" to serviceId.name, "result" to result.toString()))
             withContext(Dispatchers.Main) {
                 sendEngineState(profileId, false, result)
                 if (activeProfileId == profileId) activeProfileId = null
@@ -120,7 +130,10 @@ abstract class KSZServiceEngineHost : Service() {
         scope.launch {
             val ready = waitForSocksReady(engineJob)
             if (ready && engineJob?.isActive == true) {
+                KszEventLog.record(this@KSZServiceEngineHost, "engine_ready", details = mapOf("service" to serviceId.name, "port" to listenPort.toString()))
                 sendEngineState(profileId, true, ENGINE_READY)
+            } else {
+                KszEventLog.record(this@KSZServiceEngineHost, "engine_socks_not_ready", "WARN", mapOf("service" to serviceId.name, "port" to listenPort.toString()))
             }
         }
     }
@@ -163,6 +176,7 @@ abstract class KSZServiceEngineHost : Service() {
         engine = null
         activeProfileId = null
         if (stoppedProfileId != null) {
+            KszEventLog.record(this, "engine_stopped", details = mapOf("service" to serviceId.name))
             sendEngineState(stoppedProfileId, false, ENGINE_STOPPED)
         }
     }
