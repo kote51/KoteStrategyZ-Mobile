@@ -17,11 +17,11 @@ Status: experimental transport implementation, wired into the generated Android 
 ## Recovery hardening added in the current branch
 
 - Listener health now checks the bound loopback socket and live accept thread, not only an in-memory running flag.
-- A service watchdog recreates a missing/dead listener while the KSZ VPN is connected.
+- A service watchdog checks both listener liveness and an end-to-end local relay probe: it sends an obfuscated2 init through 127.0.0.1 and requires a decrypted 64-byte Telegram server handshake. A failed upstream probe or dead listener triggers listener/session restart while the KSZ VPN is connected.
 - A detected underlay/network change closes stale relay sessions and rebinds the local listener so Telegram can establish fresh MTProto sessions.
 - This is listener/session recovery, not transparent continuation of an interrupted MTProto session. Existing client connections are closed; Telegram must reconnect and begin a new obfuscated handshake.
 - The TUN dispatcher now keeps all three service ports in its native configuration while marking unverified workers unavailable. A worker that failed initial startup can therefore be verified and re-enabled later without rebuilding the TUN configuration.
-- The Telegram service probe now generates an ephemeral obfuscated2 init, routes it through the selected SOCKS worker to Telegram DCs, and requires a 64-byte encrypted server handshake response. This confirms transport-level MTProto reachability, not account authorization, messaging or media delivery.
+- The Telegram service probe generates an ephemeral obfuscated2 init, routes it through the selected SOCKS worker to Telegram DCs, and requires a 64-byte encrypted server handshake response. The separate local-relay probe exercises the configured WebSocket/TCP relay path. These confirm transport-level MTProto reachability, not account authorization, messaging or media delivery.
 
 ## Explicitly not complete
 
