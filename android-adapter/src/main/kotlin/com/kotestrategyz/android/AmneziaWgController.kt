@@ -140,7 +140,8 @@ object AmneziaWgController {
             // IPv4 endpoints through the tunnel. Refuse to claim AWG fallback for split
             // profiles that do not cover those destinations.
             if (routesAllIpv4ThroughAwg(configText)) {
-                AmneziaMtProtoRelayService.start(context.applicationContext)
+                runCatching { AmneziaMtProtoRelayService.start(context.applicationContext) }
+                    .onFailure { KszEventLog.record(context, "mtproto_awg_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
             } else {
                 KszEventLog.record(context, "mtproto_awg_relay_skipped", "WARN", mapOf("reason" to "AWG_PROFILE_DOES_NOT_ROUTE_ALL_IPV4"))
             }
