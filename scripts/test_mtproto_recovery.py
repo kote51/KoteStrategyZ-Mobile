@@ -24,6 +24,9 @@ enabled = native.index("readyServicePorts.values.forEach { port -> TProxyService
 if disabled > enabled:
     raise SystemExit("All isolated routes must be disabled before only verified workers are enabled")
 
+if "ksz-youtube-port: ${readyServicePorts[ServiceId.YOUTUBE] ?: 0}" in native:
+    raise SystemExit("TUN config must retain the static worker port when initial startup fails")
+
 required_prepare = [
     "private fun restartMtProtoProxy(reason: String)",
     'restartMtProtoProxy("WATCHDOG")',
