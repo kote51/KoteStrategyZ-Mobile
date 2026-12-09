@@ -646,7 +646,7 @@ method = '''    private fun startServiceProbes() {
             while (true) {
                 if (status == ServiceStatus.Connected) {
                     val listenerRunning = mtProtoProxyServer?.isRunning() == true
-                    val relayProbe = if (listenerRunning) probeMtProtoProxy() else null
+                    val relayProbe = if (listenerRunning) runCatching { probeMtProtoProxy() }.getOrNull() else null
                     if (!listenerRunning) {
                         restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")
                     } else if (relayProbe?.passed != true) {
