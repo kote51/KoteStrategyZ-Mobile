@@ -107,6 +107,9 @@ class MtProtoProxyServer(
         return running.get() && server.isBound && !server.isClosed && thread.isAlive
     }
 
+    /** Number of currently accepted local Telegram clients (not upstream health). */
+    fun activeClientCount(): Int = clients.size
+
     private fun handleClient(client: Socket) {
         var transport: RelayTransport? = null
         try {
