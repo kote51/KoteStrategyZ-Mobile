@@ -93,16 +93,18 @@ object Socks5ServiceProbe {
         var detail: String
         var passed = false
         var socket: Socket? = null
-        val proxySocket = Socket()
+        var proxySocket: Socket? = null
 
         try {
-            proxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
-            proxySocket.soTimeout = timeoutMillis
-            connectSocks5(proxySocket, endpoint.host)
+            val rawProxySocket = Socket()
+            proxySocket = rawProxySocket
+            rawProxySocket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMillis)
+            rawProxySocket.soTimeout = timeoutMillis
+            connectSocks5(rawProxySocket, endpoint.host)
             val sslFactory: SSLSocketFactory =
                 SSLSocketFactory.getDefault() as SSLSocketFactory
             val tls: SSLSocket = sslFactory.createSocket(
-                proxySocket,
+                rawProxySocket,
                 endpoint.host,
                 443,
                 true
@@ -145,7 +147,7 @@ object Socks5ServiceProbe {
             detail = error.javaClass.simpleName
         } finally {
             try { socket?.close() } catch (_: Exception) { }
-            try { proxySocket.close() } catch (_: Exception) { }
+            try { proxySocket?.close() } catch (_: Exception) { }
         }
 
         if (service == ServiceId.TELEGRAM) {
