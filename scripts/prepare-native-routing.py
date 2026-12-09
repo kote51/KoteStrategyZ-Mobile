@@ -195,9 +195,9 @@ patch(adapter, [
      "stop isolated engines after TUN"),
     ("        |   port: $port\n        |   udp: udp",
      "        |   port: $port\n"
-     "        |   ksz-youtube-port: ${readyServicePorts[ServiceId.YOUTUBE] ?: 0}\n"
-     "        |   ksz-discord-port: ${readyServicePorts[ServiceId.DISCORD] ?: 0}\n"
-     "        |   ksz-telegram-port: ${readyServicePorts[ServiceId.TELEGRAM] ?: 0}\n"
+     "        |   ksz-youtube-port: ${configuredServicePorts[ServiceId.YOUTUBE] ?: 0}\n"
+     "        |   ksz-discord-port: ${configuredServicePorts[ServiceId.DISCORD] ?: 0}\n"
+     "        |   ksz-telegram-port: ${configuredServicePorts[ServiceId.TELEGRAM] ?: 0}\n"
      "        |   udp: udp",
      "publish only healthy service routes"),
 ])
