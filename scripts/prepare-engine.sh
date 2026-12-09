@@ -670,6 +670,12 @@ method = '''    private fun startServiceProbes() {
                     Log.i(TAG, "Service health ${service.name}: ${decision.state.health}, ${result.detail}, ${result.latencyMs}ms")
                     if (decision.state.health == ServiceHealth.DEGRADED) {
                         if (service in configuredServicePorts) {
+                            // Fail closed: stop sending new flows to a degraded worker
+                            // before trying alternative profiles. Existing TCP sessions
+                            // may close; new sessions use the shared SOCKS route.
+                            if (service in readyServicePorts) {
+                                fallbackServiceRoute(service, "SERVICE_PROBE_DEGRADED")
+                            }
                             maybeRunAutoStrategyTrial(service)
                         } else {
                             Log.i(TAG, "KSZ auto trial skipped for ${service.name}: no isolated TUN route is configured")
