@@ -15,6 +15,7 @@ int ksz_route_dns_response_from(const struct sockaddr *source,
 
 /* Returns a service worker SOCKS port, or zero to use the shared safe default. */
 unsigned short ksz_route_port_for_sockaddr(const struct sockaddr *address);
+int ksz_route_is_worker_port(unsigned short port);
 void ksz_route_mark_unavailable(unsigned short port);
 void ksz_route_mark_available(unsigned short port);
 void ksz_route_set_worker_available(unsigned short port, int available);
