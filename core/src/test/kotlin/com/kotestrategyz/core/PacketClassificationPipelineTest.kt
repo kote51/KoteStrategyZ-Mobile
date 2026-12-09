@@ -67,7 +67,7 @@ class PacketClassificationPipelineTest {
         ), 1_001)
         assertEquals(ServiceId.YOUTUBE, quic?.service)
         assertEquals(PacketTrafficKind.QUIC_INITIAL, quic?.trafficKind)
-        assertNull(quic?.hostname) // QUIC payload is encrypted; attribution is DNS-derived.
+        assertEquals("youtube.com", quic?.hostname) // Hostname comes from DNS, not encrypted QUIC SNI.
     }
 
     private fun quicV1Initial() = byteArrayOf(
