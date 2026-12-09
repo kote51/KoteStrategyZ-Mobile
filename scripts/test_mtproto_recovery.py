@@ -34,7 +34,6 @@ required_prepare = [
     'scheduleMtProtoRecovery("NETWORK_CHANGED")',
     "delay(2_500)",
     "private fun probeMtProtoProxy(): MtProtoRelayProbeResult",
-    "mtproto_tcp_fallback_failed",
     "mtproto_upstream_unreachable",
     "mtproto_recovery_listener_ready_upstream_failed",
     "keeping the local MTProto listener alive",
@@ -50,6 +49,9 @@ if missing:
 
 if "server.isBound && !server.isClosed && thread.isAlive" not in server:
     raise SystemExit("MTProto listener health does not validate the bound socket and accept thread")
+
+if "mtproto_tcp_fallback_failed" not in server:
+    raise SystemExit("MTProto TCP fallback failures are not recorded with endpoint details")
 
 # The Telegram probe now supports both the TLS WebSocket front door and direct DC TCP.
 # Assert the actual success paths and cryptographic verification rather than a legacy
