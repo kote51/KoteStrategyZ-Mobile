@@ -25,6 +25,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
+    private lateinit var telegramAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -153,10 +154,57 @@ class AmneziaWgActivity : AppCompatActivity() {
             topMargin = dp(22)
             bottomMargin = dp(24)
         })
+        telegramAction = Button(this).apply {
+            text = "Telegram  ·  MTProto"
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(54)
+            minimumHeight = dp(54)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { openTelegramProxy() }
+        }
         root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
+        root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
         setContentView(root)
         refreshSavedLabel()
+    }
+
+    /**
+     * Activity.getPreferences() in the generated MainActivity uses this local-class
+     * preference file. Keep the existing MTProto secret and relay state shared.
+     */
+    private fun mainPreferences() =
+        getSharedPreferences("activities.MainActivity_preferences", MODE_PRIVATE)
+
+    private fun openTelegramProxy() {
+        if (!AmneziaWgController.isRunning()) {
+            showStatus("Сначала подключи AmneziaWG.")
+            return
+        }
+        if (!mainPreferences().getBoolean("ksz_mtproto_proxy_running", false)) {
+            showStatus("MTProto-релей ещё запускается. Подожди немного и повтори.")
+            return
+        }
+        try {
+            val secret = MtProtoSecretStore(mainPreferences()).loadOrCreate()
+            val link = MtProtoProxySettings(secretHex = secret).telegramDeepLink()
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+            } catch (_: Exception) {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, link)
+                }
+                startActivity(Intent.createChooser(share, "Подключить Telegram через KSZ"))
+            }
+        } catch (error: Exception) {
+            showStatus("Не удалось подготовить MTProto: ${error.message ?: error.javaClass.simpleName}")
+        }
     }
 
     private fun showTelegramInfo() {
@@ -342,6 +390,8 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         if (busy || statusPinned) return
         refreshSavedLabel()
+        telegramAction.isEnabled = snapshot.running &&
+            mainPreferences().getBoolean("ksz_mtproto_proxy_running", false) && !busy
         if (!snapshot.running) {
             status.text = if (SavedAmneziaConfigStore.hasSaved(applicationContext)) {
                 "Туннель отключён. Последний успешный конфиг сохранён и готов к повторному подключению."
@@ -428,6 +478,8 @@ class AmneziaWgActivity : AppCompatActivity() {
         status.text = message
         savedAction.isEnabled = !value
         importAction.isEnabled = !value && !AmneziaWgController.isRunning()
+        telegramAction.isEnabled = !value && AmneziaWgController.isRunning() &&
+            mainPreferences().getBoolean("ksz_mtproto_proxy_running", false)
         if (value) savedAction.text = "Подожди…"
     }
 
@@ -436,6 +488,8 @@ class AmneziaWgActivity : AppCompatActivity() {
         status.text = value
         savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
         importAction.isEnabled = !AmneziaWgController.isRunning()
+        telegramAction.isEnabled = AmneziaWgController.isRunning() &&
+            mainPreferences().getBoolean("ksz_mtproto_proxy_running", false)
         refreshSavedLabel()
     }
 }
