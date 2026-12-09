@@ -215,7 +215,7 @@ class MtProtoProxyServer(
             return TcpRelayTransport(socket)
         } catch (error: Exception) {
             consecutiveRelayFailures = (consecutiveRelayFailures + 1).coerceAtMost(6)
-            val backoffMs = (1_000L shl (consecutiveRelayFailures - 1)).coerceAtMost(30_000L)
+            val backoffMs = (1_000L * (1L shl (consecutiveRelayFailures - 1))).coerceAtMost(30_000L)
             nextRelayAttemptAtMs = android.os.SystemClock.elapsedRealtime() + backoffMs
             record("mtproto_tcp_fallback_failed", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120), "retry_in_ms" to backoffMs.toString()))
             runCatching { socket.close() }
