@@ -1,6 +1,7 @@
 package com.kotestrategyz.android
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -82,6 +83,7 @@ class NetworkDiagnosticsActivity : Activity() {
         modeGroup.setOnCheckedChangeListener { group, checkedId ->
             val selected = group.findViewById<RadioButton>(checkedId) ?: return@setOnCheckedChangeListener
             settings.edit().putString("ksz_ip_family_mode", selected.tag as String).apply()
+            KszEventLog.record(this, "ip_family_mode_changed", details = mapOf("mode" to (selected.tag as String)))
             output.text = "Режим сохранён: ${selected.text}\nЗапусти диагностику, чтобы проверить доступность."
         }
         root.addView(modeGroup)
@@ -111,6 +113,11 @@ class NetworkDiagnosticsActivity : Activity() {
             isAllCaps = false
             setOnClickListener { saveLog() }
         }
+        val historyButton = Button(this).apply {
+            text = "Журнал событий"
+            isAllCaps = false
+            setOnClickListener { showEventHistory() }
+        }
         logActions.addView(copyLogButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             marginEnd = dp(6)
         })
@@ -118,6 +125,7 @@ class NetworkDiagnosticsActivity : Activity() {
             marginStart = dp(6)
         })
         root.addView(logActions)
+        root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
 
         output = label(
             "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
@@ -141,6 +149,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun runDiagnostics() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
+        KszEventLog.record(this, "network_diagnostics_started")
         output.text = "Ищу подтверждённые физические сети…"
         executor.execute {
             try {
@@ -153,6 +162,7 @@ class NetworkDiagnosticsActivity : Activity() {
                         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 }
                 if (networks.isEmpty()) {
+                    KszEventLog.record(this, "network_diagnostics_no_validated_network", "WARN")
                     publish("Нет подтверждённой физической сети с доступом в Интернет.")
                     return@execute
                 }
@@ -190,8 +200,10 @@ class NetworkDiagnosticsActivity : Activity() {
                     report.append("\nРекомендация: ${result.decision.selected ?: "нет доступного семейства"}")
                         .append(" · критерий доступности: TCP · ${result.decision.reason}\n")
                 }
+                KszEventLog.record(this, "network_diagnostics_completed")
                 publish(report.toString().ifBlank { "Не удалось получить сведения о физических сетях." })
             } catch (error: Exception) {
+                KszEventLog.record(this, "network_diagnostics_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
                 publish("Ошибка диагностики: ${error.javaClass.simpleName}: ${error.message}")
             }
         }
@@ -220,12 +232,35 @@ class NetworkDiagnosticsActivity : Activity() {
     }
 
     private fun copyLog() {
-        val report = latestReport.ifBlank {
-            "KOTESTRATEGYZ — NETWORK LAB\nДиагностика ещё не запускалась."
-        }
+        val report = buildExportText()
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("KoteStrategyZ Network Lab", report))
         Toast.makeText(this, "Лог скопирован", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showEventHistory() {
+        val history = KszEventLog.read(this).ifBlank { "Журнал пока пуст. События появятся после запуска VPN и диагностики." }
+        AlertDialog.Builder(this)
+            .setTitle("Постоянный журнал событий")
+            .setMessage(history)
+            .setPositiveButton("Скопировать") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("KSZ event log", history))
+                Toast.makeText(this, "Журнал скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun buildExportText(): String = buildString {
+        append("KOTESTRATEGYZ — NETWORK LAB / EVENT LOG\\n")
+        append("========================================\\n")
+        append("ПОСТОЯННЫЙ ЖУРНАЛ СОБЫТИЙ\\n")
+        append(KszEventLog.read(this@NetworkDiagnosticsActivity).ifBlank { "Журнал пока пуст.\\n" })
+        append("\\nПОСЛЕДНИЙ ОТЧЁТ ДИАГНОСТИКИ\\n")
+        append("========================================\\n")
+        append(latestReport.ifBlank { "Диагностика ещё не запускалась.\\n" })
+        append("\\nСекреты и содержимое VPN-конфигов не сохраняются в журнал.\\n")
     }
 
     private fun saveLog() {
@@ -251,9 +286,7 @@ class NetworkDiagnosticsActivity : Activity() {
         val uri = data?.data ?: return
         try {
             contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
-                it.write(latestReport.ifBlank {
-                    "KOTESTRATEGYZ — NETWORK LAB\nДиагностика ещё не запускалась."
-                })
+                it.write(buildExportText())
             } ?: throw IllegalStateException("Не удалось открыть файл")
             Toast.makeText(this, "Лог сохранён", Toast.LENGTH_SHORT).show()
         } catch (error: Exception) {
