@@ -23,8 +23,9 @@ def patch(path, replacements):
 shutil.copy2(source_root / "ksz-route.c", tunnel / "src/ksz-route.c")
 shutil.copy2(source_root / "ksz-route.h", tunnel / "src/ksz-route.h")
 
-config_members =
+config_members = (
     "    unsigned short ksz_youtube_port;\n    unsigned short ksz_discord_port;\n    unsigned short ksz_telegram_port;\n    unsigned short ksz_instagram_port;\n    unsigned short ksz_tiktok_port;\n    unsigned short ksz_x_port;\n    unsigned short ksz_facebook_port;\n    unsigned short ksz_whatsapp_port;\n    unsigned short ksz_twitch_port;\n    unsigned short ksz_spotify_port;\n    unsigned short ksz_roblox_port;\n    unsigned short ksz_openai_port;\n    unsigned short ksz_gemini_port;\n    unsigned short ksz_claude_port;\n    unsigned short ksz_perplexity_port;\n    unsigned short ksz_grok_port;\n    unsigned short ksz_deepseek_port;\n    unsigned short ksz_threads_port;\n    unsigned short ksz_linkedin_port;\n    unsigned short ksz_reddit_port;\n    unsigned short ksz_snapchat_port;\n    unsigned short ksz_pinterest_port;\n    unsigned short ksz_signal_port;\n    unsigned short ksz_viber_port;\n    unsigned short ksz_vimeo_port;\n"
+)
 patch(tunnel / "src/hev-config.h", [
     ("    unsigned char pipeline;\n    char addr[256];",
      "    unsigned char pipeline;\n" + config_members + "    char addr[256];",
