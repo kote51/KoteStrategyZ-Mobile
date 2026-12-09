@@ -128,12 +128,38 @@ abstract class KSZServiceEngineHost : Service() {
                 KszEventLog.record(this@KSZServiceEngineHost, "engine_port_busy", "WARN", mapOf("service" to serviceId.name, "port" to listenPort.toString()))
             }
             val startedAt = android.os.SystemClock.elapsedRealtime()
-            val result = runCatching {
+            var jniException = ""
+            val result = try {
                 proxy.startProxy(ByeDpiProxyCmdPreferences(commandArgs))
-            }.getOrElse {
-                Log.e(TAG, "$serviceId engine failed", it)
-                KszEventLog.record(this@KSZServiceEngineHost, "engine_failed", "ERROR", mapOf("service" to serviceId.name, "reason" to it.javaClass.simpleName))
+            } catch (error: Exception) {
+                jniException = error.javaClass.simpleName
+                Log.e(TAG, "$serviceId engine failed", error)
+                KszEventLog.record(this@KSZServiceEngineHost, "engine_failed", "ERROR", mapOf("service" to serviceId.name, "reason" to jniException))
                 -1
+            }
+            val failureCause = when {
+                result == -1001 -> "native_args_rejected"
+                result == -1002 && !portFree -> "native_listen_port_busy_or_unavailable"
+                result == -1002 -> "native_listen_failed"
+                result < 0 && jniException.isNotBlank() -> "jni_exception"
+                result < 0 && !portFree -> "port_busy_or_bind_unavailable"
+                result < 0 -> "native_failure_unclassified"
+                else -> "engine_stopped"
+            }
+            if (result == -1001 || result == -1002) {
+                KszEventLog.record(
+                    this@KSZServiceEngineHost,
+                    "engine_native_create_failed",
+                    "WARN",
+                    mapOf(
+                        "service" to serviceId.name,
+                        "result" to result.toString(),
+                        "cause" to failureCause,
+                        "stage" to if (result == -1001) "argument_parse" else "listener_create",
+                        "port" to listenPort.toString(),
+                        "argument_count" to commandArgs.size.toString(),
+                    ),
+                )
             }
             Log.i(TAG, "$serviceId engine stopped with code=$result")
             KszEventLog.record(
@@ -144,7 +170,7 @@ abstract class KSZServiceEngineHost : Service() {
                     "service" to serviceId.name,
                     "result" to result.toString(),
                     "uptime_ms" to (android.os.SystemClock.elapsedRealtime() - startedAt).toString(),
-                ) + (if (result == -1) mapOf("cause" to if (portFree) "args_rejected_or_listen_failed" else "port_busy") else emptyMap()),
+                ) + (if (result < 0) mapOf("cause" to failureCause) else emptyMap()),
             )
             withContext(Dispatchers.Main) {
                 sendEngineState(profileId, false, result)
