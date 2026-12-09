@@ -19,7 +19,7 @@ object KszEventLog {
     private const val MAX_BYTES = 512 * 1024
     private const val KEEP_BYTES = 384 * 1024
     private val lock = Any()
-    private val allowedKeys = setOf("service", "result", "reason", "port", "mode", "component")
+    private val allowedKeys = setOf("service", "result", "reason", "port", "mode", "component", "attempt", "endpoint", "transport", "network", "duration_ms", "dc", "phase")
 
     fun record(
         context: Context,
@@ -66,6 +66,13 @@ object KszEventLog {
             }
         }
     }
+
+    /** Returns only Telegram relay events for safe sharing. */
+    fun readMtProto(context: Context): String = read(context)
+        .lineSequence()
+        .filter { it.substringAfter("] ", "").startsWith("mtproto_") }
+        .joinToString("\n")
+        .let { if (it.isBlank()) "" else "$it\n" }
 
     fun read(context: Context): String = synchronized(lock) {
         runCatching {
