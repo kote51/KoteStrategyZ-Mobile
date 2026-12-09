@@ -30,10 +30,6 @@ elif "val isolatedPort = readyServicePorts[service]" in text and "proxyPort = is
     pass  # The prepare script already inserted the complete active-route probe.
 else:
     raise SystemExit("Service health probe call marker missing or incompatible")
-if old_probe not in text:
-    raise SystemExit("Service health probe call marker missing")
-text = text.replace(old_probe, new_probe, 1)
-
 if "private fun fallbackServiceRoute(" not in text:
     marker = "    private fun startForeground() {"
     helper = """    private fun fallbackServiceRoute(service: ServiceId, reason: String) {
