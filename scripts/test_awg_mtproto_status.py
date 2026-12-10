@@ -10,8 +10,12 @@ activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Am
 required_service = [
     "vpnSessionId",
     'vpnSessionId(caps) == "kszawg"',
-    "vpnNetworks.size == 1 && AmneziaWgController.isRunning()",
+    "vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp()",
     "single_vpn_fallback",
+    "verifyAwgSocketSource",
+    "getLinkProperties(network)?.linkAddresses",
+    "connectivity.allNetworks.forEach",
+    "verifyConnected = { socket -> verifyAwgSocketSource(socket) }",
     "relayRestartMutex.withLock",
     "lastUnderlayRecoveryAt",
     "delay(1_500)",
@@ -19,7 +23,6 @@ required_service = [
     "awg_session_id_mismatch",
     "registerNetworkCallback(request, callback)",
     "onUnderlayNetworkChanged(",
-    '"UNDERLAY_NETWORK_CHANGED"',
     '"RECOVERING"',
     '"RECOVERY_FAILED"',
     '"ksz_mtproto_proxy_state"',
@@ -39,8 +42,20 @@ if "vpnNetworks.singleOrNull()?.first" in service:
 if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
 
+callback_start = service.index("private fun onUnderlayNetworkChanged")
+callback_end = service.index("@Synchronized", callback_start)
+if "restartListener(" in service[callback_start:callback_end]:
+    raise SystemExit("Underlay changes must not restart the loopback MTProto listener")
+
+if "verifyConnected.invoke(socket)" not in server or "VPN_SOCKET_LEAK_BLOCKED" not in server:
+    raise SystemExit("TCP fallback must verify the connected VPN source before use")
+
+connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
+if "verifyConnected.invoke(candidate)" not in connector or connector.index("verifyConnected.invoke(candidate)") > connector.index("createSocket(candidate"):
+    raise SystemExit("WebSocket source must be verified before TLS starts")
+
 for item in ['"Клиенты Telegram: ${mtClients}"', '"Причина: ${mtError}"', '"RECOVERING"']:
     if item not in activity:
         raise SystemExit(f"AmneziaWG screen is missing MTProto status field: {item}")
 
-print("AmneziaWG exact-network binding, MTProto status and network recovery wiring: OK")
+print("AmneziaWG source verification, MTProto status and stable listener recovery: OK")
