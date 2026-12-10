@@ -13,6 +13,9 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
@@ -225,63 +228,64 @@ class MtProtoProxyServer(
 
     @Synchronized
     private fun connectRelay(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
-        // Telegram may immediately reopen the local proxy socket after a failed upstream
-        // connection. Apply bounded exponential backoff so this cannot become a reconnect storm.
-        val now = android.os.SystemClock.elapsedRealtime()
-        val waitMs = (nextRelayAttemptAtMs - now).coerceAtLeast(0L)
-        if (waitMs > 0L) {
-            // Do not queue every Telegram reconnect until the cooldown expires. Reject
-            // these local sessions immediately; only a later fresh attempt may probe upstream.
-            if (now - lastCooldownLogAtMs >= 5_000L) {
-                lastCooldownLogAtMs = now
-                record("mtproto_relay_circuit_open", "WARN", mapOf(
-                    "wait_ms" to waitMs.toString(),
-                    "failures" to consecutiveRelayFailures.toString(),
-                    "dc" to route.dcId.toString()
-                ))
+        // Race WebSocket against TCP; TCP starts two seconds after WebSocket.
+        val executor = Executors.newFixedThreadPool(2) { runnable -> Thread(runnable, "KSZ-MTProto-Connect-Race").apply { isDaemon = true } }
+        val completion = ExecutorCompletionService<RelayTransport>(executor)
+        val pending = LinkedHashSet<Future<RelayTransport>>()
+        var lastError: Exception? = null
+        try {
+            pending += completion.submit<RelayTransport> { connectWebSocket(route) }
+            pending += completion.submit<RelayTransport> {
+                try { Thread.sleep(TCP_FALLBACK_DELAY_MS) }
+                catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("MTPROTO_TCP_FALLBACK_CANCELLED") }
+                connectTcpFallback(route)
             }
-            throw IOException("MTPROTO_UPSTREAM_COOLDOWN_" + waitMs + "MS")
-        }
-        val connector = MtProtoTlsWebSocketConnector(
-            prepareSocket, connectTimeoutMillis, eventContext = eventContext,
-            verifyConnected = verifyConnected,
-            resolveHost = resolveHost,
-        )
-        for (host in route.websocketHosts) {
-            try {
-                // The WebSocket hostname is a separate HTTPS endpoint; do not pin it to the raw MTProto DC IP.
-                // Keep the hostname for DNS, TLS SNI and certificate verification.
-                val connected = connector.connect(host, route.websocketPath)
-                consecutiveRelayFailures = 0
-                nextRelayAttemptAtMs = 0L
-                record("mtproto_relay_transport_selected", details = mapOf("transport" to "websocket", "endpoint" to host, "dc" to route.dcId.toString()))
-                return WebSocketRelayTransport(connected)
-            } catch (error: Exception) {
-                android.util.Log.i(TAG, "Telegram WS endpoint failed: $host", error)
+            while (pending.isNotEmpty()) {
+                val completed = completion.take(); pending.remove(completed)
+                try {
+                    val transport = completed.get()
+                    pending.forEach { it.cancel(true) }
+                    record("mtproto_relay_transport_selected", details = mapOf(
+                        "transport" to if (transport.isWebSocket) "websocket" else "tcp",
+                        "dc" to route.dcId.toString(),
+                    ))
+                    consecutiveRelayFailures = 0; nextRelayAttemptAtMs = 0L
+                    return transport
+                } catch (error: ExecutionException) {
+                    lastError = error.cause as? Exception ?: IOException("MTPROTO_UPSTREAM_CONNECT_FAILED", error.cause)
+                }
             }
-        }
+            throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
+        } finally { pending.forEach { it.cancel(true) }; executor.shutdownNow() }
+    }
 
+    private fun connectWebSocket(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
+        val connector = MtProtoTlsWebSocketConnector(prepareSocket, connectTimeoutMillis, eventContext = eventContext, verifyConnected = verifyConnected, resolveHost = resolveHost)
+        var lastError: Exception? = null
+        for (host in route.websocketHosts) {
+            try { return WebSocketRelayTransport(connector.connect(host, route.websocketPath)) }
+            catch (error: Exception) { lastError = error; android.util.Log.i(TAG, "Telegram WS endpoint failed: $host", error) }
+        }
+        throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED", lastError)
+    }
+
+    private fun connectTcpFallback(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
         record("mtproto_tcp_fallback_started", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
         val socket = Socket()
         try {
             if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), connectTimeoutMillis)
-            if (verifyConnected != null && !verifyConnected.invoke(socket)) {
-                throw IOException("VPN_SOCKET_LEAK_BLOCKED")
-            }
+            if (verifyConnected != null && !verifyConnected.invoke(socket)) throw IOException("VPN_SOCKET_LEAK_BLOCKED")
             socket.soTimeout = 0
-            consecutiveRelayFailures = 0
-            nextRelayAttemptAtMs = 0L
-            record("mtproto_relay_transport_selected", details = mapOf("transport" to "tcp", "endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
-            return TcpRelayTransport(socket)
+            record("mtproto_tcp_fallback_connected", details = mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "stage" to "connect"))
+            return TcpRelayTransport(socket) { result -> record("mtproto_tcp_fallback_data", details = mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "stage" to "first_byte", "result" to result)) }
         } catch (error: Exception) {
             consecutiveRelayFailures = (consecutiveRelayFailures + 1).coerceAtMost(6)
             val backoffMs = (1_000L * (1L shl (consecutiveRelayFailures - 1))).coerceAtMost(30_000L)
             nextRelayAttemptAtMs = android.os.SystemClock.elapsedRealtime() + backoffMs
-            record("mtproto_tcp_fallback_failed", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120), "retry_in_ms" to backoffMs.toString()))
-            runCatching { socket.close() }
-            throw error
+            record("mtproto_tcp_fallback_failed", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "stage" to "connect", "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120), "retry_in_ms" to backoffMs.toString()))
+            runCatching { socket.close() }; throw error
         }
     }
 
@@ -312,7 +316,8 @@ class MtProtoProxyServer(
         override fun close() = socket.close()
     }
 
-    private class TcpRelayTransport(private val socket: Socket) : RelayTransport {
+    private class TcpRelayTransport(private val socket: Socket, private val onFirstByte: (String) -> Unit) : RelayTransport {
+        private val firstByteReported = AtomicBoolean(false)
         override val isWebSocket = false
         override fun send(data: ByteArray) {
             socket.getOutputStream().write(data)
@@ -321,6 +326,7 @@ class MtProtoProxyServer(
         override fun receive(): ByteArray? {
             val buffer = ByteArray(16 * 1024)
             val count = socket.getInputStream().read(buffer)
+            if (firstByteReported.compareAndSet(false, true)) onFirstByte(if (count < 0) "eof" else if (count == 0) "empty" else "received")
             return if (count < 0) null else buffer.copyOf(count)
         }
         override fun close() = socket.close()
@@ -332,5 +338,6 @@ class MtProtoProxyServer(
 
     companion object {
         private const val TAG = "KSZ-MTProto"
+        private const val TCP_FALLBACK_DELAY_MS = 2_000L
     }
 }
