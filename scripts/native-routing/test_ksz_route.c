@@ -189,7 +189,7 @@ test_cname_chain_and_unrelated_answer(void)
 }
 
 static void
-test_udp_and_quic_destinations_use_service_route(void)
+test_udp_and_quic_destination_classification(void)
 {
     unsigned char reply[512];
     const unsigned char discord_ip[4] = { 203, 0, 113, 77 };
@@ -197,7 +197,7 @@ test_udp_and_quic_destinations_use_service_route(void)
 
     ksz_route_clear();
     assert(ksz_route_dns_response(reply, length) == 1);
-    /* UDP/443 (QUIC) and Discord voice UDP share the same service worker. */
+    /* The IP classifier is transport-agnostic: UDP/443 (QUIC) and voice UDP map to Discord. */
     assert(route_v4_port(discord_ip, 443) == 18102);
     assert(route_v4_port(discord_ip, 3478) == 18102);
     /* Unknown UDP destinations remain on the shared safe-default route. */
@@ -320,7 +320,7 @@ main(void)
     test_service_mapping_and_conflict();
     test_cname_chain_and_unrelated_answer();
     test_static_telegram_dc_ports();
-    test_udp_and_quic_destinations_use_service_route();
+    test_udp_and_quic_destination_classification();
     test_unknown_and_suffix_boundary();
     test_telegram_dc_literal_allowlist();
     test_ipv6_and_dns_source_port();
