@@ -41,7 +41,7 @@ class MtProtoTlsWebSocketConnector(
     ): MtProtoWebSocketConnection {
         require(host.isNotBlank() && !host.contains('/') && !host.contains(':'))
         require(connectAddress.isNotBlank() && !connectAddress.contains('/') && !connectAddress.contains(':'))
-        require(path.startsWith("/") && !path.contains("\\r") && !path.contains("\\n"))
+        require(path.startsWith("/") && path.none { it == '\r' || it == '\n' })
         record("mtproto_ws_connect_started", details = mapOf("endpoint" to host))
 
         // Resolve once, but run the complete TCP -> TLS -> HTTP Upgrade chain
