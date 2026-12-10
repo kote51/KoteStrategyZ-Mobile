@@ -6,6 +6,7 @@ root = Path(__file__).resolve().parents[1]
 service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 server = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt").read_text(encoding="utf-8")
 activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
+connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 
 required_service = [
     "vpnSessionId",
@@ -69,7 +70,6 @@ if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in 
 if "AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS" not in service:
     raise SystemExit("MTProto DNS must fail closed instead of silently using physical-network DNS")
 
-connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 if "verifyConnected.invoke(candidate)" not in connector or connector.index("verifyConnected.invoke(candidate)") > connector.index("createSocket(candidate"):
     raise SystemExit("WebSocket source must be verified before TLS starts")
 
