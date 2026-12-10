@@ -372,6 +372,8 @@ abstract class KSZServiceEngineHost : Service() {
     private fun notificationId(): Int = 5100 + serviceId.ordinal
 
     override fun onDestroy() {
+        manualStopRequested = true
+        recoveryJob?.cancel()
         val cleanup = scope.launch { stopEngine() }
         recoveryJob?.cancel()
         cleanup.invokeOnCompletion { scope.cancel() }
