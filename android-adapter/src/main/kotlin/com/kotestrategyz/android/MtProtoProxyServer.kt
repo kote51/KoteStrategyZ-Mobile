@@ -138,7 +138,12 @@ class MtProtoProxyServer(
             // payloads. The server's first 64 bytes use the reverse-direction
             // cipher from offset zero; bridge them to the local Telegram client
             // with its own reverse-direction cipher before either stream starts.
-            val encryptedServerHandshake = relayTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+            val encryptedServerHandshake = try {
+                relayTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+            } catch (error: Exception) {
+                recordUpstreamHandshakeFailure(parsed.dcId, relayTransport, error)
+                throw error
+            }
             val serverHandshake = session.decryptFromTelegram(encryptedServerHandshake)
             if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
                 throw IOException("INVALID_UPSTREAM_MTPROTO_HANDSHAKE")
@@ -147,6 +152,11 @@ class MtProtoProxyServer(
             client.getOutputStream().flush()
             consecutiveRelayFailures = 0
             nextRelayAttemptAtMs = 0L
+            record("mtproto_relay_transport_selected", details = mapOf(
+                "dc" to parsed.dcId.toString(),
+                "transport" to if (relayTransport.isWebSocket) "wss" else "tcp",
+                "stage" to "obfuscated2_server_handshake",
+            ))
             record("mtproto_relay_server_handshake_bridged", details = mapOf(
                 "dc" to parsed.dcId.toString(),
                 "transport" to if (relayTransport.isWebSocket) "wss" else "tcp",
@@ -215,6 +225,24 @@ class MtProtoProxyServer(
     }
 
     @Synchronized
+    private fun recordUpstreamHandshakeFailure(
+        dcId: Int,
+        transport: RelayTransport,
+        error: Exception,
+    ) {
+        consecutiveRelayFailures = (consecutiveRelayFailures + 1).coerceAtMost(6)
+        val backoffMs = (1_000L * (1L shl (consecutiveRelayFailures - 1))).coerceAtMost(30_000L)
+        nextRelayAttemptAtMs = android.os.SystemClock.elapsedRealtime() + backoffMs
+        record("mtproto_relay_handshake_failed", "WARN", mapOf(
+            "dc" to dcId.toString(),
+            "transport" to if (transport.isWebSocket) "wss" else "tcp",
+            "reason" to error.javaClass.simpleName,
+            "detail" to (error.message ?: "no_message").take(120),
+            "retry_in_ms" to backoffMs.toString(),
+        ))
+    }
+
+    @Synchronized
     private fun recordSessionFailure(error: Exception) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastSessionFailureLogAtMs < 5_000L) {
@@ -279,10 +307,10 @@ class MtProtoProxyServer(
                     com.kotestrategyz.core.TelegramTransportId.NATIVE_TCP -> connectTcpFallback(route)
                     com.kotestrategyz.core.TelegramTransportId.MTPROXY -> continue
                 }
-                record("mtproto_relay_transport_selected", details = mapOf(
+                record("mtproto_relay_transport_connected", details = mapOf(
                     "transport" to if (transport.isWebSocket) "websocket" else "tcp",
                     "dc" to route.dcId.toString(),
-                    "selection" to "sequential_connectivity_candidate",
+                    "stage" to "socket_or_websocket_connected",
                 ))
                 consecutiveRelayFailures = 0
                 nextRelayAttemptAtMs = 0L
