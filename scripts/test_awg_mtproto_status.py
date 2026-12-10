@@ -39,6 +39,14 @@ if "vpnNetworks.firstOrNull" in service[service.index("private fun prepareAwgSoc
 if "vpnNetworks.singleOrNull()?.first" in service:
     raise SystemExit("Android 10+ must log and guard the single-VPN fallback using AWG state")
 
+if '"source"' not in (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8"):
+    raise SystemExit("Event log must allow-list source and VPN address count")
+for item in ['"vpn_ipv4_addresses_unavailable"', '"vpn_socket_source_mismatch"', '"vpn_address_count"', 'filterIsInstance<java.net.Inet4Address>()']:
+    if item not in service:
+        raise SystemExit(f"MTProto source verification is missing: {item}")
+if service.index("connectivity.allNetworks.forEach") > service.index("connectivity.registerNetworkCallback(request, callback)"):
+    raise SystemExit("Physical networks must be seeded before callback registration")
+
 if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
 
