@@ -133,6 +133,25 @@ class MtProtoProxyServer(
             transport = relayTransport
             record("mtproto_client_session_started", details = mapOf("dc" to parsed.dcId.toString(), "transport" to parsed.transport.name))
             relayTransport.send(session.relayInit)
+
+            // Complete the upstream obfuscated2 handshake before relaying MTProto
+            // payloads. The server's first 64 bytes use the reverse-direction
+            // cipher from offset zero; bridge them to the local Telegram client
+            // with its own reverse-direction cipher before either stream starts.
+            val encryptedServerHandshake = relayTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+            val serverHandshake = session.decryptFromTelegram(encryptedServerHandshake)
+            if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
+                throw IOException("INVALID_UPSTREAM_MTPROTO_HANDSHAKE")
+            }
+            client.getOutputStream().write(session.encryptToClient(serverHandshake))
+            client.getOutputStream().flush()
+            consecutiveRelayFailures = 0
+            nextRelayAttemptAtMs = 0L
+            record("mtproto_relay_server_handshake_bridged", details = mapOf(
+                "dc" to parsed.dcId.toString(),
+                "transport" to if (relayTransport.isWebSocket) "wss" else "tcp",
+                "bytes" to serverHandshake.size.toString(),
+            ))
             client.soTimeout = 0
 
             val splitter = if (relayTransport.isWebSocket) MtProtoPacketSplitter(parsed.transport) else null
@@ -338,15 +357,35 @@ class MtProtoProxyServer(
     private interface RelayTransport : Closeable {
         val isWebSocket: Boolean
         fun send(data: ByteArray)
+        fun receiveExactly(count: Int): ByteArray
         fun receive(): ByteArray?
     }
 
     private class WebSocketRelayTransport(
         private val socket: MtProtoWebSocketConnection,
     ) : RelayTransport {
+        private var pending = ByteArray(0)
         override val isWebSocket = true
         override fun send(data: ByteArray) = socket.sendBinary(data)
-        override fun receive(): ByteArray? = socket.receiveMessage()
+        override fun receiveExactly(count: Int): ByteArray {
+            require(count > 0)
+            val collected = java.io.ByteArrayOutputStream(count)
+            while (collected.size() < count) {
+                val chunk = receive() ?: throw IOException("MTPROTO_RELAY_EOF")
+                val needed = count - collected.size()
+                collected.write(chunk, 0, minOf(needed, chunk.size))
+                if (chunk.size > needed) pending = chunk.copyOfRange(needed, chunk.size)
+            }
+            return collected.toByteArray()
+        }
+        override fun receive(): ByteArray? {
+            if (pending.isNotEmpty()) {
+                val chunk = pending
+                pending = ByteArray(0)
+                return chunk
+            }
+            return socket.receiveMessage()
+        }
         override fun close() = socket.close()
     }
 
@@ -356,6 +395,12 @@ class MtProtoProxyServer(
         override fun send(data: ByteArray) {
             socket.getOutputStream().write(data)
             socket.getOutputStream().flush()
+        }
+        override fun receiveExactly(count: Int): ByteArray {
+            val result = ByteArray(count)
+            DataInputStream(socket.getInputStream()).readFully(result)
+            if (firstByteReported.compareAndSet(false, true)) onFirstByte("received")
+            return result
         }
         override fun receive(): ByteArray? {
             val buffer = ByteArray(16 * 1024)
