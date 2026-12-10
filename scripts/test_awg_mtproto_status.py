@@ -10,7 +10,11 @@ activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Am
 required_service = [
     "vpnSessionId",
     'vpnSessionId(caps) == "kszawg"',
-    "vpnNetworks.singleOrNull",
+    "vpnNetworks.size == 1 && AmneziaWgController.isRunning()",
+    "single_vpn_fallback",
+    "relayRestartMutex.withLock",
+    "lastUnderlayRecoveryAt",
+    "delay(1_500)",
     "ambiguous_vpn_networks",
     "awg_session_id_mismatch",
     "registerNetworkCallback(request, callback)",
@@ -26,8 +30,11 @@ missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
 
-if "firstOrNull" in service[service.index("private fun prepareAwgSocket"):service.index("private fun recordRouteFailure")]:
+if "vpnNetworks.firstOrNull" in service[service.index("private fun prepareAwgSocket"):service.index("private fun recordRouteFailure")]:
     raise SystemExit("MTProto must not bind to the first arbitrary VPN network")
+
+if "vpnNetworks.singleOrNull()?.first" in service:
+    raise SystemExit("Android 10+ must log and guard the single-VPN fallback using AWG state")
 
 if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
