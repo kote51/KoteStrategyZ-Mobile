@@ -15,11 +15,32 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/** Four isolated TLS handshakes; each result must use an AWG VPN source address. */
+/**
+ * Isolated TLS diagnostics. Every connection is required to use an AWG VPN
+ * source address, including the unbound/default-routing cases.
+ */
 object TelegramTlsMatrixProbe {
-    private const val HOST = "kws2.web.telegram.org"
+    private const val PRIMARY_HOST = "kws2.web.telegram.org"
+    private const val CONTROL_HOST = "www.cloudflare.com"
     private const val PORT = 443
     private const val TIMEOUT_MS = 5_000
+
+    private val alternateTelegramHosts = listOf(
+        "kws1.web.telegram.org",
+        "kws3.web.telegram.org",
+        "kws4.web.telegram.org",
+        "kws5.web.telegram.org",
+        "kws2-1.web.telegram.org",
+        "zws2.web.telegram.org",
+        "venus.web.telegram.org",
+    )
+
+    private val matrixCases = listOf(
+        ProbeCase(bindToVpn = false, tls12Only = false),
+        ProbeCase(bindToVpn = false, tls12Only = true),
+        ProbeCase(bindToVpn = true, tls12Only = false),
+        ProbeCase(bindToVpn = true, tls12Only = true),
+    )
 
     fun run(context: Context): List<String> {
         require(AmneziaWgController.isTunnelUp()) { "AWG_TUNNEL_NOT_UP" }
@@ -47,20 +68,55 @@ object TelegramTlsMatrixProbe {
         val vpnIpv4 = manager.getLinkProperties(network)?.linkAddresses.orEmpty()
             .map { it.address }.filterIsInstance<Inet4Address>().toSet()
         if (vpnIpv4.isEmpty()) throw IOException("AWG_VPN_IPV4_UNAVAILABLE")
-        val addresses = network.getAllByName(HOST).filterIsInstance<Inet4Address>()
-        if (addresses.isEmpty()) throw IOException("AWG_DNS_NO_IPV4")
-        val address = addresses.first()
 
-        val cases = listOf(
-            ProbeCase(bindToVpn = false, tls12Only = false),
-            ProbeCase(bindToVpn = false, tls12Only = true),
-            ProbeCase(bindToVpn = true, tls12Only = false),
-            ProbeCase(bindToVpn = true, tls12Only = true),
-        )
-        return cases.map { runOne(context, network, vpnIpv4, address, it) }
+        val results = mutableListOf<String>()
+        // Keep the original four-cell matrix on the primary Telegram hostname.
+        results += runTarget(context, network, vpnIpv4, PRIMARY_HOST, "telegram", matrixCases)
+        // The control uses exactly the same four cases and code path.
+        results += runTarget(context, network, vpnIpv4, CONTROL_HOST, "control", matrixCases)
+        // Probe alternate Telegram frontends with the baseline unbound/default-TLS case.
+        alternateTelegramHosts.forEach { host ->
+            results += runTarget(
+                context, network, vpnIpv4, host, "telegram_alt",
+                listOf(ProbeCase(bindToVpn = false, tls12Only = false)),
+            )
+        }
+        return results
     }
 
     private data class ProbeCase(val bindToVpn: Boolean, val tls12Only: Boolean)
+
+    private fun runTarget(
+        context: Context,
+        network: Network,
+        vpnIpv4: Set<Inet4Address>,
+        host: String,
+        kind: String,
+        cases: List<ProbeCase>,
+    ): List<String> {
+        val addresses = runCatching { network.getAllByName(host).filterIsInstance<Inet4Address>() }
+            .getOrElse { error ->
+                cases.forEach { probeCase ->
+                    recordFailure(
+                        context, kind, host, "unresolved", probeCase, "dns",
+                        error.javaClass.simpleName,
+                    )
+                }
+                return listOf("$kind | $host | DNS FAIL | ${error.javaClass.simpleName}")
+            }
+        if (addresses.isEmpty()) {
+            cases.forEach { probeCase ->
+                recordFailure(context, kind, host, "unresolved", probeCase, "dns", "AWG_DNS_NO_IPV4")
+            }
+            return listOf("$kind | $host | DNS FAIL | no IPv4")
+        }
+        // Try every resolved IPv4 address, not just the first DNS answer.
+        return addresses.flatMap { address ->
+            cases.map { probeCase ->
+                runOne(context, network, vpnIpv4, host, address, kind, probeCase)
+            }
+        }
+    }
 
     private fun remainingTimeout(started: Long): Int {
         val remaining = TIMEOUT_MS - (SystemClock.elapsedRealtime() - started).toInt()
@@ -72,15 +128,18 @@ object TelegramTlsMatrixProbe {
         context: Context,
         network: Network,
         vpnIpv4: Set<Inet4Address>,
+        host: String,
         address: Inet4Address,
+        kind: String,
         probeCase: ProbeCase,
     ): String {
         val started = SystemClock.elapsedRealtime()
         var raw: Socket? = null
         var tls: SSLSocket? = null
         var stage = "socket"
-        val bindLabel = if (probeCase.bindToVpn) "да" else "нет"
+        val bindLabel = if (probeCase.bindToVpn) "yes" else "no"
         val profile = if (probeCase.tls12Only) "TLS1.2" else "default"
+        val addressText = address.hostAddress ?: "unknown"
         return try {
             val socket = Socket()
             raw = socket
@@ -96,32 +155,51 @@ object TelegramTlsMatrixProbe {
             if (source !in vpnIpv4) throw IOException("SOURCE_NOT_AWG_VPN")
             stage = "tls_handshake"
             val secureSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(socket, HOST, PORT, true) as SSLSocket
+                .createSocket(socket, host, PORT, true) as SSLSocket
             tls = secureSocket
             if (probeCase.tls12Only) secureSocket.enabledProtocols = arrayOf("TLSv1.2")
             secureSocket.soTimeout = remainingTimeout(started)
             secureSocket.startHandshake()
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, secureSocket.session)) {
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, secureSocket.session)) {
                 throw IOException("TLS_HOSTNAME_VERIFY_FAILED")
             }
             val elapsed = SystemClock.elapsedRealtime() - started
             KszEventLog.record(context, "mtproto_tls_matrix_result", details = mapOf(
+                "kind" to kind, "host" to host, "address" to addressText,
                 "bind_vpn" to bindLabel, "tls_profile" to profile,
                 "result" to "OK", "duration_ms" to elapsed.toString(), "stage" to "tls_ready",
             ))
-            "$bindLabel | $profile | OK | ${elapsed} мс | ${secureSocket.session.protocol}"
+            "$kind | $host ($addressText) | bind=$bindLabel | $profile | OK | ${elapsed} мс | ${secureSocket.session.protocol}"
         } catch (error: Exception) {
             val elapsed = SystemClock.elapsedRealtime() - started
             val reason = error.javaClass.simpleName + (error.message?.let { ":$it" } ?: "")
             KszEventLog.record(context, "mtproto_tls_matrix_result", "WARN", mapOf(
+                "kind" to kind, "host" to host, "address" to addressText,
                 "bind_vpn" to bindLabel, "tls_profile" to profile,
                 "result" to "FAIL", "reason" to error.javaClass.simpleName,
                 "duration_ms" to elapsed.toString(), "stage" to stage,
             ))
-            "$bindLabel | $profile | FAIL | ${elapsed} мс | $reason"
+            "$kind | $host ($addressText) | bind=$bindLabel | $profile | FAIL | ${elapsed} мс | $reason"
         } finally {
             runCatching { tls?.close() }
             if (tls == null) runCatching { raw?.close() }
         }
+    }
+
+    private fun recordFailure(
+        context: Context,
+        kind: String,
+        host: String,
+        address: String,
+        probeCase: ProbeCase,
+        stage: String,
+        reason: String,
+    ) {
+        KszEventLog.record(context, "mtproto_tls_matrix_result", "WARN", mapOf(
+            "kind" to kind, "host" to host, "address" to address,
+            "bind_vpn" to if (probeCase.bindToVpn) "yes" else "no",
+            "tls_profile" to if (probeCase.tls12Only) "TLS1.2" else "default",
+            "result" to "FAIL", "reason" to reason, "duration_ms" to "0", "stage" to stage,
+        ))
     }
 }
