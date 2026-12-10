@@ -117,4 +117,13 @@ if "AWG_ROUTE_NOT_READY_AFTER_UNDERLAY_CHANGE" not in service or "mtproto_awg_ro
 if "for (attempt in 1..3)" not in service or "timeoutMillis = 8_000" not in service:
     raise SystemExit("AWG handover must retry short protocol probes on fresh sockets")
 
-print("AmneziaWG source verification, MTProto status and stable listener recovery: OK")
+
+# The four-cell diagnostic must test fresh sockets, both VPN binding modes and TLS 1.2.
+tls_matrix = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/TelegramTlsMatrixProbe.kt").read_text(encoding="utf-8")
+for item in ["ProbeCase(bindToVpn = false, tls12Only = false)", "ProbeCase(bindToVpn = false, tls12Only = true)", "ProbeCase(bindToVpn = true, tls12Only = false)", "ProbeCase(bindToVpn = true, tls12Only = true)", "network.bindSocket(raw)", "SOURCE_NOT_AWG_VPN", "tls.enabledProtocols = arrayOf(\"TLSv1.2\")", "mtproto_tls_matrix_result"]:
+    if item not in tls_matrix:
+        raise SystemExit(f"TLS matrix diagnostic is missing: {item}")
+if "Тест TLS до Telegram · 4 пробы" not in (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8"):
+    raise SystemExit("AmneziaWG screen has no four-case Telegram TLS diagnostic action")
+
+print("AmneziaWG source verification, MTProto status, recovery and TLS matrix: OK")
