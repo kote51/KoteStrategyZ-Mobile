@@ -82,20 +82,21 @@ object TelegramTlsMatrixProbe {
         val bindLabel = if (probeCase.bindToVpn) "да" else "нет"
         val profile = if (probeCase.tls12Only) "TLS1.2" else "default"
         return try {
-            raw = Socket()
+            val socket = Socket()
+            raw = socket
             if (probeCase.bindToVpn) {
                 stage = "bind"
-                network.bindSocket(raw)
+                network.bindSocket(socket)
             }
             stage = "tcp_connect"
-            raw.connect(InetSocketAddress(address, PORT), TIMEOUT_MS)
-            raw.soTimeout = TIMEOUT_MS
+            socket.connect(InetSocketAddress(address, PORT), TIMEOUT_MS)
+            socket.soTimeout = remainingTimeout(started)
             stage = "source_verify"
-            val source = raw.localAddress as? Inet4Address ?: throw IOException("SOURCE_NOT_IPV4")
+            val source = socket.localAddress as? Inet4Address ?: throw IOException("SOURCE_NOT_IPV4")
             if (source !in vpnIpv4) throw IOException("SOURCE_NOT_AWG_VPN")
             stage = "tls_handshake"
             val secureSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(raw, HOST, PORT, true) as SSLSocket
+                .createSocket(socket, HOST, PORT, true) as SSLSocket
             tls = secureSocket
             if (probeCase.tls12Only) secureSocket.enabledProtocols = arrayOf("TLSv1.2")
             secureSocket.soTimeout = remainingTimeout(started)
