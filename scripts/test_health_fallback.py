@@ -5,6 +5,7 @@ from pathlib import Path
 prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 health_patch = Path("scripts/patch-native-health-monitor.py").read_text(encoding="utf-8")
 manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
+host = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8")
 
 required_prepare = [
     "val isolatedPort = readyServicePorts[service]",
@@ -36,4 +37,18 @@ if "val launched = profiles.mapValues { (_, profile) -> start(context, profile) 
 if "stopAll(context)" in manager[manager.index("suspend fun startAndVerify"):manager.index("suspend fun applyAndVerify")]:
     raise SystemExit("A failed service worker must not stop all healthy workers")
 
-print("KSZ generated service-health failover wiring: OK")
+required_recovery = [
+    "ConnectionRecoveryPolicy(maxRetries = 5)",
+    "engine_recovery_scheduled",
+    "engine_recovery_attempt",
+    "engine_recovery_exhausted",
+    "ENGINE_RECOVERING",
+    "ENGINE_RECOVERY_EXHAUSTED",
+]
+missing_recovery = [item for item in required_recovery if item not in host]
+if missing_recovery:
+    raise SystemExit("Missing Android engine recovery wiring: " + "; ".join(missing_recovery))
+if "ENGINE_RECOVERING" not in manager or "timeoutMillis: Long = 45_000" not in manager:
+    raise SystemExit("Engine manager does not wait for bounded automatic recovery")
+
+print("KSZ generated service-health failover and bounded engine recovery wiring: OK")
