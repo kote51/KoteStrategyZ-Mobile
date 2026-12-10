@@ -28,7 +28,6 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
     private lateinit var telegramAction: Button
-    private lateinit var mtProxyAction: Button
     private lateinit var tlsMatrixAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
@@ -175,24 +174,6 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
-        mtProxyAction = Button(this).apply {
-            text = if (MtProxyEndpointStore(mainPreferences()).load() == null) {
-                "MTProxy  ·  настроить внешний сервер"
-            } else {
-                "MTProxy  ·  внешний сервер сохранён"
-            }
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(Color.rgb(216, 235, 248))
-            minHeight = dp(52)
-            minimumHeight = dp(52)
-            stateListAnimator = null
-            backgroundTintList = null
-            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            setOnClickListener { showMtProxyDialog() }
-        }
-        root.addView(mtProxyAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         tlsMatrixAction = Button(this).apply {
             text = "TLS-диагностика Telegram + контроль"
             isAllCaps = false
@@ -314,7 +295,6 @@ class AmneziaWgActivity : AppCompatActivity() {
                         secretHex = secret,
                     )
                     store.save(endpoint)
-                    mtProxyAction.text = "MTProxy  ·  внешний сервер сохранён"
                     showStatus("MTProxy сохранён. Переподключи AmneziaWG, чтобы включить его в автоматический выбор.")
                 }.onFailure {
                     showStatus("Не удалось сохранить MTProxy: ${it.message ?: it.javaClass.simpleName}")
@@ -325,7 +305,6 @@ class AmneziaWgActivity : AppCompatActivity() {
             builder.setNeutralButton("Отключить") { _, _ ->
                 runCatching { store.clear() }
                     .onSuccess {
-                        mtProxyAction.text = "MTProxy  ·  настроить внешний сервер"
                         showStatus("MTProxy отключён. Переподключи AmneziaWG для применения.")
                     }
                     .onFailure { showStatus("Не удалось удалить MTProxy: ${it.javaClass.simpleName}") }
@@ -347,6 +326,10 @@ class AmneziaWgActivity : AppCompatActivity() {
                     "Важно\n" +
                     "Работа связки зависит от сети и доступности сервера. Если Telegram не подключается, проверь, что в самом Telegram выбран локальный MTProto-прокси."
             )
+            .setNeutralButton(
+                if (MtProxyEndpointStore(mainPreferences()).load() == null) "Настроить внешний MTProxy"
+                else "Изменить внешний MTProxy",
+            ) { _, _ -> showMtProxyDialog() }
             .setPositiveButton("Понятно", null)
             .show()
     }
