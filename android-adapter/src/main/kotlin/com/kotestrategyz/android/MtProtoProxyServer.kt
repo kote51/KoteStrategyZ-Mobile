@@ -5,6 +5,8 @@ import com.kotestrategyz.core.MtProtoCryptoSession
 import com.kotestrategyz.core.MtProtoDcRouteCatalog
 import com.kotestrategyz.core.MtProtoHandshakeInspector
 import com.kotestrategyz.core.MtProtoPacketSplitter
+import com.kotestrategyz.core.MtProxyCryptoSession
+import com.kotestrategyz.core.TelegramTransportId
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
@@ -36,6 +38,7 @@ class MtProtoProxyServer(
     private val eventContext: Context? = null,
     private val verifyConnected: ((Socket) -> Boolean)? = null,
     private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
+    private val mtProxyEndpoint: MtProxyEndpoint? = null,
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
@@ -131,6 +134,7 @@ class MtProtoProxyServer(
             val relayTransport = selected.transport
             val session = selected.session
             val serverHandshake = selected.serverHandshake
+            val mtProxySession = selected.mtProxySession
             transport = relayTransport
             record("mtproto_client_session_started", details = mapOf(
                 "dc" to parsed.dcId.toString(),
@@ -140,12 +144,12 @@ class MtProtoProxyServer(
             client.getOutputStream().flush()
             record("mtproto_relay_transport_selected", details = mapOf(
                 "dc" to parsed.dcId.toString(),
-                "transport" to if (relayTransport.isWebSocket) "wss" else "tcp",
+                "transport" to relayTransport.transportId.name.lowercase(),
                 "stage" to "obfuscated2_server_handshake",
             ))
             record("mtproto_relay_server_handshake_bridged", details = mapOf(
                 "dc" to parsed.dcId.toString(),
-                "transport" to if (relayTransport.isWebSocket) "wss" else "tcp",
+                "transport" to relayTransport.transportId.name.lowercase(),
                 "bytes" to serverHandshake.size.toString(),
             ))
             client.soTimeout = 0
@@ -161,7 +165,7 @@ class MtProtoProxyServer(
                         if (count == 0) continue
                         val encrypted = buffer.copyOf(count)
                         val plain = session.decryptFromClient(encrypted)
-                        val relayEncrypted = session.encryptToTelegram(plain)
+                        val relayEncrypted = mtProxySession?.encryptToProxy(plain) ?: session.encryptToTelegram(plain)
                         val packets = splitter?.split(relayEncrypted, plain) ?: listOf(relayEncrypted)
                         packets.forEach(relayTransport::send)
                     }
@@ -179,7 +183,7 @@ class MtProtoProxyServer(
                     val output = client.getOutputStream()
                     while (running.get() && !client.isClosed) {
                         val encrypted = relayTransport.receive() ?: break
-                        val plain = session.decryptFromTelegram(encrypted)
+                        val plain = mtProxySession?.decryptFromProxy(encrypted) ?: session.decryptFromTelegram(encrypted)
                         val toClient = session.encryptToClient(plain)
                         output.write(toClient)
                         output.flush()
@@ -260,11 +264,14 @@ class MtProtoProxyServer(
 
         // TCP connect, TLS and HTTP 101 are only intermediate stages. A
         // candidate is selected only after a complete obfuscated2 server reply.
+        val configured = linkedSetOf(
+            TelegramTransportId.WSS,
+            TelegramTransportId.NATIVE_TCP,
+        ).apply {
+            if (mtProxyEndpoint != null) add(TelegramTransportId.MTPROXY)
+        }
         val candidates = com.kotestrategyz.core.TelegramTransportPolicy.orderedCandidates(
-            configured = setOf(
-                com.kotestrategyz.core.TelegramTransportId.WSS,
-                com.kotestrategyz.core.TelegramTransportId.NATIVE_TCP,
-            ),
+            configured = configured,
             lastKnownGood = lastKnownGoodTransport,
         )
         var lastError: Exception? = null
@@ -277,23 +284,48 @@ class MtProtoProxyServer(
             var candidateTransport: RelayTransport? = null
             try {
                 // A failed partial response advances its AES-CTR state. Give
-                // every candidate a fresh session so fallback starts cleanly.
+                // every candidate a fresh local and upstream crypto session.
                 val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBytes())
                     ?: throw IOException("MTPROTO_SESSION_INIT_FAILED")
-                candidateTransport = when (candidate) {
-                    com.kotestrategyz.core.TelegramTransportId.WSS -> connectWebSocket(route)
-                    com.kotestrategyz.core.TelegramTransportId.NATIVE_TCP -> connectTcpFallback(route)
-                    com.kotestrategyz.core.TelegramTransportId.MTPROXY -> continue
+                var proxySession: MtProxyCryptoSession? = null
+                val serverHandshake: ByteArray
+                when (candidate) {
+                    TelegramTransportId.WSS,
+                    TelegramTransportId.NATIVE_TCP -> {
+                        candidateTransport = if (candidate == TelegramTransportId.WSS) {
+                            connectWebSocket(route)
+                        } else {
+                            connectTcpFallback(route)
+                        }
+                        record("mtproto_relay_transport_connected", details = mapOf(
+                            "transport" to candidate.name.lowercase(),
+                            "dc" to route.dcId.toString(),
+                            "stage" to "socket_or_websocket_connected",
+                        ))
+                        candidateTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                        candidateTransport.send(session.relayInit)
+                        val encryptedHandshake = candidateTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+                        serverHandshake = session.decryptFromTelegram(encryptedHandshake)
+                    }
+                    TelegramTransportId.MTPROXY -> {
+                        val endpoint = mtProxyEndpoint ?: throw IOException("MTPROXY_NOT_CONFIGURED")
+                        proxySession = MtProxyCryptoSession.create(session.clientInit, endpoint.secretBytes())
+                        if (proxySession.transport != session.clientInit.transport) {
+                            throw IOException("MTPROXY_TRANSPORT_MISMATCH")
+                        }
+                        candidateTransport = connectMtProxy(endpoint, route)
+                        record("mtproto_relay_transport_connected", details = mapOf(
+                            "transport" to candidate.name.lowercase(),
+                            "dc" to route.dcId.toString(),
+                            "stage" to "mtproxy_tcp_connected",
+                            "endpoint" to endpoint.normalizedHost,
+                        ))
+                        candidateTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                        candidateTransport.send(proxySession.proxyInit)
+                        val encryptedHandshake = candidateTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+                        serverHandshake = proxySession.decryptFromProxy(encryptedHandshake)
+                    }
                 }
-                record("mtproto_relay_transport_connected", details = mapOf(
-                    "transport" to if (candidateTransport.isWebSocket) "websocket" else "tcp",
-                    "dc" to route.dcId.toString(),
-                    "stage" to "socket_or_websocket_connected",
-                ))
-                candidateTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
-                candidateTransport.send(session.relayInit)
-                val encryptedHandshake = candidateTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
-                val serverHandshake = session.decryptFromTelegram(encryptedHandshake)
                 if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
                     throw IOException("INVALID_UPSTREAM_MTPROTO_HANDSHAKE")
                 }
@@ -310,7 +342,7 @@ class MtProtoProxyServer(
                     "stage" to "obfuscated2_server_handshake",
                     "bytes" to serverHandshake.size.toString(),
                 ))
-                return SelectedRelayTransport(candidateTransport, session, serverHandshake)
+                return SelectedRelayTransport(candidateTransport, session, serverHandshake, proxySession)
             } catch (error: Exception) {
                 lastError = error
                 runCatching { candidateTransport?.close() }
@@ -349,6 +381,45 @@ class MtProtoProxyServer(
             catch (error: Exception) { lastError = error; android.util.Log.i(TAG, "Telegram WS endpoint failed: $host", error) }
         }
         throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED", lastError)
+    }
+
+    private fun connectMtProxy(endpoint: MtProxyEndpoint, route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
+        val addresses = try {
+            resolveHost(endpoint.normalizedHost).filterIsInstance<java.net.Inet4Address>()
+        } catch (error: Exception) {
+            throw IOException("MTPROXY_DNS_FAILED", error)
+        }
+        if (addresses.isEmpty()) throw IOException("MTPROXY_NO_IPV4_ADDRESS")
+        var lastError: Exception? = null
+        for (address in addresses) {
+            val socket = Socket()
+            try {
+                if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(address, endpoint.port), connectTimeoutMillis)
+                if (verifyConnected != null && !verifyConnected.invoke(socket)) {
+                    throw IOException("VPN_SOCKET_LEAK_BLOCKED")
+                }
+                socket.soTimeout = 0
+                record("mtproto_mtproxy_endpoint_connected", details = mapOf(
+                    "endpoint" to endpoint.normalizedHost,
+                    "address" to address.hostAddress.orEmpty(),
+                    "port" to endpoint.port.toString(),
+                    "dc" to route.dcId.toString(),
+                ))
+                return TcpRelayTransport(socket, { result ->
+                    record("mtproto_mtproxy_first_byte", details = mapOf(
+                        "endpoint" to endpoint.normalizedHost,
+                        "dc" to route.dcId.toString(),
+                        "result" to result,
+                    ))
+                }, TelegramTransportId.MTPROXY)
+            } catch (error: Exception) {
+                lastError = error
+                runCatching { socket.close() }
+            }
+        }
+        throw IOException("MTPROXY_CONNECT_FAILED", lastError)
     }
 
     private fun connectTcpFallback(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
@@ -391,10 +462,12 @@ class MtProtoProxyServer(
         val transport: RelayTransport,
         val session: MtProtoCryptoSession,
         val serverHandshake: ByteArray,
+        val mtProxySession: MtProxyCryptoSession?,
     )
 
     private interface RelayTransport : Closeable {
         val isWebSocket: Boolean
+        val transportId: TelegramTransportId
         fun setReadTimeout(timeoutMillis: Int)
         fun send(data: ByteArray)
         fun receiveExactly(count: Int): ByteArray
@@ -406,6 +479,7 @@ class MtProtoProxyServer(
     ) : RelayTransport {
         private var pending = ByteArray(0)
         override val isWebSocket = true
+        override val transportId = TelegramTransportId.WSS
         override fun setReadTimeout(timeoutMillis: Int) = socket.setReadTimeout(timeoutMillis)
         override fun send(data: ByteArray) = socket.sendBinary(data)
         override fun receiveExactly(count: Int): ByteArray {
@@ -430,7 +504,11 @@ class MtProtoProxyServer(
         override fun close() = socket.close()
     }
 
-    private class TcpRelayTransport(private val socket: Socket, private val onFirstByte: (String) -> Unit) : RelayTransport {
+    private class TcpRelayTransport(
+        private val socket: Socket,
+        private val onFirstByte: (String) -> Unit,
+        override val transportId: TelegramTransportId = TelegramTransportId.NATIVE_TCP,
+    ) : RelayTransport {
         private val firstByteReported = AtomicBoolean(false)
         override val isWebSocket = false
         override fun setReadTimeout(timeoutMillis: Int) {
