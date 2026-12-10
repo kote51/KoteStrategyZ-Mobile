@@ -62,6 +62,15 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                 }
             }
+            // Seed existing physical networks before callback registration.
+            // Android may replay onAvailable for networks that are already present.
+            @Suppress("DEPRECATION")
+            connectivity.allNetworks.forEach { network ->
+                val caps = connectivity.getNetworkCapabilities(network)
+                if (caps != null && isPhysicalUnderlay(caps)) {
+                    physicalNetworkIds.add(network.toString())
+                }
+            }
             networkCallback = callback
             val request = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -87,6 +96,7 @@ class AmneziaMtProtoRelayService : Service() {
                     // Returning true permits the socket without VpnService.protect().
                     // This is intentional: the normal app route must enter the AWG TUN.
                     prepareSocket = { socket -> prepareAwgSocket(socket) },
+                    verifyConnected = { socket -> verifyAwgSocketSource(socket) },
                     connectTimeoutMillis = 6_000,
                     eventContext = applicationContext,
                 )
@@ -195,7 +205,10 @@ class AmneziaMtProtoRelayService : Service() {
             return false
         }
         val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: run { recordRouteFailure("connectivity_manager_unavailable", "lookup"); return false }
+            ?: run {
+                recordRouteFailure("connectivity_manager_unavailable", "lookup")
+                return true // Mandatory post-connect source verification remains.
+            }
         @Suppress("DEPRECATION")
         val vpnNetworks = manager.allNetworks.mapNotNull { network ->
             val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
@@ -205,14 +218,11 @@ class AmneziaMtProtoRelayService : Service() {
         val exactMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             vpnNetworks.filter { (_, caps) -> vpnSessionId(caps) == "kszawg" }
         } else emptyList()
-        // GoBackend's VpnService session label is not guaranteed to be surfaced
-        // verbatim by every Android/OEM NetworkCapabilities implementation.
-        // This app owns the only VPN slot (ByeDPI is stopped before AWG starts),
-        // so a sole VPN candidate is a safe, explicitly logged fallback.
+        // This callback-backed state is lock-free; isRunning() can wait on connect()'s lock.
         val awgNetwork = when {
             exactMatches.size == 1 -> exactMatches.single().first
             exactMatches.size > 1 -> null
-            vpnNetworks.size == 1 && AmneziaWgController.isRunning() -> vpnNetworks.single().first
+            vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp() -> vpnNetworks.single().first
             else -> null
         }
         if (awgNetwork == null) {
@@ -225,7 +235,8 @@ class AmneziaMtProtoRelayService : Service() {
                 "session_ids" to sessions.take(120),
                 "exact_matches" to exactMatches.size.toString(),
             ))
-            return false
+            // Let connect() reveal its selected source; it is rejected unless it is AWG.
+            return true
         }
         val bindingStage = if (exactMatches.size == 1) "exact_awg_network" else "single_vpn_fallback"
         return try {
@@ -237,9 +248,32 @@ class AmneziaMtProtoRelayService : Service() {
             ))
             true
         } catch (error: Exception) {
+            // A failed bind is not proof of a leak. Verify the actual source after connect().
             recordRouteFailure(error.javaClass.simpleName, "bind")
-            false
+            true
         }
+    }
+
+    private fun verifyAwgSocketSource(socket: java.net.Socket): Boolean {
+        val source = socket.localAddress
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+        @Suppress("DEPRECATION")
+        val verified = source != null && !source.isAnyLocalAddress && !source.isLoopbackAddress &&
+            manager?.allNetworks?.any { network ->
+                val caps = manager.getNetworkCapabilities(network) ?: return@any false
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@any false
+                manager.getLinkProperties(network)?.linkAddresses?.any { it.address == source } == true
+            } == true
+        if (verified) {
+            KszEventLog.record(this, "mtproto_awg_socket_source_verified", details = mapOf(
+                "source_address" to (source?.hostAddress ?: "unknown")
+            ))
+        } else {
+            recordRouteFailure("vpn_socket_source_not_awg", "post_connect", mapOf(
+                "source_address" to (source?.hostAddress ?: "unknown")
+            ))
+        }
+        return verified
     }
 
     private fun recordRouteFailure(reason: String, stage: String, extra: Map<String, String> = emptyMap()) {
@@ -272,7 +306,8 @@ class AmneziaMtProtoRelayService : Service() {
                 runCatching {
                     val secret = MtProtoSecretStore(prefs).loadOrCreate()
                     val settings = MtProtoProxySettings(secretHex = secret)
-                    restartListener(settings, "UNDERLAY_NETWORK_CHANGED")
+                    // The loopback listener is independent of the physical underlay.
+                    // Keep it alive and only probe a fresh outbound route after handover.
                     val probe = MtProtoProxyHealthProbe.probe(
                         settings, timeoutMillis = 12_000, context = applicationContext
                     )
