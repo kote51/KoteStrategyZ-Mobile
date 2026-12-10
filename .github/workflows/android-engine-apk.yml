@@ -75,6 +75,13 @@ jobs:
         run: python3 scripts/test_mtproto_recovery.py
       - name: Test agreed Android UI navigation
         run: python3 scripts/test_ui_navigation.py
+      - name: Reject double-escaped Kotlin CRLF sequences
+        run: |
+          if grep -rnP '\\\\[rn]' android-adapter/src core/src --include='*.kt'; then
+            echo "::error::Found double-escaped CR/LF sequence in Kotlin source"
+            exit 1
+          fi
+
       - name: Test AmneziaWG MTProto routing and recovery
         run: python3 scripts/test_awg_mtproto_status.py
 
