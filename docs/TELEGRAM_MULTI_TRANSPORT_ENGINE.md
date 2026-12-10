@@ -57,6 +57,18 @@ The first implementation milestone should introduce small internal contracts, no
 
 The exact Kotlin package/module location must follow the actual Gradle module layout discovered during implementation. Do not assume `android-adapter` is a standalone Gradle module; current `settings.gradle.kts` only includes `:core`.
 
+## Implementation progress
+
+### Implemented on 2026-12-10
+- Added a portable core model for Native TCP, WSS, and MTProxy transport identities; TDLib is explicitly modeled as a separate Telegram client backend.
+- Added attempt stages/outcomes and a strict health rule: TCP connect and WebSocket Upgrade are not end-to-end healthy; only a validated MTProto response qualifies.
+- Added deterministic configured/cooldown-aware fallback ordering with last-known-good preference.
+- Added unit tests for candidate ordering and protocol-level health classification.
+- Replaced the Native TCP vs WSS connection race with sequential WSS-first, Native-TCP-second attempts. The previous race could select TCP immediately after its connect completed, before WSS finished TLS/Upgrade, and cancellation did not guarantee that a blocking losing socket was closed.
+- Centralized aggregate backoff in the coordinator path to avoid counting one failed attempt twice.
+
+This is a first implementation slice, not a completed multi-transport release. The Android relay still treats a successful transport connection as a selectable candidate; protocol-level health must be tied into session/probe state before last-known-good persistence is enabled.
+
 ## Work plan
 
 ### Phase 0 — baseline and source audit
