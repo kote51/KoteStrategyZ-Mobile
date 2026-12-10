@@ -245,7 +245,7 @@ class AmneziaMtProtoRelayService : Service() {
         val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: run {
                 recordRouteFailure("connectivity_manager_unavailable", "lookup")
-                return true // Mandatory post-connect source verification remains.
+                return false
             }
         @Suppress("DEPRECATION")
         val vpnNetworks = manager.allNetworks.mapNotNull { network ->
@@ -273,8 +273,9 @@ class AmneziaMtProtoRelayService : Service() {
                 "session_ids" to sessions.take(120),
                 "exact_matches" to exactMatches.size.toString(),
             ))
-            // Let connect() reveal its selected source; it is rejected unless it is AWG.
-            return true
+            // Do not open even a SYN on the physical underlay when AWG binding
+            // cannot be proven. A post-connect check is too late to prevent leakage.
+            return false
         }
         val bindingStage = if (exactMatches.size == 1) "exact_awg_network" else "single_vpn_fallback"
         return try {
@@ -286,9 +287,10 @@ class AmneziaMtProtoRelayService : Service() {
             ))
             true
         } catch (error: Exception) {
-            // A failed bind is not proof of a leak. Verify the actual source after connect().
+            // Binding failure must fail closed: connecting first and checking the
+            // source afterwards can already leak packets onto the physical network.
             recordRouteFailure(error.javaClass.simpleName, "bind")
-            true
+            false
         }
     }
 
@@ -301,20 +303,29 @@ class AmneziaMtProtoRelayService : Service() {
             return false
         }
         @Suppress("DEPRECATION")
-        val vpnNetworks = manager.allNetworks.filter { network ->
-            manager.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val vpnNetworks = manager.allNetworks.mapNotNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) network to caps else null
         }
-        if (vpnNetworks.isEmpty()) {
-            recordRouteFailure("vpn_network_not_found", "post_connect", mapOf("source" to sourceText, "vpn_address_count" to "0"))
+        val exactMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            vpnNetworks.filter { (_, caps) -> vpnSessionId(caps) == "kszawg" }
+        } else emptyList()
+        val awgNetwork = when {
+            exactMatches.size == 1 -> exactMatches.single().first
+            exactMatches.size > 1 -> null
+            vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp() -> vpnNetworks.single().first
+            else -> null
+        }
+        if (awgNetwork == null) {
+            recordRouteFailure("awg_vpn_network_not_unique", "post_connect", mapOf(
+                "source" to sourceText, "vpn_candidates" to vpnNetworks.size.toString()
+            ))
             return false
         }
-        @Suppress("DEPRECATION")
-        val vpnIpv4Addresses = vpnNetworks.flatMap { network ->
-            manager.getLinkProperties(network)?.linkAddresses.orEmpty()
-                .map { it.address }
-                .filterIsInstance<java.net.Inet4Address>()
-        }.distinct()
+        val vpnIpv4Addresses = manager.getLinkProperties(awgNetwork)?.linkAddresses.orEmpty()
+            .map { it.address }
+            .filterIsInstance<java.net.Inet4Address>()
+            .distinct()
         val addressCount = vpnIpv4Addresses.size.toString()
         if (vpnIpv4Addresses.isEmpty()) {
             recordRouteFailure("vpn_ipv4_addresses_unavailable", "post_connect", mapOf(
@@ -398,6 +409,7 @@ class AmneziaMtProtoRelayService : Service() {
             settings = settings,
             prepareSocket = { socket -> prepareAwgSocket(socket) },
             verifyConnected = { socket -> verifyAwgSocketSource(socket) },
+            resolveHost = { host -> resolveAwgHost(host) },
             connectTimeoutMillis = 6_000,
             eventContext = applicationContext,
         )
