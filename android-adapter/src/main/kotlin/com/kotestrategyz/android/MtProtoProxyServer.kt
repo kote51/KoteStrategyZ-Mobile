@@ -232,48 +232,61 @@ class MtProtoProxyServer(
         val now = android.os.SystemClock.elapsedRealtime()
         val waitMs = (nextRelayAttemptAtMs - now).coerceAtLeast(0L)
         if (waitMs > 0L) {
-            // Do not queue every Telegram reconnect until the cooldown expires.
             record("mtproto_relay_circuit_open", "WARN", mapOf(
                 "wait_ms" to waitMs.toString(), "failures" to consecutiveRelayFailures.toString(),
                 "dc" to route.dcId.toString()
             ))
             throw IOException("MTPROTO_UPSTREAM_COOLDOWN_" + waitMs + "MS")
         }
-        // Race WebSocket against TCP; TCP starts two seconds after WebSocket.
-        val executor = Executors.newFixedThreadPool(2) { runnable -> Thread(runnable, "KSZ-MTProto-Connect-Race").apply { isDaemon = true } }
-        val completion = ExecutorCompletionService<RelayTransport>(executor)
-        val pending = LinkedHashSet<Future<RelayTransport>>()
-        val raceWinner = AtomicReference<RelayTransport?>(null)
-        fun claimTransport(candidate: RelayTransport): RelayTransport {
-            if (raceWinner.compareAndSet(null, candidate)) return candidate
-            runCatching { candidate.close() }
-            throw IOException("MTPROTO_TRANSPORT_RACE_LOST")
-        }
+
+        // Sequential attempts are intentional: the old race selected raw TCP
+        // immediately after connect (often before WSS completed TLS/Upgrade),
+        // and cancellation could leave a blocking losing socket alive.
+        val candidates = com.kotestrategyz.core.TelegramTransportPolicy.orderedCandidates(
+            configured = setOf(
+                com.kotestrategyz.core.TelegramTransportId.WSS,
+                com.kotestrategyz.core.TelegramTransportId.NATIVE_TCP,
+            ),
+        )
         var lastError: Exception? = null
-        try {
-            pending += completion.submit(java.util.concurrent.Callable { claimTransport(connectWebSocket(route)) })
-            pending += completion.submit(java.util.concurrent.Callable {
-                try { Thread.sleep(TCP_FALLBACK_DELAY_MS) }
-                catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("MTPROTO_TCP_FALLBACK_CANCELLED") }
-                claimTransport(connectTcpFallback(route))
-            })
-            while (pending.isNotEmpty()) {
-                val completed = completion.take(); pending.remove(completed)
-                try {
-                    val transport = completed.get()
-                    pending.forEach { it.cancel(true) }
-                    record("mtproto_relay_transport_selected", details = mapOf(
-                        "transport" to if (transport.isWebSocket) "websocket" else "tcp",
-                        "dc" to route.dcId.toString(),
-                    ))
-                    consecutiveRelayFailures = 0; nextRelayAttemptAtMs = 0L
-                    return transport
-                } catch (error: ExecutionException) {
-                    lastError = error.cause as? Exception ?: IOException("MTPROTO_UPSTREAM_CONNECT_FAILED", error.cause)
+        for (candidate in candidates) {
+            record("mtproto_transport_attempt_started", details = mapOf(
+                "transport" to candidate.name.lowercase(),
+                "dc" to route.dcId.toString(),
+            ))
+            try {
+                val transport = when (candidate) {
+                    com.kotestrategyz.core.TelegramTransportId.WSS -> connectWebSocket(route)
+                    com.kotestrategyz.core.TelegramTransportId.NATIVE_TCP -> connectTcpFallback(route)
+                    com.kotestrategyz.core.TelegramTransportId.MTPROXY -> continue
                 }
+                record("mtproto_relay_transport_selected", details = mapOf(
+                    "transport" to if (transport.isWebSocket) "websocket" else "tcp",
+                    "dc" to route.dcId.toString(),
+                    "selection" to "sequential_connectivity_candidate",
+                ))
+                consecutiveRelayFailures = 0
+                nextRelayAttemptAtMs = 0L
+                return transport
+            } catch (error: Exception) {
+                lastError = error
+                record("mtproto_transport_attempt_failed", "WARN", mapOf(
+                    "transport" to candidate.name.lowercase(),
+                    "dc" to route.dcId.toString(),
+                    "reason" to error.javaClass.simpleName,
+                    "detail" to (error.message ?: "no_message").take(120),
+                ))
             }
-            throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
-        } finally { pending.forEach { it.cancel(true) }; executor.shutdownNow() }
+        }
+
+        consecutiveRelayFailures = (consecutiveRelayFailures + 1).coerceAtMost(6)
+        val backoffMs = (1_000L * (1L shl (consecutiveRelayFailures - 1))).coerceAtMost(30_000L)
+        nextRelayAttemptAtMs = android.os.SystemClock.elapsedRealtime() + backoffMs
+        record("mtproto_relay_all_transports_failed", "WARN", mapOf(
+            "dc" to route.dcId.toString(),
+            "retry_in_ms" to backoffMs.toString(),
+        ))
+        throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
     }
 
     private fun connectWebSocket(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
