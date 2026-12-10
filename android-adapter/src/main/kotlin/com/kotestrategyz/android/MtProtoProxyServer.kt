@@ -371,46 +371,50 @@ class MtProtoProxyServer(
             when (candidate) {
                 TelegramTransportId.WSS,
                 TelegramTransportId.NATIVE_TCP -> {
-                    transport = if (candidate == TelegramTransportId.WSS) {
+                    val openedTransport = if (candidate == TelegramTransportId.WSS) {
                         connectWebSocket(route)
                     } else {
                         connectTcpFallback(route)
                     }
+                    transport = openedTransport
                     record("mtproto_relay_transport_connected", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
                         "stage" to "socket_or_websocket_connected",
                     ))
-                    transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
-                    transport.send(session.relayInit)
+                    openedTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    openedTransport.send(session.relayInit)
                     serverHandshake = session.decryptFromTelegram(
-                        transport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
+                        openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
                     )
                 }
                 TelegramTransportId.MTPROXY -> {
                     val endpoint = mtProxyEndpoint ?: throw IOException("MTPROXY_NOT_CONFIGURED")
-                    proxySession = MtProxyCryptoSession.create(session.clientInit, endpoint.secretBytes())
-                    if (proxySession.transport != session.clientInit.transport) {
+                    val openedProxySession = MtProxyCryptoSession.create(session.clientInit, endpoint.secretBytes())
+                    proxySession = openedProxySession
+                    if (openedProxySession.transport != session.clientInit.transport) {
                         throw IOException("MTPROXY_TRANSPORT_MISMATCH")
                     }
-                    transport = connectMtProxy(endpoint, route)
+                    val openedTransport = connectMtProxy(endpoint, route)
+                    transport = openedTransport
                     record("mtproto_relay_transport_connected", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
                         "stage" to "mtproxy_tcp_connected",
                         "endpoint" to endpoint.normalizedHost,
                     ))
-                    transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
-                    transport.send(proxySession.proxyInit)
-                    serverHandshake = proxySession.decryptFromProxy(
-                        transport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
+                    openedTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    openedTransport.send(openedProxySession.proxyInit)
+                    serverHandshake = openedProxySession.decryptFromProxy(
+                        openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
                     )
                 }
             }
             if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
                 throw IOException("INVALID_UPSTREAM_MTPROTO_HANDSHAKE")
             }
-            return SelectedRelayTransport(transport, session, serverHandshake, proxySession)
+            val selectedTransport = transport ?: throw IOException("MTPROTO_TRANSPORT_NOT_OPEN")
+            return SelectedRelayTransport(selectedTransport, session, serverHandshake, proxySession)
         } catch (error: Exception) {
             runCatching { transport?.close() }
             throw error
