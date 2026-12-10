@@ -27,8 +27,9 @@ class MtProxyCryptoSessionTest {
 
         assertEquals(64, init.size)
         assertTrue(init[0] != 0xef.toByte())
-        assertEquals(0xeeeeeeee.toInt(), ByteBuffer.wrap(init, 56, 4).order(ByteOrder.LITTLE_ENDIAN).int)
-        assertEquals(-4, ByteBuffer.wrap(init, 60, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt())
+        val decodedTail = decryptInitTail(init, secret)
+        assertEquals(0xeeeeeeee.toInt(), ByteBuffer.wrap(decodedTail, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int)
+        assertEquals(-4, ByteBuffer.wrap(decodedTail, 4, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt())
 
         val outboundPlain = "mtproxy-outbound-check".toByteArray()
         val outboundCipher = session.encryptToProxy(outboundPlain)
@@ -44,9 +45,10 @@ class MtProxyCryptoSessionTest {
         val secret = byteArrayOf(0xdd.toByte()) + ByteArray(16) { it.toByte() }
         val dc = MtProtoInit(2, false, MtProtoTransport.ABRIDGED, ByteArray(48))
         val session = MtProxyCryptoSession.create(dc, secret)
+        val decodedTail = decryptInitTail(session.proxyInit, secret.copyOfRange(1, secret.size))
         assertEquals(
             0xdddddddd.toInt(),
-            ByteBuffer.wrap(session.proxyInit, 56, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+            ByteBuffer.wrap(decodedTail, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int,
         )
     }
 
@@ -56,6 +58,15 @@ class MtProxyCryptoSessionTest {
         assertFailsWith<IllegalArgumentException> { MtProxyCryptoSession.create(dc, ByteArray(15)) }
         assertFailsWith<IllegalArgumentException> {
             MtProxyCryptoSession.create(dc, byteArrayOf(0xee.toByte()) + ByteArray(16))
+        }
+    }
+
+    private fun decryptInitTail(init: ByteArray, secret: ByteArray): ByteArray {
+        val key = sha256(init.copyOfRange(8, 40) + secret)
+        val iv = init.copyOfRange(40, 56)
+        return cipher(key, iv, Cipher.DECRYPT_MODE).run {
+            update(ByteArray(56))
+            doFinal(init.copyOfRange(56, 64))
         }
     }
 
