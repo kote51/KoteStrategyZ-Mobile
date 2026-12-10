@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
@@ -241,13 +242,19 @@ class MtProtoProxyServer(
         val executor = Executors.newFixedThreadPool(2) { runnable -> Thread(runnable, "KSZ-MTProto-Connect-Race").apply { isDaemon = true } }
         val completion = ExecutorCompletionService<RelayTransport>(executor)
         val pending = LinkedHashSet<Future<RelayTransport>>()
+        val raceWinner = AtomicReference<RelayTransport?>(null)
+        fun claimTransport(candidate: RelayTransport): RelayTransport {
+            if (raceWinner.compareAndSet(null, candidate)) return candidate
+            runCatching { candidate.close() }
+            throw IOException("MTPROTO_TRANSPORT_RACE_LOST")
+        }
         var lastError: Exception? = null
         try {
-            pending += completion.submit<RelayTransport> { connectWebSocket(route) }
+            pending += completion.submit<RelayTransport> { claimTransport(connectWebSocket(route)) }
             pending += completion.submit<RelayTransport> {
                 try { Thread.sleep(TCP_FALLBACK_DELAY_MS) }
                 catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("MTPROTO_TCP_FALLBACK_CANCELLED") }
-                connectTcpFallback(route)
+                claimTransport(connectTcpFallback(route))
             }
             while (pending.isNotEmpty()) {
                 val completed = completion.take(); pending.remove(completed)
