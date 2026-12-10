@@ -112,3 +112,21 @@ The first code change is not considered a fix until:
 3. Tests prove the race winner remains open and the loser cannot close it.
 4. Existing core and Android CI checks pass.
 5. The known-good backup branch and non-Telegram service routing remain unchanged.
+
+
+## Implementation update — 2026-12-11
+
+### Added after the initial branch bootstrap
+- Native TCP and WSS candidates now run a disposable end-to-end req_pq probe and must return a matching resPQ nonce before they can become last-known-good. A TCP connect, TLS handshake, WebSocket 101, or 64-byte obfuscated2 handshake alone is not enough.
+- The probe connection is closed after validation; the selected transport is opened again with fresh local/upstream cipher state for the real Telegram client. This avoids leaking the probe's AES-CTR counters or nonce into the user's session.
+- The end-to-end probe has an 8-second bounded response wait. A failed candidate is closed before the next configured candidate is tried.
+- Last-known-good transport is updated only after the disposable resPQ check and a fresh session's obfuscated2 handshake. It is currently in-memory for the lifetime of the relay service, not persisted across process restarts.
+- Added an MTProxy upstream crypto session with independent AES-CTR state and MTProxy-specific obfuscated initialization. Supports 16-byte secrets and the dd padded-intermediate prefix. The upstream secret is never written to event logs.
+- Added user-entered MTProxy host/port/secret configuration, validated before saving and encrypted with AES-GCM under a separate Android Keystore key. The relay uses the configured MTProxy only as an explicit candidate; no public proxy list or default endpoint is bundled.
+- The relay routes MTProxy upstream sockets through the active AmneziaWG network and verifies the VPN source address, like the direct Telegram candidates.
+- The MTProxy dd mode is accepted only when the local Telegram client uses padded-intermediate framing; framing translation is not implemented. Fake-TLS (ee-prefixed) secrets are not supported yet.
+
+### Remaining gates
+- MTProxy has not yet been tested against a real user-supplied server on the Xiaomi device. Do not mark it production-ready until resPQ, login, message exchange, media, reconnect and handover tests pass.
+- Native TCP and WSS end-to-end selection are implemented but still require physical-device acceptance on both Rostelecom Wi-Fi and mobile networks.
+- TDLib remains a separate TelegramClientBackend, not a relay transport. Integrating it means embedding a full Telegram client with its own UI, authorization and encrypted local database; it is not required for the existing external Telegram app to use KSZ routing. Do not add its native libraries to the VPN APK until that product choice is explicit.
