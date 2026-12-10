@@ -256,21 +256,48 @@ class AmneziaMtProtoRelayService : Service() {
 
     private fun verifyAwgSocketSource(socket: java.net.Socket): Boolean {
         val source = socket.localAddress
+        val sourceText = source?.hostAddress ?: "unknown"
         val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (manager == null) {
+            recordRouteFailure("connectivity_manager_unavailable", "post_connect", mapOf("source" to sourceText))
+            return false
+        }
         @Suppress("DEPRECATION")
-        val verified = source != null && !source.isAnyLocalAddress && !source.isLoopbackAddress &&
-            manager?.allNetworks?.any { network ->
-                val caps = manager.getNetworkCapabilities(network) ?: return@any false
-                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@any false
-                manager.getLinkProperties(network)?.linkAddresses?.any { it.address == source } == true
-            } == true
+        val vpnNetworks = manager.allNetworks.filter { network ->
+            manager.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        if (vpnNetworks.isEmpty()) {
+            recordRouteFailure("vpn_network_not_found", "post_connect", mapOf("source" to sourceText, "vpn_address_count" to "0"))
+            return false
+        }
+        @Suppress("DEPRECATION")
+        val vpnIpv4Addresses = vpnNetworks.flatMap { network ->
+            manager.getLinkProperties(network)?.linkAddresses.orEmpty()
+                .map { it.address }
+                .filterIsInstance<java.net.Inet4Address>()
+        }.distinct()
+        val addressCount = vpnIpv4Addresses.size.toString()
+        if (vpnIpv4Addresses.isEmpty()) {
+            recordRouteFailure("vpn_ipv4_addresses_unavailable", "post_connect", mapOf(
+                "source" to sourceText, "vpn_address_count" to addressCount
+            ))
+            return false
+        }
+        if (source !is java.net.Inet4Address || source.isAnyLocalAddress || source.isLoopbackAddress) {
+            recordRouteFailure("source_not_ipv4", "post_connect", mapOf(
+                "source" to sourceText, "vpn_address_count" to addressCount
+            ))
+            return false
+        }
+        val verified = vpnIpv4Addresses.any { it == source }
         if (verified) {
             KszEventLog.record(this, "mtproto_awg_socket_source_verified", details = mapOf(
-                "source_address" to (source?.hostAddress ?: "unknown")
+                "source" to sourceText, "vpn_address_count" to addressCount
             ))
         } else {
-            recordRouteFailure("vpn_socket_source_not_awg", "post_connect", mapOf(
-                "source_address" to (source?.hostAddress ?: "unknown")
+            recordRouteFailure("vpn_socket_source_mismatch", "post_connect", mapOf(
+                "source" to sourceText, "vpn_address_count" to addressCount
             ))
         }
         return verified
