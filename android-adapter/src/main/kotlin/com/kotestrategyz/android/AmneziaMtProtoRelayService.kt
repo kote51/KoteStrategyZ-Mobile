@@ -332,6 +332,7 @@ class AmneziaMtProtoRelayService : Service() {
         val replacement = MtProtoProxyServer(
             settings = settings,
             prepareSocket = { socket -> prepareAwgSocket(socket) },
+            verifyConnected = { socket -> verifyAwgSocketSource(socket) },
             connectTimeoutMillis = 6_000,
             eventContext = applicationContext,
         )
