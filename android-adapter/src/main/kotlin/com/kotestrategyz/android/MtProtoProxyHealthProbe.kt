@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.kotestrategyz.core.MtProtoPlainProbe
 import com.kotestrategyz.core.MtProtoProbeClient
 import com.kotestrategyz.core.MtProtoProbeHandshake
+import com.kotestrategyz.core.MtProtoHandshakeInspector
 import com.kotestrategyz.core.MtProtoTransport
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -36,7 +37,22 @@ object MtProtoProxyHealthProbe {
             connected.connect(InetSocketAddress(settings.host, settings.port), timeoutMillis)
             val deadline = started + timeoutMillis
             connected.soTimeout = remainingTimeout(deadline)
-            connected.getOutputStream().write(init + firstPacket)
+            // obfuscated2 is a two-way handshake: Telegram sends its own
+            // encrypted 64-byte handshake reply before the MTProto stream.
+            // Consume it first so the probe cipher is aligned at byte 64.
+            val encryptedServerHandshake = readExact(
+                connected, MtProtoHandshakeInspector.HANDSHAKE_SIZE, deadline,
+            )
+            val serverHandshake = client.decrypt(encryptedServerHandshake)
+            if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
+                throw IOException("INVALID_MTPROTO_SERVER_HANDSHAKE")
+            }
+            context?.let {
+                KszEventLog.record(it, "mtproto_probe_server_handshake_received",
+                    details = mapOf("bytes" to serverHandshake.size.toString()))
+            }
+
+            connected.getOutputStream().write(firstPacket)
             connected.getOutputStream().flush()
             val encrypted = readExact(connected, MtProtoPlainProbe.minReplySize(transport), deadline)
             val decoded = client.decrypt(encrypted)
