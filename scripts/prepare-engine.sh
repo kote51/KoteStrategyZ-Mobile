@@ -251,6 +251,23 @@ patch_once('app/src/main/cpp/native-lib.c', [
 # Preserve distinct native creation failures across JNI. The Kotlin wrapper
 # must not collapse parse and listen failures into the same generic -1.
 patch_once('app/src/main/cpp/native-lib.c', [
+    ('    int argc = (*env)->GetArrayLength(env, args);',
+     '    int argc = (*env)->GetArrayLength(env, args);\n    LOG(LOG_S, "KSZ native create begin argc=%d", argc);',
+     'native command argument count diagnostic'),
+    ('    int res = parse_args(argc, argv);\n    if (res < 0) {\n        uniperror("parse_args");',
+     '    int res = parse_args(argc, argv);\n    if (res < 0) {\n        LOG(LOG_E, "KSZ native parse_args failed result=%d errno=%d", res, errno);\n        uniperror("parse_args");',
+     'native argument parser diagnostic'),
+    ('    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        uniperror("listen_socket");',
+     '    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        LOG(LOG_E, "KSZ native listen_socket failed errno=%d", errno);\n        uniperror("listen_socket");',
+     'native listener diagnostic'),
+    ('    LOG(LOG_S, "listen_socket, fd: %d", fd);',
+     '    LOG(LOG_S, "KSZ native listener ready fd=%d", fd);',
+     'native listener ready diagnostic'),
+    ('    if (event_loop(fd) < 0) {\n        uniperror("event_loop");\n        return get_e();\n    }',
+     '    int loop_result = event_loop(fd);\n    if (loop_result < 0) {\n        int native_error = get_e();\n        LOG(LOG_E, "KSZ native event_loop failed result=%d error=%d errno=%d", loop_result, native_error, errno);\n        uniperror("event_loop");\n        return native_error;\n    }\n    LOG(LOG_S, "KSZ native event_loop exited normally");',
+     'native event loop diagnostic'),
+])
+patch_once('app/src/main/cpp/native-lib.c', [
     ('    int res = parse_args(argc, argv);\n    if (res < 0) {\n        uniperror("parse_args");\n        return -1;\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        uniperror("listen_socket");\n        return -1;\n    }',
      '    int res = parse_args(argc, argv);\n    if (res < 0) {\n        uniperror("parse_args");\n        return -1001; /* KSZ: command-line parsing failed */\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        uniperror("listen_socket");\n        return -1002; /* KSZ: listener creation/bind failed */\n    }',
      'distinct JNI command-line parse and listener errors'),
