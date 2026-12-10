@@ -58,6 +58,17 @@ if "restartListener(" in service[callback_start:callback_end]:
 if "verifyConnected.invoke(socket)" not in server or "VPN_SOCKET_LEAK_BLOCKED" not in server:
     raise SystemExit("TCP fallback must verify the connected VPN source before use")
 
+if "resolveHost: (String) -> Array<InetAddress>" not in server:
+    raise SystemExit("MTProto server does not accept a network-scoped DNS resolver")
+if "resolveHost = resolveHost" not in server:
+    raise SystemExit("MTProto server does not pass its DNS resolver to the connector")
+if "resolveHost(connectAddress)" not in connector:
+    raise SystemExit("WebSocket endpoint lookup bypasses the injected VPN DNS resolver")
+if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in service:
+    raise SystemExit("AmneziaWG MTProto DNS is not resolved through the selected VPN Network")
+if "AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS" not in service:
+    raise SystemExit("MTProto DNS must fail closed instead of silently using physical-network DNS")
+
 connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 if "verifyConnected.invoke(candidate)" not in connector or connector.index("verifyConnected.invoke(candidate)") > connector.index("createSocket(candidate"):
     raise SystemExit("WebSocket source must be verified before TLS starts")
