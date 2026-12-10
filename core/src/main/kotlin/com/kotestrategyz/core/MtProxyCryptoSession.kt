@@ -15,6 +15,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 class MtProxyCryptoSession private constructor(
     val proxyInit: ByteArray,
+    val transport: MtProtoTransport,
     private val encryptor: Cipher,
     private val decryptor: Cipher,
 ) {
@@ -58,7 +59,7 @@ class MtProxyCryptoSession private constructor(
                 encryptedInit.copyOfRange(56, 64).copyInto(it, 56)
             }
             val decryptor = aesCtr(decryptKey, decryptIv, Cipher.DECRYPT_MODE)
-            return MtProxyCryptoSession(wireInit, encryptor, decryptor)
+            return MtProxyCryptoSession(wireInit, transport, encryptor, decryptor)
         }
 
         private fun generateInit(
