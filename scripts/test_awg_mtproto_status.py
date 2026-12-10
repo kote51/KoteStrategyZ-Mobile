@@ -14,7 +14,7 @@ required_service = [
     "vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp()",
     "single_vpn_fallback",
     "verifyAwgSocketSource",
-    "getLinkProperties(network)?.linkAddresses",
+    "getLinkProperties(awgNetwork)?.linkAddresses",
     "connectivity.allNetworks.forEach",
     "verifyConnected = { socket -> verifyAwgSocketSource(socket) }",
     "relayRestartMutex.withLock",
