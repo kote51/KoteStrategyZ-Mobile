@@ -31,6 +31,7 @@ class MtProtoTlsWebSocketConnector(
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
     private val eventContext: Context? = null,
     private val verifyConnected: ((Socket) -> Boolean)? = null,
+    private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
 ) {
     fun connect(
         host: String,
@@ -46,7 +47,7 @@ class MtProtoTlsWebSocketConnector(
         // first on Wi-Fi and silently bypass/fail outside the AWG tunnel. Resolve
         // explicitly and try every IPv4 address while preserving hostname for SNI.
         val ipv4 = try {
-            InetAddress.getAllByName(connectAddress).filterIsInstance<Inet4Address>()
+            resolveHost(connectAddress).filterIsInstance<Inet4Address>()
         } catch (error: Exception) {
             record("mtproto_ws_dns_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName))
             throw IOException("MTPROTO_WS_IPV4_DNS_FAILED", error)
