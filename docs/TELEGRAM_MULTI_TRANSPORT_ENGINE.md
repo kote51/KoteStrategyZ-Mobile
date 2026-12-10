@@ -1,0 +1,102 @@
+# Telegram Multi-Transport Engine
+
+Status: implementation plan / branch bootstrap  
+Branch: `feature/telegram-multi-transport-engine`  
+Base: `eab249775bd806ed5deda1e8796fc9d13f5472ab`  
+Created: 2026-12-10
+
+## Goal
+
+Add four independently testable Telegram connectivity paths without changing the known-good 0.7.1 backup branch or the existing YouTube/Discord service routes:
+
+1. **Native MTProto relay** — retain and repair the current KSZ loopback relay and its TCP upstream.
+2. **TDLib backend** — evaluate and integrate TDLib as a complete Telegram client engine, not pretend it is a drop-in socket transport. This is a separate architecture path because TDLib owns Telegram authorization/session state and normally serves an application UI/API.
+3. **MTProxy path** — support an explicitly configured, trusted upstream Telegram MTProxy endpoint/secret. Do not silently use public proxy lists or invent credentials. Confirm whether the intended product is (a) Telegram app configured to use a proxy, or (b) a KSZ-managed local relay chained to a remote MTProxy; these are different implementations.
+4. **TLS WebSocket (WSS) path** — retain the existing connector, instrument TLS and HTTP Upgrade separately, and validate the actual binary MTProto stream after upgrade.
+
+A single coordinator may select among compatible relay transports. TDLib remains a separate client backend unless a supported integration boundary is proven.
+
+## Evidence from 2026-12-10 device log
+
+Observed:
+- DNS resolution succeeds for Telegram WebSocket hostnames.
+- Outbound sockets bind to the AWG VPN and source verification reports `172.16.0.2`.
+- TCP connect to DC fallback addresses succeeds.
+- Some fallback sockets receive bytes (`stage=first_byte result=received`).
+- WSS logs shown reach `stage=connect`, but do not show successful TLS completion or HTTP 101 Upgrade.
+- Local health probes fail with `SocketTimeoutException` after 25 seconds.
+- Some client sessions start and then close.
+
+Not proven:
+- That received bytes constitute a valid MTProto server response.
+- That the relay's crypto/session transformation is correct.
+- That TCP is a healthy Telegram transport merely because connect succeeds.
+- That the race loser is closing the winner; this needs a deterministic test/review.
+
+## Architecture constraints
+
+- Keep the 0.7.1 baseline branch untouched.
+- Do not change the default routes for YouTube, Discord, or other services.
+- Keep Telegram transport experiments isolated behind a feature flag / explicit setting until device-tested.
+- No parallel duplicate Telegram sessions for a single local client unless the protocol/session model explicitly supports it.
+- Do not treat TCP connect, first byte, local listener bind, or SOCKS greeting as end-to-end Telegram health.
+- Health must progress through named stages: DNS -> VPN socket bind/source verification -> TCP connect -> TLS (for WSS) -> HTTP Upgrade (for WSS) -> MTProto framing/handshake or authenticated TDLib connectivity.
+- Every attempt must have a bounded deadline, one owner for socket closure, structured failure reason, and cancellation that closes blocking sockets.
+- Keep per-transport backoff and last-known-good state; use hysteresis to avoid flapping.
+- Never store private keys, MTProxy secrets, Telegram auth keys, or user configuration secrets in Git or CI logs.
+
+## Proposed interfaces
+
+The first implementation milestone should introduce small internal contracts, not a premature universal abstraction:
+
+- `TelegramTransportId`: NATIVE_TCP, WSS, MTPROXY.
+- `TelegramTransportAttempt`: transport id, DC/host, start time, stage, outcome, duration, failure category.
+- `TelegramTransportHealth`: CONNECTED is not HEALTHY; only a validated protocol-level response can be HEALTHY.
+- `TelegramTransportCoordinator`: serialized selection, cancellation, cooldown, last-known-good and rollback.
+- TDLib integration is tracked separately as `TelegramClientBackend`, not `TelegramTransportId`.
+
+The exact Kotlin package/module location must follow the actual Gradle module layout discovered during implementation. Do not assume `android-adapter` is a standalone Gradle module; current `settings.gradle.kts` only includes `:core`.
+
+## Work plan
+
+### Phase 0 — baseline and source audit
+- Keep the 0.7.1 backup branch unchanged.
+- Audit current `MtProtoProxyServer`, `MtProtoTlsWebSocketConnector`, `MtProtoCryptoSession`, `MtProtoProxyHealthProbe`, and relay service lifecycle.
+- Trace who closes the client session and both transport-race candidates.
+- Add deterministic unit tests for winner/loser ownership, cancellation, EOF, half-close, and session teardown.
+- Fix probe semantics so it validates a protocol-level response, not merely a local port or TCP connect.
+
+### Phase 1 — Native TCP and WSS correctness
+- Add explicit stage events: DNS, bind, connect, TLS handshake, HTTP Upgrade, first frame, MTProto response.
+- Validate WebSocket Upgrade response (HTTP 101 and required headers) and binary framing.
+- Validate MTProto transport framing and crypto/session response using test vectors or a controlled test harness.
+- Ensure exactly one transport is transferred to the session; losing attempts close only their own resources.
+- Add end-to-end timeout and socket-close cancellation.
+
+### Phase 2 — MTProxy
+- Define a secure user import flow for server, port, and secret; redact secret from UI, logs, crash reports, and exports.
+- Determine whether to configure the Telegram app directly or implement a local-to-remote MTProxy chain. Do not conflate these.
+- Add endpoint validation, timeouts, explicit trust warning, and protocol-level health checks.
+- No public proxy aggregation or silent fallback.
+
+### Phase 3 — TDLib feasibility and integration
+- Review current official TDLib Android distribution, ABI coverage, minimum Android/API requirements, licensing, native library size, and maintenance status.
+- Prototype in an isolated module/branch or sample app first.
+- Keep TDLib authorization/session data separate and encrypted; do not copy existing app secrets.
+- Integrate only if the product requirement is to provide Telegram client functionality. TDLib is not a transparent replacement for the current local MTProto proxy server.
+
+### Phase 4 — coordinator and device acceptance
+- Add user-visible transport mode: Auto / Native TCP / WSS / MTProxy (TDLib only if its separate client backend is adopted).
+- In Auto mode, try only configured and eligible paths, sequentially by default; do not race stateful protocol sessions.
+- Test on Xiaomi 15T Android 16 and Redmi Note 12, MegaFon and T2; then Rostelecom Wi-Fi.
+- Acceptance: Telegram login/connectivity and message exchange work; 30-minute stability; reconnect after network handover; no regressions in YouTube/Discord; no physical-network leakage around AWG.
+- Keep the 0.7.1 artifact and branch as rollback baseline.
+
+## Initial success criteria
+
+The first code change is not considered a fix until:
+1. Native TCP/WSS ownership and shutdown are deterministic.
+2. The health probe distinguishes TCP reachability from actual MTProto protocol success.
+3. Tests prove the race winner remains open and the loser cannot close it.
+4. Existing core and Android CI checks pass.
+5. The known-good backup branch and non-Telegram service routing remain unchanged.
