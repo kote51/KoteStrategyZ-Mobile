@@ -175,26 +175,13 @@ patch(tunnel / "src/hev-socks5-session-udp.c", [
      "DNS answer observation"),
     ("static HevTask *\nhev_socks5_session_udp_get_task",
      "static int\nhev_socks5_session_udp_get_route_port (HevSocks5Session *base)\n"
-     "{\n    HevSocks5SessionUDP *self = HEV_SOCKS5_SESSION_UDP (base);\n"
-     "    return self->data.route_port;\n}\n\n"
+     "{\n    (void)base;\n    return 0;\n}\n\n"
      "static HevTask *\nhev_socks5_session_udp_get_task",
-     "UDP service route-port getter"),
-    ("    int type;\n    int res;",
-     "    int type;\n    int res;\n    struct sockaddr_in6 route_addr;",
-     "UDP route address local"),
-    ("    self->data.self = self;\n\n    return 0;",
-     "    self->data.self = self;\n"
-     "    memset (&route_addr, 0, sizeof (route_addr));\n"
-     "    if (lwip_to_sock_addr (&pcb->local_ip, pcb->local_port,\n"
-     "                           (struct sockaddr *)&route_addr) == 0)\n"
-     "        self->data.route_port = ksz_route_port_for_sockaddr (\n"
-     "            (struct sockaddr *)&route_addr);\n\n"
-     "    return 0;",
-     "UDP destination service classification"),
+     "UDP safe-default route getter"),
     ("        siptr->get_node = hev_socks5_session_udp_get_node;",
      "        siptr->get_node = hev_socks5_session_udp_get_node;\n"
      "        siptr->get_route_port = hev_socks5_session_udp_get_route_port;",
-     "UDP service route getter registration"),
+     "UDP route getter registration"),
 ])
 
 patch(tunnel / "src/hev-socks5-tunnel.c", [
