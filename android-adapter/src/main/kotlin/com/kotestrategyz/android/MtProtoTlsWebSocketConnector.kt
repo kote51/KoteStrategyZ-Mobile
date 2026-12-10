@@ -30,6 +30,7 @@ class MtProtoTlsWebSocketConnector(
     private val connectTimeoutMillis: Int = 10_000,
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
     private val eventContext: Context? = null,
+    private val verifyConnected: ((Socket) -> Boolean)? = null,
 ) {
     fun connect(
         host: String,
@@ -66,6 +67,9 @@ class MtProtoTlsWebSocketConnector(
                 candidate.tcpNoDelay = true
                 record("mtproto_ws_ipv4_attempt", details = mapOf("endpoint" to host, "address" to address.hostAddress.orEmpty()))
                 candidate.connect(InetSocketAddress(address, 443), connectTimeoutMillis)
+                if (verifyConnected != null && !verifyConnected.invoke(candidate)) {
+                    throw IOException("VPN_SOCKET_LEAK_BLOCKED")
+                }
                 raw = candidate
                 record("mtproto_ws_tcp_connected", details = mapOf("endpoint" to host, "family" to "IPv4"))
                 candidate.soTimeout = connectTimeoutMillis
