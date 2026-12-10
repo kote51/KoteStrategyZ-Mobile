@@ -205,6 +205,11 @@ class MtProtoWebSocketConnection internal constructor(
         }
     }
 
+    fun setReadTimeout(timeoutMillis: Int) {
+        require(timeoutMillis >= 0)
+        socket.soTimeout = timeoutMillis
+    }
+
     fun receiveMessage(): ByteArray? = codec.readMessage(socket.inputStream, output)
 
     override fun close() {
