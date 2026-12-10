@@ -269,7 +269,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
         val secretInput = android.widget.EditText(this).apply {
-            hint = if (saved == null) "MTProxy secret: 32 hex символа" else "Новый secret (пусто — оставить сохранённый)"
+            hint = if (saved == null) "Secret: 32 hex; dd + 32 для padded" else "Новый secret (пусто — оставить сохранённый)"
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
@@ -277,7 +277,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         panel.addView(portInput, LinearLayout.LayoutParams(-1, dp(54)))
         panel.addView(secretInput, LinearLayout.LayoutParams(-1, dp(54)))
         panel.addView(TextView(this).apply {
-            text = "Используется только указанный тобой сервер. Secret хранится зашифрованно в Android Keystore и не попадает в логи. Владелец MTProxy видит IP и время соединений — добавляй только доверенный сервер. После сохранения переподключи AmneziaWG."
+            text = "Используется только указанный тобой сервер. Secret хранится зашифрованно в Android Keystore и не попадает в логи. Владелец MTProxy видит IP и время соединений — добавляй только доверенный сервер. Fake-TLS secret с ee пока не поддерживается. После сохранения переподключи AmneziaWG."
             textSize = 12f
             setTextColor(Color.rgb(160, 184, 205))
             setPadding(0, dp(10), 0, 0)
