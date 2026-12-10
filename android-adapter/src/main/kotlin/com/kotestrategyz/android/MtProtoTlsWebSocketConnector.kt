@@ -72,7 +72,7 @@ class MtProtoTlsWebSocketConnector(
                     throw IOException("VPN_SOCKET_LEAK_BLOCKED")
                 }
                 raw = candidate
-                record("mtproto_ws_tcp_connected", details = mapOf("endpoint" to host, "family" to "IPv4"))
+                record("mtproto_ws_tcp_connected", details = mapOf("endpoint" to host, "family" to "IPv4", "stage" to "connect"))
                 candidate.soTimeout = connectTimeoutMillis
                 tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(candidate, host, 443, true) as SSLSocket
@@ -98,7 +98,7 @@ class MtProtoTlsWebSocketConnector(
             val tls = socket
             configureSni(tls, host)
             tls.startHandshake()
-            record("mtproto_ws_tls_ready", details = mapOf("endpoint" to host))
+            record("mtproto_ws_tls_ready", details = mapOf("endpoint" to host, "stage" to "first_byte"))
             failureStage = "websocket_upgrade"
             if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
                 throw SSLException("WebSocket TLS hostname verification failed")
