@@ -16,8 +16,9 @@ import java.util.Locale
  */
 object KszEventLog {
     private const val FILE_NAME = "ksz-events.log"
-    private const val MAX_BYTES = 512 * 1024
-    private const val KEEP_BYTES = 384 * 1024
+    private const val MAX_BYTES = 128 * 1024
+    private const val KEEP_BYTES = 96 * 1024
+    private const val LATEST_REPORT_FILE = "network-latest.txt"
     private val lock = Any()
     private val allowedKeys = setOf(
         "service", "result", "reason", "port", "mode", "component", "attempt",
@@ -61,8 +62,11 @@ object KszEventLog {
                             val tail = ByteArray(keep)
                             raf.seek(raf.length() - keep)
                             raf.readFully(tail)
+                            // Drop a partial first line after truncation.
+                            val firstLineEnd = tail.indexOf('\n'.code.toByte())
+                            val start = if (firstLineEnd >= 0) firstLineEnd + 1 else tail.size
                             raf.setLength(0)
-                            raf.write(tail)
+                            if (start < tail.size) raf.write(tail, start, tail.size - start)
                         }
                         raf.seek(raf.length())
                         raf.write(bytes)
@@ -72,6 +76,36 @@ object KszEventLog {
                 }
             }
         }
+    }
+
+    /**
+     * Atomically replaces the previous diagnostic snapshot. This is a
+     * single current-state document, not an accumulating history file.
+     */
+    fun writeLatestReport(context: Context, report: String) {
+        synchronized(lock) {
+            runCatching {
+                val dir = context.applicationContext.filesDir
+                val target = File(dir, LATEST_REPORT_FILE)
+                val temp = File(dir, "$LATEST_REPORT_FILE.tmp")
+                temp.writeText(report.take(256 * 1024), Charsets.UTF_8)
+                if (target.exists() && !target.delete()) {
+                    throw IllegalStateException("cannot replace previous diagnostic report")
+                }
+                if (!temp.renameTo(target)) {
+                    temp.delete()
+                    throw IllegalStateException("cannot publish diagnostic report")
+                }
+            }
+        }
+    }
+
+    /** Reads the last completed snapshot; its own timestamp identifies its age. */
+    fun readLatestReport(context: Context): String = synchronized(lock) {
+        runCatching {
+            val file = File(context.applicationContext.filesDir, LATEST_REPORT_FILE)
+            if (file.isFile) file.readText(Charsets.UTF_8).take(256 * 1024) else ""
+        }.getOrDefault("")
     }
 
     /** Returns only Telegram relay events for safe sharing. */
