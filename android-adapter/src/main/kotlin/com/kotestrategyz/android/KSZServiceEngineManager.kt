@@ -24,7 +24,7 @@ object KSZServiceEngineManager {
     suspend fun startAndVerify(
         context: Context,
         profiles: Map<ServiceId, StrategyProfile>,
-        timeoutMillis: Long = 15_000,
+        timeoutMillis: Long = 45_000,
     ): Map<ServiceId, Int> {
         require(timeoutMillis > 0)
         require(profiles.isNotEmpty())
@@ -37,7 +37,9 @@ object KSZServiceEngineManager {
             val gate = pending[state.service] ?: return@registerStateReceiver
             when {
                 state.running && state.resultCode == KSZServiceEngineHost.ENGINE_READY -> gate.complete(state)
-                !state.running && state.resultCode != KSZServiceEngineHost.ENGINE_STARTING ->
+                !state.running &&
+                    state.resultCode != KSZServiceEngineHost.ENGINE_STARTING &&
+                    state.resultCode != KSZServiceEngineHost.ENGINE_RECOVERING ->
                     gate.completeExceptionally(IllegalStateException("ENGINE_START_FAILED:${state.service}:${state.resultCode}"))
             }
         }
@@ -90,7 +92,7 @@ object KSZServiceEngineManager {
     suspend fun applyAndVerify(
         context: Context,
         profile: StrategyProfile,
-        timeoutMillis: Long = 15_000,
+        timeoutMillis: Long = 45_000,
         stopOnFailure: Boolean = true,
     ): Boolean {
         require(timeoutMillis > 0)
@@ -102,7 +104,9 @@ object KSZServiceEngineManager {
             if (state.service != profile.service || state.profileId != profile.id) return@registerStateReceiver
             when {
                 state.running && state.resultCode == KSZServiceEngineHost.ENGINE_READY -> ready.complete(state)
-                !state.running && state.resultCode != KSZServiceEngineHost.ENGINE_STARTING ->
+                !state.running &&
+                    state.resultCode != KSZServiceEngineHost.ENGINE_STARTING &&
+                    state.resultCode != KSZServiceEngineHost.ENGINE_RECOVERING ->
                     ready.completeExceptionally(IllegalStateException("ENGINE_REPLACE_FAILED:${state.service}:${state.resultCode}"))
             }
         }
