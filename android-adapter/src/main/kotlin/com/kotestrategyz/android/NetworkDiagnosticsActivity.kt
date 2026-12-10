@@ -149,6 +149,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun runDiagnostics() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
+        KszEventLog.clearLatestReport(this)
         KszEventLog.record(this, "network_diagnostics_started")
         output.text = "Ищу подтверждённые физические сети…"
         executor.execute {
@@ -224,6 +225,7 @@ class NetworkDiagnosticsActivity : Activity() {
             append("\n========================================\n")
             append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
         }
+        KszEventLog.replaceLatestReport(this, latestReport)
         runOnUiThread {
             output.text = value
             runButton.isEnabled = true
@@ -259,7 +261,8 @@ class NetworkDiagnosticsActivity : Activity() {
         append(KszEventLog.read(this@NetworkDiagnosticsActivity).ifBlank { "Журнал пока пуст.\n" })
         append("\nПОСЛЕДНИЙ ОТЧЁТ ДИАГНОСТИКИ\n")
         append("========================================\n")
-        append(latestReport.ifBlank { "Диагностика ещё не запускалась.\n" })
+        val savedReport = KszEventLog.readLatestReport(this@NetworkDiagnosticsActivity)
+        append(savedReport.ifBlank { latestReport }.ifBlank { "Диагностика ещё не запускалась.\n" })
         append("\nСекреты и содержимое VPN-конфигов не сохраняются в журнал.\n")
     }
 
