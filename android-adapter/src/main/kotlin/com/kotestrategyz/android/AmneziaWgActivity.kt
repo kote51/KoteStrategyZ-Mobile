@@ -28,6 +28,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
     private lateinit var telegramAction: Button
+    private lateinit var mtProxyAction: Button
     private lateinit var tlsMatrixAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
@@ -174,6 +175,24 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
+        mtProxyAction = Button(this).apply {
+            text = if (MtProxyEndpointStore(mainPreferences()).load() == null) {
+                "MTProxy  ·  настроить внешний сервер"
+            } else {
+                "MTProxy  ·  внешний сервер сохранён"
+            }
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { showMtProxyDialog() }
+        }
+        root.addView(mtProxyAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         tlsMatrixAction = Button(this).apply {
             text = "TLS-диагностика Telegram + контроль"
             isAllCaps = false
@@ -247,6 +266,72 @@ class AmneziaWgActivity : AppCompatActivity() {
         } catch (error: Exception) {
             showStatus("Не удалось подготовить MTProto: ${error.message ?: error.javaClass.simpleName}")
         }
+    }
+
+    private fun showMtProxyDialog() {
+        val store = MtProxyEndpointStore(mainPreferences())
+        val saved = store.load()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val hostInput = android.widget.EditText(this).apply {
+            hint = "Сервер, например proxy.example.com"
+            setSingleLine(true)
+            setText(saved?.host.orEmpty())
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val portInput = android.widget.EditText(this).apply {
+            hint = "Порт (обычно 443)"
+            setSingleLine(true)
+            setText(saved?.port?.toString() ?: "443")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val secretInput = android.widget.EditText(this).apply {
+            hint = if (saved == null) "MTProxy secret: 32 hex символа" else "Новый secret (пусто — оставить сохранённый)"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        panel.addView(hostInput, LinearLayout.LayoutParams(-1, dp(54)))
+        panel.addView(portInput, LinearLayout.LayoutParams(-1, dp(54)))
+        panel.addView(secretInput, LinearLayout.LayoutParams(-1, dp(54)))
+        panel.addView(TextView(this).apply {
+            text = "Используется только указанный тобой сервер. Secret хранится зашифрованно в Android Keystore и не попадает в логи. Владелец MTProxy видит IP и время соединений — добавляй только доверенный сервер. После сохранения переподключи AmneziaWG."
+            textSize = 12f
+            setTextColor(Color.rgb(160, 184, 205))
+            setPadding(0, dp(10), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Внешний Telegram MTProxy")
+            .setView(panel)
+            .setPositiveButton("Сохранить") { _, _ ->
+                runCatching {
+                    val secret = secretInput.text.toString().trim().ifBlank { saved?.secretHex.orEmpty() }
+                    val endpoint = MtProxyEndpoint(
+                        host = hostInput.text.toString().trim(),
+                        port = portInput.text.toString().trim().toInt(),
+                        secretHex = secret,
+                    )
+                    store.save(endpoint)
+                    mtProxyAction.text = "MTProxy  ·  внешний сервер сохранён"
+                    showStatus("MTProxy сохранён. Переподключи AmneziaWG, чтобы включить его в автоматический выбор.")
+                }.onFailure {
+                    showStatus("Не удалось сохранить MTProxy: ${it.message ?: it.javaClass.simpleName}")
+                }
+            }
+            .setNegativeButton("Отмена", null)
+        if (saved != null) {
+            builder.setNeutralButton("Отключить") { _, _ ->
+                runCatching { store.clear() }
+                    .onSuccess {
+                        mtProxyAction.text = "MTProxy  ·  настроить внешний сервер"
+                        showStatus("MTProxy отключён. Переподключи AmneziaWG для применения.")
+                    }
+                    .onFailure { showStatus("Не удалось удалить MTProxy: ${it.javaClass.simpleName}") }
+            }
+        }
+        builder.show()
     }
 
     private fun showTelegramInfo() {
