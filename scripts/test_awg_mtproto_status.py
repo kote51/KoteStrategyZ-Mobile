@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression checks for exact AmneziaWG binding, relay status and network recovery."""
 from pathlib import Path
+import re
 
 root = Path(__file__).resolve().parents[1]
 service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
@@ -78,6 +79,18 @@ for item in ['"Клиенты Telegram: ${mtClients}"', '"Причина: ${mtEr
         raise SystemExit(f"AmneziaWG screen is missing MTProto status field: {item}")
 
 probe = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
+upgrade_builder = (root / "core/src/main/kotlin/com/kotestrategyz/core/WebSocketUpgradeRequest.kt").read_text(encoding="utf-8")
+if re.search(r"\\\\[rn]", connector) or re.search(r"\\\\[rn]", upgrade_builder):
+    raise SystemExit("Kotlin sources must not contain double-escaped CR/LF sequences")
+if "WebSocketUpgradeRequest.buildUpgradeRequest(path, host, key)" not in connector:
+    raise SystemExit("WSS connector must use the tested HTTP Upgrade request builder")
+if "write(init + firstPacket)" not in probe:
+    raise SystemExit("MTProto health probe must send obfuscated2 init and req_pq before reading")
+if probe.index("write(init + firstPacket)") > probe.index("readExact(connected"):
+    raise SystemExit("MTProto health probe reads before sending its initial bytes")
+if "MtProtoHandshakeInspector" in probe or "mtproto_probe_server_handshake_received" in probe:
+    raise SystemExit("MTProto probe must not wait for a server handshake before client init")
+
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
     if item not in service:
