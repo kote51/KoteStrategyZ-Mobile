@@ -6,7 +6,7 @@ package com.kotestrategyz.core
  */
 object WebSocketUpgradeRequest {
     fun buildUpgradeRequest(path: String, host: String, key: String): String {
-        require(path.startsWith("/") && !path.contains('\r') && !path.contains('\n') && !path.contains('\\\\'))
+        require(path.startsWith("/") && !path.contains('\r') && !path.contains('\n'))
         require(host.isNotBlank() && host.none { it == '\r' || it == '\n' || it == ' ' })
         require(key.isNotBlank() && key.none { it == '\r' || it == '\n' || it == ' ' })
 
