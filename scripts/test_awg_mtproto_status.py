@@ -77,4 +77,17 @@ for item in ['"Клиенты Telegram: ${mtClients}"', '"Причина: ${mtEr
     if item not in activity:
         raise SystemExit(f"AmneziaWG screen is missing MTProto status field: {item}")
 
+probe = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
+event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
+for item in ["healthProbeMutex.withLock", "timeoutMillis = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
+    if item not in service:
+        raise SystemExit(f"MTProto probe serialization / underlay diagnostics missing: {item}")
+for item in ["ExecutorCompletionService", "TCP_FALLBACK_DELAY_MS = 2_000L", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
+    if item not in server:
+        raise SystemExit(f"MTProto parallel fallback / TCP stage diagnostics missing: {item}")
+if '"stage" to "connect"' not in connector or '"stage" to "first_byte"' not in connector:
+    raise SystemExit("WebSocket TCP connect / first TLS response stages are not logged")
+if "val deadline = started + timeoutMillis" not in probe or "remainingTimeout(deadline)" not in probe:
+    raise SystemExit("MTProto local health probe does not enforce one total timeout deadline")
+
 print("AmneziaWG source verification, MTProto status and stable listener recovery: OK")
