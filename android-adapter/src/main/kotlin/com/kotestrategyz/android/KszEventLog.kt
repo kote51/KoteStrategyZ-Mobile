@@ -25,7 +25,7 @@ object KszEventLog {
         "service", "result", "reason", "port", "mode", "component", "attempt",
         "endpoint", "transport", "network", "duration_ms", "dc", "phase",
         "detail", "wait_ms", "failures", "retry_in_ms", "suppressed",
-        "address", "family", "ipv4_count", "ipv6_ignored", "argument_count",
+        "address", "family", "ipv4_count", "ipv6_ignored", "argument_count", "bind_vpn", "tls_profile",
         "handshake_age_s", "uptime_ms", "cause", "stage",
         "event", "kind", "validated", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count"
     )
