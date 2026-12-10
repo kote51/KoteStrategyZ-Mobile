@@ -441,10 +441,10 @@ class AmneziaMtProtoRelayService : Service() {
                     // AWG VPN Network and its routes are ready. Do not probe during
                     // that gap: wait for a uniquely identifiable, live AWG network.
                     var routeReady = false
-                    repeat(20) {
+                    for (check in 0 until 20) {
                         if (hasUsableAwgNetwork()) {
                             routeReady = true
-                            return@repeat
+                            break
                         }
                         delay(500)
                     }
