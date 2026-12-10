@@ -15,6 +15,6 @@ class WebSocketUpgradeRequestTest {
 
         assertTrue(request.contains("\r\n\r\n"))
         assertTrue(request.startsWith("GET /apiws HTTP/1.1\r\n"))
-        assertFalse(request.contains('\\\\'))
+        assertFalse(request.contains('\\'))
     }
 }
