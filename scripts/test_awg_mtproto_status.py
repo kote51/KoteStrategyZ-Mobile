@@ -95,9 +95,9 @@ event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/K
 for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
     if item not in service:
         raise SystemExit(f"MTProto probe serialization / underlay diagnostics missing: {item}")
-for item in ["ExecutorCompletionService", "TCP_FALLBACK_DELAY_MS = 2_000L", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
+for item in ["for (candidate in candidates)", "mtproto_transport_attempt_started", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
     if item not in server:
-        raise SystemExit(f"MTProto parallel fallback / TCP stage diagnostics missing: {item}")
+        raise SystemExit(f"MTProto sequential fallback / TCP stage diagnostics missing: {item}")
 for item in ['failureStage = "tcp_connect"', 'failureStage = "tls_handshake"', 'failureStage = "websocket_upgrade"', 'mtproto_ws_tls_ready', 'mtproto_ws_upgrade_succeeded']:
     if item not in connector:
         raise SystemExit(f"WebSocket stage diagnostics missing: {item}")
