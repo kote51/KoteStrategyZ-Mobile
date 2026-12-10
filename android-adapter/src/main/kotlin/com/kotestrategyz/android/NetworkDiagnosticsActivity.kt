@@ -204,7 +204,7 @@ class NetworkDiagnosticsActivity : Activity() {
                                 KszEventLog.record(this, "network_probe_result",
                                     if (step.success) "INFO" else "WARN",
                                     mapOf(
-                                        "network" to snapshot.kind,
+                                        "network" to snapshot.kind.name,
                                         "endpoint" to item.host,
                                         "family" to item.family.name,
                                         "phase" to stage,
