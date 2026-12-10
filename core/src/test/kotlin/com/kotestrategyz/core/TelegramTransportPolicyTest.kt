@@ -22,6 +22,14 @@ class TelegramTransportPolicyTest {
     }
 
     @Test
+    fun prefersWssBeforeNativeTcpWhenNoTransportHasBeenProvenYet() {
+        assertEquals(
+            listOf(TelegramTransportId.WSS, TelegramTransportId.NATIVE_TCP, TelegramTransportId.MTPROXY),
+            TelegramTransportPolicy.orderedCandidates(configured = TelegramTransportId.entries.toSet()),
+        )
+    }
+
+    @Test
     fun prefersLastKnownGoodWithoutDuplicatingIt() {
         assertEquals(
             listOf(TelegramTransportId.WSS, TelegramTransportId.NATIVE_TCP, TelegramTransportId.MTPROXY),
