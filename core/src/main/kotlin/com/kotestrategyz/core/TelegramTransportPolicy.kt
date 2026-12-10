@@ -68,8 +68,8 @@ data class TelegramTransportAttempt(
  */
 object TelegramTransportPolicy {
     private val fallbackOrder = listOf(
-        TelegramTransportId.NATIVE_TCP,
         TelegramTransportId.WSS,
+        TelegramTransportId.NATIVE_TCP,
         TelegramTransportId.MTPROXY,
     )
 
