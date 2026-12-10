@@ -382,10 +382,29 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     /** Serialize all end-to-end checks so a slow probe cannot overlap the next one. */
-    private suspend fun runHealthProbe(settings: MtProtoProxySettings): MtProtoRelayProbeResult =
+    private suspend fun runHealthProbe(
+        settings: MtProtoProxySettings,
+        timeoutMillis: Int = 25_000,
+    ): MtProtoRelayProbeResult =
         healthProbeMutex.withLock {
-            MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 25_000, context = applicationContext)
+            MtProtoProxyHealthProbe.probe(settings, timeoutMillis = timeoutMillis, context = applicationContext)
         }
+
+    /** The physical network can appear before Android has rebuilt the AWG VPN Network. */
+    private fun hasUsableAwgNetwork(): Boolean {
+        if (!AmneziaWgController.isTunnelUp()) return false
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        @Suppress("DEPRECATION")
+        val vpnNetworks = manager.allNetworks.mapNotNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) network to caps else null
+        }
+        val exactMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            vpnNetworks.filter { (_, caps) -> vpnSessionId(caps) == "kszawg" }
+        } else emptyList()
+        return exactMatches.size == 1 || (exactMatches.isEmpty() && vpnNetworks.size == 1)
+    }
 
     private fun onUnderlayNetworkChanged(
         event: String,
@@ -417,14 +436,41 @@ class AmneziaMtProtoRelayService : Service() {
                 runCatching {
                     val secret = MtProtoSecretStore(prefs).loadOrCreate()
                     val settings = MtProtoProxySettings(secretHex = secret)
-                    // The loopback listener is independent of the physical underlay.
-                    // Keep it alive and only probe a fresh outbound route after handover.
-                    val probe = runHealthProbe(settings)
+
+                    // Android may report the new Wi-Fi/cellular network before the
+                    // AWG VPN Network and its routes are ready. Do not probe during
+                    // that gap: wait for a uniquely identifiable, live AWG network.
+                    var routeReady = false
+                    repeat(20) {
+                        if (hasUsableAwgNetwork()) {
+                            routeReady = true
+                            return@repeat
+                        }
+                        delay(500)
+                    }
+                    if (!routeReady) {
+                        throw java.io.IOException("AWG_ROUTE_NOT_READY_AFTER_UNDERLAY_CHANGE")
+                    }
+                    KszEventLog.record(applicationContext, "mtproto_awg_route_ready_after_handover")
+
+                    // Retry short protocol probes while the new route settles. Each
+                    // probe creates fresh upstream sockets, so it cannot reuse a
+                    // socket bound to the previous Android Network.
+                    var probe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
+                    for (attempt in 1..3) {
+                        probe = runHealthProbe(settings, timeoutMillis = 8_000)
+                        if (probe.passed) break
+                        if (attempt < 3) delay(attempt * 1_000L)
+                    }
                     prefs.edit()
                         .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
                         .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
                         .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
                         .apply()
+                    if (!probe.passed) {
+                        KszEventLog.record(applicationContext, "mtproto_network_recovery_probe_exhausted", "WARN",
+                            mapOf("detail" to probe.detail.take(100)))
+                    }
                 }.onFailure { error ->
                     prefs.edit().putString("ksz_mtproto_proxy_state", "RECOVERY_FAILED")
                         .putString("ksz_mtproto_proxy_error", (error.message ?: error.javaClass.simpleName).take(160)).apply()
