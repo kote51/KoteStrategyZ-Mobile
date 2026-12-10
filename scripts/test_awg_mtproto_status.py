@@ -79,7 +79,7 @@ for item in ['"Клиенты Telegram: ${mtClients}"', '"Причина: ${mtEr
 
 probe = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
-for item in ["healthProbeMutex.withLock", "timeoutMillis = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
+for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
     if item not in service:
         raise SystemExit(f"MTProto probe serialization / underlay diagnostics missing: {item}")
 for item in ["ExecutorCompletionService", "TCP_FALLBACK_DELAY_MS = 2_000L", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
@@ -89,5 +89,14 @@ if '"stage" to "connect"' not in connector or '"stage" to "first_byte"' not in c
     raise SystemExit("WebSocket TCP connect / first TLS response stages are not logged")
 if "val deadline = started + timeoutMillis" not in probe or "remainingTimeout(deadline)" not in probe:
     raise SystemExit("MTProto local health probe does not enforce one total timeout deadline")
+
+if "for (address in ipv4)" not in connector or "failureStage = \"tls_handshake\"" not in connector:
+    raise SystemExit("WSS must retry the complete TCP/TLS/Upgrade chain for each IPv4 address")
+if "candidate.close()" not in connector or "mtproto_ws_tls_ready" not in connector:
+    raise SystemExit("WSS TLS retry must close failed sockets and log TLS completion")
+if "AWG_ROUTE_NOT_READY_AFTER_UNDERLAY_CHANGE" not in service or "mtproto_awg_route_ready_after_handover" not in service:
+    raise SystemExit("AWG handover must wait for the new VPN route before probing")
+if "for (attempt in 1..3)" not in service or "timeoutMillis = 8_000" not in service:
+    raise SystemExit("AWG handover must retry short protocol probes on fresh sockets")
 
 print("AmneziaWG source verification, MTProto status and stable listener recovery: OK")
