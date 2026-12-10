@@ -78,6 +78,7 @@ class AmneziaMtProtoRelayService : Service() {
                 val caps = connectivity.getNetworkCapabilities(network)
                 if (caps != null && isPhysicalUnderlay(caps)) {
                     physicalNetworkIds.add(network.toString())
+                    physicalNetworkDetails[network.toString()] = underlayDetails(caps)
                 }
             }
             networkCallback = callback
