@@ -34,6 +34,7 @@ class AmneziaMtProtoRelayService : Service() {
     private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
+    private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -114,7 +115,7 @@ class AmneziaMtProtoRelayService : Service() {
                     .apply()
                 relay = server
                 KszEventLog.record(applicationContext, "mtproto_awg_relay_started", details = mapOf("port" to settings.port.toString(), "routing" to "android_vpn_awg"))
-                val probe = MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 12_000, context = applicationContext)
+                val probe = runHealthProbe(settings)
                 prefs.edit()
                     .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
                     .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
@@ -142,7 +143,7 @@ class AmneziaMtProtoRelayService : Service() {
                     prefs.edit().putInt("ksz_mtproto_proxy_clients", relay?.activeClientCount() ?: 0).apply()
                     if (SystemClock.elapsedRealtime() - lastProbeAt >= 20_000L) {
                         lastProbeAt = SystemClock.elapsedRealtime()
-                        val health = MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 8_000, context = applicationContext)
+                        val health = runHealthProbe(settings)
                         prefs.edit()
                             .putBoolean("ksz_mtproto_proxy_healthy", health.passed)
                             .putString("ksz_mtproto_proxy_state", if (health.passed) "READY" else "DEGRADED")
@@ -361,10 +362,25 @@ class AmneziaMtProtoRelayService : Service() {
         KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR", mapOf("reason" to reason, "stage" to stage) + extra)
     }
 
+    /** Serialize all end-to-end checks so a slow probe cannot overlap the next one. */
+    private suspend fun runHealthProbe(settings: MtProtoProxySettings): MtProtoRelayProbeResult =
+        healthProbeMutex.withLock {
+            MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 25_000, context = applicationContext)
+        }
+
     private fun onUnderlayNetworkChanged(event: String, network: Network) {
         val id = network.toString()
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val capabilities = connectivity?.getNetworkCapabilities(network)
+        val kind = when {
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cell"
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ethernet"
+            else -> "unknown"
+        }
+        val validated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
-            mapOf("event" to event, "network" to id))
+            mapOf("event" to event, "network" to id, "kind" to kind, "validated" to validated.toString()))
         scope.launch {
             // Collapse bursts of Android callbacks (available/capabilities/lost)
             // into one recovery attempt, then serialize against the watchdog.
@@ -384,9 +400,7 @@ class AmneziaMtProtoRelayService : Service() {
                     val settings = MtProtoProxySettings(secretHex = secret)
                     // The loopback listener is independent of the physical underlay.
                     // Keep it alive and only probe a fresh outbound route after handover.
-                    val probe = MtProtoProxyHealthProbe.probe(
-                        settings, timeoutMillis = 12_000, context = applicationContext
-                    )
+                    val probe = runHealthProbe(settings)
                     prefs.edit()
                         .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
                         .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
