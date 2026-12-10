@@ -47,7 +47,7 @@ object KszEventLog {
             append(" [").append(safeLevel).append("] ")
             append(safeEvent)
             if (safeDetails.isNotEmpty()) append(' ').append(safeDetails)
-            append('\\n')
+            append('\n')
         }
         synchronized(lock) {
             runCatching {
@@ -63,7 +63,7 @@ object KszEventLog {
                             val tail = ByteArray(keep)
                             raf.seek(raf.length() - keep)
                             raf.readFully(tail)
-                            val firstNewline = tail.indexOf('\\n'.code.toByte())
+                            val firstNewline = tail.indexOf('\n'.code.toByte())
                             val cleanTail = if (firstNewline >= 0 && firstNewline + 1 < tail.size) {
                                 tail.copyOfRange(firstNewline + 1, tail.size)
                             } else {
@@ -93,7 +93,7 @@ object KszEventLog {
                 val bytes = report.toByteArray(Charsets.UTF_8)
                 val bounded = if (bytes.size <= MAX_REPORT_BYTES) bytes else {
                     val tail = bytes.copyOfRange(bytes.size - MAX_REPORT_BYTES, bytes.size)
-                    val newline = tail.indexOf('\\n'.code.toByte())
+                    val newline = tail.indexOf('\n'.code.toByte())
                     if (newline >= 0 && newline + 1 < tail.size) tail.copyOfRange(newline + 1, tail.size) else tail
                 }
                 temporary.writeBytes(bounded)
@@ -131,8 +131,8 @@ object KszEventLog {
     fun readMtProto(context: Context): String = read(context)
         .lineSequence()
         .filter { it.substringAfter("] ", "").startsWith("mtproto_") }
-        .joinToString("\\n")
-        .let { if (it.isBlank()) "" else "$it\\n" }
+        .joinToString("\n")
+        .let { if (it.isBlank()) "" else "$it\n" }
 
     fun read(context: Context): String = synchronized(lock) {
         runCatching {
@@ -156,7 +156,7 @@ object KszEventLog {
 
     private fun safeToken(value: String, maxLength: Int): String {
         val normalized = value
-            .replace(Regex("(?i)(private.?key|preshared.?key|password|token|secret|authorization)\\\\s*[:=]\\\\s*\\\\S+"), "$1=[REDACTED]")
+            .replace(Regex("(?i)(private.?key|preshared.?key|password|token|secret|authorization)\\s*[:=]\\s*\\S+"), "$1=[REDACTED]")
             .replace(Regex("[^A-Za-z0-9_.:/-]"), "_")
             .take(maxLength)
         return normalized.ifBlank { "unknown" }
