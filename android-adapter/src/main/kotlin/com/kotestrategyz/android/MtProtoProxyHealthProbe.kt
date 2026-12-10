@@ -18,7 +18,7 @@ data class MtProtoRelayProbeResult(
 
 /** End-to-end health check requiring a nonce-matched Telegram resPQ response. */
 object MtProtoProxyHealthProbe {
-    fun probe(settings: MtProtoProxySettings, timeoutMillis: Int = 15_000, context: Context? = null): MtProtoRelayProbeResult {
+    fun probe(settings: MtProtoProxySettings, timeoutMillis: Int = 25_000, context: Context? = null): MtProtoRelayProbeResult {
         require(timeoutMillis > 0)
         val started = SystemClock.elapsedRealtime()
         context?.let { KszEventLog.record(it, "mtproto_probe_started", details = mapOf("port" to settings.port.toString())) }
