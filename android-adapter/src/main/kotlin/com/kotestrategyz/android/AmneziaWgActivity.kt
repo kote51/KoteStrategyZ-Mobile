@@ -175,7 +175,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
         tlsMatrixAction = Button(this).apply {
-            text = "Тест TLS до Telegram · 4 пробы"
+            text = "TLS-диагностика Telegram + контроль"
             isAllCaps = false
             textSize = 14f
             setTextColor(Color.rgb(216, 235, 248))
@@ -205,7 +205,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         tlsMatrixRunning = true
         tlsMatrixAction.isEnabled = false
         statusPinned = true
-        status.text = "Проверяю kws2.web.telegram.org: четыре TLS-пробы, до 5 секунд каждая…"
+        status.text = "Проверяю Telegram, альтернативные хосты и Cloudflare: до 5 секунд на пробу…"
         lifecycleScope.launch(Dispatchers.IO) {
             val result = runCatching { TelegramTlsMatrixProbe.run(applicationContext) }
                 .getOrElse { listOf("Ошибка матрицы: " + it.javaClass.simpleName + ": " + (it.message ?: "без подробностей")) }
