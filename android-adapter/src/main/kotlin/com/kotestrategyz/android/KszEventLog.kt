@@ -1,6 +1,7 @@
 package com.kotestrategyz.android
 
 import android.content.Context
+import android.util.AtomicFile
 import java.io.File
 import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
@@ -84,18 +85,15 @@ object KszEventLog {
      */
     fun writeLatestReport(context: Context, report: String) {
         synchronized(lock) {
-            runCatching {
-                val dir = context.applicationContext.filesDir
-                val target = File(dir, LATEST_REPORT_FILE)
-                val temp = File(dir, "$LATEST_REPORT_FILE.tmp")
-                temp.writeText(report.take(256 * 1024), Charsets.UTF_8)
-                if (target.exists() && !target.delete()) {
-                    throw IllegalStateException("cannot replace previous diagnostic report")
-                }
-                if (!temp.renameTo(target)) {
-                    temp.delete()
-                    throw IllegalStateException("cannot publish diagnostic report")
-                }
+            val atomicFile = AtomicFile(File(context.applicationContext.filesDir, LATEST_REPORT_FILE))
+            var stream: java.io.FileOutputStream? = null
+            try {
+                stream = atomicFile.startWrite()
+                stream.write(report.take(256 * 1024).toByteArray(Charsets.UTF_8))
+                atomicFile.finishWrite(stream)
+                stream = null
+            } catch (_: Exception) {
+                if (stream != null) atomicFile.failWrite(stream)
             }
         }
     }
