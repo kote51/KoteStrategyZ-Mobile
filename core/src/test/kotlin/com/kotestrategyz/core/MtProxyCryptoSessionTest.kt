@@ -62,7 +62,10 @@ class MtProxyCryptoSessionTest {
     private fun peerDecrypt(init: ByteArray, secret: ByteArray, data: ByteArray): ByteArray {
         val key = sha256(init.copyOfRange(8, 40) + secret)
         val iv = init.copyOfRange(40, 56)
-        return cipher(key, iv, Cipher.DECRYPT_MODE).doFinal(data)
+        return cipher(key, iv, Cipher.DECRYPT_MODE).run {
+            update(ByteArray(64))
+            doFinal(data)
+        }
     }
 
     private fun peerEncrypt(init: ByteArray, secret: ByteArray, data: ByteArray): ByteArray {
