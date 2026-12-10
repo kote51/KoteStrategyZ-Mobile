@@ -109,6 +109,10 @@ if missing:
 
 if "MtProtoProbeClient" not in relay_probe or "MtProtoPlainProbe.isResPq" not in relay_probe:
     raise SystemExit("Local MTProto relay health probe does not verify a nonce-matched resPQ")
+if relay_probe.index("readExact(\n                connected, MtProtoHandshakeInspector.HANDSHAKE_SIZE") > relay_probe.index("connected.getOutputStream().write(firstPacket)"):
+    raise SystemExit("MTProto probe must consume the 64-byte obfuscated2 server handshake before sending reqPQ")
+if "client.decrypt(encryptedServerHandshake)" not in relay_probe or "mtproto_probe_server_handshake_received" not in relay_probe:
+    raise SystemExit("MTProto probe does not consume and decrypt the server handshake response")
 if "MTPROTO_LOCAL_RELAY_RESPQ_OK" not in relay_probe:
     raise SystemExit("Local MTProto relay health probe has no positive resPQ result")
 if "mtProtoRelayFailures >= 3" not in prepare:
