@@ -85,8 +85,9 @@ for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physic
 for item in ["ExecutorCompletionService", "TCP_FALLBACK_DELAY_MS = 2_000L", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
     if item not in server:
         raise SystemExit(f"MTProto parallel fallback / TCP stage diagnostics missing: {item}")
-if '"stage" to "connect"' not in connector or '"stage" to "first_byte"' not in connector:
-    raise SystemExit("WebSocket TCP connect / first TLS response stages are not logged")
+for item in ['failureStage = "tcp_connect"', 'failureStage = "tls_handshake"', 'failureStage = "websocket_upgrade"', 'mtproto_ws_tls_ready', 'mtproto_ws_upgrade_succeeded']:
+    if item not in connector:
+        raise SystemExit(f"WebSocket stage diagnostics missing: {item}")
 if "val deadline = started + timeoutMillis" not in probe or "remainingTimeout(deadline)" not in probe:
     raise SystemExit("MTProto local health probe does not enforce one total timeout deadline")
 
