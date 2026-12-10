@@ -132,6 +132,10 @@ class NetworkDiagnosticsActivity : Activity() {
             13, Color.WHITE, false
         ).apply { setPadding(0, dp(20), 0, 0) }
         root.addView(output)
+        latestReport = KszEventLog.readLatestReport(this)
+        if (latestReport.isNotBlank()) {
+            output.text = "Последний сохранённый отчёт (время формирования указано внутри):\n\n" + latestReport
+        }
     }
 
     override fun onResume() {
@@ -150,6 +154,11 @@ class NetworkDiagnosticsActivity : Activity() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
         KszEventLog.record(this, "network_diagnostics_started")
+        latestReport = ""
+        val startedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+            .format(java.util.Date())
+        KszEventLog.writeLatestReport(this,
+            "KOTESTRATEGYZ — NETWORK LAB\nВремя формирования: $startedAt\nСтатус: сбор нового отчёта выполняется. Предыдущий отчёт заменён.\n")
         output.text = "Ищу подтверждённые физические сети…"
         executor.execute {
             try {
@@ -189,6 +198,22 @@ class NetworkDiagnosticsActivity : Activity() {
                         timeoutMillis = 2500,
                         minimumSuccessfulHosts = 2,
                     )
+                    (result.ipv4 + result.ipv6).forEach { item ->
+                        listOf("DNS" to item.dns, "TCP" to item.tcp, "TLS" to item.tls)
+                            .forEach { (stage, step) ->
+                                KszEventLog.record(this, "network_probe_result",
+                                    if (step.success) "INFO" else "WARN",
+                                    mapOf(
+                                        "network" to snapshot.kind,
+                                        "endpoint" to item.host,
+                                        "family" to item.family.name,
+                                        "phase" to stage,
+                                        "result" to if (step.success) "success" else "failed",
+                                        "duration_ms" to (step.elapsedMillis?.toString() ?: "unknown"),
+                                        "reason" to step.detail,
+                                    ))
+                            }
+                    }
                     report.append("\nIPv4 — TCP ${result.ipv4.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv4.count { it.success }}/${hosts.size} узла")
                     result.ipv4.forEach { item ->
                         report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms; TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
@@ -224,6 +249,7 @@ class NetworkDiagnosticsActivity : Activity() {
             append("\n========================================\n")
             append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
         }
+        KszEventLog.writeLatestReport(this, latestReport)
         runOnUiThread {
             output.text = value
             runButton.isEnabled = true
