@@ -10,6 +10,7 @@ import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -61,6 +62,12 @@ object TelegramTlsMatrixProbe {
 
     private data class ProbeCase(val bindToVpn: Boolean, val tls12Only: Boolean)
 
+    private fun remainingTimeout(started: Long): Int {
+        val remaining = TIMEOUT_MS - (SystemClock.elapsedRealtime() - started).toInt()
+        if (remaining <= 0) throw SocketTimeoutException("TLS_MATRIX_DEADLINE_EXCEEDED")
+        return remaining
+    }
+
     private fun runOne(
         context: Context,
         network: Network,
@@ -91,7 +98,7 @@ object TelegramTlsMatrixProbe {
                 .createSocket(raw, HOST, PORT, true) as SSLSocket
             tls = secureSocket
             if (probeCase.tls12Only) secureSocket.enabledProtocols = arrayOf("TLSv1.2")
-            secureSocket.soTimeout = TIMEOUT_MS
+            secureSocket.soTimeout = remainingTimeout(started)
             secureSocket.startHandshake()
             if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, secureSocket.session)) {
                 throw IOException("TLS_HOSTNAME_VERIFY_FAILED")
