@@ -87,12 +87,13 @@ object TelegramTlsMatrixProbe {
             val source = raw.localAddress as? Inet4Address ?: throw IOException("SOURCE_NOT_IPV4")
             if (source !in vpnIpv4) throw IOException("SOURCE_NOT_AWG_VPN")
             stage = "tls_handshake"
-            tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+            val secureSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, HOST, PORT, true) as SSLSocket
-            if (probeCase.tls12Only) tls.enabledProtocols = arrayOf("TLSv1.2")
-            tls.soTimeout = TIMEOUT_MS
-            tls.startHandshake()
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, tls.session)) {
+            tls = secureSocket
+            if (probeCase.tls12Only) secureSocket.enabledProtocols = arrayOf("TLSv1.2")
+            secureSocket.soTimeout = TIMEOUT_MS
+            secureSocket.startHandshake()
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, secureSocket.session)) {
                 throw IOException("TLS_HOSTNAME_VERIFY_FAILED")
             }
             val elapsed = SystemClock.elapsedRealtime() - started
@@ -100,7 +101,7 @@ object TelegramTlsMatrixProbe {
                 "bind_vpn" to bindLabel, "tls_profile" to profile,
                 "result" to "OK", "duration_ms" to elapsed.toString(), "stage" to "tls_ready",
             ))
-            "$bindLabel | $profile | OK | ${elapsed} мс | ${tls.session.protocol}"
+            "$bindLabel | $profile | OK | ${elapsed} мс | ${secureSocket.session.protocol}"
         } catch (error: Exception) {
             val elapsed = SystemClock.elapsedRealtime() - started
             val reason = error.javaClass.simpleName + (error.message?.let { ":$it" } ?: "")
