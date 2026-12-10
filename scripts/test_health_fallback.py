@@ -37,6 +37,14 @@ if "val launched = profiles.mapValues { (_, profile) -> start(context, profile) 
 if "stopAll(context)" in manager[manager.index("suspend fun startAndVerify"):manager.index("suspend fun applyAndVerify")]:
     raise SystemExit("A failed service worker must not stop all healthy workers")
 
+stop_start = manager.index("    fun stop(context: Context, service: ServiceId): Boolean")
+stop_end = manager.index("    fun stopAll(context: Context)", stop_start)
+stop_body = manager[stop_start:stop_end]
+if "context.stopService(" not in stop_body or "context.startService(" in stop_body:
+    raise SystemExit("Stopping a worker must not start an inactive Android service")
+if "targets.keys.forEach { stop(context, it) }" not in manager:
+    raise SystemExit("stopAll must use stopService so inactive workers are not instantiated")
+
 required_recovery = [
     "ConnectionRecoveryPolicy(maxRetries = 5)",
     "engine_recovery_scheduled",
