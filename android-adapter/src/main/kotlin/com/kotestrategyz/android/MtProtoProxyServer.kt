@@ -279,80 +279,64 @@ class MtProtoProxyServer(
             record("mtproto_transport_attempt_started", details = mapOf(
                 "transport" to candidate.name.lowercase(),
                 "dc" to route.dcId.toString(),
-                "stage" to "connect",
+                "stage" to "end_to_end_probe",
             ))
-            var candidateTransport: RelayTransport? = null
             try {
-                // A failed partial response advances its AES-CTR state. Give
-                // every candidate a fresh local and upstream crypto session.
-                val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBytes())
-                    ?: throw IOException("MTPROTO_SESSION_INIT_FAILED")
-                var proxySession: MtProxyCryptoSession? = null
-                val serverHandshake: ByteArray
-                when (candidate) {
-                    TelegramTransportId.WSS,
-                    TelegramTransportId.NATIVE_TCP -> {
-                        candidateTransport = if (candidate == TelegramTransportId.WSS) {
-                            connectWebSocket(route)
-                        } else {
-                            connectTcpFallback(route)
-                        }
-                        record("mtproto_relay_transport_connected", details = mapOf(
-                            "transport" to candidate.name.lowercase(),
-                            "dc" to route.dcId.toString(),
-                            "stage" to "socket_or_websocket_connected",
-                        ))
-                        candidateTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
-                        candidateTransport.send(session.relayInit)
-                        val encryptedHandshake = candidateTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
-                        serverHandshake = session.decryptFromTelegram(encryptedHandshake)
+                // Probe on a disposable session. req_pq/resPQ validates the
+                // Telegram protocol path, not just a TCP/TLS/obfuscated2 reply.
+                val probeSession = openCandidateSession(candidate, route, clientHandshake)
+                try {
+                    val nonce = com.kotestrategyz.core.MtProtoPlainProbe.newNonce()
+                    val probePlain = com.kotestrategyz.core.MtProtoPlainProbe.buildReqPq(
+                        probeSession.session.clientInit.transport,
+                        nonce,
+                    )
+                    val probeCipher = probeSession.mtProxySession?.encryptToProxy(probePlain)
+                        ?: probeSession.session.encryptToTelegram(probePlain)
+                    probeSession.transport.send(probeCipher)
+                    probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    val encryptedReply = probeSession.transport.receiveExactly(
+                        com.kotestrategyz.core.MtProtoPlainProbe.minReplySize(probeSession.session.clientInit.transport),
+                    )
+                    val plainReply = probeSession.mtProxySession?.decryptFromProxy(encryptedReply)
+                        ?: probeSession.session.decryptFromTelegram(encryptedReply)
+                    if (!com.kotestrategyz.core.MtProtoPlainProbe.isResPq(
+                            plainReply,
+                            probeSession.session.clientInit.transport,
+                            nonce,
+                        )
+                    ) {
+                        throw IOException("MTPROTO_RES_PQ_VALIDATION_FAILED")
                     }
-                    TelegramTransportId.MTPROXY -> {
-                        val endpoint = mtProxyEndpoint ?: throw IOException("MTPROXY_NOT_CONFIGURED")
-                        proxySession = MtProxyCryptoSession.create(session.clientInit, endpoint.secretBytes())
-                        if (proxySession.transport != session.clientInit.transport) {
-                            throw IOException("MTPROXY_TRANSPORT_MISMATCH")
-                        }
-                        candidateTransport = connectMtProxy(endpoint, route)
-                        record("mtproto_relay_transport_connected", details = mapOf(
-                            "transport" to candidate.name.lowercase(),
-                            "dc" to route.dcId.toString(),
-                            "stage" to "mtproxy_tcp_connected",
-                            "endpoint" to endpoint.normalizedHost,
-                        ))
-                        candidateTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
-                        candidateTransport.send(proxySession.proxyInit)
-                        val encryptedHandshake = candidateTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
-                        serverHandshake = proxySession.decryptFromProxy(encryptedHandshake)
-                    }
+                    record("mtproto_transport_protocol_healthy", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "stage" to "resPQ",
+                        "bytes" to plainReply.size.toString(),
+                    ))
+                } finally {
+                    runCatching { probeSession.transport.close() }
                 }
-                if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
-                    throw IOException("INVALID_UPSTREAM_MTPROTO_HANDSHAKE")
-                }
-                candidateTransport.setReadTimeout(0)
 
+                // The probe consumed both cipher streams. Open a clean session
+                // for the real Telegram client; never reuse probe cipher state.
+                val selected = openCandidateSession(candidate, route, clientHandshake)
+                selected.transport.setReadTimeout(0)
                 synchronized(this) {
                     consecutiveRelayFailures = 0
                     nextRelayAttemptAtMs = 0L
                     lastKnownGoodTransport = candidate
                 }
-                record("mtproto_transport_protocol_healthy", details = mapOf(
-                    "transport" to candidate.name.lowercase(),
-                    "dc" to route.dcId.toString(),
-                    "stage" to "obfuscated2_server_handshake",
-                    "bytes" to serverHandshake.size.toString(),
-                ))
-                return SelectedRelayTransport(candidateTransport, session, serverHandshake, proxySession)
+                return selected
             } catch (error: Exception) {
                 lastError = error
-                runCatching { candidateTransport?.close() }
                 synchronized(this) {
                     if (lastKnownGoodTransport == candidate) lastKnownGoodTransport = null
                 }
                 record("mtproto_transport_attempt_failed", "WARN", mapOf(
                     "transport" to candidate.name.lowercase(),
                     "dc" to route.dcId.toString(),
-                    "stage" to if (candidateTransport == null) "connect" else "mtproto_server_handshake",
+                    "stage" to "end_to_end_probe_or_session",
                     "reason" to error.javaClass.simpleName,
                     "detail" to (error.message ?: "no_message").take(120),
                 ))
@@ -371,6 +355,66 @@ class MtProtoProxyServer(
             "last_error" to (lastError?.javaClass?.simpleName ?: "unknown"),
         ))
         throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
+    }
+
+    private fun openCandidateSession(
+        candidate: TelegramTransportId,
+        route: com.kotestrategyz.core.MtProtoDcRoute,
+        clientHandshake: ByteArray,
+    ): SelectedRelayTransport {
+        val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBytes())
+            ?: throw IOException("MTPROTO_SESSION_INIT_FAILED")
+        var transport: RelayTransport? = null
+        var proxySession: MtProxyCryptoSession? = null
+        try {
+            val serverHandshake: ByteArray
+            when (candidate) {
+                TelegramTransportId.WSS,
+                TelegramTransportId.NATIVE_TCP -> {
+                    transport = if (candidate == TelegramTransportId.WSS) {
+                        connectWebSocket(route)
+                    } else {
+                        connectTcpFallback(route)
+                    }
+                    record("mtproto_relay_transport_connected", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "stage" to "socket_or_websocket_connected",
+                    ))
+                    transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    transport.send(session.relayInit)
+                    serverHandshake = session.decryptFromTelegram(
+                        transport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
+                    )
+                }
+                TelegramTransportId.MTPROXY -> {
+                    val endpoint = mtProxyEndpoint ?: throw IOException("MTPROXY_NOT_CONFIGURED")
+                    proxySession = MtProxyCryptoSession.create(session.clientInit, endpoint.secretBytes())
+                    if (proxySession.transport != session.clientInit.transport) {
+                        throw IOException("MTPROXY_TRANSPORT_MISMATCH")
+                    }
+                    transport = connectMtProxy(endpoint, route)
+                    record("mtproto_relay_transport_connected", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "stage" to "mtproxy_tcp_connected",
+                        "endpoint" to endpoint.normalizedHost,
+                    ))
+                    transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    transport.send(proxySession.proxyInit)
+                    serverHandshake = proxySession.decryptFromProxy(
+                        transport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
+                    )
+                }
+            }
+            if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
+                throw IOException("INVALID_UPSTREAM_MTPROTO_HANDSHAKE")
+            }
+            return SelectedRelayTransport(transport, session, serverHandshake, proxySession)
+        } catch (error: Exception) {
+            runCatching { transport?.close() }
+            throw error
+        }
     }
 
     private fun connectWebSocket(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
@@ -432,7 +476,14 @@ class MtProtoProxyServer(
             if (verifyConnected != null && !verifyConnected.invoke(socket)) throw IOException("VPN_SOCKET_LEAK_BLOCKED")
             socket.soTimeout = 0
             record("mtproto_tcp_fallback_connected", details = mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "stage" to "connect"))
-            return TcpRelayTransport(socket) { result -> record("mtproto_tcp_fallback_data", details = mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "stage" to "first_byte", "result" to result)) }
+            return TcpRelayTransport(socket, { result ->
+                record("mtproto_tcp_fallback_data", details = mapOf(
+                    "endpoint" to route.fallbackIpv4,
+                    "dc" to route.dcId.toString(),
+                    "stage" to "first_byte",
+                    "result" to result,
+                ))
+            })
         } catch (error: Exception) {
             record("mtproto_tcp_fallback_failed", "WARN", mapOf(
                 "endpoint" to route.fallbackIpv4,
