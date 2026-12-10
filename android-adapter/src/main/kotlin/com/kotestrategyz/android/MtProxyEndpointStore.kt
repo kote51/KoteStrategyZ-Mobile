@@ -30,7 +30,7 @@ class MtProxyEndpointStore(private val preferences: SharedPreferences) {
             require(plain.size == 3)
             MtProxyEndpoint(plain[0], plain[1].toInt(), plain[2])
         }.onFailure {
-            Log.w(TAG, "Stored MTProxy configuration is unavailable (\${it.javaClass.simpleName})")
+            Log.w(TAG, "Stored MTProxy configuration is unavailable (${it.javaClass.simpleName})")
         }.getOrNull()
     }
 
