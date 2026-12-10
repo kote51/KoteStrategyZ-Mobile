@@ -101,8 +101,8 @@ object KszEventLog {
     /** Reads the last completed snapshot; its own timestamp identifies its age. */
     fun readLatestReport(context: Context): String = synchronized(lock) {
         runCatching {
-            val file = File(context.applicationContext.filesDir, LATEST_REPORT_FILE)
-            if (file.isFile) file.readText(Charsets.UTF_8).take(256 * 1024) else ""
+            val atomicFile = AtomicFile(File(context.applicationContext.filesDir, LATEST_REPORT_FILE))
+            atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText().take(256 * 1024) }
         }.getOrDefault("")
     }
 
