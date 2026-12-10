@@ -30,6 +30,7 @@ class MtProtoProxyServer(
     private val connectTimeoutMillis: Int = 10_000,
     maxConcurrentClients: Int = 64,
     private val eventContext: Context? = null,
+    private val verifyConnected: ((Socket) -> Boolean)? = null,
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
@@ -240,7 +241,10 @@ class MtProtoProxyServer(
             }
             throw IOException("MTPROTO_UPSTREAM_COOLDOWN_" + waitMs + "MS")
         }
-        val connector = MtProtoTlsWebSocketConnector(prepareSocket, connectTimeoutMillis, eventContext = eventContext)
+        val connector = MtProtoTlsWebSocketConnector(
+            prepareSocket, connectTimeoutMillis, eventContext = eventContext,
+            verifyConnected = verifyConnected,
+        )
         for (host in route.websocketHosts) {
             try {
                 // The WebSocket hostname is a separate HTTPS endpoint; do not pin it to the raw MTProto DC IP.
@@ -261,6 +265,9 @@ class MtProtoProxyServer(
             if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), connectTimeoutMillis)
+            if (verifyConnected != null && !verifyConnected.invoke(socket)) {
+                throw IOException("VPN_SOCKET_LEAK_BLOCKED")
+            }
             socket.soTimeout = 0
             consecutiveRelayFailures = 0
             nextRelayAttemptAtMs = 0L
