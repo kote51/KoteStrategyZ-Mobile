@@ -8,6 +8,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import com.kotestrategyz.core.ConnectionRecoveryPolicy
+import com.kotestrategyz.core.RecoveryAction
+import com.kotestrategyz.core.RecoveryState
 import com.kotestrategyz.core.ServiceId
 import io.github.dovecoteescapee.byedpi.core.ByeDpiProxy
 import io.github.dovecoteescapee.byedpi.core.ByeDpiProxyCmdPreferences
@@ -39,6 +42,10 @@ abstract class KSZServiceEngineHost : Service() {
     private var engine: ByeDpiProxy? = null
     private var engineJob: Job? = null
     private var activeProfileId: String? = null
+    private val recoveryPolicy = ConnectionRecoveryPolicy(maxRetries = 5)
+    private var recoveryState = RecoveryState()
+    private var recoveryJob: Job? = null
+    private var manualStopRequested = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,23 +58,36 @@ abstract class KSZServiceEngineHost : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                manualStopRequested = false
+                recoveryJob?.cancel()
+                recoveryState = RecoveryState()
                 KszEventLog.record(this, "engine_start_requested", details = mapOf("service" to serviceId.name))
                 startEngine(intent, startId)
             }
             ACTION_REPLACE -> {
                 KszEventLog.record(this, "engine_replace_requested", details = mapOf("service" to serviceId.name))
+                manualStopRequested = true
+                recoveryJob?.cancel()
                 val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
                 startForeground(notificationId(), notification(profileId))
                 scope.launch {
                     stopEngine()
-                    withContext(Dispatchers.Main) { startEngine(intent, startId) }
+                    withContext(Dispatchers.Main) {
+                        manualStopRequested = false
+                        recoveryState = RecoveryState()
+                        startEngine(intent, startId)
+                    }
                 }
             }
-            ACTION_STOP -> scope.launch {
-                KszEventLog.record(this@KSZServiceEngineHost, "engine_stop_requested", details = mapOf("service" to serviceId.name))
-                stopEngine()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelfResult(startId)
+            ACTION_STOP -> {
+                manualStopRequested = true
+                recoveryJob?.cancel()
+                scope.launch {
+                    KszEventLog.record(this@KSZServiceEngineHost, "engine_stop_requested", details = mapOf("service" to serviceId.name))
+                    stopEngine()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelfResult(startId)
+                }
             }
             else -> stopSelfResult(startId)
         }
@@ -173,10 +193,69 @@ abstract class KSZServiceEngineHost : Service() {
                 ) + (if (result < 0) mapOf("cause" to failureCause) else emptyMap()),
             )
             withContext(Dispatchers.Main) {
-                sendEngineState(profileId, false, result)
-                if (activeProfileId == profileId) activeProfileId = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelfResult(startId)
+                val uptimeMs = android.os.SystemClock.elapsedRealtime() - startedAt
+                val shouldRecover = !manualStopRequested && activeProfileId == profileId
+                if (shouldRecover) {
+                    if (uptimeMs >= 60_000L) recoveryState = RecoveryState()
+                    val decision = if (result == -1001) null
+                        else recoveryPolicy.onFailure(recoveryState, System.currentTimeMillis())
+                    if (decision != null && decision.action == RecoveryAction.RETRY_CONNECTION) {
+                        recoveryState = decision.state
+                        KszEventLog.record(
+                            this@KSZServiceEngineHost,
+                            "engine_recovery_scheduled",
+                            "WARN",
+                            mapOf(
+                                "service" to serviceId.name,
+                                "attempt" to recoveryState.consecutiveFailures.toString(),
+                                "delay_ms" to decision.delayMs.toString(),
+                                "cause" to failureCause,
+                            ),
+                        )
+                        sendEngineState(profileId, false, ENGINE_RECOVERING)
+                        engine = null
+                        engineJob = null
+                        val retryIntent = Intent(this@KSZServiceEngineHost, this@KSZServiceEngineHost.javaClass).apply {
+                            action = ACTION_START
+                            putExtra(EXTRA_PROFILE_ID, profileId)
+                            putExtra(EXTRA_ARGS, args.toTypedArray())
+                            putExtra(EXTRA_PORT, listenPort)
+                        }
+                        recoveryJob?.cancel()
+                        recoveryJob = scope.launch {
+                            delay(decision.delayMs)
+                            withContext(Dispatchers.Main) {
+                                if (!manualStopRequested && activeProfileId == profileId) {
+                                    KszEventLog.record(
+                                        this@KSZServiceEngineHost,
+                                        "engine_recovery_attempt",
+                                        details = mapOf(
+                                            "service" to serviceId.name,
+                                            "attempt" to recoveryState.consecutiveFailures.toString(),
+                                        ),
+                                    )
+                                    startEngine(retryIntent, startId)
+                                }
+                            }
+                        }
+                    } else {
+                        KszEventLog.record(
+                            this@KSZServiceEngineHost,
+                            "engine_recovery_exhausted",
+                            "ERROR",
+                            mapOf("service" to serviceId.name, "cause" to failureCause),
+                        )
+                        sendEngineState(profileId, false, ENGINE_RECOVERY_EXHAUSTED)
+                        if (activeProfileId == profileId) activeProfileId = null
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelfResult(startId)
+                    }
+                } else {
+                    sendEngineState(profileId, false, result)
+                    if (activeProfileId == profileId) activeProfileId = null
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelfResult(startId)
+                }
             }
         }
         sendEngineState(profileId, false, ENGINE_STARTING)
@@ -294,6 +373,7 @@ abstract class KSZServiceEngineHost : Service() {
 
     override fun onDestroy() {
         val cleanup = scope.launch { stopEngine() }
+        recoveryJob?.cancel()
         cleanup.invokeOnCompletion { scope.cancel() }
         super.onDestroy()
     }
@@ -314,6 +394,8 @@ abstract class KSZServiceEngineHost : Service() {
         const val ENGINE_STARTING = -100
         const val ENGINE_READY = 0
         const val ENGINE_STOPPED = -101
+        const val ENGINE_RECOVERING = -102
+        const val ENGINE_RECOVERY_EXHAUSTED = -103
     }
 }
 
