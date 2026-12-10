@@ -251,6 +251,7 @@ patch_once('app/src/main/cpp/native-lib.c', [
 # Preserve distinct native creation failures across JNI. The Kotlin wrapper
 # must not collapse parse and listen failures into the same generic -1.
 patch_once('app/src/main/cpp/native-lib.c', [
+    ('#include <string.h>', '#include <string.h>\\n#include <errno.h>', 'native errno diagnostics include'),
     ('    int argc = (*env)->GetArrayLength(env, args);',
      '    int argc = (*env)->GetArrayLength(env, args);\n    LOG(LOG_S, "KSZ native create begin argc=%d", argc);',
      'native command argument count diagnostic'),
