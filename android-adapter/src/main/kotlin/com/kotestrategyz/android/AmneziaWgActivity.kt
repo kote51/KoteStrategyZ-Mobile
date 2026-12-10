@@ -28,6 +28,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
     private lateinit var telegramAction: Button
+    private lateinit var tlsMatrixAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -172,12 +173,50 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
+        tlsMatrixAction = Button(this).apply {
+            text = "Тест TLS до Telegram · 4 пробы"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            isEnabled = false
+            setOnClickListener { runTlsMatrix() }
+        }
+        root.addView(tlsMatrixAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         setContentView(root)
         refreshSavedLabel()
     }
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
     private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+
+    private fun runTlsMatrix() {
+        if (!AmneziaWgController.isRunning()) {
+            showStatus("Сначала подключи AmneziaWG. TLS-пробы выполняются только внутри активного туннеля.")
+            return
+        }
+        tlsMatrixAction.isEnabled = false
+        statusPinned = false
+        status.text = "Проверяю kws2.web.telegram.org: четыре TLS-пробы, до 5 секунд каждая…"
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = runCatching { TelegramTlsMatrixProbe.run(applicationContext) }
+                .getOrElse { listOf("Ошибка матрицы: " + it.javaClass.simpleName + ": " + (it.message ?: "без подробностей")) }
+            withContext(Dispatchers.Main) {
+                tlsMatrixAction.isEnabled = AmneziaWgController.isRunning() && !busy
+                status.text = "TLS-матрица завершена. Результаты доступны в окне диагностики."
+                AlertDialog.Builder(this@AmneziaWgActivity)
+                    .setTitle("TLS до kws2.web.telegram.org")
+                    .setMessage(result.joinToString("\n"))
+                    .setPositiveButton("Закрыть", null)
+                    .show()
+            }
+        }
+    }
 
     private fun openTelegramProxy() {
         if (!AmneziaWgController.isRunning()) {
@@ -390,6 +429,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         refreshSavedLabel()
         telegramAction.isEnabled = snapshot.running &&
             mainPreferences().getBoolean("ksz_mtproto_proxy_running", false) && !busy
+        tlsMatrixAction.isEnabled = snapshot.running && !busy
         if (!snapshot.running) {
             status.text = if (SavedAmneziaConfigStore.hasSaved(applicationContext)) {
                 "Туннель отключён. Последний успешный конфиг сохранён и готов к повторному подключению."
@@ -487,6 +527,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         importAction.isEnabled = !value && !AmneziaWgController.isRunning()
         telegramAction.isEnabled = !value && AmneziaWgController.isRunning() &&
             mainPreferences().getBoolean("ksz_mtproto_proxy_running", false)
+        tlsMatrixAction.isEnabled = !value && AmneziaWgController.isRunning()
         if (value) savedAction.text = "Подожди…"
     }
 
@@ -497,6 +538,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         importAction.isEnabled = !AmneziaWgController.isRunning()
         telegramAction.isEnabled = AmneziaWgController.isRunning() &&
             mainPreferences().getBoolean("ksz_mtproto_proxy_running", false)
+        tlsMatrixAction.isEnabled = AmneziaWgController.isRunning() && !busy
         refreshSavedLabel()
     }
 }
