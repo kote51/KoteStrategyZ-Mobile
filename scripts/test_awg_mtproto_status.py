@@ -102,6 +102,38 @@ if probe.index("write(init + firstPacket)") > probe.index("readExact(connected")
 if "MtProtoHandshakeInspector" in probe or "mtproto_probe_server_handshake_received" in probe:
     raise SystemExit("MTProto probe must not wait for a server handshake before client init")
 
+mtproxy_crypto = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProxyCryptoSession.kt").read_text(encoding="utf-8")
+mtproxy_endpoint = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProxyEndpoint.kt").read_text(encoding="utf-8")
+mtproxy_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProxyEndpointStore.kt").read_text(encoding="utf-8")
+for item in [
+    "MtProtoPlainProbe.isResPq", "MtProtoPlainProbe.minReplySize",
+    "private fun openCandidateSession", "MTPROTO_RES_PQ_VALIDATION_FAILED",
+    "lastKnownGoodTransport = candidate", "mtProxySession?.encryptToProxy(plain)",
+    "mtProxySession?.decryptFromProxy(encrypted)", "connectMtProxy(endpoint, route)",
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto end-to-end transport selection is missing: {item}")
+for item in [
+    "MtProtoTransport.PREFERRED_PADDED_INTERMEDIATE", "SHA-256",
+    "encryptedInit.copyOfRange(56, 64)", "fun encryptToProxy", "fun decryptFromProxy",
+]:
+    if item not in mtproxy_crypto:
+        raise SystemExit(f"MTProxy obfuscation implementation is missing: {item}")
+for item in [
+    "IDN.toASCII", "secretHex.matches", "forcesPaddedIntermediate",
+]:
+    if item not in mtproxy_endpoint:
+        raise SystemExit(f"MTProxy endpoint validation is missing: {item}")
+for item in [
+    "AES/GCM/NoPadding", "AndroidKeyStore", "PREF_KEY",
+]:
+    if item not in mtproxy_store:
+        raise SystemExit(f"MTProxy credentials are not protected at rest: {item}")
+if "MtProxyEndpointStore(prefs).load()" not in service:
+    raise SystemExit("Relay service does not load the user-configured MTProxy endpoint")
+if "showMtProxyDialog()" not in activity or "Настроить внешний MTProxy" not in activity:
+    raise SystemExit("Telegram UI does not expose MTProxy configuration")
+
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
     if item not in service:
