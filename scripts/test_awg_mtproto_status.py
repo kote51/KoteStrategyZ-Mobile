@@ -93,6 +93,8 @@ if "val deadline = started + timeoutMillis" not in probe or "remainingTimeout(de
 
 if "for (address in ipv4)" not in connector or "failureStage = \"tls_handshake\"" not in connector:
     raise SystemExit("WSS must retry the complete TCP/TLS/Upgrade chain for each IPv4 address")
+if 'append(" HTTP/1.1\\r\\n")' not in connector or 'append(" HTTP/1.1\\\\r\\\\n")' in connector:
+    raise SystemExit("WebSocket HTTP Upgrade must use real CRLF delimiters, not literal backslash text")
 if "candidate.close()" not in connector or "mtproto_ws_tls_ready" not in connector:
     raise SystemExit("WSS TLS retry must close failed sockets and log TLS completion")
 if "AWG_ROUTE_NOT_READY_AFTER_UNDERLAY_CHANGE" not in service or "mtproto_awg_route_ready_after_handover" not in service:
