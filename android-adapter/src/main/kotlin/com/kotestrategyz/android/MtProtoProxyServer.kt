@@ -251,12 +251,12 @@ class MtProtoProxyServer(
         }
         var lastError: Exception? = null
         try {
-            pending += completion.submit<RelayTransport> { claimTransport(connectWebSocket(route)) }
-            pending += completion.submit<RelayTransport> {
+            pending += completion.submit(java.util.concurrent.Callable { claimTransport(connectWebSocket(route)) })
+            pending += completion.submit(java.util.concurrent.Callable {
                 try { Thread.sleep(TCP_FALLBACK_DELAY_MS) }
                 catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("MTPROTO_TCP_FALLBACK_CANCELLED") }
                 claimTransport(connectTcpFallback(route))
-            }
+            })
             while (pending.isNotEmpty()) {
                 val completed = completion.take(); pending.remove(completed)
                 try {
