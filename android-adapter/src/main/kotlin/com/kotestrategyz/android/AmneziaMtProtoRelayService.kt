@@ -97,6 +97,10 @@ class AmneziaMtProtoRelayService : Service() {
                     // This is intentional: the normal app route must enter the AWG TUN.
                     prepareSocket = { socket -> prepareAwgSocket(socket) },
                     verifyConnected = { socket -> verifyAwgSocketSource(socket) },
+                    // Resolve WebSocket hosts through the selected AWG Network itself.
+                    // Default-process DNS can otherwise use the physical underlay before
+                    // the later TCP socket is bound to the VPN, causing false DNS failures.
+                    resolveHost = { host -> resolveAwgHost(host) },
                     connectTimeoutMillis = 6_000,
                     eventContext = applicationContext,
                 )
@@ -197,6 +201,40 @@ class AmneziaMtProtoRelayService : Service() {
         return runCatching {
             info.javaClass.getMethod("getSessionId").invoke(info) as? String
         }.getOrNull()
+    }
+
+    /**
+     * Resolve relay endpoints using the exact AWG Android Network, not the
+     * process default resolver. DNS is performed before the TCP socket exists,
+     * so binding the later socket alone cannot constrain the DNS request.
+     * Fail closed when the AWG network is missing or ambiguous.
+     */
+    private fun resolveAwgHost(host: String): Array<java.net.InetAddress> {
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: throw java.net.UnknownHostException("AWG_CONNECTIVITY_MANAGER_UNAVAILABLE")
+        @Suppress("DEPRECATION")
+        val vpnNetworks = manager.allNetworks.mapNotNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) network to caps else null
+        }
+        val exactMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            vpnNetworks.filter { (_, caps) -> vpnSessionId(caps) == "kszawg" }
+        } else emptyList()
+        val network = when {
+            exactMatches.size == 1 -> exactMatches.single().first
+            exactMatches.size > 1 -> null
+            vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp() -> vpnNetworks.single().first
+            else -> null
+        } ?: throw java.net.UnknownHostException("AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS")
+        val addresses = network.getAllByName(host)
+        if (addresses.isEmpty()) throw java.net.UnknownHostException("AWG_DNS_EMPTY_RESPONSE")
+        KszEventLog.record(this, "mtproto_awg_dns_resolved", details = mapOf(
+            "endpoint" to host,
+            "address_count" to addresses.size.toString(),
+            "network" to "kszawg",
+        ))
+        return addresses
     }
 
     private fun prepareAwgSocket(socket: java.net.Socket): Boolean {
