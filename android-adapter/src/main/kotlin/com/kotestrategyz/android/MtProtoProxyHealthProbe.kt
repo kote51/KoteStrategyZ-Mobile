@@ -9,6 +9,7 @@ import com.kotestrategyz.core.MtProtoTransport
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 data class MtProtoRelayProbeResult(
     val passed: Boolean,
@@ -33,10 +34,11 @@ object MtProtoProxyHealthProbe {
             val connected = Socket()
             socket = connected
             connected.connect(InetSocketAddress(settings.host, settings.port), timeoutMillis)
-            connected.soTimeout = timeoutMillis
+            val deadline = started + timeoutMillis
+            connected.soTimeout = remainingTimeout(deadline)
             connected.getOutputStream().write(init + firstPacket)
             connected.getOutputStream().flush()
-            val encrypted = readExact(connected, MtProtoPlainProbe.minReplySize(transport))
+            val encrypted = readExact(connected, MtProtoPlainProbe.minReplySize(transport), deadline)
             val decoded = client.decrypt(encrypted)
             if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
                 throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
@@ -57,11 +59,18 @@ object MtProtoProxyHealthProbe {
         }
     }
 
-    private fun readExact(socket: Socket, count: Int): ByteArray {
+    private fun remainingTimeout(deadline: Long): Int {
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        if (remaining <= 0L) throw SocketTimeoutException("MTPROTO_PROBE_DEADLINE_EXCEEDED")
+        return remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun readExact(socket: Socket, count: Int, deadline: Long): ByteArray {
         val input = socket.getInputStream()
         val result = ByteArray(count)
         var offset = 0
         while (offset < count) {
+            socket.soTimeout = remainingTimeout(deadline)
             val countRead = input.read(result, offset, count - offset)
             if (countRead < 0) throw IOException("MTPROTO_RELAY_EOF")
             offset += countRead
