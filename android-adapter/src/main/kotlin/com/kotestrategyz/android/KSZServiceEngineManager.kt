@@ -221,15 +221,21 @@ object KSZServiceEngineManager {
 
     fun stop(context: Context, service: ServiceId): Boolean {
         val target = targets[service] ?: return false
-        val intent = Intent(context, target.component).apply {
-            action = KSZServiceEngineHost.ACTION_STOP
+        // Never start a worker just to deliver its STOP action. stopService()
+        // is a no-op for a component that is not running and invokes onDestroy()
+        // for an active worker, where the native engine is shut down.
+        val stopped = runCatching {
+            context.stopService(Intent(context, target.component))
+        }.getOrDefault(false)
+        if (stopped) {
+            KszEventLog.record(context, "engine_stop_command", "INFO", mapOf("service" to service.name, "result" to "true"))
         }
-        val stopped = runCatching { context.startService(intent) != null }.getOrDefault(false)
-        KszEventLog.record(context, "engine_stop_command", if (stopped) "INFO" else "WARN", mapOf("service" to service.name, "result" to stopped.toString()))
         return stopped
     }
 
     fun stopAll(context: Context) {
+        // This checks all declared components without creating 25 short-lived
+        // Android services. Only already-running workers receive onDestroy().
         targets.keys.forEach { stop(context, it) }
     }
 
