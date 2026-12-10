@@ -27,7 +27,7 @@ object KszEventLog {
         "detail", "wait_ms", "failures", "retry_in_ms", "suppressed",
         "address", "family", "ipv4_count", "ipv6_ignored", "argument_count",
         "handshake_age_s", "uptime_ms", "cause", "stage",
-        "event", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count"
+        "event", "kind", "validated", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count"
     )
 
     fun record(
