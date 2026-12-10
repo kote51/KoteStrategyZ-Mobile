@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Base64
 import com.kotestrategyz.core.WebSocketFrameCodec
+import com.kotestrategyz.core.WebSocketUpgradeRequest
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -96,18 +97,7 @@ class MtProtoTlsWebSocketConnector(
                 failureStage = "websocket_upgrade"
                 val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
                 val key = Base64.encodeToString(nonce, Base64.NO_WRAP)
-                val request = buildString {
-                    append("GET ").append(path).append(" HTTP/1.1\r\n")
-                    append("Host: ").append(host).append("\r\n")
-                    append("Upgrade: websocket\r\n")
-                    append("Connection: Upgrade\r\n")
-                    append("Sec-WebSocket-Key: ").append(key).append("\r\n")
-                    append("Sec-WebSocket-Version: 13\r\n")
-                    append("Sec-WebSocket-Protocol: binary\r\n")
-                    append("Origin: https://web.telegram.org\r\n")
-                    append("User-Agent: Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36\r\n")
-                    append("\r\n")
-                }
+                val request = WebSocketUpgradeRequest.buildUpgradeRequest(path, host, key)
                 tls.outputStream.write(request.toByteArray(Charsets.US_ASCII))
                 tls.outputStream.flush()
 
