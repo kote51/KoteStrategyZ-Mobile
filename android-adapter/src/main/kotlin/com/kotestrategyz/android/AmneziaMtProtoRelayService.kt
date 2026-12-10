@@ -32,6 +32,7 @@ class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var relay: MtProtoProxyServer? = null
     private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
     private val healthProbeMutex = Mutex()
@@ -48,18 +49,25 @@ class AmneziaMtProtoRelayService : Service() {
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     val caps = connectivity.getNetworkCapabilities(network) ?: return
-                    if (isPhysicalUnderlay(caps) && physicalNetworkIds.add(network.toString())) {
-                        onUnderlayNetworkChanged("available", network)
+                    if (isPhysicalUnderlay(caps)) {
+                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
+                        if (physicalNetworkIds.add(network.toString())) {
+                            onUnderlayNetworkChanged("available", network, physicalNetworkDetails[network.toString()])
+                        }
                     }
                 }
                 override fun onLost(network: Network) {
+                    val details = physicalNetworkDetails.remove(network.toString())
                     if (physicalNetworkIds.remove(network.toString())) {
-                        onUnderlayNetworkChanged("lost", network)
+                        onUnderlayNetworkChanged("lost", network, details)
                     }
                 }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    if (isPhysicalUnderlay(caps) && physicalNetworkIds.add(network.toString())) {
-                        onUnderlayNetworkChanged("capabilities", network)
+                    if (isPhysicalUnderlay(caps)) {
+                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
+                        if (physicalNetworkIds.add(network.toString())) {
+                            onUnderlayNetworkChanged("capabilities", network, physicalNetworkDetails[network.toString()])
+                        }
                     }
                 }
             }
@@ -184,6 +192,16 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     /** Excludes VPN transports so recovery reacts only to Wi-Fi/cellular/Ethernet changes. */
+    private fun underlayDetails(caps: NetworkCapabilities): Pair<String, Boolean> {
+        val kind = when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "unknown"
+        }
+        return kind to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     private fun isPhysicalUnderlay(caps: NetworkCapabilities): Boolean {
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
@@ -368,17 +386,17 @@ class AmneziaMtProtoRelayService : Service() {
             MtProtoProxyHealthProbe.probe(settings, timeoutMillis = 25_000, context = applicationContext)
         }
 
-    private fun onUnderlayNetworkChanged(event: String, network: Network) {
+    private fun onUnderlayNetworkChanged(
+        event: String,
+        network: Network,
+        knownDetails: Pair<String, Boolean>? = null,
+    ) {
         val id = network.toString()
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         val capabilities = connectivity?.getNetworkCapabilities(network)
-        val kind = when {
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cell"
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ethernet"
-            else -> "unknown"
-        }
-        val validated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val details = knownDetails ?: capabilities?.let(::underlayDetails) ?: ("unknown" to false)
+        val kind = details.first
+        val validated = details.second
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
             mapOf("event" to event, "network" to id, "kind" to kind, "validated" to validated.toString()))
         scope.launch {
