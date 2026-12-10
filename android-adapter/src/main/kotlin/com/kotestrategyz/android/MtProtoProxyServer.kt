@@ -228,6 +228,15 @@ class MtProtoProxyServer(
 
     @Synchronized
     private fun connectRelay(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val waitMs = (nextRelayAttemptAtMs - now).coerceAtLeast(0L)
+        if (waitMs > 0L) {
+            record("mtproto_relay_circuit_open", "WARN", mapOf(
+                "wait_ms" to waitMs.toString(), "failures" to consecutiveRelayFailures.toString(),
+                "dc" to route.dcId.toString()
+            ))
+            throw IOException("MTPROTO_UPSTREAM_COOLDOWN_" + waitMs + "MS")
+        }
         // Race WebSocket against TCP; TCP starts two seconds after WebSocket.
         val executor = Executors.newFixedThreadPool(2) { runnable -> Thread(runnable, "KSZ-MTProto-Connect-Race").apply { isDaemon = true } }
         val completion = ExecutorCompletionService<RelayTransport>(executor)
