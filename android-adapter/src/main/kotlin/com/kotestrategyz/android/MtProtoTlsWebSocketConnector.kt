@@ -92,12 +92,14 @@ class MtProtoTlsWebSocketConnector(
             runCatching { connectedRaw.close() }
             throw IOException("MTPROTO_WS_TLS_SOCKET_FAILED")
         }
+        var failureStage = "tls_handshake"
         try {
             connectedTls.let { socket ->
             val tls = socket
             configureSni(tls, host)
             tls.startHandshake()
             record("mtproto_ws_tls_ready", details = mapOf("endpoint" to host))
+            failureStage = "websocket_upgrade"
             if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
                 throw SSLException("WebSocket TLS hostname verification failed")
             }
@@ -141,7 +143,12 @@ class MtProtoTlsWebSocketConnector(
             return MtProtoWebSocketConnection(tls)
             }
         } catch (error: Exception) {
-            record("mtproto_ws_connect_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(120)))
+            record("mtproto_ws_connect_failed", "WARN", mapOf(
+                "endpoint" to host,
+                "stage" to failureStage,
+                "reason" to error.javaClass.simpleName,
+                "detail" to (error.message ?: "no_message").take(120)
+            ))
             runCatching { connectedRaw.close() }
             throw error
         }
