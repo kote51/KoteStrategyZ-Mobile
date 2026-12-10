@@ -101,6 +101,7 @@ class AmneziaMtProtoRelayService : Service() {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
                 val secret = MtProtoSecretStore(prefs).loadOrCreate()
                 val settings = MtProtoProxySettings(secretHex = secret)
+                val mtProxyEndpoint = MtProxyEndpointStore(prefs).load()
                 val server = MtProtoProxyServer(
                     settings = settings,
                     // Returning true permits the socket without VpnService.protect().
@@ -113,6 +114,7 @@ class AmneziaMtProtoRelayService : Service() {
                     resolveHost = { host -> resolveAwgHost(host) },
                     connectTimeoutMillis = 6_000,
                     eventContext = applicationContext,
+                    mtProxyEndpoint = mtProxyEndpoint,
                 )
                 server.start()
                 prefs.edit()
@@ -491,6 +493,9 @@ class AmneziaMtProtoRelayService : Service() {
             resolveHost = { host -> resolveAwgHost(host) },
             connectTimeoutMillis = 6_000,
             eventContext = applicationContext,
+            mtProxyEndpoint = MtProxyEndpointStore(
+                PreferenceManager.getDefaultSharedPreferences(applicationContext)
+            ).load(),
         )
         replacement.start()
         relay = replacement
