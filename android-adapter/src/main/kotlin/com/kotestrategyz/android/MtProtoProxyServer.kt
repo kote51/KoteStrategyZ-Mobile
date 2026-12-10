@@ -232,6 +232,7 @@ class MtProtoProxyServer(
         val now = android.os.SystemClock.elapsedRealtime()
         val waitMs = (nextRelayAttemptAtMs - now).coerceAtLeast(0L)
         if (waitMs > 0L) {
+            // Do not queue every Telegram reconnect until the cooldown expires.
             record("mtproto_relay_circuit_open", "WARN", mapOf(
                 "wait_ms" to waitMs.toString(), "failures" to consecutiveRelayFailures.toString(),
                 "dc" to route.dcId.toString()
