@@ -118,12 +118,31 @@ if "for (attempt in 1..3)" not in service or "timeoutMillis = 8_000" not in serv
     raise SystemExit("AWG handover must retry short protocol probes on fresh sockets")
 
 
-# The four-cell diagnostic must test fresh sockets, both VPN binding modes and TLS 1.2.
+# TLS diagnostics: four-cell matrix, control hostname and alternate Telegram frontends.
 tls_matrix = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/TelegramTlsMatrixProbe.kt").read_text(encoding="utf-8")
-for item in ["ProbeCase(bindToVpn = false, tls12Only = false)", "ProbeCase(bindToVpn = false, tls12Only = true)", "ProbeCase(bindToVpn = true, tls12Only = false)", "ProbeCase(bindToVpn = true, tls12Only = true)", "network.bindSocket(socket)", "SOURCE_NOT_AWG_VPN", "secureSocket.enabledProtocols = arrayOf(\"TLSv1.2\")", "mtproto_tls_matrix_result", "remainingTimeout(started)", "TLS_MATRIX_DEADLINE_EXCEEDED"]:
+for item in [
+    "ProbeCase(bindToVpn = false, tls12Only = false)",
+    "ProbeCase(bindToVpn = false, tls12Only = true)",
+    "ProbeCase(bindToVpn = true, tls12Only = false)",
+    "ProbeCase(bindToVpn = true, tls12Only = true)",
+    "network.bindSocket(socket)", "SOURCE_NOT_AWG_VPN",
+    "secureSocket.enabledProtocols = arrayOf(\"TLSv1.2\")",
+    "mtproto_tls_matrix_result", "remainingTimeout(started)",
+    "TLS_MATRIX_DEADLINE_EXCEEDED", '"yes" else "no"',
+    'private const val CONTROL_HOST = "www.cloudflare.com"',
+    '"kws1.web.telegram.org"', '"kws3.web.telegram.org"',
+    '"kws4.web.telegram.org"', '"kws5.web.telegram.org"',
+    '"kws2-1.web.telegram.org"', '"zws2.web.telegram.org"', '"venus.web.telegram.org"',
+    '"kind" to kind', '"host" to host', '"address" to addressText',
+    'runTarget(context, network, vpnIpv4, CONTROL_HOST, "control", matrixCases)',
+]:
     if item not in tls_matrix:
-        raise SystemExit(f"TLS matrix diagnostic is missing: {item}")
-if "Тест TLS до Telegram · 4 пробы" not in (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8"):
-    raise SystemExit("AmneziaWG screen has no four-case Telegram TLS diagnostic action")
+        raise SystemExit(f"TLS diagnostics are missing: {item}")
+event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
+if '"host"' not in event_log:
+    raise SystemExit("TLS diagnostic event log must preserve the tested hostname")
+activity_text = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
+if "TLS-диагностика Telegram + контроль" not in activity_text:
+    raise SystemExit("AmneziaWG screen has no expanded TLS diagnostics action")
 
 print("AmneziaWG source verification, MTProto status, recovery and TLS matrix: OK")
