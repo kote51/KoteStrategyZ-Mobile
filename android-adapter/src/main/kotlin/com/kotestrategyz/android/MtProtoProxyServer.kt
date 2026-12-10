@@ -31,6 +31,7 @@ class MtProtoProxyServer(
     maxConcurrentClients: Int = 64,
     private val eventContext: Context? = null,
     private val verifyConnected: ((Socket) -> Boolean)? = null,
+    private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
@@ -244,6 +245,7 @@ class MtProtoProxyServer(
         val connector = MtProtoTlsWebSocketConnector(
             prepareSocket, connectTimeoutMillis, eventContext = eventContext,
             verifyConnected = verifyConnected,
+            resolveHost = resolveHost,
         )
         for (host in route.websocketHosts) {
             try {
