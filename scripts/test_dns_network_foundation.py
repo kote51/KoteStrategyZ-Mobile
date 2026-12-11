@@ -41,7 +41,7 @@ if "manualPinNeverFallsThroughToAnotherResolver" not in health_test:
 if "failClosedBlocksUnknownPhysicalAndUnavailableTunnel" not in leak_test:
     raise SystemExit("DNS fail-closed regression test is missing")
 
-for item in ["network.getAllByName(host)", "network.socketFactory.createSocket()", "DiagnosticStage.DNS", "DiagnosticStage.TCP", "DiagnosticStage.TLS", "failedStage"]:
+for item in ["network.getAllByName(host)", "network.socketFactory.createSocket()", "DiagnosticStage.DNS", "DiagnosticStage.TCP", "DiagnosticStage.TLS", "failedStage", "tcpElapsedTotal", "tcpAttempts"]:
     if item not in diagnostics:
         raise SystemExit(f"Layered network diagnostics missing: {item}")
 if '"failure_stage" to (item.failedStage?.name ?: "NONE")' not in activity:
