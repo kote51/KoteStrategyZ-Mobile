@@ -42,6 +42,7 @@ class MtProtoProxyServer(
     private val verifyConnected: ((Socket) -> Boolean)? = null,
     private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
     private val mtProxyEndpoint: MtProxyEndpoint? = null,
+    private val awaitUpstreamReady: (() -> Boolean)? = null,
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
@@ -133,6 +134,14 @@ class MtProtoProxyServer(
      * Closing each client socket unblocks both relay directions, which close
      * their associated upstream transports in handleClient().
      */
+    fun resetUpstreamCircuitBreaker(reason: String) {
+        synchronized(this) {
+            consecutiveRelayFailures = 0
+            nextRelayAttemptAtMs = 0L
+        }
+        record("mtproto_relay_circuit_reset", details = mapOf("reason" to reason))
+    }
+
     fun invalidateUpstreamSessions(): Int {
         val active = clients.keys.toList()
         active.forEach { client -> runCatching { client.close() } }
@@ -268,6 +277,14 @@ class MtProtoProxyServer(
     ): SelectedRelayTransport {
         relaySelectionLock.lock()
         try {
+            if (awaitUpstreamReady != null && !awaitUpstreamReady.invoke()) {
+                record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "result" to "tunnel_down",
+                    "stage" to "L1",
+                ))
+                throw IOException("MTPROTO_TUNNEL_DOWN")
+            }
             val waitMs = synchronized(this) {
                 (nextRelayAttemptAtMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
             }
