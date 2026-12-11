@@ -32,9 +32,9 @@ if "inspectKSZDNSPacket(elem.packet)" not in source:
 receive_source = receive.read_text(encoding="utf-8")
 receive_needle = "\t\t\tbufs = append(bufs, elem.buffer[int(elem.padding):int(elem.padding)+MessageTransportHeaderSize+len(elem.packet)])"
 receive_replacement = (
-    '\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\\n'
-    '\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet delivered ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\\n'
-    '\t\t\t}\\n' + receive_needle
+    '\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\n'
+    '\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet delivered ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
+    '\t\t\t}\n' + receive_needle
 )
 if "KSZ TUN DNS packet delivered" not in receive_source:
     if receive_needle not in receive_source:
