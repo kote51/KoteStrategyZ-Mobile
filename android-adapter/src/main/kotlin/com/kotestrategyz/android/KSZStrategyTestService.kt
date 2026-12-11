@@ -94,10 +94,18 @@ class KSZStrategyTestService : Service() {
         require(profileId.isNotBlank())
         require(strategyArgs.isNotEmpty())
         val proxy = ByeDpiProxy()
-        val command = (listOf("-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
-            .joinToString(" ")
-            .replace("{sni}", serviceSni(targetService))
-        val proxyPreferences = ByeDpiProxyCmdPreferences(command)
+        // Keep argv boundaries identical to the live engine host. Rebuilding a
+        // shell-style command string can merge/split strategy tokens and make
+        // valid native arguments fail before the candidate is actually tested.
+        val commandArgs = (listOf("ciadpi", "-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
+            .map { token -> token.replace("{sni}", serviceSni(targetService)) }
+            .toTypedArray()
+        KszEventLog.record(this, "strategy_candidate_arguments_prepared", details = mapOf(
+            "service" to targetService.name,
+            "profile" to profileId,
+            "argument_count" to commandArgs.size.toString(),
+        ))
+        val proxyPreferences = ByeDpiProxyCmdPreferences(commandArgs)
         val proxyJob = scope.launch { proxy.startProxy(proxyPreferences) }
 
         try {
