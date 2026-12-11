@@ -41,27 +41,23 @@ if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
     raise SystemExit("MTProto end-to-end candidate probes must be serialized with a dedicated lock")
-if "probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)" not in server:
-    raise SystemExit("MTProto end-to-end candidate probe must have a bounded read deadline")
-if "openedTransport.send(session.relayInit)" not in server or "openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)" not in server:
-    raise SystemExit("Each direct candidate must complete the obfuscated2 server handshake before selection")
-if "openedProxySession.proxyInit" not in server or "openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)" not in server:
-    raise SystemExit("Configured MTProxy candidate must complete its obfuscated2 server handshake before selection")
-if "lastKnownGoodTransport = candidate" not in server or "mtproto_transport_protocol_healthy" not in server:
-    raise SystemExit("Last-known-good transport may only be updated after protocol handshake")
+ if "openedTransport.send(session.relayInit)" not in server:
+    raise SystemExit("Direct relay must send the 64-byte Obfuscated2 init upstream")
+if "openedProxySession.proxyInit" not in server:
+    raise SystemExit("Configured MTProxy candidate must send its Obfuscated2 init upstream")
+if "receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)" in server:
+    raise SystemExit("Live relay must not wait for a 64-byte server handshake before forwarding client data")
+if "mtproto_obfuscated2_server_handshake_wait_started" in server:
+    raise SystemExit("Obsolete server-handshake wait diagnostic remains in live relay")
+if "mtproto_req_pq_sent" in server or "mtproto_transport_protocol_healthy" in server:
+    raise SystemExit("Live client relay must not inject a synthetic req_pq health probe")
 for item in [
     "for (host in websocketHosts)",
     "route.copy(websocketHosts = listOf(host))",
     "lastKnownGoodWebSocketHost",
     '"candidate_host" to host',
     "mtproto_obfuscated2_client_init_sent",
-    "mtproto_obfuscated2_server_handshake_wait_started",
-    "mtproto_obfuscated2_server_handshake_received",
-    "mtproto_obfuscated2_server_handshake_failed",
-    "mtproto_req_pq_sent",
-    "expectedFrameSize",
-    "MTPROTO_RESPQ_FRAME_LENGTH_INVALID",
-    "mtproto_relay_circuit_opened",
+     "mtproto_relay_circuit_opened",
     "mtproto_relay_circuit_recovered",
     "timeout_",
 ]:
@@ -130,9 +126,7 @@ mtproxy_crypto = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProxyCry
 mtproxy_endpoint = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProxyEndpoint.kt").read_text(encoding="utf-8")
 mtproxy_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProxyEndpointStore.kt").read_text(encoding="utf-8")
 for item in [
-    "MtProtoPlainProbe.isResPq", "MtProtoPlainProbe.minReplySize",
-    "private fun openCandidateSession", "MTPROTO_RES_PQ_VALIDATION_FAILED",
-    "lastKnownGoodTransport = candidate", "mtProxySession?.encryptToProxy(plain)",
+    "private fun openCandidateSession", "mtProxySession?.encryptToProxy(plain)",
     "mtProxySession?.decryptFromProxy(encrypted)", "connectMtProxy(endpoint, route)",
 ]:
     if item not in server:
