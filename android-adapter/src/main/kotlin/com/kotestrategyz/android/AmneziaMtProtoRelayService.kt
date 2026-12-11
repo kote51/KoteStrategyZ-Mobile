@@ -202,10 +202,12 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                     if (!awgReady) {
                         if (awgWasReady) {
-                            relay?.resetUpstreamCircuitBreaker("awg_route_lost")
-                            val invalidated = relay?.invalidateUpstreamSessions() ?: 0
-                            KszEventLog.record(applicationContext, "mtproto_awg_route_lost", "WARN",
-                                mapOf("sessions" to invalidated.toString()))
+                            relayRestartMutex.withLock {
+                                relay?.resetUpstreamCircuitBreaker("awg_route_lost")
+                                val invalidated = relay?.invalidateUpstreamSessions() ?: 0
+                                KszEventLog.record(applicationContext, "mtproto_awg_route_lost", "WARN",
+                                    mapOf("sessions" to invalidated.toString()))
+                            }
                         }
                         awgWasReady = false
                         prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
