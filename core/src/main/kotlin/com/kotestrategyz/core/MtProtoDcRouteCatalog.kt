@@ -24,11 +24,11 @@ object MtProtoDcRouteCatalog {
     fun route(dcId: Int, isMedia: Boolean): MtProtoDcRoute? {
         val data = dcData[dcId] ?: return null
         val primary = "kws${data.websocketDc}.web.telegram.org"
-        val hosts = if (isMedia) {
-            listOf("kws${data.websocketDc}-1.web.telegram.org", primary)
-        } else {
-            listOf(primary)
-        }
+        // Keep the DC-specific frontend first, then try its -1 sibling.
+        // Every endpoint still has to pass Obfuscated2 and nonce-matched resPQ
+        // before it can be selected; TLS/HTTP reachability is never sufficient.
+        val sibling = "kws${data.websocketDc}-1.web.telegram.org"
+        val hosts = if (isMedia) listOf(sibling, primary) else listOf(primary, sibling)
         return MtProtoDcRoute(
             dcId = dcId,
             websocketHosts = hosts,
