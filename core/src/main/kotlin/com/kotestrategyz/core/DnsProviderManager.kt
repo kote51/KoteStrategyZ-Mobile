@@ -49,6 +49,13 @@ class DnsProviderManager(
 
     fun select(nowMillis: Long): DnsSelection? = synchronized(lock) {
         require(nowMillis >= 0)
+        if (mode == DnsSelectionMode.AUTO) {
+            val active = activeProviderId?.let(catalog::get)
+            val activeHealth = active?.let { health[it.id] }
+            if (active != null && activeHealth != null && activeHealth.retryAfterMillis <= nowMillis) {
+                return@synchronized DnsSelection(active, "ACTIVE_PROVIDER", activeHealth)
+            }
+        }
         val candidates = if (mode == DnsSelectionMode.MANUAL) {
             listOfNotNull(pinnedProviderId?.let(catalog::get))
         } else {
