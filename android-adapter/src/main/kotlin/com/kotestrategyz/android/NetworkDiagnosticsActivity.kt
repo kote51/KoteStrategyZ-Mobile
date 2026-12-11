@@ -208,6 +208,7 @@ class NetworkDiagnosticsActivity : Activity() {
                                         "endpoint" to item.host,
                                         "family" to item.family.name,
                                         "phase" to stage,
+                                        "failure_stage" to (item.failedStage?.name ?: "NONE"),
                                         "result" to if (step.success) "success" else "failed",
                                         "duration_ms" to (step.elapsedMillis?.toString() ?: "unknown"),
                                         "reason" to step.detail,
