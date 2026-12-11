@@ -47,6 +47,7 @@ class AmneziaMtProtoRelayService : Service() {
     @Volatile private var latestStartId: Int = 0
     private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
+    @Volatile private var lastAwgRouteRecoveryAtMs = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -189,13 +190,15 @@ class AmneziaMtProtoRelayService : Service() {
                     awgRouteChangePending = false
                     val awgReady = AmneziaWgController.isRunning() && hasUsableAwgNetwork()
                     if (routeChanged) {
-                        if (awgWasReady) {
-                            relay?.resetUpstreamCircuitBreaker("awg_vpn_network_changed")
-                            val invalidated = relay?.invalidateUpstreamSessions() ?: 0
-                            KszEventLog.record(applicationContext, "mtproto_awg_sessions_invalidated",
-                                details = mapOf("reason" to "awg_vpn_network_changed", "sessions" to invalidated.toString()))
+                        relayRestartMutex.withLock {
+                            if (awgWasReady) {
+                                relay?.resetUpstreamCircuitBreaker("awg_vpn_network_changed")
+                                val invalidated = relay?.invalidateUpstreamSessions() ?: 0
+                                KszEventLog.record(applicationContext, "mtproto_awg_sessions_invalidated",
+                                    details = mapOf("reason" to "awg_vpn_network_changed", "sessions" to invalidated.toString()))
+                            }
+                            awgWasReady = false
                         }
-                        awgWasReady = false
                     }
                     if (!awgReady) {
                         if (awgWasReady) {
@@ -213,7 +216,44 @@ class AmneziaMtProtoRelayService : Service() {
                         continue
                     }
                     if (!awgWasReady) {
-                        if (!awaitAwgReadyForCandidateProbe()) {
+                        var routeRecovered = false
+                        relayRestartMutex.withLock {
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastAwgRouteRecoveryAtMs < 1_500L) {
+                                // A concurrent underlay callback already completed this recovery.
+                                awgWasReady = true
+                                lastProbeAt = now
+                                routeRecovered = true
+                            } else if (AmneziaWgController.isRunning() &&
+                                hasUsableAwgNetwork() && awaitAwgReadyForCandidateProbe()
+                            ) {
+                                awgRouteReadyAtMs = now
+                                relay?.resetUpstreamCircuitBreaker("awg_route_restored")
+                                val invalidated = relay?.invalidateUpstreamSessions() ?: 0
+                                KszEventLog.record(applicationContext, "mtproto_awg_route_restored",
+                                    details = mapOf("sessions" to invalidated.toString(), "listener_preserved" to "true"))
+                                var recoveryProbe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
+                                for (attempt in 1..3) {
+                                    recoveryProbe = runHealthProbe(settings, timeoutMillis = 8_000)
+                                    if (recoveryProbe.passed) break
+                                    if (attempt < 3) delay(attempt * 1_000L)
+                                }
+                                prefs.edit()
+                                    .putBoolean("ksz_mtproto_proxy_healthy", recoveryProbe.passed)
+                                    .putString("ksz_mtproto_proxy_state", if (recoveryProbe.passed) "READY" else "DEGRADED")
+                                    .putString("ksz_mtproto_proxy_error", if (recoveryProbe.passed) "" else recoveryProbe.detail.take(160))
+                                    .apply()
+                                KszEventLog.record(applicationContext,
+                                    if (recoveryProbe.passed) "mtproto_awg_recovery_verified" else "mtproto_awg_recovery_probe_failed",
+                                    if (recoveryProbe.passed) "INFO" else "WARN",
+                                    mapOf("detail" to recoveryProbe.detail.take(100)))
+                                lastAwgRouteRecoveryAtMs = SystemClock.elapsedRealtime()
+                                awgWasReady = true
+                                lastProbeAt = lastAwgRouteRecoveryAtMs
+                                routeRecovered = true
+                            }
+                        }
+                        if (!routeRecovered) {
                             prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
                                 .putString("ksz_mtproto_proxy_state", "WAITING_FOR_AWG")
                                 .putString("ksz_mtproto_proxy_error", "Ожидаем handshake и готовность маршрута AWG")
@@ -221,28 +261,6 @@ class AmneziaMtProtoRelayService : Service() {
                             delay(1_000)
                             continue
                         }
-                        awgRouteReadyAtMs = SystemClock.elapsedRealtime()
-                        relay?.resetUpstreamCircuitBreaker("awg_route_restored")
-                        val invalidated = relay?.invalidateUpstreamSessions() ?: 0
-                        KszEventLog.record(applicationContext, "mtproto_awg_route_restored",
-                            details = mapOf("sessions" to invalidated.toString(), "listener_preserved" to "true"))
-                        var recoveryProbe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
-                        for (attempt in 1..3) {
-                            recoveryProbe = runHealthProbe(settings, timeoutMillis = 8_000)
-                            if (recoveryProbe.passed) break
-                            if (attempt < 3) delay(attempt * 1_000L)
-                        }
-                        prefs.edit()
-                            .putBoolean("ksz_mtproto_proxy_healthy", recoveryProbe.passed)
-                            .putString("ksz_mtproto_proxy_state", if (recoveryProbe.passed) "READY" else "DEGRADED")
-                            .putString("ksz_mtproto_proxy_error", if (recoveryProbe.passed) "" else recoveryProbe.detail.take(160))
-                            .apply()
-                        KszEventLog.record(applicationContext,
-                            if (recoveryProbe.passed) "mtproto_awg_recovery_verified" else "mtproto_awg_recovery_probe_failed",
-                            if (recoveryProbe.passed) "INFO" else "WARN",
-                            mapOf("detail" to recoveryProbe.detail.take(100)))
-                        awgWasReady = true
-                        lastProbeAt = SystemClock.elapsedRealtime()
                         delay(1_000)
                         continue
                     }
@@ -673,6 +691,7 @@ class AmneziaMtProtoRelayService : Service() {
             relayRestartMutex.withLock {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUnderlayRecoveryAt < 1_500L) return@withLock
+                if (now - lastAwgRouteRecoveryAtMs < 1_500L) return@withLock
                 lastUnderlayRecoveryAt = now
                 if (!AmneziaWgController.isRunning() || relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
@@ -735,6 +754,7 @@ class AmneziaMtProtoRelayService : Service() {
                         .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
                         .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
                         .apply()
+                    lastAwgRouteRecoveryAtMs = SystemClock.elapsedRealtime()
                     if (!probe.passed) {
                         KszEventLog.record(applicationContext, "mtproto_network_recovery_probe_exhausted", "WARN",
                             mapOf("detail" to probe.detail.take(100)))
