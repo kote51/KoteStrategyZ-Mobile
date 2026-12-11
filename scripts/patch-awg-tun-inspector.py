@@ -39,4 +39,25 @@ for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go"):
         raise SystemExit(f"KSZ inspector source missing: {src}")
     (device / name).write_bytes(src.read_bytes())
 
-print("KSZ read-only DNS packet observer wired into AmneziaWG RoutineReadFromTUN")
+
+# Observe decrypted packets returning from the AWG peer immediately before
+# they are written back into the existing TUN. This remains read-only.
+receive = device / "receive.go"
+receive_source = receive.read_text(encoding="utf-8")
+receive_anchor = "\t\tif len(bufs) > 0 {\n\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)"
+receive_replacement = (
+    '\t\tif len(bufs) > 0 {\n'
+    '\t\t\tfor _, packet := range bufs {\n'
+    '\t\t\t\tif info, ok := inspectKSZDNSPacket(packet[MessageTransportOffsetContent:]); ok {\n'
+    '\t\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
+    '\t\t\t\t}\n'
+    '\t\t\t}\n'
+    '\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)'
+)
+if 'KSZ TUN DNS packet observed' not in receive_source:
+    if receive_anchor not in receive_source:
+        raise SystemExit("Pinned AWG TUN write-loop anchor changed; refusing unsafe patch")
+    receive_source = receive_source.replace(receive_anchor, receive_replacement, 1)
+    receive.write_text(receive_source, encoding="utf-8")
+
+print("KSZ read-only DNS packet observer wired into AWG TUN outbound and inbound boundaries")
