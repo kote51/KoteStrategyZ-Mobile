@@ -59,4 +59,27 @@ if missing_recovery:
 if "ENGINE_RECOVERING" not in manager or "timeoutMillis: Long = 45_000" not in manager:
     raise SystemExit("Engine manager does not wait for bounded automatic recovery")
 
+# Verify the generated native TUN/SOCKS5 patch dispatches TCP flows
+# through DNS-derived service workers, while UDP remains on the shared safe route.
+native_patch = Path("scripts/prepare-native-routing.py").read_text(encoding="utf-8")
+native_route = Path("scripts/native-routing/ksz-route.c").read_text(encoding="utf-8")
+for token in [
+    "ksz_route_dns_response_from (saddr, buf->payload, (size_t)res)",
+    "self->data.route_port = ksz_route_port_for_sockaddr (addr)",
+    "upstream_port = (unsigned short)iface->get_route_port (self)",
+    "if (!ksz_route_is_worker_port (upstream_port))",
+    "ksz_route_mark_unavailable (upstream_port)",
+    "hev_socks5_session_udp_get_route_port",
+    "ksz_route_clear ();",
+]:
+    if token not in native_patch:
+        raise SystemExit(f"Native service-routing integration missing: {token}")
+udp_start = native_patch.index("static int\\nhev_socks5_session_udp_get_route_port")
+udp_end = native_patch.index("static HevTask *\\nhev_socks5_session_udp_get_task", udp_start)
+if "return 0;" not in native_patch[udp_start:udp_end]:
+    raise SystemExit("UDP/QUIC must retain the shared safe-default route until a real UDP relay exists")
+for token in ["worker_forced_unavailable[index]", "KSZ_DNS_TTL_MAX_SECONDS", "KSZ_SERVICE_AMBIGUOUS"]:
+    if token not in native_route:
+        raise SystemExit(f"Native route safety guard missing: {token}")
+
 print("KSZ generated service-health failover and bounded engine recovery wiring: OK")
