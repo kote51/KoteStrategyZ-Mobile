@@ -128,6 +128,22 @@ class MtProtoProxyServer(
     /** Number of currently accepted local Telegram clients (not upstream health). */
     fun activeClientCount(): Int = clients.size
 
+    /**
+     * Drop accepted Telegram sessions after an underlay handover while keeping
+     * the loopback listener and accept executor bound to the same local port.
+     * Closing each client socket unblocks both relay directions, which close
+     * their associated upstream transports in handleClient().
+     */
+    fun invalidateUpstreamSessions(): Int {
+        val active = clients.keys.toList()
+        active.forEach { client -> runCatching { client.close() } }
+        record("mtproto_upstream_sessions_invalidated", details = mapOf(
+            "sessions" to active.size.toString(),
+            "listener_preserved" to "true",
+        ))
+        return active.size
+    }
+
     private fun handleClient(client: Socket) {
         var transport: RelayTransport? = null
         try {
