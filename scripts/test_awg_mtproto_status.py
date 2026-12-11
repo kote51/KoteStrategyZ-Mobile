@@ -8,6 +8,8 @@ service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Amn
 server = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt").read_text(encoding="utf-8")
 activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
+tls_matrix = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/TelegramTlsMatrixProbe.kt").read_text(encoding="utf-8")
+route_catalog = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoDcRouteCatalog.kt").read_text(encoding="utf-8")
 
 required_service = [
     "vpnSessionId",
