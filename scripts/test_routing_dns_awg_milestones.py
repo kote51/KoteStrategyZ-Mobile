@@ -9,6 +9,8 @@ native_header = (root / "scripts/native-routing/ksz-route.h").read_text(encoding
 engine_manager = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
 awg_patch = (root / "scripts/patch-awg-tun-inspector.py").read_text(encoding="utf-8")
 awg_inspector = (root / "scripts/awg/ksz_packet_inspector.go").read_text(encoding="utf-8")
+dns_adapter = (root / "scripts/awg/ksz_dns_udp_adapter.go").read_text(encoding="utf-8")
+dns_adapter_tests = (root / "scripts/awg/ksz_dns_udp_adapter_test.go").read_text(encoding="utf-8")
 pipeline = (root / "core/src/main/kotlin/com/kotestrategyz/core/PacketClassificationPipeline.kt").read_text(encoding="utf-8")
 leak_policy = (root / "core/src/main/kotlin/com/kotestrategyz/core/DnsLeakProtectionPolicy.kt").read_text(encoding="utf-8")
 doh = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/DnsOverHttpsTransport.kt").read_text(encoding="utf-8")
