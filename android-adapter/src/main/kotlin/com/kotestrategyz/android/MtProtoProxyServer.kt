@@ -246,6 +246,8 @@ class MtProtoProxyServer(
         return true
     }
 
+    /** Serialize transport probes and selection: only one Telegram candidate chain may run at a time. */
+    @Synchronized
     private fun connectRelay(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
