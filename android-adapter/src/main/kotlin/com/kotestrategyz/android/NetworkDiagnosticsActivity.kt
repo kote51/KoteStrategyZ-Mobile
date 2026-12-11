@@ -219,10 +219,18 @@ class NetworkDiagnosticsActivity : Activity() {
                     report.append("\nIPv4 — TCP ${result.ipv4.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv4.count { it.success }}/${hosts.size} узла")
                     result.ipv4.forEach { item ->
                         report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms (${item.tcpAttempts} попыток); TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
+                        report.append("\n    IPv4-адреса: ${item.resolvedAddresses.joinToString(", ").ifBlank { "нет" }}; первый отказ: ${item.failedStage ?: "нет"}")
+                        if (item.otherFamilyAddresses.isNotEmpty()) {
+                            report.append("\n    DNS-ответы другого семейства: ${item.otherFamilyAddresses.joinToString(", ")}")
+                        }
                     }
                     report.append("\nIPv6 — TCP ${result.ipv6.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv6.count { it.success }}/${hosts.size} узла")
                     result.ipv6.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms (${item.tcpAttempts} попыток); TLS ${item.tls.detail}")
+                        report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms (${item.tcpAttempts} попыток); TLS ${item.tls.detail}")
+                        report.append("\n    IPv6-адреса: ${item.resolvedAddresses.joinToString(", ").ifBlank { "нет" }}; первый отказ: ${item.failedStage ?: "нет"}")
+                        if (item.otherFamilyAddresses.isNotEmpty()) {
+                            report.append("\n    DNS-ответы другого семейства: ${item.otherFamilyAddresses.joinToString(", ")}")
+                        }
                     }
                     report.append("\nРекомендация: ${result.decision.selected ?: "нет доступного семейства"}")
                         .append(" · критерий доступности: TCP · ${result.decision.reason}\n")

@@ -33,10 +33,15 @@ if replace_line not in mod_text:
     consumer_go_mod.write_text(mod_text, encoding="utf-8")
 
 repo_root = Path(__file__).resolve().parents[1]
-for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go"):
+for name in (
+    "ksz_packet_inspector.go",
+    "ksz_packet_inspector_test.go",
+    "ksz_dns_udp_adapter.go",
+    "ksz_dns_udp_adapter_test.go",
+):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
-        raise SystemExit(f"KSZ inspector source missing: {src}")
+        raise SystemExit(f"KSZ AWG DNS source missing: {src}")
     (device / name).write_bytes(src.read_bytes())
 
-print("KSZ read-only DNS packet observer wired into AmneziaWG RoutineReadFromTUN")
+print("KSZ AWG DNS observer and UDP packet-adapter core prepared")

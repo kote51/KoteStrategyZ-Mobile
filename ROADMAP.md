@@ -94,6 +94,16 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [~] Preserve cumulative TCP connection time and address-attempt count when IPv4/IPv6 probes fail; expose both in Network Lab output and event records. This improves failure evidence but does not change physical-underlay routing.
 
 
+### Network diagnostics, retry, and ByeDPI strategy implementation notes (2026-12-12)
+
+- [~] Network Lab now distinguishes a resolver failure from a successful DNS lookup with no A/AAAA record for the requested family; the latter is reported as `ADDRESS_FAMILY`, not a DNS outage.
+- [~] Network Lab reports the resolved addresses for each family and the first failed stage; physical-underlay evidence remains explicitly separate from AWG/VPN route verification.
+- [~] Service-engine retry policy now uses Android monotonic elapsed time for retry deadlines; bounded exponential backoff and safe-mode limits remain in place. CI verification is pending.
+- [~] ByeDPI candidate testing now passes an argv array directly to the native preferences constructor, matching the live engine path and avoiding shell-style argument reparsing.
+- [~] Candidate startup failures now preserve native result categories (`NATIVE_ARGS_REJECTED`, `NATIVE_LISTENER_FAILED`, and other exits) in redacted events, without recording strategy arguments or secrets.
+- [~] The default ByeDPI strategy catalog limit is raised from 24 to 64 profiles per service so the bundled catalog is not silently truncated; each candidate still requires isolated native testing and guarded confirmation before live promotion.
+- [ ] Verify native argument acceptance across the full catalog, CI on the final branch head, and real-device IPv4/IPv6 plus ByeDPI strategy trials on Xiaomi 15T and a second device. Source guards do not prove successful native startup or traffic routing.
+
 Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProtectionPolicy` provide portable policy foundations only. They do not perform DNS network I/O, bind resolver sockets to AWG, intercept/rewrite DNS packets, or enforce leak blocking yet. `NetworkDiagnostics` currently probes the selected physical Android Network, not the AWG tunnel; that distinction must remain explicit until route evidence is available.
 
 ## 6. MTProto transport manager and recovery
@@ -120,10 +130,38 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 
 ## 7. Reliability of engines and application lifecycle
 
-- [ ] Add a watchdog for stalled or unexpectedly exited engines, with bounded restart attempts and backoff.
-- [ ] Implement crash recovery and deterministic cleanup of sockets, workers, listeners, and native processes.
-- [ ] Make start/stop/restart operations idempotent and safe under rapid user actions or Android lifecycle changes.
-- [ ] Recover cleanly after process death, device sleep/wake, permission changes, and network handover.
+- [~] Add a watchdog for stalled or unexpectedly exited engines, with bounded restart attempts and backoff. Service-engine recovery is bounded; MTProto listener watchdog exists. Full cross-component stall detection and device acceptance remain pending.
+- [~] Implement crash recovery and deterministic cleanup of sockets, workers, listeners, and native processes. MTProto relay startup is now single-flight per Service instance and cancels its owner job on destruction; deterministic recovery after OS process death and complete native-resource cleanup still require device verification.
+- [~] Make start/stop/restart operations idempotent and safe under rapid user actions or Android lifecycle changes. Service-engine START/STOP/REPLACE and recovery are serialized through a lifecycle mutex; duplicate MTProto relay starts are ignored while the owner job is active. Rapid-action race tests, process-death tests, and real-device validation remain pending.
+
+
+
+### Network handover recovery implementation notes (2026-12-11)
+
+- [x] Compare physical-underlay snapshots on Android `onAvailable`, `onCapabilitiesChanged`, `onLinkPropertiesChanged`, and `onLost` callbacks instead of reacting only to first discovery.
+- [x] Include validation state, IPv4/IPv6 presence and addresses, and DNS servers in the snapshot fingerprint so link changes on an existing Network trigger recovery.
+- [x] Wait for at least one validated physical underlay before running MTProto recovery probes; expose `WAITING_FOR_NETWORK` instead of repeatedly probing without internet.
+- [ ] Add automated Android callback/fault-injection tests and verify Wi-Fi/mobile handover, DNS changes, IPv4/IPv6 transitions, and loss of all underlays on physical devices.
+- [~] Extend coordinated recovery to AWG tunnel reconnection: MTProto relay now observes the selected AWG VPN Network and keeps its listener/watchdog alive while the AWG route is temporarily unavailable; service-engine route revalidation and device acceptance remain pending.
+
+### MTProto relay / AWG route recovery implementation notes (2026-12-11)
+
+- [~] Observe the selected `kszawg` VPN Network independently from physical Wi-Fi/cellular networks: available, lost, capability, and link-property changes; CI and device validation are pending.
+- [~] Keep the MTProto relay owner loop alive while AWG temporarily reports DOWN; expose `WAITING_FOR_AWG` rather than exiting the Service watchdog; CI and device validation are pending.
+- [~] On AWG route loss/change, reset upstream circuit state and invalidate stale client/upstream sessions without replacing the loopback listener; CI and device validation are pending.
+- [~] When the AWG route and peer handshake return, re-probe the local MTProto relay up to three times and publish READY/DEGRADED state; CI and device validation are pending.
+- [ ] Add Android callback/fault-injection tests for AWG VPN loss/return and verify real WSS/TCP traffic source addresses on Xiaomi 15T and a second device; CI source guards do not prove packet routing.
+- [ ] Confirm stop/disconnect semantics, service teardown, and no restart loops during intentional AWG shutdown.
+
+### Lifecycle implementation notes (2026-12-11)
+
+- [x] Add single-flight startup ownership to AmneziaMtProtoRelayService; reject duplicate START while its startup/watchdog job is active.
+- [x] Use stopSelfResult(startId) so completion of an older relay start cannot stop a newer service start.
+- [x] Serialize service-engine START, STOP, REPLACE, profile replacement, and scheduled recovery through one lifecycle mutex.
+- [ ] Add automated concurrency tests for duplicate START, START/STOP, repeated REPLACE, recovery-vs-STOP, and process recreation.
+- [ ] Verify on Xiaomi 15T and a second Android device: rapid start/stop, screen-off, Wi-Fi/mobile handover, force-stop/process death, and VPN permission revocation.
+- [ ] Confirm no duplicate listeners/native workers remain after each scenario and that all retries remain bounded.
+- [~] Recover after physical network handover: MTProto relay now detects validated-state, IPv4/IPv6 address, DNS, and link-property changes; stale upstream sessions are invalidated and health is re-probed only after a validated underlay and AWG route are available. Process-death, sleep/wake, VPN-permission revocation, and full engine/AWG reconnection remain pending.
 - [ ] Avoid restart storms, orphaned workers, port conflicts, and stale "connected" states.
 - [ ] Monitor battery and resource use; use adaptive probe intervals and avoid unnecessary background polling.
 - [~] Add source-level CI guards for the relay listener watchdog, periodic upstream health checks, bounded service-worker recovery, manual-stop cancellation, and native worker cleanup. Process-death, sleep/wake, and real-device recovery acceptance remain pending.
@@ -140,6 +178,17 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] Handle corrupt, missing, or incompatible configuration without destroying the last known-good settings.
 
 Implementation note (2026-12-11): the first point-8 change hardens KszEventLog.safeToken() and adds scripts/test_event_log_privacy.py to the Android CI workflow. This is a source-level regression guard, not a substitute for runtime tests. No configuration backup/restore or database migration has been implemented yet.
+
+## User roadmap items 9–12: live routing, split routing, DNS through AWG, DNS leak protection
+
+Status is intentionally conservative and maps to the user's numbered list:
+
+- [~] **9. Live service routing — partial.** Native per-service DNS/IP classification and worker-port dispatch exist in the ByeDPI/hev VPN path; isolated service workers are verified before publication. This is not yet a service-aware router inside the AmneziaWG TUN path.
+- [ ] **10. Split routing — not complete.** No verified AWG per-app/per-domain/per-service split policy is active. Do not silently bypass AWG or infer that the ByeDPI route dispatcher provides AWG split tunneling.
+- [~] **11. DNS through AWG TUN — packet-adapter core started.** In addition to the read-only TUN observer and network-bound DoH primitive, a separate Draft branch now adds an injected-resolver Go adapter core for complete IPv4/IPv6 UDP/53 packets, DNS transaction/question validation, response packet construction/checksums, a 1232-byte UDP response cap with TC fallback, and Go regression cases. It is not yet wired into RoutineReadFromTUN, has no concrete AWG-bound resolver bridge, does not reinject via tun.Device.Write, and does not implement TCP/53. End-to-end DNS forwarding is still incomplete.
+- [~] **12. DNS leak protection — policy only.** A fail-closed/fail-open policy exists, but it is not enforced at the AWG packet boundary. No packet capture has yet verified absence of DNS leakage on physical Wi-Fi/mobile interfaces.
+
+Implementation boundary and acceptance sequence: `docs/LIVE_ROUTING_DNS_AWG_PLAN.md`. CI guard: `scripts/test_routing_dns_awg_milestones.py`. These checks prevent overclaiming; they do not prove live packet routing or leak protection.
 
 ## 9. Routing and future transport extensions
 

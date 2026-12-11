@@ -10,6 +10,7 @@ import android.util.Log
 import com.kotestrategyz.core.ServiceId
 import io.github.dovecoteescapee.byedpi.core.ByeDpiProxy
 import io.github.dovecoteescapee.byedpi.core.ByeDpiProxyCmdPreferences
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,8 +70,19 @@ class KSZStrategyTestService : Service() {
                 val results = runCandidate(profileId, args, targetService)
                 sendResult(receiver, results, null, targetService)
             } catch (error: Exception) {
-                Log.w(TAG, "Candidate test failed: $profileId", error)
-                sendResult(receiver, mapOf(targetService to (false to error.javaClass.simpleName)), error.javaClass.simpleName, targetService)
+                val candidateReason = error.message?.removePrefix("TEST_PROXY_")
+                val reason = candidateReason?.takeIf {
+                    it in setOf("NATIVE_ARGS_REJECTED", "NATIVE_LISTENER_FAILED", "NATIVE_EXCEPTION", "START_TIMEOUT") ||
+                        Regex("NATIVE_EXIT_-?[0-9]+").matches(it)
+                } ?: error.javaClass.simpleName
+                // Do not log arbitrary exception messages: they may contain host, URL, or native argv data.
+                Log.w(TAG, "Candidate test failed: $profileId ($reason)")
+                KszEventLog.record(this@KSZStrategyTestService, "strategy_candidate_failed", "WARN", mapOf(
+                    "service" to targetService.name,
+                    "profile" to profileId,
+                    "reason" to reason,
+                ))
+                sendResult(receiver, mapOf(targetService to (false to reason)), reason, targetService)
             } finally {
                 stopSelfResult(startId)
             }
@@ -94,14 +106,30 @@ class KSZStrategyTestService : Service() {
         require(profileId.isNotBlank())
         require(strategyArgs.isNotEmpty())
         val proxy = ByeDpiProxy()
-        val command = (listOf("-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
-            .joinToString(" ")
-            .replace("{sni}", serviceSni(targetService))
-        val proxyPreferences = ByeDpiProxyCmdPreferences(command)
-        val proxyJob = scope.launch { proxy.startProxy(proxyPreferences) }
+        // Keep argv boundaries identical to the live engine host. Rebuilding a
+        // shell-style command string can merge/split strategy tokens and make
+        // valid native arguments fail before the candidate is actually tested.
+        val commandArgs = (listOf("ciadpi", "-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
+            .map { token -> token.replace("{sni}", serviceSni(targetService)) }
+            .toTypedArray()
+        KszEventLog.record(this, "strategy_candidate_arguments_prepared", details = mapOf(
+            "service" to targetService.name,
+            "profile" to profileId,
+            "argument_count" to commandArgs.size.toString(),
+        ))
+        val proxyPreferences = ByeDpiProxyCmdPreferences(commandArgs)
+        val nativeExit = CompletableDeferred<Int>()
+        val proxyJob = scope.launch {
+            try {
+                nativeExit.complete(proxy.startProxy(proxyPreferences))
+            } catch (error: Exception) {
+                nativeExit.completeExceptionally(error)
+                throw error
+            }
+        }
 
         try {
-            waitForSocksProxy(proxyJob)
+            waitForSocksProxy(proxyJob, nativeExit)
             val results = LinkedHashMap<ServiceId, Pair<Boolean, String>>()
             for (service in listOf(targetService)) {
                 val result = Socks5ServiceProbe.probe(
@@ -127,9 +155,22 @@ class KSZStrategyTestService : Service() {
         else -> "www.google.com"
     }
 
-    private suspend fun waitForSocksProxy(proxyJob: Job) {
+    private suspend fun waitForSocksProxy(proxyJob: Job, nativeExit: CompletableDeferred<Int>) {
         repeat(80) {
-            if (proxyJob.isCompleted) throw IllegalStateException("TEST_PROXY_EXITED")
+            if (proxyJob.isCompleted) {
+                val result = runCatching { nativeExit.await() }.getOrNull()
+                val reason = when (result) {
+                    -1001 -> "NATIVE_ARGS_REJECTED"
+                    -1002 -> "NATIVE_LISTENER_FAILED"
+                    null -> "NATIVE_EXCEPTION"
+                    else -> "NATIVE_EXIT_$result"
+                }
+                KszEventLog.record(this, "strategy_candidate_native_exit", "WARN", mapOf(
+                    "result" to (result?.toString() ?: "exception"),
+                    "reason" to reason,
+                ))
+                throw IllegalStateException("TEST_PROXY_$reason")
+            }
             val ready = withContext(Dispatchers.IO) {
                 try {
                     Socket().use { socket ->

@@ -77,8 +77,12 @@ jobs:
         run: python3 scripts/test_ui_navigation.py
       - name: Test AmneziaWG MTProto routing and recovery
         run: python3 scripts/test_awg_mtproto_status.py
+      - name: Test live routing and AWG DNS milestone boundaries
+        run: python3 scripts/test_routing_dns_awg_milestones.py
       - name: Test DNS health, leak policy, and IPv4/IPv6 diagnostics
         run: python3 scripts/test_dns_network_foundation.py
+      - name: Test network diagnostics, bounded retry, circuit breaker, and ByeDPI strategies
+        run: python3 scripts/test_network_diagnostics_retry_strategy.py
       - name: Test diagnostics, MTProto end-to-end probe, and engine lifecycle
         run: python3 scripts/test_diagnostics_mtproto_lifecycle.py
       - name: Test persistent event-log privacy and retention

@@ -20,8 +20,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Keeps the local MTProto relay alive while AmneziaWG owns Android's VPN slot.
@@ -31,12 +33,22 @@ import kotlinx.coroutines.sync.withLock
 class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var relay: MtProtoProxyServer? = null
-    private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
+    private data class UnderlaySnapshot(
+        val kind: String,
+        val validated: Boolean,
+        val fingerprint: String,
+    )
+    private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, UnderlaySnapshot>()
+    private val awgVpnNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, UnderlaySnapshot>()
+    private val awgRouteChangePending = AtomicBoolean(false)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
+    // One startup/watchdog coroutine owns the relay for this Service instance.
+    @Volatile private var startupJob: Job? = null
+    @Volatile private var latestStartId: Int = 0
     private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
+    @Volatile private var lastAwgRouteRecoveryAtMs = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -50,25 +62,39 @@ class AmneziaMtProtoRelayService : Service() {
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     val caps = connectivity.getNetworkCapabilities(network) ?: return
-                    if (isPhysicalUnderlay(caps)) {
-                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
-                        if (physicalNetworkIds.add(network.toString())) {
-                            onUnderlayNetworkChanged("available", network, physicalNetworkDetails[network.toString()])
-                        }
+                    when {
+                        isPhysicalUnderlay(caps) ->
+                            updateUnderlay("available", network, caps, connectivity)
+                        isSelectedAwgVpn(network, caps, connectivity) ->
+                            updateAwgVpnNetwork("available", network, caps, connectivity)
                     }
                 }
                 override fun onLost(network: Network) {
-                    val details = physicalNetworkDetails.remove(network.toString())
-                    if (physicalNetworkIds.remove(network.toString())) {
-                        onUnderlayNetworkChanged("lost", network, details)
-                    }
+                    removeUnderlay("lost", network)
+                    removeAwgVpnNetwork("lost", network)
                 }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    if (isPhysicalUnderlay(caps)) {
-                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
-                        if (physicalNetworkIds.add(network.toString())) {
-                            onUnderlayNetworkChanged("capabilities", network, physicalNetworkDetails[network.toString()])
+                    when {
+                        isPhysicalUnderlay(caps) ->
+                            updateUnderlay("capabilities", network, caps, connectivity)
+                        isSelectedAwgVpn(network, caps, connectivity) ->
+                            updateAwgVpnNetwork("capabilities", network, caps, connectivity)
+                        else -> {
+                            removeUnderlay("capabilities_lost", network)
+                            removeAwgVpnNetwork("capabilities_lost", network)
                         }
+                    }
+                }
+                override fun onLinkPropertiesChanged(
+                    network: Network,
+                    linkProperties: android.net.LinkProperties,
+                ) {
+                    val caps = connectivity.getNetworkCapabilities(network) ?: return
+                    when {
+                        isPhysicalUnderlay(caps) ->
+                            updateUnderlay("link_properties", network, caps, connectivity)
+                        isSelectedAwgVpn(network, caps, connectivity) ->
+                            updateAwgVpnNetwork("link_properties", network, caps, connectivity)
                     }
                 }
             }
@@ -77,9 +103,15 @@ class AmneziaMtProtoRelayService : Service() {
             @Suppress("DEPRECATION")
             connectivity.allNetworks.forEach { network ->
                 val caps = connectivity.getNetworkCapabilities(network)
-                if (caps != null && isPhysicalUnderlay(caps)) {
-                    physicalNetworkIds.add(network.toString())
-                    physicalNetworkDetails[network.toString()] = underlayDetails(caps)
+                if (caps != null) {
+                    when {
+                        isPhysicalUnderlay(caps) ->
+                            physicalNetworkDetails[network.toString()] =
+                                underlayDetails(caps, connectivity.getLinkProperties(network))
+                        isSelectedAwgVpn(network, caps, connectivity) ->
+                            awgVpnNetworkDetails[network.toString()] =
+                                awgVpnDetails(caps, connectivity.getLinkProperties(network))
+                    }
                 }
             }
             networkCallback = callback
@@ -92,10 +124,15 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        scope.launch {
+        latestStartId = startId
+        if (startupJob?.isActive == true) {
+            KszEventLog.record(this, "mtproto_awg_relay_start_ignored", "INFO", mapOf("reason" to "already_starting_or_running"))
+            return START_NOT_STICKY
+        }
+        startupJob = scope.launch {
             if (!AmneziaWgController.isRunning()) {
                 KszEventLog.record(this@AmneziaMtProtoRelayService, "mtproto_awg_relay_rejected", "WARN", mapOf("reason" to "AWG_NOT_RUNNING"))
-                stopSelf()
+                stopSelfResult(latestStartId)
                 return@launch
             }
             awgRouteReadyAtMs = SystemClock.elapsedRealtime()
@@ -147,8 +184,88 @@ class AmneziaMtProtoRelayService : Service() {
                         "handshake_age_s" to handshakeAge(),
                     ),
                 )
+                var awgWasReady = probe.passed && hasUsableAwgNetwork()
                 var lastProbeAt = SystemClock.elapsedRealtime()
-                while (isActive && AmneziaWgController.isRunning()) {
+                while (isActive) {
+                    val routeChanged = awgRouteChangePending.getAndSet(false)
+                    val awgReady = AmneziaWgController.isRunning() && hasUsableAwgNetwork()
+                    if (routeChanged) {
+                        relayRestartMutex.withLock {
+                            if (awgWasReady) {
+                                relay?.resetUpstreamCircuitBreaker("awg_vpn_network_changed")
+                                val invalidated = relay?.invalidateUpstreamSessions() ?: 0
+                                KszEventLog.record(applicationContext, "mtproto_awg_sessions_invalidated",
+                                    details = mapOf("reason" to "awg_vpn_network_changed", "sessions" to invalidated.toString()))
+                            }
+                            awgWasReady = false
+                        }
+                    }
+                    if (!awgReady) {
+                        if (awgWasReady) {
+                            relayRestartMutex.withLock {
+                                relay?.resetUpstreamCircuitBreaker("awg_route_lost")
+                                val invalidated = relay?.invalidateUpstreamSessions() ?: 0
+                                KszEventLog.record(applicationContext, "mtproto_awg_route_lost", "WARN",
+                                    mapOf("sessions" to invalidated.toString()))
+                            }
+                        }
+                        awgWasReady = false
+                        prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                            .putString("ksz_mtproto_proxy_state", "WAITING_FOR_AWG")
+                            .putString("ksz_mtproto_proxy_error", "Ожидаем восстановления туннеля AmneziaWG")
+                            .apply()
+                        delay(1_000)
+                        continue
+                    }
+                    if (!awgWasReady) {
+                        var routeRecovered = false
+                        relayRestartMutex.withLock {
+                            val now = SystemClock.elapsedRealtime()
+                            if (lastAwgRouteRecoveryAtMs > 0L && now - lastAwgRouteRecoveryAtMs < 1_500L) {
+                                // A concurrent underlay callback already completed this recovery.
+                                awgWasReady = true
+                                lastProbeAt = now
+                                routeRecovered = true
+                            } else if (AmneziaWgController.isRunning() &&
+                                hasUsableAwgNetwork() && awaitAwgReadyForCandidateProbe()
+                            ) {
+                                awgRouteReadyAtMs = now
+                                relay?.resetUpstreamCircuitBreaker("awg_route_restored")
+                                val invalidated = relay?.invalidateUpstreamSessions() ?: 0
+                                KszEventLog.record(applicationContext, "mtproto_awg_route_restored",
+                                    details = mapOf("sessions" to invalidated.toString(), "listener_preserved" to "true"))
+                                var recoveryProbe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
+                                for (attempt in 1..3) {
+                                    recoveryProbe = runHealthProbe(settings, timeoutMillis = 8_000)
+                                    if (recoveryProbe.passed) break
+                                    if (attempt < 3) delay(attempt * 1_000L)
+                                }
+                                prefs.edit()
+                                    .putBoolean("ksz_mtproto_proxy_healthy", recoveryProbe.passed)
+                                    .putString("ksz_mtproto_proxy_state", if (recoveryProbe.passed) "READY" else "DEGRADED")
+                                    .putString("ksz_mtproto_proxy_error", if (recoveryProbe.passed) "" else recoveryProbe.detail.take(160))
+                                    .apply()
+                                KszEventLog.record(applicationContext,
+                                    if (recoveryProbe.passed) "mtproto_awg_recovery_verified" else "mtproto_awg_recovery_probe_failed",
+                                    if (recoveryProbe.passed) "INFO" else "WARN",
+                                    mapOf("detail" to recoveryProbe.detail.take(100)))
+                                lastAwgRouteRecoveryAtMs = SystemClock.elapsedRealtime()
+                                awgWasReady = true
+                                lastProbeAt = lastAwgRouteRecoveryAtMs
+                                routeRecovered = true
+                            }
+                        }
+                        if (!routeRecovered) {
+                            prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                                .putString("ksz_mtproto_proxy_state", "WAITING_FOR_AWG")
+                                .putString("ksz_mtproto_proxy_error", "Ожидаем handshake и готовность маршрута AWG")
+                                .apply()
+                            delay(1_000)
+                            continue
+                        }
+                        delay(1_000)
+                        continue
+                    }
                     if (relay?.isRunning() != true) {
                         relayRestartMutex.withLock {
                             if (relay?.isRunning() != true && AmneziaWgController.isRunning()) {
@@ -177,12 +294,14 @@ class AmneziaMtProtoRelayService : Service() {
                     .apply()
                 KszEventLog.record(applicationContext, "mtproto_awg_relay_failed", "ERROR", mapOf("reason" to reason.take(120)))
             }
-            stopSelf()
+            stopSelfResult(latestStartId)
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        startupJob?.cancel()
+        startupJob = null
         runCatching { relay?.close() }
         relay = null
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -199,15 +318,115 @@ class AmneziaMtProtoRelayService : Service() {
         super.onDestroy()
     }
 
-    /** Excludes VPN transports so recovery reacts only to Wi-Fi/cellular/Ethernet changes. */
-    private fun underlayDetails(caps: NetworkCapabilities): Pair<String, Boolean> {
+    /** Excludes VPN transports and fingerprints link/capability changes on the physical underlay. */
+    private fun underlayDetails(
+        caps: NetworkCapabilities,
+        links: android.net.LinkProperties?,
+    ): UnderlaySnapshot {
         val kind = when {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
             else -> "unknown"
         }
-        return kind to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val addresses = links?.linkAddresses.orEmpty().map { it.address }
+        val addressTexts = addresses.map { it.hostAddress }.sorted()
+        val dnsServers = links?.dnsServers.orEmpty().map { it.hostAddress }.sorted()
+        val hasIpv4 = addresses.any { it is java.net.Inet4Address && !it.isLinkLocalAddress }
+        val hasIpv6 = addresses.any { it is java.net.Inet6Address && !it.isLinkLocalAddress }
+        val fingerprint = buildString {
+            append("validated=").append(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            append("|ipv4=").append(hasIpv4)
+            append("|ipv6=").append(hasIpv6)
+            append("|addresses=").append(addressTexts.joinToString(","))
+            append("|dns=").append(dnsServers.joinToString(","))
+        }
+        return UnderlaySnapshot(
+            kind = kind,
+            validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            fingerprint = fingerprint,
+        )
+    }
+
+    private fun updateUnderlay(
+        event: String,
+        network: Network,
+        caps: NetworkCapabilities,
+        connectivity: ConnectivityManager,
+    ) {
+        val id = network.toString()
+        val next = underlayDetails(caps, connectivity.getLinkProperties(network))
+        val previous = physicalNetworkDetails.put(id, next)
+        if (previous != next) {
+            onUnderlayNetworkChanged(
+                if (previous == null) event else "capabilities_changed",
+                network,
+                next,
+            )
+        }
+    }
+
+    private fun removeUnderlay(event: String, network: Network) {
+        val previous = physicalNetworkDetails.remove(network.toString()) ?: return
+        onUnderlayNetworkChanged(event, network, previous)
+    }
+
+    private fun isSelectedAwgVpn(
+        network: Network,
+        caps: NetworkCapabilities,
+        connectivity: ConnectivityManager,
+    ): Boolean {
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vpnSessionId(caps) == "kszawg") return true
+        @Suppress("DEPRECATION")
+        val vpnCount = connectivity.allNetworks.count { candidate ->
+            connectivity.getNetworkCapabilities(candidate)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        // Match the guarded legacy fallback used by socket binding: only a single VPN
+        // network may be treated as AWG when the backend itself reports the tunnel UP.
+        return vpnCount == 1 && AmneziaWgController.isTunnelUp()
+    }
+
+    private fun awgVpnDetails(
+        caps: NetworkCapabilities,
+        links: android.net.LinkProperties?,
+    ): UnderlaySnapshot {
+        val addresses = links?.linkAddresses.orEmpty().map { it.address.hostAddress }.sorted()
+        val dnsServers = links?.dnsServers.orEmpty().map { it.hostAddress }.sorted()
+        val session = vpnSessionId(caps) ?: "legacy_single_vpn"
+        return UnderlaySnapshot(
+            kind = "awg_vpn",
+            validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            fingerprint = "session=$session|addresses=${addresses.joinToString(",")}|dns=${dnsServers.joinToString(",")}",
+        )
+    }
+
+    private fun updateAwgVpnNetwork(
+        event: String,
+        network: Network,
+        caps: NetworkCapabilities,
+        connectivity: ConnectivityManager,
+    ) {
+        val id = network.toString()
+        val next = awgVpnDetails(caps, connectivity.getLinkProperties(network))
+        val previous = awgVpnNetworkDetails.put(id, next)
+        if (previous != next) onAwgVpnNetworkChanged(event, network, next)
+    }
+
+    private fun removeAwgVpnNetwork(event: String, network: Network) {
+        val previous = awgVpnNetworkDetails.remove(network.toString()) ?: return
+        onAwgVpnNetworkChanged(event, network, previous)
+    }
+
+    private fun onAwgVpnNetworkChanged(event: String, network: Network, details: UnderlaySnapshot) {
+        awgRouteChangePending.set(true)
+        KszEventLog.record(this, "mtproto_awg_vpn_network_changed", "WARN", mapOf(
+            "event" to event,
+            "network" to network.toString(),
+            "validated" to details.validated.toString(),
+            "session" to if (details.fingerprint.contains("session=kszawg")) "kszawg" else "single_vpn",
+        ))
     }
 
     private fun isPhysicalUnderlay(caps: NetworkCapabilities): Boolean {
@@ -454,14 +673,16 @@ class AmneziaMtProtoRelayService : Service() {
     private fun onUnderlayNetworkChanged(
         event: String,
         network: Network,
-        knownDetails: Pair<String, Boolean>? = null,
+        knownDetails: UnderlaySnapshot? = null,
     ) {
         val id = network.toString()
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         val capabilities = connectivity?.getNetworkCapabilities(network)
-        val details = knownDetails ?: capabilities?.let(::underlayDetails) ?: ("unknown" to false)
-        val kind = details.first
-        val validated = details.second
+        val details = knownDetails ?: capabilities?.let {
+            underlayDetails(it, connectivity?.getLinkProperties(network))
+        } ?: UnderlaySnapshot("unknown", false, "")
+        val kind = details.kind
+        val validated = details.validated
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
             mapOf("event" to event, "network" to id, "kind" to kind, "validated" to validated.toString()))
         relay?.resetUpstreamCircuitBreaker("underlay_network_changed")
@@ -472,9 +693,18 @@ class AmneziaMtProtoRelayService : Service() {
             relayRestartMutex.withLock {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUnderlayRecoveryAt < 1_500L) return@withLock
+                if (lastAwgRouteRecoveryAtMs > 0L && now - lastAwgRouteRecoveryAtMs < 1_500L) return@withLock
                 lastUnderlayRecoveryAt = now
                 if (!AmneziaWgController.isRunning() || relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                if (physicalNetworkDetails.values.none { it.validated }) {
+                    prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                        .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                        .putString("ksz_mtproto_proxy_error", "Ожидаем подтверждённый доступ к интернету")
+                        .apply()
+                    KszEventLog.record(applicationContext, "mtproto_recovery_waiting_for_validated_underlay", "WARN")
+                    return@withLock
+                }
                 prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
                     .putString("ksz_mtproto_proxy_state", "RECOVERING")
                     .putString("ksz_mtproto_proxy_error", "Смена сети: проверяем маршрут через AmneziaWG")
@@ -526,6 +756,7 @@ class AmneziaMtProtoRelayService : Service() {
                         .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
                         .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
                         .apply()
+                    lastAwgRouteRecoveryAtMs = SystemClock.elapsedRealtime()
                     if (!probe.passed) {
                         KszEventLog.record(applicationContext, "mtproto_network_recovery_probe_exhausted", "WARN",
                             mapOf("detail" to probe.detail.take(100)))
