@@ -83,6 +83,8 @@ jobs:
         run: python3 scripts/test_diagnostics_mtproto_lifecycle.py
       - name: Test persistent event-log privacy and retention
         run: python3 scripts/test_event_log_privacy.py
+      - name: Test release size optimization wiring
+        run: python3 scripts/test_release_optimization.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
@@ -129,38 +131,32 @@ jobs:
           echo "KSZ_KEY_PASSWORD=$KSZ_EFFECTIVE_KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Build APK
-        working-directory: engine/ByeDPIAndroid
-        run: |
-          chmod +x gradlew
-          mkdir -p ../../dist
-          if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
-            ./gradlew --no-daemon clean assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk ../../dist/KSZ-Android-0.7.1-ksz-alpha.apk
-          else
-            ./gradlew --no-daemon clean assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk ../../dist/KSZ-Android-0.7.1-ksz-alpha.apk
-          fi
-
-
-      - name: Build per-ABI APKs
+      - name: Build universal and per-ABI APKs
         working-directory: engine/ByeDPIAndroid
         run: |
           set -euo pipefail
+          chmod +x gradlew
+          mkdir -p ../../dist
           if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
             BUILD_TASK=assembleRelease
             APK_DIR=app/build/outputs/apk/release
-            APK_NAME=app-release.apk
+            APK_VARIANT=release
           else
             BUILD_TASK=assembleDebug
             APK_DIR=app/build/outputs/apk/debug
-            APK_NAME=app-debug.apk
+            APK_VARIANT=debug
           fi
+          # ABI splits produce the universal and four architecture-specific APKs
+          # in one Gradle invocation; no repeated clean/native rebuild per ABI.
+          ./gradlew --no-daemon clean "$BUILD_TASK"
+          UNIVERSAL="$APK_DIR/app-universal-$APK_VARIANT.apk"
+          test -s "$UNIVERSAL"
+          cp "$UNIVERSAL" ../../dist/KSZ-Android-0.7.1-ksz-alpha.apk
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-            echo "Building ABI: $abi"
-            KSZ_ABI_FILTERS="$abi" ./gradlew --no-daemon clean "$BUILD_TASK"
+            APK="$APK_DIR/app-$abi-$APK_VARIANT.apk"
             OUT="../../dist/KSZ-Android-0.7.1-ksz-alpha-$abi.apk"
-            cp "$APK_DIR/$APK_NAME" "$OUT"
+            test -s "$APK"
+            cp "$APK" "$OUT"
             python3 - "$OUT" "$abi" <<'PY_CHECK'
           import sys, zipfile
           apk_path, expected = sys.argv[1], sys.argv[2]
