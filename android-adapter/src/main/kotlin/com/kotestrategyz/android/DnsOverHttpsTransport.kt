@@ -43,9 +43,10 @@ class DnsOverHttpsTransport(
     ): DnsOverHttpsResult {
         require(dnsMessage.size in DNS_HEADER_SIZE..MAX_QUERY_BYTES) { "DNS_QUERY_SIZE_INVALID" }
         require((dnsMessage[2].toInt() and 0x80) == 0) { "DNS_QUERY_EXPECTED" }
-        val endpoint = URL(provider.dohUrl)
-        require(endpoint.protocol.equals("https", ignoreCase = true)) { "DOH_HTTPS_REQUIRED" }
-        require(endpoint.host.isNotBlank() && endpoint.userInfo == null) { "DOH_ENDPOINT_INVALID" }
+        val endpointUri = java.net.URI(provider.dohUrl)
+        require(endpointUri.scheme.equals("https", ignoreCase = true)) { "DOH_HTTPS_REQUIRED" }
+        require(!endpointUri.host.isNullOrBlank() && endpointUri.userInfo == null) { "DOH_ENDPOINT_INVALID" }
+        val endpoint = endpointUri.toURL()
         val port = if (endpoint.port == -1) 443 else endpoint.port
         require(port == 443) { "DOH_PORT_NOT_ALLOWED" }
         val path = (endpoint.file.ifBlank { "/dns-query" }).takeIf { it.startsWith("/") }
