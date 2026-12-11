@@ -161,7 +161,7 @@ func validKSZDNSResponse(query, response []byte) bool {
 	if len(query) < 12 || len(response) < 12 ||
 		query[0] != response[0] || query[1] != response[1] ||
 		response[2]&0x80 == 0 ||
-		binary.BigEndian.Uint16(query[4:6]) != binary.BigEndian.Uint16(response[4:6]) {
+		binary.BigEndian.Uint16(query[4:6]) != 1 || binary.BigEndian.Uint16(response[4:6]) != 1 {
 		return false
 	}
 	qEnd, qOK := kszDNSQuestionEnd(query)
