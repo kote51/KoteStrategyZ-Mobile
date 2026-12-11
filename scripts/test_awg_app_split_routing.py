@@ -4,6 +4,7 @@ from pathlib import Path
 
 activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 policy = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AwgAppSplitRouting.kt").read_text(encoding="utf-8")
+editor = Path("core/src/main/kotlin/com/kotestrategyz/core/AwgInterfaceConfigEditor.kt").read_text(encoding="utf-8")
 
 checks = {
     "split-routing control is visible": 'text = "Раздельная маршрутизация приложений"' in activity,
@@ -12,7 +13,7 @@ checks = {
     "installed launcher apps are enumerated": "queryIntentActivities" in policy and "CATEGORY_LAUNCHER" in policy,
     "package names are validated": "packagePattern.matches" in policy,
     "selection is bounded": "packages.size <= 128" in policy,
-    "both directives are replaced in Interface": "interfaceStart" in policy and "interfaceEnd" in policy and "IncludedApplications|ExcludedApplications" in policy,
+    "both directives are replaced in Interface": "AwgInterfaceConfigEditor.replaceApplicationFilter" in policy and "IncludedApplications|ExcludedApplications" in editor,
     "policy is applied before tunnel start": "AwgAppSplitRouting.apply(" in activity and activity.index("AwgAppSplitRouting.apply(") < activity.index("AmneziaWgController.connect("),
     "original profile is saved separately from runtime split policy": "SavedAmneziaConfigStore.save(applicationContext, config, displayName)" in activity,
     "reset option exists": "AwgAppSplitRouting.clear(applicationContext)" in activity,
