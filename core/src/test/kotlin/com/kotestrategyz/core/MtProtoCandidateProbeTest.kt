@@ -1,7 +1,5 @@
 package com.kotestrategyz.core
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -42,6 +40,17 @@ class MtProtoCandidateProbeTest {
             2,
             (dec[60].toInt() and 0xff) or ((dec[61].toInt() and 0xff) shl 8),
         )
+
+        val plainReqPq = MtProtoPlainProbe.buildReqPq(
+            MtProtoTransport.INTERMEDIATE, MtProtoPlainProbe.newNonce(),
+        )
+        val encryptedReqPq = session.encryptToTelegram(plainReqPq)
+        val serverDecryptor = aesCtr(
+            init.copyOfRange(8, 40),
+            init.copyOfRange(40, 56),
+            Cipher.DECRYPT_MODE,
+        ).apply { update(ByteArray(64)) }
+        assertContentEquals(plainReqPq, serverDecryptor.doFinal(encryptedReqPq))
     }
 
     @Test
