@@ -37,6 +37,7 @@ class AmneziaMtProtoRelayService : Service() {
     private val relayRestartMutex = Mutex()
     private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
+    @Volatile private var awgRouteReadyAtMs = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -97,6 +98,7 @@ class AmneziaMtProtoRelayService : Service() {
                 stopSelf()
                 return@launch
             }
+            awgRouteReadyAtMs = SystemClock.elapsedRealtime()
             runCatching {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
                 val secret = MtProtoSecretStore(prefs).loadOrCreate()
@@ -115,6 +117,7 @@ class AmneziaMtProtoRelayService : Service() {
                     connectTimeoutMillis = 6_000,
                     eventContext = applicationContext,
                     mtProxyEndpoint = mtProxyEndpoint,
+                    awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
                 )
                 server.start()
                 prefs.edit()
@@ -300,20 +303,37 @@ class AmneziaMtProtoRelayService : Service() {
             return false
         }
         val bindingStage = if (exactMatches.size == 1) "exact_awg_network" else "single_vpn_fallback"
-        return try {
-            awgNetwork.bindSocket(socket)
-            KszEventLog.record(this, "mtproto_awg_socket_bound", details = mapOf(
-                "stage" to bindingStage,
-                "session" to (if (bindingStage == "exact_awg_network") "kszawg" else "single_vpn_candidate"),
-                "vpn_candidates" to vpnNetworks.size.toString(),
-            ))
-            true
-        } catch (error: Exception) {
-            // Binding failure must fail closed: connecting first and checking the
-            // source afterwards can already leak packets onto the physical network.
-            recordRouteFailure(error.javaClass.simpleName, "bind")
-            false
+        for (attempt in 1..3) {
+            try {
+                awgNetwork.bindSocket(socket)
+                KszEventLog.record(this, "mtproto_awg_socket_bound", details = mapOf(
+                    "stage" to bindingStage,
+                    "session" to (if (bindingStage == "exact_awg_network") "kszawg" else "single_vpn_candidate"),
+                    "vpn_candidates" to vpnNetworks.size.toString(),
+                    "attempt" to attempt.toString(),
+                ))
+                return true
+            } catch (error: Exception) {
+                val insideStartupWindow = awgRouteReadyAtMs > 0L &&
+                    SystemClock.elapsedRealtime() - awgRouteReadyAtMs <= 3_000L
+                if (attempt < 3 && insideStartupWindow) {
+                    KszEventLog.record(this, "mtproto_awg_socket_bind_retry", "WARN", mapOf(
+                        "attempt" to attempt.toString(),
+                        "reason" to error.javaClass.simpleName,
+                        "stage" to "bind",
+                    ))
+                    try { Thread.sleep(150L) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return false
+                    }
+                    continue
+                }
+                // Fail closed: never connect first and verify the source afterwards.
+                recordRouteFailure(error.javaClass.simpleName, "bind", mapOf("attempt" to attempt.toString()))
+                return false
+            }
         }
+        return false
     }
 
     private fun verifyAwgSocketSource(socket: java.net.Socket): Boolean {
@@ -392,6 +412,27 @@ class AmneziaMtProtoRelayService : Service() {
             MtProtoProxyHealthProbe.probe(settings, timeoutMillis = timeoutMillis, context = applicationContext)
         }
 
+    /** Wait at most 10 seconds for both the AWG Network and a peer handshake. */
+    private fun awaitAwgReadyForCandidateProbe(): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + 10_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (hasUsableAwgNetwork()) {
+                val age = handshakeAge()
+                if (age != "never" && age != "unavailable") return true
+            }
+            try { Thread.sleep(250L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        KszEventLog.record(applicationContext, "mtproto_dc_diagnostic_summary", "WARN", mapOf(
+            "result" to "tunnel_down",
+            "stage" to "L1",
+            "handshake_age_s" to handshakeAge(),
+        ))
+        return false
+    }
+
     /** The physical network can appear before Android has rebuilt the AWG VPN Network. */
     private fun hasUsableAwgNetwork(): Boolean {
         if (!AmneziaWgController.isTunnelUp()) return false
@@ -453,6 +494,8 @@ class AmneziaMtProtoRelayService : Service() {
                     if (!routeReady) {
                         throw java.io.IOException("AWG_ROUTE_NOT_READY_AFTER_UNDERLAY_CHANGE")
                     }
+                    awgRouteReadyAtMs = SystemClock.elapsedRealtime()
+                    relay?.resetUpstreamCircuitBreaker("awg_route_ready_after_handover")
                     KszEventLog.record(applicationContext, "mtproto_awg_route_ready_after_handover")
 
                     // A successful route rebuild does not migrate sockets that were
@@ -507,6 +550,7 @@ class AmneziaMtProtoRelayService : Service() {
             mtProxyEndpoint = MtProxyEndpointStore(
                 PreferenceManager.getDefaultSharedPreferences(applicationContext)
             ).load(),
+            awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
         )
         replacement.start()
         relay = replacement
