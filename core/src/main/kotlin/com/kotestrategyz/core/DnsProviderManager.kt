@@ -60,7 +60,6 @@ class DnsProviderManager(
             .sortedWith(
                 compareBy<Pair<DnsProvider, DnsProviderHealth>> { it.second.consecutiveFailures }
                     .thenBy { it.second.latencyEwmaMillis ?: Long.MAX_VALUE }
-                    .thenBy { it.first.id }
             )
             .firstOrNull() ?: return@synchronized null
 
