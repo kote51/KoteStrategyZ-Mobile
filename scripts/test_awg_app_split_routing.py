@@ -14,7 +14,7 @@ checks = {
     "selection is bounded": "packages.size <= 128" in policy,
     "both directives are replaced in Interface": "interfaceStart" in policy and "interfaceEnd" in policy and "IncludedApplications|ExcludedApplications" in policy,
     "policy is applied before tunnel start": "AwgAppSplitRouting.apply(" in activity and activity.index("AwgAppSplitRouting.apply(") < activity.index("AmneziaWgController.connect("),
-    "effective config is saved only after fresh handshake": "SavedAmneziaConfigStore.save(applicationContext, effectiveConfig, displayName)" in activity,
+    "original profile is saved separately from runtime split policy": "SavedAmneziaConfigStore.save(applicationContext, config, displayName)" in activity,
     "reset option exists": "AwgAppSplitRouting.clear(applicationContext)" in activity,
 }
 missing = [label for label, ok in checks.items() if not ok]
