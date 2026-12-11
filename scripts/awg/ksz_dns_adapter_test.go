@@ -69,7 +69,7 @@ func TestKSZBuildDNSResponseIPv6(t *testing.T) {
 
 func TestKSZBuildDNSResponseTruncatesAtQuestionBoundary(t *testing.T) {
 	query := testKSZDNSQuery()
-	query.dnsMessage = make([]byte, 12+1+1+4)
+	query.dnsMessage = make([]byte, 12+3+4)
 	binary.BigEndian.PutUint16(query.dnsMessage[:2], 0x1234)
 	binary.BigEndian.PutUint16(query.dnsMessage[2:4], 0x0100)
 	binary.BigEndian.PutUint16(query.dnsMessage[4:6], 1)
