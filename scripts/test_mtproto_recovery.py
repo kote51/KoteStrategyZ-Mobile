@@ -105,8 +105,12 @@ if "simpleUpstreamMode: Boolean = true" not in settings:
     raise SystemExit("Simple upstream mode must be enabled by default")
 if "rejectClientDuringCooldown()" in server:
     raise SystemExit("Legacy accept-loop half-open admission is still present")
-if "probeWebSocketTargetsStaggered" in server or "ExecutorCompletionService" in server:
-    raise SystemExit("Simple upstream mode must probe WSS endpoints sequentially")
+if "if (settings.simpleUpstreamMode)" not in server or "probeWebSocketTargetsSequential(" not in server:
+    raise SystemExit("Simple upstream mode must use deterministic sequential WSS probing")
+if "probeWebSocketTargetsStaggered(" not in server or "MTPROTO_STAGGERED_DISABLED_IN_SIMPLE_MODE" not in server:
+    raise SystemExit("Advanced WSS probing must be isolated behind the non-simple mode guard")
+if "settings.simpleUpstreamMode: Boolean = true" not in settings:
+    raise SystemExit("Sequential, cache-free upstream mode must remain the default")
 if "private val useNegativeCache: Boolean = true" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8"):
     raise SystemExit("WebSocket negative cache cannot be disabled in simple mode")
 breaker = Path("core/src/main/kotlin/com/kotestrategyz/core/MtProtoCircuitBreaker.kt").read_text(encoding="utf-8")
