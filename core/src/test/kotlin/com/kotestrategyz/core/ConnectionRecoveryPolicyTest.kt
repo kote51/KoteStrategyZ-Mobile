@@ -37,7 +37,7 @@ class ConnectionRecoveryPolicyTest {
         val decision = policy.onFailure(state, 40_000)
         assertEquals(RecoveryAction.ENTER_SAFE_MODE, decision.action)
         assertTrue(decision.state.safeMode)
-        assertNull(decision.state.nextAttemptAtEpochMs)
+        assertNull(decision.state.nextAttemptAtMs)
     }
 
     @Test fun healthyConnectionResetsOnlyAfterStabilityWindow() {
@@ -46,6 +46,13 @@ class ConnectionRecoveryPolicyTest {
         assertEquals(1, state.consecutiveFailures)
         state = policy.onProbeSuccess(state, 12_000).state
         assertEquals(0, state.consecutiveFailures)
+    }
+
+    @Test fun retryDeadlineIsIndependentOfWallClockEpoch() {
+        val state = policy.onFailure(RecoveryState(), 12_345L).state
+        assertEquals(13_345L, state.nextAttemptAtMs)
+        assertFalse(policy.isRetryDue(state, 13_344L))
+        assertTrue(policy.isRetryDue(state, 13_345L))
     }
 
     @Test fun safeModeDoesNotAutomaticallyRestartRetryLoop() {
