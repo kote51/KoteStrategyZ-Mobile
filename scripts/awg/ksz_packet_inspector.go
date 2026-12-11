@@ -166,6 +166,13 @@ func inspectKSZDNSPacket(packet []byte) (kszDNSPacketInfo, bool) {
 	return info, true
 }
 
+func (info kszDNSPacketInfo) destinationIP() net.IP {
+	if info.ipVersion == 4 {
+		return net.IP(info.destination[12:])
+	}
+	return net.IP(info.destination[:])
+}
+
 // kszDNSAddressString formats the captured address for diagnostics/tests only.
 func kszDNSAddressString(info kszDNSPacketInfo, source bool) string {
 	address := info.destination
