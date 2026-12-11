@@ -456,13 +456,16 @@ class AmneziaMtProtoRelayService : Service() {
                     KszEventLog.record(applicationContext, "mtproto_awg_route_ready_after_handover")
 
                     // A successful route rebuild does not migrate sockets that were
-                    // already bound to the old Android underlay. Retire the old relay
-                    // instance (which closes accepted clients and their upstream
-                    // transports) and bind a fresh listener before testing recovery.
-                    // Keep the same loopback port, secret, endpoint and user settings.
-                    restartListener(settings, "UNDERLAY_NETWORK_CHANGED")
+                    // already bound to the old Android underlay. Drop accepted client
+                    // sessions so their upstream transports close, but preserve the
+                    // loopback listener and its stable local port for Telegram.
+                    val invalidatedSessions = relay?.invalidateUpstreamSessions() ?: 0
                     KszEventLog.record(applicationContext, "mtproto_awg_stale_sessions_invalidated",
-                        details = mapOf("reason" to "underlay_network_changed"))
+                        details = mapOf(
+                            "reason" to "underlay_network_changed",
+                            "sessions" to invalidatedSessions.toString(),
+                            "listener_preserved" to "true",
+                        ))
 
                     // Probe only after the listener and all future upstream sockets
                     // are attached to the newly available AWG route.
