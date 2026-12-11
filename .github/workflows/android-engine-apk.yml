@@ -95,7 +95,10 @@ jobs:
         with:
           go-version: '1.25.0'
 
-      - name: Test AmneziaWG TUN DNS packet observer
+      - name: Test DNS packet adapter integration guards
+        run: python3 scripts/test_dns_packet_adapter.py
+
+      - name: Test AmneziaWG DNS packet adapter
         working-directory: engine/ByeDPIAndroid/awg-tunnel/tools/libwg-go/amneziawg-go
         # The upstream TestAWGDevicePing sends ICMP to public 1.0.0.2; hosted runners
         # do not guarantee external ICMP transit. Keep all deterministic device tests.
