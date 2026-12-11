@@ -13,7 +13,7 @@ checks = {
     "installed launcher apps are enumerated": "queryIntentActivities" in policy and "CATEGORY_LAUNCHER" in policy,
     "package names are validated": "packagePattern.matches" in policy,
     "selection is bounded": "packages.size <= 128" in policy,
-    "both directives are replaced in Interface": "AwgInterfaceConfigEditor.replaceApplicationFilter" in policy and "IncludedApplications|ExcludedApplications" in editor,
+    "both directives are replaced in Interface": "AwgInterfaceConfigEditor.replaceApplicationFilter" in policy and "IncludedApplications" in editor and "ExcludedApplications" in editor and 'joinToString("|")' in editor,
     "policy is applied before tunnel start": "AwgAppSplitRouting.apply(" in activity and activity.index("AwgAppSplitRouting.apply(") < activity.index("AmneziaWgController.connect("),
     "original profile is saved separately from runtime split policy": "SavedAmneziaConfigStore.save(applicationContext, config, displayName)" in activity,
     "reset option exists": "AwgAppSplitRouting.clear(applicationContext)" in activity,
