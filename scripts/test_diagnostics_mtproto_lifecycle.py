@@ -48,6 +48,17 @@ for token in [
     if token not in relay_service:
         raise SystemExit(f"MTProto relay lifecycle guard is missing: {token}")
 
+# Repeated Android start intents must not create concurrent MTProto listeners.
+for token in [
+    "startInProgress.compareAndSet(false, true)",
+    "START_ALREADY_IN_PROGRESS",
+    "finally {",
+    "startInProgress.set(false)",
+    "shuttingDown = true",
+]:
+    if token not in relay_service:
+        raise SystemExit(f"MTProto duplicate-start/lifecycle guard is missing: {token}")
+
 # Service workers must have bounded recovery, honor manual stop, and clean native state.
 for token in [
     "ConnectionRecoveryPolicy(maxRetries = 5)",
