@@ -143,7 +143,7 @@ Implementation note (2026-12-11): the first point-8 change hardens KszEventLog.s
 
 ## 9. Routing and future transport extensions
 
-- [ ] Plan service-aware routing rules for YouTube, Discord, Telegram, Instagram, and other supported services, with clear precedence and conflict handling.
+- [~] Add deterministic service-routing policy foundation with explicit override/rule/default precedence and fail-closed conflict handling (`ServiceRoutingPolicy` + unit tests); live TUN route publication and device verification remain pending.
 - [ ] Explore split routing only after core TUN routing and leak protection are stable.
 - [ ] Future compatibility investigation: SOCKS5, HTTP CONNECT, and additional MTProxy transport options over AmneziaWG.
 - [ ] Treat these as a later phase; do not destabilize the current MTProto relay, DNS manager, or existing engines to add them.
