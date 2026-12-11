@@ -3,6 +3,7 @@ package com.kotestrategyz.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class NetworkProfilePolicyTest {
@@ -54,5 +55,33 @@ class NetworkProfilePolicyTest {
             previousProfile = default,
         )
         assertTrue(decision.reconnectRequired)
+    }
+
+    @Test
+    fun `disabled network profile falls back to enabled default`() {
+        val disabledWifi = wifi.copy(enabled = false)
+        val decision = NetworkProfileSelector.select(
+            NetworkKind.WIFI,
+            mapOf(NetworkKind.WIFI to disabledWifi),
+            default,
+            previousNetworkIdentity = "wifi-a",
+            currentNetworkIdentity = "wifi-a",
+            previousProfile = disabledWifi,
+        )
+        assertEquals(default, decision.profile)
+        assertTrue(decision.usedDefaultProfile)
+        assertTrue(decision.reconnectRequired)
+        assertEquals("Network profile disabled; default profile selected", decision.reason)
+    }
+
+    @Test
+    fun `disabled default profile is rejected instead of silently selected`() {
+        assertFailsWith<IllegalArgumentException> {
+            NetworkProfileSelector.select(
+                NetworkKind.ETHERNET,
+                emptyMap(),
+                default.copy(enabled = false),
+            )
+        }
     }
 }

@@ -3,9 +3,9 @@ name: KSZ Android - engine APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'integration/**' ]
   push:
-    branches: [ main, 'fix/**', 'feature/**' ]
+    branches: [ main, 'fix/**', 'feature/**', 'integration/**' ]
     paths:
       - 'scripts/**'
       - 'core/**'
