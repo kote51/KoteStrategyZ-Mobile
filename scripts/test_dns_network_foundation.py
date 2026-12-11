@@ -7,6 +7,7 @@ leak = Path("core/src/main/kotlin/com/kotestrategyz/core/DnsLeakProtectionPolicy
 diagnostics = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnostics.kt").read_text(encoding="utf-8")
 activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
 family = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkFamilyAutoProbe.kt").read_text(encoding="utf-8")
+doh = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/DnsOverHttpsTransport.kt").read_text(encoding="utf-8")
 health_test = Path("core/src/test/kotlin/com/kotestrategyz/core/DnsResolverHealthControllerTest.kt").read_text(encoding="utf-8")
 leak_test = Path("core/src/test/kotlin/com/kotestrategyz/core/DnsLeakProtectionPolicyTest.kt").read_text(encoding="utf-8")
 
@@ -55,5 +56,20 @@ for item in ["AddressFamily.IPV4", "AddressFamily.IPV6", "ipv4.count { it.tcp.su
 diagnostics_contract = " ".join(diagnostics.replace("*", " ").split())
 if "physical network path" not in diagnostics_contract or "does not claim that an app-specific VPN/proxy route works" not in diagnostics_contract:
     raise SystemExit("Network diagnostics must explicitly preserve the physical-underlay boundary")
+
+required_doh = [
+    "network.socketFactory.createSocket()",
+    'endpointIdentificationAlgorithm = "HTTPS"',
+    "DOH_BOOTSTRAP_MUST_BE_IP_LITERAL",
+    "DOH_TLS_IDENTITY_REJECTED",
+    "DOH_DNS_RESPONSE_MISMATCH",
+    "MAX_RESPONSE_BYTES = 65_535",
+    "application/dns-message",
+]
+missing = [f"DoH transport: {item}" for item in required_doh if item not in doh]
+if missing:
+    raise SystemExit("Missing network-bound DoH safeguards: " + "; ".join(missing))
+if "InetAddress.getAllByName" in doh or "KszEventLog" in doh or "Log." in doh:
+    raise SystemExit("DoH bootstrap must not use ambient DNS or log query content")
 
 print("KSZ DNS health, leak policy, and IPv4/IPv6 diagnostics foundation: OK")
