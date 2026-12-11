@@ -10,7 +10,7 @@ source = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEven
 required = {
     "credential assignment redaction": "proxy-authorization|api.?key|access.?key",
     "bearer token redaction": r"Bearer\\s+",
-    "URL query credential redaction": "access_token|refresh_token|api_key",
+    "URL query credential redaction": "access_token|refresh_token|token|api_key",
     "local IPv4 redaction": r"192\\.168\\.",
     "bounded event journal": "MAX_BYTES = 128 * 1024",
     "bounded retained tail": "KEEP_BYTES = 96 * 1024",
