@@ -100,7 +100,8 @@ class DnsResolverHealthController(
                 consecutiveFailures = failures,
                 lastProbeAtMillis = nowMillis,
                 retryAfterMillis = retryAt,
-                lastFailureReason = failureReason?.take(96) ?: "PROBE_FAILED",
+                lastFailureReason = failureReason?.filter { it.isLetterOrDigit() || it == '_' }?.uppercase()?.take(64)
+                    ?.ifBlank { "PROBE_FAILED" } ?: "PROBE_FAILED",
             )
             states[providerId] = next
             if (unhealthy && activeProviderId == providerId) activeProviderId = null
