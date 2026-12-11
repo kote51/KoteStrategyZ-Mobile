@@ -16,14 +16,14 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 
 ## 0. Stabilize the current build (first priority)
 
-- [ ] Complete and verify GitHub Actions run #1151 for commit `a431f22ba72ef3676f21982bc00cc8b4b06f76e5`; if superseded, verify the latest replacement run instead.
-- [ ] Confirm the Android APK is built, uploaded, downloadable, and matches the intended commit. Never present an in-progress or failed workflow as a release.
-- [ ] Validate the AWG underlay-handover fix: invalidate stale upstream client sessions while preserving the local MTProto listener.
-- [ ] Keep PR #3 open as a draft. Do not merge without explicit approval.
+- [x] Complete and verify GitHub Actions run #1151 for commit `a431f22ba72ef3676f21982bc00cc8b4b06f76e5`; run succeeded (build-engine job and all required steps).
+- [x] Confirm the Android APK is built, uploaded, available as artifact `KSZ-Android-0.7.1-ksz-alpha` (artifact `16498983789`, 61,711,564 bytes), and matches the intended code commit `a431f22`; subsequent branch commits through `e33a60e` changed documentation only. SHA-256: `f41ec3a9d15f5baeb8566fe84a58376d1ff0ba3a3f8c1d72e4391ba156c50a66`. Never present an in-progress or failed workflow as a release.
+- [~] Validate the AWG underlay-handover fix: CI regression wiring passes and the code invalidates stale upstream client sessions while preserving the local MTProto listener; real-device Wi-Fi/mobile handover acceptance is still pending.
+- [x] Keep PR #3 open as a draft. Verified open, draft=true, not merged. Do not merge without explicit approval.
 
 ## 1. TUN integration in the existing AmneziaWG path
 
-- [ ] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code.
+- [~] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code. Confirmed Android `GoBackend` establishes the single AWG TUN and passes its detached FD to `awgTurnOn`; `PacketClassificationPipeline` is not wired into that path. The pinned ByeDPI/hev engine owns a separate `VpnService`, mutually exclusive with AWG. The upstream Go packet loop and a safe in-process integration seam still need inspection.
 - [ ] Wire the existing `PacketClassificationPipeline` into real TUN packet processing; classification alone is not packet interception or forwarding.
 - [ ] Implement packet handling with clear ownership, bounded queues/buffers, cancellation, backpressure, and safe shutdown/restart behavior.
 - [ ] Intercept DNS traffic (UDP and TCP port 53) at the packet boundary and pass it to the internal DNS manager.
@@ -149,8 +149,8 @@ Provider support must be based on verified endpoints, protocols, profile require
 
 ## 12. Suggested implementation order
 
-- [ ] 1. Stabilize and verify the current build and AWG handover fix.
-- [ ] 2. Inspect the real TUN/native packet path and document its lifecycle and routing.
+- [~] 1. Stabilize and verify the current build and AWG handover fix (build/artifact/PR gates verified; physical handover acceptance pending).
+- [~] 2. Inspect the real TUN/native packet path and document its lifecycle and routing (Android TUN ownership and FD handoff confirmed; native Go packet loop inspection pending).
 - [ ] 3. Integrate packet processing and DNS interception into the existing AWG path.
 - [ ] 4. Implement DNS Manager with a small verified provider set and secure bootstrap.
 - [ ] 5. Add resolver health, automatic failover, caching, and provider expansion.
