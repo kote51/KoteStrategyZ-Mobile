@@ -19,6 +19,7 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 - [x] Complete and verify GitHub Actions run #1151 for commit `a431f22ba72ef3676f21982bc00cc8b4b06f76e5`; run succeeded (build-engine job and all required steps).
 - [x] Confirm the Android APK is built, uploaded, available as artifact `KSZ-Android-0.7.1-ksz-alpha` (artifact `16498983789`, 61,711,564 bytes), and matches the intended code commit `a431f22`; subsequent branch commits through `e33a60e` changed documentation only. SHA-256: `f41ec3a9d15f5baeb8566fe84a58376d1ff0ba3a3f8c1d72e4391ba156c50a66`. Never present an in-progress or failed workflow as a release.
 - [~] Validate the AWG underlay-handover fix: CI regression wiring passes and the code invalidates stale upstream client sessions while preserving the local MTProto listener; real-device Wi-Fi/mobile handover acceptance is still pending.
+- [~] Re-run the full portable-core and Android APK workflows after the DNS/TUN foundation changes; the new source and native-engine hook must pass CI before the current branch build can be called stable.
 - [x] Keep PR #3 open as a draft. Verified open, draft=true, not merged. Do not merge without explicit approval.
 
 ## 1. TUN integration in the existing AmneziaWG path
@@ -38,13 +39,14 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 
 Build a provider registry that can be extended without redesigning the app. Initial providers to investigate and support where technically compatible:
 
+- [~] Add a portable provider catalog and resolver-selection policy with manual pinning, latency EWMA, bounded exponential backoff, and automatic failover selection. The initial catalog contains four public DoH providers (Cloudflare, Google Public DNS, Quad9, AdGuard); CI verification is pending. This is policy/catalog code only, not active network I/O.
 - [ ] Comss.one
 - [ ] Zapret DNS (as a distinct targeted/selective DNS profile where applicable; do not assume it is a generic interchangeable resolver)
 - [ ] Cloudflare
 - [ ] Google Public DNS
 - [ ] Quad9
 - [ ] AdGuard DNS
-- [ ] Mullvad DNS
+- [ ] Mullvad DNS (public encrypted DNS service discontinued 2026-11-02; do not activate unless a replacement service is verified)
 - [ ] Control D
 - [ ] NextDNS
 - [ ] DNS4EU
