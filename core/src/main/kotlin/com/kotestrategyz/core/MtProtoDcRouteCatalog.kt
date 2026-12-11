@@ -6,6 +6,7 @@ data class MtProtoDcRoute(
     val fallbackIpv4: String,
     val websocketPath: String = "/apiws",
     val port: Int = 443,
+    val websocketIpv4Candidates: List<String> = emptyList(),
 )
 
 /** Endpoint map aligned with the DC routing used by Flowseal/tg-ws-proxy. */
@@ -33,6 +34,10 @@ object MtProtoDcRouteCatalog {
             dcId = dcId,
             websocketHosts = hosts,
             fallbackIpv4 = data.fallbackIpv4,
+            // Probe these DC2 IPs with the kws2 hostname retained for TLS SNI and HTTP Host.
+            websocketIpv4Candidates = if (data.websocketDc == 2) listOf(
+                "149.154.174.100", "149.154.170.100", "149.154.167.99",
+            ) else emptyList(),
         )
     }
 }

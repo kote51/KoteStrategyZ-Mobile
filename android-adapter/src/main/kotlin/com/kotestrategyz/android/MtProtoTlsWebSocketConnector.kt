@@ -1,6 +1,7 @@
 package com.kotestrategyz.android
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import android.util.Base64
 import com.kotestrategyz.core.WebSocketFrameCodec
@@ -19,6 +20,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * TLS WebSocket connector for the Telegram MTProto relay.
@@ -29,6 +31,7 @@ import javax.net.ssl.SSLSocketFactory
 class MtProtoTlsWebSocketConnector(
     private val prepareSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
+    private val tlsHandshakeTimeoutMillis: Int = 3_000,
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
     private val eventContext: Context? = null,
     private val verifyConnected: ((Socket) -> Boolean)? = null,
@@ -61,7 +64,21 @@ class MtProtoTlsWebSocketConnector(
         ))
 
         var lastError: Exception? = null
-        for (address in ipv4) {
+        val networkKey = underlayNetworkKey(eventContext)
+        for (address in ipv4.distinctBy { it.hostAddress }) {
+            val addressText = address.hostAddress.orEmpty()
+            val cacheKey = "$networkKey|$addressText|443"
+            val now = android.os.SystemClock.elapsedRealtime()
+            val failedUntil = failedAddressUntil[cacheKey]
+            if (failedUntil != null && failedUntil > now) {
+                record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
+                    "endpoint" to host, "address" to addressText,
+                    "retry_in_ms" to (failedUntil - now).toString(),
+                ))
+                continue
+            } else if (failedUntil != null) {
+                failedAddressUntil.remove(cacheKey, failedUntil)
+            }
             val candidate = Socket()
             val attemptStarted = android.os.SystemClock.elapsedRealtime()
             var failureStage = "socket_prepare"
@@ -90,13 +107,13 @@ class MtProtoTlsWebSocketConnector(
                 failureStage = "tls_handshake"
                 val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(candidate, host, 443, true) as SSLSocket
-                tls.soTimeout = connectTimeoutMillis
+                tls.soTimeout = tlsHandshakeTimeoutMillis
                 configureSni(tls, host)
                 record("mtproto_ws_tls_client_hello_started", details = mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
                     "sni" to host,
-                    "timeout_ms" to connectTimeoutMillis.toString(),
+                    "timeout_ms" to tlsHandshakeTimeoutMillis.toString(),
                 ))
                 try {
                     tls.startHandshake()
@@ -166,6 +183,7 @@ class MtProtoTlsWebSocketConnector(
                 return MtProtoWebSocketConnection(tls)
             } catch (error: Exception) {
                 lastError = error
+                failedAddressUntil[cacheKey] = android.os.SystemClock.elapsedRealtime() + NEGATIVE_CACHE_TTL_MS
                 record("mtproto_ws_connect_failed", "WARN", mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
