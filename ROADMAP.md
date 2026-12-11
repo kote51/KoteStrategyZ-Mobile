@@ -1,163 +1,174 @@
 # KSZ Roadmap
 
 Branch: `feature/telegram-multi-transport-engine`  
-Status: agreed roadmap; items below are planned unless explicitly marked implemented. A green build or unit test is not proof of real network functionality.
+Status: actively tracked roadmap. All unchecked items remain planned until verified.
+
+## Work tracking rules
+
+Use the checkboxes below to track implementation status:
+
+- [ ] [ ] Planned / not started.
+- [ ] [~] In progress; code or investigation has started, but acceptance criteria are not yet met.
+- [ ] [x] Implemented and verified; the required tests and evidence are recorded.
+
+Only mark an item `[x]` when its stated acceptance criteria pass. A code change, successful compilation, or green unit test alone is not enough for network, routing, security, privacy, or lifecycle claims. Record supporting commit/PR, CI run, relevant test results, and real-device/network verification where applicable. If a regression appears, return the item to `[~]` or `[ ]`. Mark sub-items independently; do not mark a whole section complete while required sub-items remain open.
+
 
 ## 0. Stabilize the current build (first priority)
 
-- Complete and verify GitHub Actions run #1151 for commit `a431f22ba72ef3676f21982bc00cc8b4b06f76e5`; if superseded, verify the latest replacement run instead.
-- Confirm the Android APK is built, uploaded, downloadable, and matches the intended commit. Never present an in-progress or failed workflow as a release.
-- Validate the AWG underlay-handover fix: invalidate stale upstream client sessions while preserving the local MTProto listener.
-- Keep PR #3 open as a draft. Do not merge without explicit approval.
+- [ ] Complete and verify GitHub Actions run #1151 for commit `a431f22ba72ef3676f21982bc00cc8b4b06f76e5`; if superseded, verify the latest replacement run instead.
+- [ ] Confirm the Android APK is built, uploaded, downloadable, and matches the intended commit. Never present an in-progress or failed workflow as a release.
+- [ ] Validate the AWG underlay-handover fix: invalidate stale upstream client sessions while preserving the local MTProto listener.
+- [ ] Keep PR #3 open as a draft. Do not merge without explicit approval.
 
 ## 1. TUN integration in the existing AmneziaWG path
 
-- Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code.
-- Wire the existing `PacketClassificationPipeline` into real TUN packet processing; classification alone is not packet interception or forwarding.
-- Implement packet handling with clear ownership, bounded queues/buffers, cancellation, backpressure, and safe shutdown/restart behavior.
-- Intercept DNS traffic (UDP and TCP port 53) at the packet boundary and pass it to the internal DNS manager.
-- Preserve the existing VPN ownership and traffic path. Do not create a second independent Android `VpnService` or TUN interface.
-- Ensure resolver transport is routed through AmneziaWG, with explicit loop prevention and no unintended DNS leakage or physical-network bypass.
-- Explicitly exclude/mark internal resolver transport flows so they cannot be intercepted recursively.
-- Preserve non-DNS traffic behavior and existing app functionality.
-- Handle IPv4 and IPv6 packets, TCP fallback, fragmentation/MTU constraints, malformed packets, and resource limits safely.
-- Add a clear TUN state machine and watchdog for a stalled packet loop, without creating competing restart loops.
+- [ ] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code.
+- [ ] Wire the existing `PacketClassificationPipeline` into real TUN packet processing; classification alone is not packet interception or forwarding.
+- [ ] Implement packet handling with clear ownership, bounded queues/buffers, cancellation, backpressure, and safe shutdown/restart behavior.
+- [ ] Intercept DNS traffic (UDP and TCP port 53) at the packet boundary and pass it to the internal DNS manager.
+- [ ] Preserve the existing VPN ownership and traffic path. Do not create a second independent Android `VpnService` or TUN interface.
+- [ ] Ensure resolver transport is routed through AmneziaWG, with explicit loop prevention and no unintended DNS leakage or physical-network bypass.
+- [ ] Explicitly exclude/mark internal resolver transport flows so they cannot be intercepted recursively.
+- [ ] Preserve non-DNS traffic behavior and existing app functionality.
+- [ ] Handle IPv4 and IPv6 packets, TCP fallback, fragmentation/MTU constraints, malformed packets, and resource limits safely.
+- [ ] Add a clear TUN state machine and watchdog for a stalled packet loop, without creating competing restart loops.
 
 ## 2. Expandable DNS provider manager
 
 Build a provider registry that can be extended without redesigning the app. Initial providers to investigate and support where technically compatible:
 
-- Comss.one
-- Zapret DNS (as a distinct targeted/selective DNS profile where applicable; do not assume it is a generic interchangeable resolver)
-- Cloudflare
-- Google Public DNS
-- Quad9
-- AdGuard DNS
-- Mullvad DNS
-- Control D
-- NextDNS
-- DNS4EU
+- [ ] Comss.one
+- [ ] Zapret DNS (as a distinct targeted/selective DNS profile where applicable; do not assume it is a generic interchangeable resolver)
+- [ ] Cloudflare
+- [ ] Google Public DNS
+- [ ] Quad9
+- [ ] AdGuard DNS
+- [ ] Mullvad DNS
+- [ ] Control D
+- [ ] NextDNS
+- [ ] DNS4EU
 
 Provider support must be based on verified endpoints, protocols, profile requirements, and terms—not guessed URLs or copied configurations.
 
-- Implement DoH first; add DoT and DoQ where compatible with the Android/AWG routing architecture and justified by tests.
-- Support DNS UDP and TCP semantics at the interception boundary, including TCP fallback for large/truncated responses.
-- Handle EDNS options and response codes correctly; preserve relevant query metadata.
-- Handle DNSSEC-related records and validation status accurately. Do not claim validation unless a trusted validation path is actually implemented and tested.
-- Implement secure bootstrap for resolver endpoints without creating a DNS recursion loop or leaking bootstrap queries outside the intended route.
-- Keep provider-specific filtering/profile behavior explicit and user-visible.
+- [ ] Implement DoH first; add DoT and DoQ where compatible with the Android/AWG routing architecture and justified by tests.
+- [ ] Support DNS UDP and TCP semantics at the interception boundary, including TCP fallback for large/truncated responses.
+- [ ] Handle EDNS options and response codes correctly; preserve relevant query metadata.
+- [ ] Handle DNSSEC-related records and validation status accurately. Do not claim validation unless a trusted validation path is actually implemented and tested.
+- [ ] Implement secure bootstrap for resolver endpoints without creating a DNS recursion loop or leaking bootstrap queries outside the intended route.
+- [ ] Keep provider-specific filtering/profile behavior explicit and user-visible.
 
 ## 3. Resolver health and automatic failover
 
-- Maintain a configurable resolver pool and health state per provider/endpoint.
-- Measure latency, success rate, timeout rate, and availability using appropriate probes.
-- Automatically switch to a healthy resolver, apply exponential or bounded backoff to failed endpoints, and periodically retry recovery.
-- Respect DNS TTL/cache semantics; distinguish positive and negative caching and invalidate stale state safely.
-- Avoid rapid resolver flapping with thresholds, hysteresis, and cooldowns.
-- Record active resolver, transport, latency, failure reason, switch reason, and failover/recovery events without logging secrets.
-- Support manual pinning, automatic selection, and a safe fallback profile.
-- Test provider failover during active traffic, network handover, and resolver recovery.
+- [ ] Maintain a configurable resolver pool and health state per provider/endpoint.
+- [ ] Measure latency, success rate, timeout rate, and availability using appropriate probes.
+- [ ] Automatically switch to a healthy resolver, apply exponential or bounded backoff to failed endpoints, and periodically retry recovery.
+- [ ] Respect DNS TTL/cache semantics; distinguish positive and negative caching and invalidate stale state safely.
+- [ ] Avoid rapid resolver flapping with thresholds, hysteresis, and cooldowns.
+- [ ] Record active resolver, transport, latency, failure reason, switch reason, and failover/recovery events without logging secrets.
+- [ ] Support manual pinning, automatic selection, and a safe fallback profile.
+- [ ] Test provider failover during active traffic, network handover, and resolver recovery.
 
 ## 4. DNS/IP leak protection and fail-safe behavior
 
-- Verify actual packet routes for DNS and resolver transport; a successful DNS answer alone does not prove it went through AWG.
-- Prevent DNS leakage to the physical network during startup, reconnect, tunnel loss, network handover, and shutdown.
-- Audit IPv4 and IPv6 routing separately, including AAAA queries, IPv6 default routes, and cases where only one IP family is available.
-- Define explicit fail-closed/fail-open behavior for each mode. Do not silently bypass AWG or change the user's network route.
-- When secure routing cannot be guaranteed, show a truthful degraded/error state and follow the configured safe policy.
-- Add automated leak/route tests and packet-level verification on real devices.
+- [ ] Verify actual packet routes for DNS and resolver transport; a successful DNS answer alone does not prove it went through AWG.
+- [ ] Prevent DNS leakage to the physical network during startup, reconnect, tunnel loss, network handover, and shutdown.
+- [ ] Audit IPv4 and IPv6 routing separately, including AAAA queries, IPv6 default routes, and cases where only one IP family is available.
+- [ ] Define explicit fail-closed/fail-open behavior for each mode. Do not silently bypass AWG or change the user's network route.
+- [ ] When secure routing cannot be guaranteed, show a truthful degraded/error state and follow the configured safe policy.
+- [ ] Add automated leak/route tests and packet-level verification on real devices.
 
 ## 5. IPv4/IPv6 and layered diagnostics
 
-- Test DNS resolution separately over IPv4 and IPv6, and report A/AAAA outcomes independently.
-- Keep DNS, TCP connect, TLS handshake/certificate, WSS upgrade/data exchange, and MTProto end-to-end results as distinct diagnostic stages.
-- Do not label a failure as DNS when DNS succeeded and a later TCP/TLS/WSS/MTProto stage failed.
-- Add controlled IPv4/IPv6 fallback and network-change recovery, with clear logs explaining each decision.
-- Verify that DNS tests and resolver sockets actually use the intended AWG route.
-- Measure latency, time-to-first-byte/response, timeouts, and packet loss where measurable.
-- Provide a privacy-safe diagnostic report that redacts keys, tokens, credentials, and personal data.
+- [ ] Test DNS resolution separately over IPv4 and IPv6, and report A/AAAA outcomes independently.
+- [ ] Keep DNS, TCP connect, TLS handshake/certificate, WSS upgrade/data exchange, and MTProto end-to-end results as distinct diagnostic stages.
+- [ ] Do not label a failure as DNS when DNS succeeded and a later TCP/TLS/WSS/MTProto stage failed.
+- [ ] Add controlled IPv4/IPv6 fallback and network-change recovery, with clear logs explaining each decision.
+- [ ] Verify that DNS tests and resolver sockets actually use the intended AWG route.
+- [ ] Measure latency, time-to-first-byte/response, timeouts, and packet loss where measurable.
+- [ ] Provide a privacy-safe diagnostic report that redacts keys, tokens, credentials, and personal data.
 
 ## 6. MTProto transport manager and recovery
 
-- Complete and validate Native TCP and WSS independently.
-- For WSS, separately verify DNS, TCP, TLS handshake/certificate validation, WebSocket upgrade, and bidirectional data exchange.
-- For Native TCP, verify socket connection and actual protocol response—not merely a connected socket.
-- Use a valid end-to-end MTProto probe (including correct nonce/response validation) before marking a transport healthy.
-- Select transports based on end-to-end health, latency, and stability rather than socket-open status alone.
-- Implement bounded retries, circuit-breaker recovery, cooldowns, and controlled re-probing without permanent lockout.
-- On Wi-Fi/mobile handover, invalidate stale sessions and reconnect without unnecessarily restarting the local listener.
-- Track per-DC and per-transport outcomes and expose meaningful failure stages.
-- Keep the official Telegram app separate; KSZ remains a local MTProto relay/proxy.
+- [ ] Complete and validate Native TCP and WSS independently.
+- [ ] For WSS, separately verify DNS, TCP, TLS handshake/certificate validation, WebSocket upgrade, and bidirectional data exchange.
+- [ ] For Native TCP, verify socket connection and actual protocol response—not merely a connected socket.
+- [ ] Use a valid end-to-end MTProto probe (including correct nonce/response validation) before marking a transport healthy.
+- [ ] Select transports based on end-to-end health, latency, and stability rather than socket-open status alone.
+- [ ] Implement bounded retries, circuit-breaker recovery, cooldowns, and controlled re-probing without permanent lockout.
+- [ ] On Wi-Fi/mobile handover, invalidate stale sessions and reconnect without unnecessarily restarting the local listener.
+- [ ] Track per-DC and per-transport outcomes and expose meaningful failure stages.
+- [ ] Keep the official Telegram app separate; KSZ remains a local MTProto relay/proxy.
 
 ## 7. Reliability of engines and application lifecycle
 
-- Add a watchdog for stalled or unexpectedly exited engines, with bounded restart attempts and backoff.
-- Implement crash recovery and deterministic cleanup of sockets, workers, listeners, and native processes.
-- Make start/stop/restart operations idempotent and safe under rapid user actions or Android lifecycle changes.
-- Recover cleanly after process death, device sleep/wake, permission changes, and network handover.
-- Avoid restart storms, orphaned workers, port conflicts, and stale "connected" states.
-- Monitor battery and resource use; use adaptive probe intervals and avoid unnecessary background polling.
+- [ ] Add a watchdog for stalled or unexpectedly exited engines, with bounded restart attempts and backoff.
+- [ ] Implement crash recovery and deterministic cleanup of sockets, workers, listeners, and native processes.
+- [ ] Make start/stop/restart operations idempotent and safe under rapid user actions or Android lifecycle changes.
+- [ ] Recover cleanly after process death, device sleep/wake, permission changes, and network handover.
+- [ ] Avoid restart storms, orphaned workers, port conflicts, and stale "connected" states.
+- [ ] Monitor battery and resource use; use adaptive probe intervals and avoid unnecessary background polling.
 
 ## 8. Configuration, data safety, and diagnostics
 
-- Preserve the current database, settings compatibility, UI flows, and working functionality; use migrations only when genuinely required.
-- Add tested database migrations and rollback/recovery strategy before schema changes.
-- Provide configuration backup/restore with validation and compatibility checks.
-- Store secrets using Android-appropriate secure storage; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
-- Keep persistent event logging bounded, rotated, copyable, and exportable to TXT.
-- Add a redacted diagnostic bundle with app/build/device/network state and relevant event history.
-- Make engine updates/version compatibility explicit and verify bundled binaries before use.
-- Handle corrupt, missing, or incompatible configuration without destroying the last known-good settings.
+- [ ] Preserve the current database, settings compatibility, UI flows, and working functionality; use migrations only when genuinely required.
+- [ ] Add tested database migrations and rollback/recovery strategy before schema changes.
+- [ ] Provide configuration backup/restore with validation and compatibility checks.
+- [ ] Store secrets using Android-appropriate secure storage; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
+- [ ] Keep persistent event logging bounded, rotated, copyable, and exportable to TXT.
+- [ ] Add a redacted diagnostic bundle with app/build/device/network state and relevant event history.
+- [ ] Make engine updates/version compatibility explicit and verify bundled binaries before use.
+- [ ] Handle corrupt, missing, or incompatible configuration without destroying the last known-good settings.
 
 ## 9. Routing and future transport extensions
 
-- Plan service-aware routing rules for YouTube, Discord, Telegram, Instagram, and other supported services, with clear precedence and conflict handling.
-- Explore split routing only after core TUN routing and leak protection are stable.
-- Future compatibility investigation: SOCKS5, HTTP CONNECT, and additional MTProxy transport options over AmneziaWG.
-- Treat these as a later phase; do not destabilize the current MTProto relay, DNS manager, or existing engines to add them.
-- Keep any third-party service credentials isolated, securely stored, and out of logs.
+- [ ] Plan service-aware routing rules for YouTube, Discord, Telegram, Instagram, and other supported services, with clear precedence and conflict handling.
+- [ ] Explore split routing only after core TUN routing and leak protection are stable.
+- [ ] Future compatibility investigation: SOCKS5, HTTP CONNECT, and additional MTProxy transport options over AmneziaWG.
+- [ ] Treat these as a later phase; do not destabilize the current MTProto relay, DNS manager, or existing engines to add them.
+- [ ] Keep any third-party service credentials isolated, securely stored, and out of logs.
 
 ## 10. UI and user controls
 
-- Show truthful VPN/TUN, DNS provider/transport, resolver health, latency, MTProto transport, and recovery state.
-- Show automatic-switch and recovery reasons in understandable language.
-- Provide Auto and manual modes, resolver selection/pinning, and clear controls without silently overriding user choices.
-- Keep service-specific controls and diagnostics understandable; distinguish "socket connected" from "service verified".
-- Preserve current UI flows and settings; make new options additive and backward-compatible.
-- Provide a clear safe/degraded state when a component is unavailable instead of a misleading green connected indicator.
+- [ ] Show truthful VPN/TUN, DNS provider/transport, resolver health, latency, MTProto transport, and recovery state.
+- [ ] Show automatic-switch and recovery reasons in understandable language.
+- [ ] Provide Auto and manual modes, resolver selection/pinning, and clear controls without silently overriding user choices.
+- [ ] Keep service-specific controls and diagnostics understandable; distinguish "socket connected" from "service verified".
+- [ ] Preserve current UI flows and settings; make new options additive and backward-compatible.
+- [ ] Provide a clear safe/degraded state when a component is unavailable instead of a misleading green connected indicator.
 
 ## 11. Validation, compatibility, and release gates
 
-- Add unit, integration, regression, and packet-level tests for TUN processing, DNS parsing/interception, resolver selection, failover/backoff/recovery, bootstrap, IPv4/IPv6, AWG routing, loop/leak prevention, and MTProto end-to-end behavior.
-- Add lifecycle tests for engine crashes, cancellation, repeated start/stop, network handover, and process recreation.
-- Run regression checks before every APK build and keep CI failures visible; do not weaken tests just to obtain a green build.
-- Test Android 7+ compatibility, including the primary Xiaomi 15T / Android 16 setup and available secondary Android/network combinations.
-- Test on both Wi-Fi and mobile networks and during transitions between them.
-- Verify real end-to-end behavior; unit tests or a green build alone do not prove Telegram connectivity, resolver routing, or leak protection.
-- Ship an APK only after the corresponding workflow succeeds, the artifact is verified against the intended commit, and core regression checks pass.
+- [ ] Add unit, integration, regression, and packet-level tests for TUN processing, DNS parsing/interception, resolver selection, failover/backoff/recovery, bootstrap, IPv4/IPv6, AWG routing, loop/leak prevention, and MTProto end-to-end behavior.
+- [ ] Add lifecycle tests for engine crashes, cancellation, repeated start/stop, network handover, and process recreation.
+- [ ] Run regression checks before every APK build and keep CI failures visible; do not weaken tests just to obtain a green build.
+- [ ] Test Android 7+ compatibility, including the primary Xiaomi 15T / Android 16 setup and available secondary Android/network combinations.
+- [ ] Test on both Wi-Fi and mobile networks and during transitions between them.
+- [ ] Verify real end-to-end behavior; unit tests or a green build alone do not prove Telegram connectivity, resolver routing, or leak protection.
+- [ ] Ship an APK only after the corresponding workflow succeeds, the artifact is verified against the intended commit, and core regression checks pass.
 
 ## 12. Suggested implementation order
 
-1. Stabilize and verify the current build and AWG handover fix.
-2. Inspect the real TUN/native packet path and document its lifecycle and routing.
-3. Integrate packet processing and DNS interception into the existing AWG path.
-4. Implement DNS Manager with a small verified provider set and secure bootstrap.
-5. Add resolver health, automatic failover, caching, and provider expansion.
-6. Add DNS/IP leak protection and explicit fail-safe behavior.
-7. Complete layered DNS → TCP → TLS → WSS → MTProto diagnostics.
-8. Complete MTProto end-to-end transport selection and recovery.
-9. Add watchdog, crash recovery, backup/restore, and lifecycle hardening.
-10. Add service-aware/split routing and investigate SOCKS5, HTTP CONNECT, and extra MTProxy options.
-11. Finish UI polish, battery/resource optimization, and broader device validation.
+- [ ] 1. Stabilize and verify the current build and AWG handover fix.
+- [ ] 2. Inspect the real TUN/native packet path and document its lifecycle and routing.
+- [ ] 3. Integrate packet processing and DNS interception into the existing AWG path.
+- [ ] 4. Implement DNS Manager with a small verified provider set and secure bootstrap.
+- [ ] 5. Add resolver health, automatic failover, caching, and provider expansion.
+- [ ] 6. Add DNS/IP leak protection and explicit fail-safe behavior.
+- [ ] 7. Complete layered DNS → TCP → TLS → WSS → MTProto diagnostics.
+- [ ] 8. Complete MTProto end-to-end transport selection and recovery.
+- [ ] 9. Add watchdog, crash recovery, backup/restore, and lifecycle hardening.
+- [ ] 10. Add service-aware/split routing and investigate SOCKS5, HTTP CONNECT, and extra MTProxy options.
+- [ ] 11. Finish UI polish, battery/resource optimization, and broader device validation.
 
 ## Non-goals and constraints
 
-- Do not add TDLib.
-- KSZ remains a local MTProto relay/proxy; the official Telegram app remains separate and uses the local proxy. Do not store or process Telegram account credentials, authorization, or messages.
-- Do not replace the existing AmneziaWG VPN interface with a second VPN service.
-- Do not break or silently replace the current database, settings, or core functionality.
-- Do not silently route traffic outside AWG as a fallback.
-- Keep PR #3 as a draft until the user explicitly authorizes merging.
+- [ ] Do not add TDLib.
+- [ ] KSZ remains a local MTProto relay/proxy; the official Telegram app remains separate and uses the local proxy. Do not store or process Telegram account credentials, authorization, or messages.
+- [ ] Do not replace the existing AmneziaWG VPN interface with a second VPN service.
+- [ ] Do not break or silently replace the current database, settings, or core functionality.
+- [ ] Do not silently route traffic outside AWG as a fallback.
+- [ ] Keep PR #3 as a draft until the user explicitly authorizes merging.
 
 ## Current implementation status
 
@@ -168,152 +179,206 @@ This roadmap records agreed work, not completed implementation. The DNS provider
 
 Design direction: **KSZ Cyber Core / Cybernetic Network Intelligence**. Create an original visual identity for KSZ: a futuristic network-control center with a restrained cyberpunk atmosphere. The design must communicate real system state clearly and must not imitate Amnezia, WireGuard, or another product's interface.
 
-- Establish a consistent KSZ brand system: graphite/dark surfaces, controlled electric-cyan active states, violet automation accents, turquoise DNS accents, orange warnings, and red critical states. Avoid excessive neon and preserve readable contrast.
-- Develop an original **Cyber Cat** mascot and app-icon family. Define consistent idle, active, warning, and error expressions/states; do not copy an existing character or brand.
-- Redesign the main dashboard around a clear connection/core status, with compact indicators for AmneziaWG, DNS, MTProto, IPv4/IPv6, and the current network (Wi-Fi/mobile).
-- Keep the primary AmneziaWG, MTProto, and Diagnostics actions prominent, accessible, and connected to real application handlers and truthful state.
-- Create a **Network Intelligence** view that explains the actual device → AWG → resolver/transport path, with live state, latency, and errors. Any illustrative topology must be labelled as conceptual until backed by measured routing data.
-- Add an interactive route/topology visualization only for paths and components that the app can verify; distinguish verified, unavailable, and inferred links.
-- Design branded connection, reconnection, DNS failover, and diagnostics-progress animations. Keep them short, informative, and non-blocking; provide reduced-motion and battery-saving behavior.
-- Define a reusable design system: spacing, typography, color tokens, surfaces/cards, buttons, fields, status indicators, charts, iconography, and interaction states.
-- Support dark and light themes with consistent semantic colors and contrast.
-- Add optional personalization: accent-color choices, compact/comfortable density, animation controls, and dashboard widget visibility, while keeping safe defaults.
-- Add a **Network Analytics** screen for history and trends such as latency, resolver switches, transport health, and failure stages; clearly label missing or unavailable measurements.
-- Add a **Live Network Terminal** for readable event streaming, filtering, copy/export, and redaction. Keep it separate from raw secret-bearing configuration and enforce bounded log retention.
-- Create a branded splash/boot sequence and consistent empty, loading, permission, offline, degraded, and error states.
-- Ensure responsive layouts, touch-target sizing, screen-reader labels, scalable text, and accessible color contrast.
-- Optimize illustrations, animations, and rendering for Android 7+ and lower-powered devices; avoid unnecessary battery, memory, or startup cost.
-- Validate the visual system on real devices and multiple screen sizes before treating concept art as final UI specification.
+- [ ] Establish a consistent KSZ brand system: graphite/dark surfaces, controlled electric-cyan active states, violet automation accents, turquoise DNS accents, orange warnings, and red critical states. Avoid excessive neon and preserve readable contrast.
+- [ ] Develop an original **Cyber Cat** mascot and app-icon family. Define consistent idle, active, warning, and error expressions/states; do not copy an existing character or brand.
+- [ ] Redesign the main dashboard around a clear connection/core status, with compact indicators for AmneziaWG, DNS, MTProto, IPv4/IPv6, and the current network (Wi-Fi/mobile).
+- [ ] Keep the primary AmneziaWG, MTProto, and Diagnostics actions prominent, accessible, and connected to real application handlers and truthful state.
+- [ ] Create a **Network Intelligence** view that explains the actual device → AWG → resolver/transport path, with live state, latency, and errors. Any illustrative topology must be labelled as conceptual until backed by measured routing data.
+- [ ] Add an interactive route/topology visualization only for paths and components that the app can verify; distinguish verified, unavailable, and inferred links.
+- [ ] Design branded connection, reconnection, DNS failover, and diagnostics-progress animations. Keep them short, informative, and non-blocking; provide reduced-motion and battery-saving behavior.
+- [ ] Define a reusable design system: spacing, typography, color tokens, surfaces/cards, buttons, fields, status indicators, charts, iconography, and interaction states.
+- [ ] Support dark and light themes with consistent semantic colors and contrast.
+- [ ] Add optional personalization: accent-color choices, compact/comfortable density, animation controls, and dashboard widget visibility, while keeping safe defaults.
+- [ ] Add a **Network Analytics** screen for history and trends such as latency, resolver switches, transport health, and failure stages; clearly label missing or unavailable measurements.
+- [ ] Add a **Live Network Terminal** for readable event streaming, filtering, copy/export, and redaction. Keep it separate from raw secret-bearing configuration and enforce bounded log retention.
+- [ ] Create a branded splash/boot sequence and consistent empty, loading, permission, offline, degraded, and error states.
+- [ ] Ensure responsive layouts, touch-target sizing, screen-reader labels, scalable text, and accessible color contrast.
+- [ ] Optimize illustrations, animations, and rendering for Android 7+ and lower-powered devices; avoid unnecessary battery, memory, or startup cost.
+- [ ] Validate the visual system on real devices and multiple screen sizes before treating concept art as final UI specification.
 
 Concept-art deliverables:
-1. KSZ logo and app-icon explorations, including the original Cyber Cat.
-2. Main dashboard and connection-state mockups.
-3. Network Intelligence/topology and diagnostics mockups.
-4. DNS provider/failover and MTProto transport-state mockups.
-5. Analytics and Live Network Terminal mockups.
-6. Light/dark theme and accessibility/personalization examples.
-7. Motion storyboard for connect, reconnect, resolver switch, and diagnostics.
+- [ ] 1. KSZ logo and app-icon explorations, including the original Cyber Cat.
+- [ ] 2. Main dashboard and connection-state mockups.
+- [ ] 3. Network Intelligence/topology and diagnostics mockups.
+- [ ] 4. DNS provider/failover and MTProto transport-state mockups.
+- [ ] 5. Analytics and Live Network Terminal mockups.
+- [ ] 6. Light/dark theme and accessibility/personalization examples.
+- [ ] 7. Motion storyboard for connect, reconnect, resolver switch, and diagnostics.
 
 UX acceptance criteria:
-- Visual polish must never imply a connection, route, DNS validation, or service health that has not actually been verified.
-- Status must be communicated with text and/or icons as well as color.
-- Existing core actions and settings remain available; new design work is additive and regression-tested.
-- Animations can be reduced or disabled, and the interface remains usable without them.
-- Concept art is a design reference, not evidence that the represented functionality has been implemented.
+- [ ] Visual polish must never imply a connection, route, DNS validation, or service health that has not actually been verified.
+- [ ] Status must be communicated with text and/or icons as well as color.
+- [ ] Existing core actions and settings remain available; new design work is additive and regression-tested.
+- [ ] Animations can be reduced or disabled, and the interface remains usable without them.
+- [ ] Concept art is a design reference, not evidence that the represented functionality has been implemented.
 
 
 ## 14. Security Center
 
-- Add a dedicated Security Center that reports the integrity and operational state of critical components, bundled engines, and configuration.
-- Verify downloaded or bundled binaries using trusted checksums/signatures where available; reject corrupted or unexpected files.
-- Audit Android permissions and explain why each permission is required.
-- Enforce TLS certificate and hostname validation for secure resolver and transport connections; never add insecure bypasses as a silent fallback.
-- Protect keys, tokens, private configuration, and third-party service credentials with Android-appropriate secure storage.
-- Redact secrets from logs, crash reports, exports, notifications, and support bundles.
-- Show security warnings with a clear cause, impact, and safe remediation; do not present a cosmetic score as a security audit.
+- [ ] Add a dedicated Security Center that reports the integrity and operational state of critical components, bundled engines, and configuration.
+- [ ] Verify downloaded or bundled binaries using trusted checksums/signatures where available; reject corrupted or unexpected files.
+- [ ] Audit Android permissions and explain why each permission is required.
+- [ ] Enforce TLS certificate and hostname validation for secure resolver and transport connections; never add insecure bypasses as a silent fallback.
+- [ ] Protect keys, tokens, private configuration, and third-party service credentials with Android-appropriate secure storage.
+- [ ] Redact secrets from logs, crash reports, exports, notifications, and support bundles.
+- [ ] Show security warnings with a clear cause, impact, and safe remediation; do not present a cosmetic score as a security audit.
+
+### Application hardening and trust boundaries
+
+- [ ] Write a concise KSZ threat model covering assets, trust boundaries, local interfaces, native components, configuration import/export, and realistic attacker capabilities.
+- [ ] Validate imported configurations and backups against strict schemas, size limits, allowed fields, and safe defaults; reject malformed or unexpected content without overwriting the last known-good configuration.
+- [ ] Audit local listeners, ports, exported Android components, intents, deep links, and debug interfaces; expose only what is required and restrict access appropriately.
+- [ ] Enforce HTTPS/TLS for remote control, update, and resolver endpoints wherever the protocol requires it; do not silently downgrade security.
+- [ ] Ensure temporary secrets and sensitive buffers are cleared or released as safely as the platform permits during shutdown, logout, configuration replacement, and error handling.
+- [ ] Define secure behavior for app backgrounding, process death, device reboot, and interrupted operations.
+
+### Network and session security
+
+- [ ] Verify TLS certificate chains, hostname matching, validity periods, and trust configuration for every secure transport; reject invalid certificates without a user-invisible bypass.
+- [ ] Assess DNS spoofing and tampering resistance, including resolver identity, bootstrap integrity, cache poisoning defenses, and validation claims.
+- [ ] Verify that protected DNS and MTProto flows use the intended AWG route; detect and report physical-network bypass rather than assuming the route from configuration.
+- [ ] Bind session state to the active network generation and invalidate stale sockets/sessions after handover, tunnel restart, or route change.
+- [ ] Test downgrade, replay, stale-session, malformed-response, and unexpected-peer scenarios where applicable to the implemented protocols.
+- [ ] Ensure failures preserve the configured fail-safe policy and never silently fall back to an insecure or unintended route.
+
+### Build and software-supply-chain security
+
+- [ ] Add dependency vulnerability scanning for Android, native, Go, and build-tool dependencies; triage findings and document accepted exceptions.
+- [ ] Generate a Software Bill of Materials (SBOM) for release builds and retain it with release artifacts.
+- [ ] Add dependency/license auditing and flag incompatible, unmaintained, or unexpectedly introduced components.
+- [ ] Harden GitHub Actions: pin third-party actions to immutable commit SHAs, grant least-privilege permissions, isolate untrusted pull-request execution, and avoid exposing signing secrets to untrusted workflows.
+- [ ] Enable secret scanning and prevent credentials, keystores, tokens, and private configuration from entering Git history or build logs.
+- [ ] Verify release APK signatures and publish SHA-256 checksums; connect each artifact to its source commit, workflow run, and build provenance.
+- [ ] Document signing-key custody, backup, rotation/revocation procedure, and recovery without placing private keys in the repository.
+
+### Code and parser security
+
+- [ ] Fuzz DNS message parsing, compression pointers, EDNS handling, and malformed/truncated packet paths with strict memory and execution limits.
+- [ ] Fuzz or property-test TUN packet parsing/classification and native packet boundaries, including malformed lengths, fragmentation, and unusual IPv4/IPv6 headers.
+- [ ] Test resource-exhaustion resistance: bounded queues, packet sizes, concurrent sockets, retries, worker counts, cache sizes, and log growth.
+- [ ] Add concurrency and lifecycle stress tests for cancellation, simultaneous start/stop, network handover, worker failure, and repeated recovery.
+- [ ] Add regression tests for every confirmed security defect and preserve them in CI.
+- [ ] Run static analysis and suitable Android/native dependency and binary scans as part of the release process.
+
+### Privacy and local-data protection
+
+- [ ] Maintain a user-readable inventory of data KSZ processes, stores, logs, and includes in diagnostic bundles, with purpose and retention period.
+- [ ] Keep telemetry and network-learning data local by default; require explicit, granular opt-in before any future external sharing.
+- [ ] Redact secrets, tokens, credentials, private addresses, and unnecessary device/network identifiers from logs and exports by default.
+- [ ] Protect backups and sensitive local configuration using Android-appropriate storage protections; validate restore behavior and compatibility.
+- [ ] Provide clear controls to inspect, export, and erase eligible local diagnostic/history data, with retention limits and log rotation.
+
+### Security monitoring and incident response
+
+- [ ] Add structured Security Events for integrity failures, invalid certificates, unexpected binary/configuration changes, suspicious local access, and security-relevant recovery events.
+- [ ] Provide severity, evidence, impact, and actionable remediation for each security warning; avoid unsupported security scores or alarmist claims.
+- [ ] Isolate a failed or tampered component where safe, without disabling unrelated protections or silently routing traffic around AWG.
+- [ ] Support rollback to a verified last-known-good configuration/component version when technically and platform-permitted.
+- [ ] Produce a redacted security/audit report showing checks performed, results, limitations, and unresolved findings.
+
 
 ## 15. Smart Network Intelligence
 
-- Build an adaptive decision layer that coordinates DNS, transport selection, network profiles, and recovery while remaining inside the existing AmneziaWG architecture.
-- Base decisions on measured DNS, TCP, TLS, WSS, MTProto, UDP, IPv4/IPv6, latency, timeout, and stability results.
-- Distinguish observed facts from hypotheses; never infer that a route is healthy from a socket connection alone.
-- Adapt resolver and transport choice to the current network conditions, with explainable reasons and bounded retries.
-- Learn local network behavior from privacy-safe measurements; keep learning data local by default and provide reset/disable controls.
-- Handle Wi-Fi/mobile transitions and changing network capabilities without creating restart storms or bypassing AWG.
-- Provide deterministic manual override and a safe fallback policy.
+- [ ] Build an adaptive decision layer that coordinates DNS, transport selection, network profiles, and recovery while remaining inside the existing AmneziaWG architecture.
+- [ ] Base decisions on measured DNS, TCP, TLS, WSS, MTProto, UDP, IPv4/IPv6, latency, timeout, and stability results.
+- [ ] Distinguish observed facts from hypotheses; never infer that a route is healthy from a socket connection alone.
+- [ ] Adapt resolver and transport choice to the current network conditions, with explainable reasons and bounded retries.
+- [ ] Learn local network behavior from privacy-safe measurements; keep learning data local by default and provide reset/disable controls.
+- [ ] Handle Wi-Fi/mobile transitions and changing network capabilities without creating restart storms or bypassing AWG.
+- [ ] Provide deterministic manual override and a safe fallback policy.
 
 ## 16. Network Profiles
 
-- Provide built-in Home Wi-Fi, Mobile data, Public Wi-Fi, and Custom profiles.
-- Allow profile-specific resolver pools, DNS filtering options, transport preferences, probe policies, and fail-safe behavior.
-- Detect network changes and switch profiles only when the selected policy allows it; explain every automatic switch.
-- Support manual profile pinning and an explicit Auto mode.
-- Avoid identifying networks using exposed passwords or collecting unnecessary network identifiers.
-- Test profile changes during active connections, handovers, sleep/wake, and tunnel recovery.
+- [ ] Provide built-in Home Wi-Fi, Mobile data, Public Wi-Fi, and Custom profiles.
+- [ ] Allow profile-specific resolver pools, DNS filtering options, transport preferences, probe policies, and fail-safe behavior.
+- [ ] Detect network changes and switch profiles only when the selected policy allows it; explain every automatic switch.
+- [ ] Support manual profile pinning and an explicit Auto mode.
+- [ ] Avoid identifying networks using exposed passwords or collecting unnecessary network identifiers.
+- [ ] Test profile changes during active connections, handovers, sleep/wake, and tunnel recovery.
 
 ## 17. Self-Diagnostics and Repair
 
-- Add a self-check for TUN, AWG, DNS manager, resolver routes, MTProto listener, transport workers, and service engines.
-- Identify stalled, crashed, misconfigured, or incompatible components using verifiable health signals.
-- Offer safe repair actions such as restarting an isolated worker, refreshing a resolver, or rebuilding a stale session.
-- Require confirmation for disruptive actions and preserve the last known-good configuration.
-- Use bounded retries, cooldowns, and rollback; never repeatedly restart a failing component without limits.
-- Produce a concise repair report with detected issue, action taken, result, and remaining limitations.
-- Keep diagnostic checks separate from claims of successful end-to-end service access.
+- [ ] Add a self-check for TUN, AWG, DNS manager, resolver routes, MTProto listener, transport workers, and service engines.
+- [ ] Identify stalled, crashed, misconfigured, or incompatible components using verifiable health signals.
+- [ ] Offer safe repair actions such as restarting an isolated worker, refreshing a resolver, or rebuilding a stale session.
+- [ ] Require confirmation for disruptive actions and preserve the last known-good configuration.
+- [ ] Use bounded retries, cooldowns, and rollback; never repeatedly restart a failing component without limits.
+- [ ] Produce a concise repair report with detected issue, action taken, result, and remaining limitations.
+- [ ] Keep diagnostic checks separate from claims of successful end-to-end service access.
 
 ## 18. Update and Recovery Center
 
-- Provide a clear view of app, native engine, and bundled component versions and their compatibility.
-- Verify update integrity before installation using trusted signatures/checksums where available.
-- Back up compatible settings/configuration before updates and validate restoration.
-- Support safe recovery from failed or interrupted updates and preserve the last known-good state.
-- Maintain a concise update and recovery history with version, result, and relevant non-sensitive details.
-- Respect Android package/signing constraints; do not promise in-app APK replacement where the platform requires user confirmation or an external installer.
+- [ ] Provide a clear view of app, native engine, and bundled component versions and their compatibility.
+- [ ] Verify update integrity before installation using trusted signatures/checksums where available.
+- [ ] Back up compatible settings/configuration before updates and validate restoration.
+- [ ] Support safe recovery from failed or interrupted updates and preserve the last known-good state.
+- [ ] Maintain a concise update and recovery history with version, result, and relevant non-sensitive details.
+- [ ] Respect Android package/signing constraints; do not promise in-app APK replacement where the platform requires user confirmation or an external installer.
 
 ## 19. Performance Lab
 
-- Measure app and engine CPU, memory, battery impact, startup time, latency, throughput, and thermal/resource pressure where Android exposes reliable data.
-- Track probe overhead and adapt probe frequency to network state, battery, and user-selected mode.
-- Detect resource leaks, excessive retries, stalled workers, and sustained high resource use.
-- Compare performance before/after changes using repeatable tests and clearly state measurement conditions.
-- Keep performance telemetry local by default and avoid continuous high-cost benchmarking in normal operation.
+- [ ] Measure app and engine CPU, memory, battery impact, startup time, latency, throughput, and thermal/resource pressure where Android exposes reliable data.
+- [ ] Track probe overhead and adapt probe frequency to network state, battery, and user-selected mode.
+- [ ] Detect resource leaks, excessive retries, stalled workers, and sustained high resource use.
+- [ ] Compare performance before/after changes using repeatable tests and clearly state measurement conditions.
+- [ ] Keep performance telemetry local by default and avoid continuous high-cost benchmarking in normal operation.
 
 ## 20. Compatibility and Device Intelligence
 
-- Maintain a tested compatibility matrix for Android 7+ and supported CPU ABIs.
-- Validate behavior across vendor-specific Android restrictions, including Xiaomi, Samsung, Pixel, and other devices as test coverage becomes available.
-- Detect relevant background-execution, battery-optimization, permission, and VPN lifecycle restrictions and explain their impact.
-- Provide device-specific guidance without requesting unnecessary privileges or disabling system protections indiscriminately.
-- Build and verify ABI-specific packages where they materially reduce size or improve compatibility; retain a suitable universal package when practical.
-- Treat device detection as diagnostic context, not as proof that a feature works on that device.
+- [ ] Maintain a tested compatibility matrix for Android 7+ and supported CPU ABIs.
+- [ ] Validate behavior across vendor-specific Android restrictions, including Xiaomi, Samsung, Pixel, and other devices as test coverage becomes available.
+- [ ] Detect relevant background-execution, battery-optimization, permission, and VPN lifecycle restrictions and explain their impact.
+- [ ] Provide device-specific guidance without requesting unnecessary privileges or disabling system protections indiscriminately.
+- [ ] Build and verify ABI-specific packages where they materially reduce size or improve compatibility; retain a suitable universal package when practical.
+- [ ] Treat device detection as diagnostic context, not as proof that a feature works on that device.
 
 ## 21. Privacy Center
 
-- Explain what KSZ processes locally, what is stored, and what may be included in diagnostic exports.
-- Keep analytics and network-learning data local by default; do not add hidden telemetry.
-- Provide controls to inspect, clear, and export diagnostic history.
-- Redact secrets and personal identifiers from all shareable reports by default.
-- Define bounded retention and rotation for logs and local measurements.
-- Make any future optional data sharing explicit, granular, and opt-in.
+- [ ] Explain what KSZ processes locally, what is stored, and what may be included in diagnostic exports.
+- [ ] Keep analytics and network-learning data local by default; do not add hidden telemetry.
+- [ ] Provide controls to inspect, clear, and export diagnostic history.
+- [ ] Redact secrets and personal identifiers from all shareable reports by default.
+- [ ] Define bounded retention and rotation for logs and local measurements.
+- [ ] Make any future optional data sharing explicit, granular, and opt-in.
 
 ## 22. Developer and Experimental Lab
 
-- Provide an optional advanced mode for experimental DNS providers, transports, routing policies, and diagnostic probes.
-- Clearly separate stable features from experimental or unsupported capabilities.
-- Show compatibility requirements, known limitations, and risk before enabling an experiment.
-- Capture structured, redacted diagnostics for experiments without exposing secrets.
-- Automatically disable or roll back an experiment after repeated failures when safe to do so, and preserve the last known-good stable configuration.
-- Keep experimental code isolated so it cannot destabilize the main connection path.
+- [ ] Provide an optional advanced mode for experimental DNS providers, transports, routing policies, and diagnostic probes.
+- [ ] Clearly separate stable features from experimental or unsupported capabilities.
+- [ ] Show compatibility requirements, known limitations, and risk before enabling an experiment.
+- [ ] Capture structured, redacted diagnostics for experiments without exposing secrets.
+- [ ] Automatically disable or roll back an experiment after repeated failures when safe to do so, and preserve the last known-good stable configuration.
+- [ ] Keep experimental code isolated so it cannot destabilize the main connection path.
 
 ## 23. New KSZ concept features
 
 ### Network Radar
 
-- Create a live, readable visualization of verified network components and measured paths, including device, existing AWG tunnel, resolver, selected transport, and service checks.
-- Display latency, health, and failure points only when measured; label unavailable or inferred data clearly.
-- Keep the radar useful as a diagnostic view, not merely an animated decoration.
+- [ ] Create a live, readable visualization of verified network components and measured paths, including device, existing AWG tunnel, resolver, selected transport, and service checks.
+- [ ] Display latency, health, and failure points only when measured; label unavailable or inferred data clearly.
+- [ ] Keep the radar useful as a diagnostic view, not merely an animated decoration.
 
 ### KSZ Adaptive Core
 
-- Introduce one orchestration layer for coordinated DNS selection, transport choice, network profiles, and recovery.
-- Integrate with the existing AWG/TUN architecture; this is not a second VPN service, parallel tunnel, or replacement for existing engines.
-- Use explicit component contracts, observable decisions, bounded retries, and manual override.
-- Roll out incrementally only after the underlying DNS, routing, and transport functions are independently verified.
+- [ ] Introduce one orchestration layer for coordinated DNS selection, transport choice, network profiles, and recovery.
+- [ ] Integrate with the existing AWG/TUN architecture; this is not a second VPN service, parallel tunnel, or replacement for existing engines.
+- [ ] Use explicit component contracts, observable decisions, bounded retries, and manual override.
+- [ ] Roll out incrementally only after the underlying DNS, routing, and transport functions are independently verified.
 
 ### Connection Health Score
 
-- Provide an explainable connection-quality indicator derived from measured DNS success, TCP/TLS/WSS stages, MTProto end-to-end checks, latency, packet loss where measurable, and stability over time.
-- Show contributing factors and missing measurements so the score cannot hide a failing layer.
-- Never equate a green score, open socket, or successful DNS lookup with verified access to a particular service.
-- Keep thresholds documented and validate them against real-device/network test results.
+- [ ] Provide an explainable connection-quality indicator derived from measured DNS success, TCP/TLS/WSS stages, MTProto end-to-end checks, latency, packet loss where measurable, and stability over time.
+- [ ] Show contributing factors and missing measurements so the score cannot hide a failing layer.
+- [ ] Never equate a green score, open socket, or successful DNS lookup with verified access to a particular service.
+- [ ] Keep thresholds documented and validate them against real-device/network test results.
 
 ## 24. Priority and delivery gates for the extended roadmap
 
-- **Critical foundation:** complete the current build/release gate, stabilize AWG/TUN packet processing, implement verified DNS interception and routing, prevent leaks, and finish layered diagnostics.
-- **Critical security:** implement secret handling, binary integrity checks, TLS validation, and privacy-safe diagnostics alongside the network foundation—not as a cosmetic final pass.
-- **High priority:** resolver health/failover, MTProto end-to-end transport selection, lifecycle watchdog/recovery, and Smart Network Intelligence.
-- **High priority after core stability:** Network Profiles, Self-Diagnostics and Repair, and Update and Recovery Center.
-- **Medium priority:** Compatibility and Device Intelligence, Privacy Center controls, Performance Lab, and Network Analytics/Network Radar.
-- **Later/opt-in:** Developer and Experimental Lab and additional transport/routing experiments.
-- The order is dependency-aware, not a promise that every feature ships in one release. Each feature must pass unit, integration, real-device, network-handover, privacy, and regression checks appropriate to its risk.
-- No visual indicator, score, automatic decision, or repair action may claim success without a verifiable underlying result.
+- [ ] **Critical foundation:** complete the current build/release gate, stabilize AWG/TUN packet processing, implement verified DNS interception and routing, prevent leaks, and finish layered diagnostics.
+- [ ] **Critical security:** implement secret handling, binary integrity checks, TLS validation, and privacy-safe diagnostics alongside the network foundation—not as a cosmetic final pass.
+- [ ] **High priority:** resolver health/failover, MTProto end-to-end transport selection, lifecycle watchdog/recovery, and Smart Network Intelligence.
+- [ ] **High priority after core stability:** Network Profiles, Self-Diagnostics and Repair, and Update and Recovery Center.
+- [ ] **Medium priority:** Compatibility and Device Intelligence, Privacy Center controls, Performance Lab, and Network Analytics/Network Radar.
+- [ ] **Later/opt-in:** Developer and Experimental Lab and additional transport/routing experiments.
+- [ ] The order is dependency-aware, not a promise that every feature ships in one release. Each feature must pass unit, integration, real-device, network-handover, privacy, and regression checks appropriate to its risk.
+- [ ] No visual indicator, score, automatic decision, or repair action may claim success without a verifiable underlying result.
