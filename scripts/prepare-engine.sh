@@ -30,6 +30,17 @@ fi
 rm -rf "$ENGINE_DIR/awg-tunnel"
 cp -R "$AWG_SOURCE/tunnel" "$ENGINE_DIR/awg-tunnel"
 
+# Build against a pinned local copy of amneziawg-go so the packet-boundary
+# observer is compiled into the existing AWG TUN loop, not a second VPN.
+AWG_GO_SOURCE="$ENGINE_DIR/awg-tunnel/tools/libwg-go/amneziawg-go"
+if [[ ! -d "$AWG_GO_SOURCE/.git" ]]; then
+  git clone --depth 1 --branch "$AWG_REF" https://github.com/amnezia-vpn/amneziawg-go.git "$AWG_GO_SOURCE"
+else
+  git -C "$AWG_GO_SOURCE" fetch --tags --depth 1 origin "$AWG_REF"
+  git -C "$AWG_GO_SOURCE" checkout --detach "$AWG_REF"
+fi
+python3 scripts/patch-awg-tun-inspector.py "$AWG_GO_SOURCE"
+
 # AGP's per-library D8 transform cannot emit the global synthetic required
 # to desugar Java records. AWG uses one record only for an internal stats DTO;
 # replace it with an equivalent immutable class before compiling the library.
