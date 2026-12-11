@@ -38,6 +38,23 @@ missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
 
+# Existing underlay Networks must trigger recovery when link properties change,
+# including address-family and resolver changes, not only when first discovered.
+for item in [
+    "data class UnderlaySnapshot",
+    "override fun onLinkPropertiesChanged(",
+    'updateUnderlay("link_properties", network, caps, connectivity)',
+    "val hasIpv4 = addresses.any { it is java.net.Inet4Address",
+    "val hasIpv6 = addresses.any { it is java.net.Inet6Address",
+    'append("|dns=").append(dnsServers.joinToString(","))',
+    "physicalNetworkDetails.values.none { it.validated }",
+    '"WAITING_FOR_NETWORK"',
+]:
+    if item not in service:
+        raise SystemExit(f"Physical underlay recovery misses link-change handling: {item}")
+if "physicalNetworkIds" in service:
+    raise SystemExit("Obsolete first-discovery-only underlay tracking remains")
+
 if "connectRelay(route, handshake, parsed.transport, parsed.isMedia)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if ("private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server and "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)" not in server) or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
