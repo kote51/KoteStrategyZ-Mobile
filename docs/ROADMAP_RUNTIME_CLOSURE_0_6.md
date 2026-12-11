@@ -75,7 +75,9 @@ Acceptance: repeated lifecycle test matrix passes without orphan processes, dupl
 
 ## Current source baseline (known gaps, not completed features)
 
-- AWG TUN read-loop has a read-only DNS observer. It does not intercept, rewrite, forward, or block DNS.
+- Android's AWG GoBackend installs profile DNS servers with VpnService.Builder.addDnsServer and peer AllowedIPs with addRoute. KSZ validates before connection that every configured DNS server is covered by an AllowedIPs route, and fails closed if DNS is absent, malformed, or unrouted. This establishes the DNS path into the existing AWG TUN at configuration level.
+- The AWG TUN hooks remain read-only observers; they do not intercept, rewrite, forward, or block DNS packets.
+- Live packet-capture verification that DNS queries and replies traverse the AWG peer, and verification for apps using hard-coded external DNS destinations, remain required before claiming complete DNS leak protection.
 - AwgBoundDohTransport binds to an explicit Android Network but is intentionally not called by a DNS interceptor.
 - DnsLeakProtectionPolicy is portable policy and is not enforced by the live packet path.
 - PacketClassificationPipeline and ServiceEngineRouteTable are portable components; the running TUN packet loop does not yet invoke them.
