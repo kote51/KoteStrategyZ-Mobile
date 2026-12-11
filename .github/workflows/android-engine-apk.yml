@@ -88,7 +88,9 @@ jobs:
 
       - name: Test AmneziaWG TUN DNS packet observer
         working-directory: engine/ByeDPIAndroid/awg-tunnel/tools/libwg-go/amneziawg-go
-        run: go test ./device
+        # The upstream TestAWGDevicePing sends ICMP to public 1.0.0.2; hosted runners
+        # do not guarantee external ICMP transit. Keep all deterministic device tests.
+        run: go test ./device -skip '^TestAWGDevicePing'
 
       - name: Prepare release signing
         id: signing
