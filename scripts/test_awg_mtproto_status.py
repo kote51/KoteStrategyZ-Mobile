@@ -10,6 +10,7 @@ activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Am
 connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 tls_matrix = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/TelegramTlsMatrixProbe.kt").read_text(encoding="utf-8")
 route_catalog = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoDcRouteCatalog.kt").read_text(encoding="utf-8")
+candidate_probe = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoCandidateProbe.kt").read_text(encoding="utf-8")
 
 required_service = [
     "vpnSessionId",
@@ -94,10 +95,20 @@ for item in [
     '"stage" to "resPQ_nonce_matched"',
     "mtproto_dc_diagnostic_summary",
 ]:
-    if item not in server + connector:
+    if item not in server + connector + candidate_probe:
         raise SystemExit(f"End-to-end Telegram transport selection is missing: {item}")
 if "websocketIpv4Candidates" not in route_catalog:
     raise SystemExit("DC2 WebSocket IP cross-test matrix is missing")
+
+if "MtProtoCandidateProbe.writeUpstream(" not in server:
+    raise SystemExit("Candidate probe must use the tested upstream wire writer")
+if "send(session.relayInit.copyOf())" not in candidate_probe:
+    raise SystemExit("Candidate probe must send the generated no-secret relay init upstream")
+if "session.encryptToTelegram(plainReqPq)" not in server or "session.decryptFromTelegram(encryptedReply)" not in server:
+    raise SystemExit("Candidate probe must use the production upstream cipher stream")
+if "mtproto_ws_close_received" not in connector:
+    raise SystemExit("WSS close code/reason diagnostics are missing")
+
 
 callback_start = service.index("private fun onUnderlayNetworkChanged")
 callback_end = service.index("@Synchronized", callback_start)
