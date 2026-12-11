@@ -15,7 +15,7 @@ checks = {
     "catalog explicitly exposes classic DNS endpoints": "dnsServerAddresses: List<String>" in catalog,
     "DNS directive uses the tested Interface editor": "AwgInterfaceConfigEditor.replaceDnsServers" in policy and "Regex" in editor and "keysToReplace" in editor,
     "selected DNS policy is applied before AWG config parsing": "AwgDnsProviderPolicy.apply(" in activity and activity.index("AwgDnsProviderPolicy.apply(") < activity.index("AmneziaWgController.connect("),
-    "endpoint count and values are bounded": "servers.size <= 4" in policy and "DNS_PROVIDER_ENDPOINTS_INVALID" in policy,
+    "endpoint count and values are bounded": "unique.size <= 4" in editor and "DNS_PROVIDER_ENDPOINTS_INVALID" in editor,
 }
 missing = [label for label, ok in checks.items() if not ok]
 if missing:
