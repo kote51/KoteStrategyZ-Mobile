@@ -16,6 +16,7 @@ const (
 	kszDNSQueueSize       = 64
 	kszDNSWorkerCount     = 2
 	kszDNSMaxMessageBytes = 4096
+	kszDNSMaxUpstreamBytes = 65507
 	kszDNSExchangeTimeout = 3 * time.Second
 )
 
@@ -91,9 +92,8 @@ func (a *kszDNSAdapter) Enqueue(info kszDNSPacketInfo, packet []byte) bool {
 		return false
 	}
 	a.mu.Lock()
-	closed := a.closed
-	a.mu.Unlock()
-	if closed {
+	defer a.mu.Unlock()
+	if a.closed {
 		return false
 	}
 	select {
@@ -171,7 +171,7 @@ func (a *kszDNSAdapter) forward(query kszDNSQuery) {
 	if _, err = conn.Write(query.dnsMessage); err != nil {
 		return
 	}
-	response := make([]byte, kszDNSMaxMessageBytes)
+	response := make([]byte, kszDNSMaxUpstreamBytes)
 	n, err := conn.Read(response)
 	if err != nil || n < 12 {
 		return
@@ -199,7 +199,7 @@ func (a *kszDNSAdapter) forward(query kszDNSQuery) {
 }
 
 func buildKSZDNSResponsePacket(query kszDNSQuery, response []byte, mtu int) ([]byte, error) {
-	if len(response) < 12 || len(response) > kszDNSMaxMessageBytes ||
+	if len(response) < 12 || len(response) > kszDNSMaxUpstreamBytes ||
 		response[0] != query.dnsMessage[0] || response[1] != query.dnsMessage[1] ||
 		response[2]&0x80 == 0 {
 		return nil, errors.New("KSZ_DNS_RESPONSE_INVALID")
