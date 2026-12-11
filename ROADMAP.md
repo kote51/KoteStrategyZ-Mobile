@@ -120,9 +120,18 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 
 ## 7. Reliability of engines and application lifecycle
 
-- [ ] Add a watchdog for stalled or unexpectedly exited engines, with bounded restart attempts and backoff.
-- [ ] Implement crash recovery and deterministic cleanup of sockets, workers, listeners, and native processes.
-- [ ] Make start/stop/restart operations idempotent and safe under rapid user actions or Android lifecycle changes.
+- [~] Add a watchdog for stalled or unexpectedly exited engines, with bounded restart attempts and backoff. Service-engine recovery is bounded; MTProto listener watchdog exists. Full cross-component stall detection and device acceptance remain pending.
+- [~] Implement crash recovery and deterministic cleanup of sockets, workers, listeners, and native processes. MTProto relay startup is now single-flight per Service instance and cancels its owner job on destruction; deterministic recovery after OS process death and complete native-resource cleanup still require device verification.
+- [~] Make start/stop/restart operations idempotent and safe under rapid user actions or Android lifecycle changes. Service-engine START/STOP/REPLACE and recovery are serialized through a lifecycle mutex; duplicate MTProto relay starts are ignored while the owner job is active. Rapid-action race tests, process-death tests, and real-device validation remain pending.
+
+### Lifecycle implementation notes (2026-12-11)
+
+- [x] Add single-flight startup ownership to AmneziaMtProtoRelayService; reject duplicate START while its startup/watchdog job is active.
+- [x] Use stopSelfResult(startId) so completion of an older relay start cannot stop a newer service start.
+- [x] Serialize service-engine START, STOP, REPLACE, profile replacement, and scheduled recovery through one lifecycle mutex.
+- [ ] Add automated concurrency tests for duplicate START, START/STOP, repeated REPLACE, recovery-vs-STOP, and process recreation.
+- [ ] Verify on Xiaomi 15T and a second Android device: rapid start/stop, screen-off, Wi-Fi/mobile handover, force-stop/process death, and VPN permission revocation.
+- [ ] Confirm no duplicate listeners/native workers remain after each scenario and that all retries remain bounded.
 - [ ] Recover cleanly after process death, device sleep/wake, permission changes, and network handover.
 - [ ] Avoid restart storms, orphaned workers, port conflicts, and stale "connected" states.
 - [ ] Monitor battery and resource use; use adaptive probe intervals and avoid unnecessary background polling.
