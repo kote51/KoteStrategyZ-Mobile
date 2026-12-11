@@ -97,7 +97,7 @@ func TestKSZInspectDNSOverIPv6HopByHopUDP(t *testing.T) {
 	binary.BigEndian.PutUint16(packet[48:50], 53)
 	binary.BigEndian.PutUint16(packet[50:52], 53002)
 	binary.BigEndian.PutUint16(packet[52:54], 20)
-	packet[56] = 0x80
+	packet[58] = 0x80
 
 	info, ok := inspectKSZDNSPacket(packet)
 	if !ok || info.ipVersion != 6 || info.protocol != 17 || info.direction != "response" {
