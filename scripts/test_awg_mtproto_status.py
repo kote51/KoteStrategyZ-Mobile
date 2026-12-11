@@ -37,7 +37,7 @@ missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
 
-if "connectRelay(route, handshake)" not in server:
+if "connectRelay(route, handshake, parsed.transport)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
     raise SystemExit("MTProto transport candidate selection must be serialized with a dedicated lock")
@@ -87,6 +87,8 @@ for item in [
     "MtProtoWsFailureCache", "60_000L", "tlsHandshakeTimeoutMillis",
     "probeWebSocketTargetsStaggered", "Thread.sleep(index * 300L)",
     "MtProtoProbeHandshake.create(secret, route.dcId, transport)",
+    "connectRelay(route, handshake, parsed.transport)",
+    "MtProtoPacketSplitter(transport)",
     "MtProtoPlainProbe.isResPq(decoded, transport, nonce)",
     '"stage" to "resPQ_nonce_matched"',
     "mtproto_dc_diagnostic_summary",
