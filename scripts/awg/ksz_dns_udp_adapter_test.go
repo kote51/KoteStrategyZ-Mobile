@@ -67,7 +67,6 @@ func TestKSZDNSUDPAdapterIPv4BuildsValidResponse(t *testing.T) {
 	if packet[0]>>4 != 4 || packet[9] != 17 || binary.BigEndian.Uint16(packet[20:22]) != 53 ||
 		binary.BigEndian.Uint16(packet[22:24]) != 53000 { t.Fatalf("invalid IPv4 UDP response header: %v", packet[:28]) }
 	if binary.BigEndian.Uint16(packet[10:12]) != 0 { t.Fatal("IPv4 header checksum invalid") }
-	if checksumKSZ(append(append([]byte(nil), packet[12:20]...), packet[9], 0, 0, 0)) == 0xffff { /* no-op: checksum is verified below */ }
 	if packet[28] != 0x12 || packet[29] != 0x34 || packet[30]&0x80 == 0 { t.Fatal("DNS response ID/QR mismatch") }
 }
 
