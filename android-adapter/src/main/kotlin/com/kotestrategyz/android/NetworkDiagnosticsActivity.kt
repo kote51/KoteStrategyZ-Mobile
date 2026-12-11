@@ -297,11 +297,12 @@ class NetworkDiagnosticsActivity : Activity() {
         val mtState = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
         val mtRunning = prefs.getBoolean("ksz_mtproto_proxy_running", false)
         val appSplitPolicy = AwgAppSplitRouting.load(this)
-        val appSplitStatus = when (appSplitPolicy?.mode) {
-            AwgAppSplitRouting.Mode.INCLUDE_ONLY -> "include-only: ${appSplitPolicy.packages.size} apps configured (not device-verified)"
-            AwgAppSplitRouting.Mode.EXCLUDE_SELECTED -> "exclude-selected: ${appSplitPolicy.packages.size} apps configured (not device-verified)"
-            null -> "not configured"
-        }
+        val appSplitStatus = appSplitPolicy?.let { policy ->
+            when (policy.mode) {
+                AwgAppSplitRouting.Mode.INCLUDE_ONLY -> "include-only: ${policy.packages.size} apps configured (not device-verified)"
+                AwgAppSplitRouting.Mode.EXCLUDE_SELECTED -> "exclude-selected: ${policy.packages.size} apps configured (not device-verified)"
+            }
+        } ?: "not configured"
         val dnsProviderStatus = AwgDnsProviderPolicy.selectedProviderId(this) ?: "profile default"
         val lines = listOf(
             "VPN permission: " + if (vpnAuthorized) "granted" else "not granted",
