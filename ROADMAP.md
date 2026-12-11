@@ -162,3 +162,41 @@ Provider support must be based on verified endpoints, protocols, profile require
 ## Current implementation status
 
 This roadmap records agreed work, not completed implementation. The DNS provider pool, full TUN DNS interception, DNS leak protection, and the reliability additions above are not yet implemented as a complete feature set. The existing packet-classification pipeline must first be connected to the real TUN packet path after that path is inspected. Native TCP/WSS and MTProto transport health must be judged by end-to-end protocol checks, not socket connection alone.
+
+
+## 13. Visual identity, concept art, and UX design
+
+Design direction: **KSZ Cyber Core / Cybernetic Network Intelligence**. Create an original visual identity for KSZ: a futuristic network-control center with a restrained cyberpunk atmosphere. The design must communicate real system state clearly and must not imitate Amnezia, WireGuard, or another product's interface.
+
+- Establish a consistent KSZ brand system: graphite/dark surfaces, controlled electric-cyan active states, violet automation accents, turquoise DNS accents, orange warnings, and red critical states. Avoid excessive neon and preserve readable contrast.
+- Develop an original **Cyber Cat** mascot and app-icon family. Define consistent idle, active, warning, and error expressions/states; do not copy an existing character or brand.
+- Redesign the main dashboard around a clear connection/core status, with compact indicators for AmneziaWG, DNS, MTProto, IPv4/IPv6, and the current network (Wi-Fi/mobile).
+- Keep the primary AmneziaWG, MTProto, and Diagnostics actions prominent, accessible, and connected to real application handlers and truthful state.
+- Create a **Network Intelligence** view that explains the actual device → AWG → resolver/transport path, with live state, latency, and errors. Any illustrative topology must be labelled as conceptual until backed by measured routing data.
+- Add an interactive route/topology visualization only for paths and components that the app can verify; distinguish verified, unavailable, and inferred links.
+- Design branded connection, reconnection, DNS failover, and diagnostics-progress animations. Keep them short, informative, and non-blocking; provide reduced-motion and battery-saving behavior.
+- Define a reusable design system: spacing, typography, color tokens, surfaces/cards, buttons, fields, status indicators, charts, iconography, and interaction states.
+- Support dark and light themes with consistent semantic colors and contrast.
+- Add optional personalization: accent-color choices, compact/comfortable density, animation controls, and dashboard widget visibility, while keeping safe defaults.
+- Add a **Network Analytics** screen for history and trends such as latency, resolver switches, transport health, and failure stages; clearly label missing or unavailable measurements.
+- Add a **Live Network Terminal** for readable event streaming, filtering, copy/export, and redaction. Keep it separate from raw secret-bearing configuration and enforce bounded log retention.
+- Create a branded splash/boot sequence and consistent empty, loading, permission, offline, degraded, and error states.
+- Ensure responsive layouts, touch-target sizing, screen-reader labels, scalable text, and accessible color contrast.
+- Optimize illustrations, animations, and rendering for Android 7+ and lower-powered devices; avoid unnecessary battery, memory, or startup cost.
+- Validate the visual system on real devices and multiple screen sizes before treating concept art as final UI specification.
+
+Concept-art deliverables:
+1. KSZ logo and app-icon explorations, including the original Cyber Cat.
+2. Main dashboard and connection-state mockups.
+3. Network Intelligence/topology and diagnostics mockups.
+4. DNS provider/failover and MTProto transport-state mockups.
+5. Analytics and Live Network Terminal mockups.
+6. Light/dark theme and accessibility/personalization examples.
+7. Motion storyboard for connect, reconnect, resolver switch, and diagnostics.
+
+UX acceptance criteria:
+- Visual polish must never imply a connection, route, DNS validation, or service health that has not actually been verified.
+- Status must be communicated with text and/or icons as well as color.
+- Existing core actions and settings remain available; new design work is additive and regression-tested.
+- Animations can be reduced or disabled, and the interface remains usable without them.
+- Concept art is a design reference, not evidence that the represented functionality has been implemented.
