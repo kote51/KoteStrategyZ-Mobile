@@ -227,13 +227,16 @@ class AmneziaMtProtoRelayService : Service() {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
             else -> "unknown"
         }
-        val addresses = links?.linkAddresses.orEmpty().map { it.address.hostAddress }.sorted()
+        val addresses = links?.linkAddresses.orEmpty().map { it.address }
+        val addressTexts = addresses.map { it.hostAddress }.sorted()
         val dnsServers = links?.dnsServers.orEmpty().map { it.hostAddress }.sorted()
+        val hasIpv4 = addresses.any { it is java.net.Inet4Address && !it.isLinkLocalAddress }
+        val hasIpv6 = addresses.any { it is java.net.Inet6Address && !it.isLinkLocalAddress }
         val fingerprint = buildString {
             append("validated=").append(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
-            append("|ipv4=").append(addresses.any { it.contains('.') })
-            append("|ipv6=").append(addresses.any { it.contains(':') })
-            append("|addresses=").append(addresses.joinToString(","))
+            append("|ipv4=").append(hasIpv4)
+            append("|ipv6=").append(hasIpv6)
+            append("|addresses=").append(addressTexts.joinToString(","))
             append("|dns=").append(dnsServers.joinToString(","))
         }
         return UnderlaySnapshot(
