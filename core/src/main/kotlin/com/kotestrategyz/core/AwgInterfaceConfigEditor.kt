@@ -80,7 +80,7 @@ object AwgInterfaceConfigEditor {
         val octets = value.split('.')
         if (octets.size != 4) return false
         return octets.all { octet ->
-            octet.isNotEmpty() && octet.all(Char::isDigit) &&
+            octet.isNotEmpty() && octet.all { it.isDigit() } &&
                 octet.toIntOrNull()?.let { it in 0..255 } == true
         }
     }
