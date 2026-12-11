@@ -212,16 +212,17 @@ class NetworkDiagnosticsActivity : Activity() {
                                         "result" to if (step.success) "success" else "failed",
                                         "duration_ms" to (step.elapsedMillis?.toString() ?: "unknown"),
                                         "reason" to step.detail,
+                                        "tcp_attempts" to item.tcpAttempts.toString(),
                                     ))
                             }
                     }
                     report.append("\nIPv4 — TCP ${result.ipv4.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv4.count { it.success }}/${hosts.size} узла")
                     result.ipv4.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms; TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
+                        report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms (${item.tcpAttempts} попыток); TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
                     }
                     report.append("\nIPv6 — TCP ${result.ipv6.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv6.count { it.success }}/${hosts.size} узла")
                     result.ipv6.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail}; TLS ${item.tls.detail}")
+                        report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms (${item.tcpAttempts} попыток); TLS ${item.tls.detail}")
                     }
                     report.append("\nРекомендация: ${result.decision.selected ?: "нет доступного семейства"}")
                         .append(" · критерий доступности: TCP · ${result.decision.reason}\n")
