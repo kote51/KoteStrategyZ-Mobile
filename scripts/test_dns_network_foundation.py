@@ -52,7 +52,7 @@ for item in ["AddressFamily.IPV4", "AddressFamily.IPV6", "ipv4.count { it.tcp.su
 # Network Lab deliberately probes the physical underlay. Do not silently relabel
 # this evidence as proof of the active AWG route.
 # Normalize source whitespace so a wrapped KDoc sentence remains readable to this check.
-diagnostics_contract = " ".join(diagnostics.split())
+diagnostics_contract = " ".join(diagnostics.replace("*", " ").split())
 if "physical network path" not in diagnostics_contract or "does not claim that an app-specific VPN/proxy route works" not in diagnostics_contract:
     raise SystemExit("Network diagnostics must explicitly preserve the physical-underlay boundary")
 
