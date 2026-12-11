@@ -154,7 +154,7 @@ if 'signingConfigs {' not in s:
 r8_enabled = __import__("os").environ.get("KSZ_ENABLE_R8", "true").lower() in ("1", "true", "yes")
 release_marker = '        release {\n            buildConfigField'
 if release_marker not in s: raise SystemExit("release block not found")
-shrink_line = '            isShrinkResources = true\\n' if r8_enabled else '            isShrinkResources = false\\n'
+shrink_line = '            isShrinkResources = true\n' if r8_enabled else '            isShrinkResources = false\n'
 s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n' + shrink_line + '            buildConfigField', 1)
 minify_marker = '            isMinifyEnabled = false'
 if s.count(minify_marker) != 1:
