@@ -50,6 +50,10 @@ if "openedProxySession.proxyInit" not in server or "openedTransport.receiveExact
 if "lastKnownGoodTransport = candidate" not in server or "mtproto_transport_protocol_healthy" not in server:
     raise SystemExit("Last-known-good transport may only be updated after protocol handshake")
 for item in [
+    "for (host in websocketHosts)",
+    "route.copy(websocketHosts = listOf(host))",
+    "lastKnownGoodWebSocketHost",
+    '"candidate_host" to host',
     "mtproto_obfuscated2_client_init_sent",
     "mtproto_obfuscated2_server_handshake_wait_started",
     "mtproto_obfuscated2_server_handshake_received",
