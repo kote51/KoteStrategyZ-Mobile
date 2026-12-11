@@ -117,7 +117,7 @@ func (a *kszDNSAdapter) IsUpstreamPacket(info kszDNSPacketInfo) bool {
 }
 
 func kszDNSUpstreamKey(port uint16, address net.IP) string {
-	return address.String() + "|" + string(rune(port))
+	return address.String() + "|" + string([]byte{byte(port >> 8), byte(port)})
 }
 
 func (a *kszDNSAdapter) worker() {
