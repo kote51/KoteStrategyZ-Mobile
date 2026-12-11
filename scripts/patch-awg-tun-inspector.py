@@ -13,7 +13,7 @@ if not send.is_file() or not (module / "go.mod").is_file():
     raise SystemExit(f"Not an AmneziaWG Go module: {module}")
 
 source = send.read_text(encoding="utf-8")
-needle = """\t\t\telem.packet = bufs[i][offset : offset+sizes[i]]
+needle = """\t\t\elem.packet = bufs[i][offset : offset+sizes[i]]
 \t\t\telem.padding = padding
 """
 replacement = needle + """\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {
