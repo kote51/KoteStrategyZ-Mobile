@@ -2,7 +2,6 @@ package com.kotestrategyz.android
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 
 /**
  * Applies Android's native VpnService per-application routing to an AWG profile.
@@ -87,7 +86,7 @@ object AwgAppSplitRouting {
     fun installedLaunchableApps(context: Context): List<AppEntry> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val pm = context.packageManager
-        return pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return pm.queryIntentActivities(intent, 0)
             .asSequence()
             .mapNotNull { info ->
                 val activity = info.activityInfo ?: return@mapNotNull null
