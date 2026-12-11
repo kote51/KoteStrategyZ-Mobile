@@ -172,6 +172,21 @@ if "fun invalidateUpstreamSessions(): Int" not in server or '"listener_preserved
 if "verifyConnected.invoke(socket)" not in server or "VPN_SOCKET_LEAK_BLOCKED" not in server:
     raise SystemExit("TCP fallback must verify the connected VPN source before use")
 
+# Every upstream transport must bind before connect and verify the source after connect.
+tcp_start = server.index("private fun connectTcpFallback")
+tcp_end = server.index("override fun close()", tcp_start)
+tcp_body = server[tcp_start:tcp_end]
+if not (tcp_body.index("prepareSocket(socket)") < tcp_body.index("socket.connect(") < tcp_body.index("verifyConnected.invoke(socket)")):
+    raise SystemExit("Native TCP must bind to AWG before connect and verify the source afterwards")
+proxy_start = server.index("private fun connectMtProxy")
+proxy_end = server.index("private fun connectTcpFallback", proxy_start)
+proxy_body = server[proxy_start:proxy_end]
+if not (proxy_body.index("resolveHost(endpoint.normalizedHost)") < proxy_body.index("prepareSocket(socket)") < proxy_body.index("socket.connect(") < proxy_body.index("verifyConnected.invoke(socket)")):
+    raise SystemExit("MTProxy DNS/socket path must resolve through AWG and verify its bound source")
+connector_body = connector[connector.index("fun connect("):]
+if not (connector_body.index("prepareSocket(candidate)") < connector_body.index("candidate.connect(") < connector_body.index("verifyConnected.invoke(candidate)")):
+    raise SystemExit("WSS must bind each fresh candidate socket to AWG before TCP/TLS")
+
 if "resolveHost: (String) -> Array<InetAddress>" not in server:
     raise SystemExit("MTProto server does not accept a network-scoped DNS resolver")
 if "resolveHost = resolveHost" not in server:
