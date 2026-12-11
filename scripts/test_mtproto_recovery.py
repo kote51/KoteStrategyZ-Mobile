@@ -66,10 +66,24 @@ event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszE
 for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed"']:
     if key not in event_log:
         raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
-if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
-    raise SystemExit("MTProto session failure logging is not rate-limited")
-if 'if (transport != null) record("mtproto_client_session_closed")' not in server:
-    raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
+if "recordSessionFailure(error, sessionId, phase)" not in server or "suppressedSessionFailures++" not in server:
+    raise SystemExit("MTProto session failure logging is not rate-limited or correlated")
+if 'if (transport != null) record("mtproto_client_session_closed", details = mapOf("session_id" to sessionId))' not in server:
+    raise SystemExit("Session close event is missing its client correlation ID")
+for item in [
+    "mtproto_client_connected",
+    "mtproto_client_handshake_received",
+    "mtproto_client_handshake_accepted",
+    "mtproto_client_upstream_ready",
+    "mtproto_relay_started",
+    "mtproto_relay_direction_failed",
+    "mtproto_relay_direction_ended",
+    "val sessionClosed = AtomicBoolean(false)",
+    "sessionClosed.compareAndSet(false, true)",
+    "closeOnce()",
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto client-session lifecycle is missing: {item}")
 
 required_backoff = [
     "private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()",
