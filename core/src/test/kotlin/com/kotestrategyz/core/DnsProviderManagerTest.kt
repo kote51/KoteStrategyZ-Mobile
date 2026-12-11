@@ -15,6 +15,9 @@ class DnsProviderManagerTest {
         manager.reportSuccess(first.provider.id, 42, 100)
         assertEquals("cloudflare", manager.activeProviderId())
         assertEquals(42L, manager.snapshot().first { it.providerId == "cloudflare" }.latencyEwmaMillis)
+        val stable = manager.select(200)
+        assertEquals("cloudflare", stable?.provider?.id)
+        assertEquals("ACTIVE_PROVIDER", stable?.reason)
     }
 
     @Test
