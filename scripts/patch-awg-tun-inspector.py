@@ -32,7 +32,6 @@ replacement = needle + (
     '\t\t\t\t\t}\n'
     '\t\t\t\t}\n'
     '\t\t\t}\n'
-    '\t\t\t}\n'
 )
 if "device.dnsAdapter.Enqueue(info, elem.packet)" not in source:
     if needle not in source:
@@ -83,24 +82,6 @@ receive_source = receive.read_text(encoding="utf-8")
 receive_anchor = "\t\tif len(bufs) > 0 {\n\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)"
 receive_replacement = (
     '\t\tif len(bufs) > 0 {\n'
-    '\t\t\tdevice.tunWriteMu.Lock()\n'
-    '\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)\n'
-    '\t\t\tdevice.tunWriteMu.Unlock()'
-)
-if "device.tunWriteMu.Lock()" not in receive_source:
-    if receive_anchor not in receive_source:
-        raise SystemExit("Pinned AWG TUN receive write anchor changed; refusing unsafe serialization patch")
-    receive_source = receive_source.replace(receive_anchor, receive_replacement, 1)
-    receive.write_text(receive_source, encoding="utf-8")
-
-
-# Observe decrypted packets returning from the AWG peer immediately before
-# they are written back into the existing TUN. This remains read-only.
-receive = device / "receive.go"
-receive_source = receive.read_text(encoding="utf-8")
-receive_anchor = "\t\tif len(bufs) > 0 {\n\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)"
-receive_replacement = (
-    '\t\tif len(bufs) > 0 {\n'
     '\t\t\tfor _, packet := range bufs {\n'
     '\t\t\t\tif len(packet) >= MessageTransportOffsetContent {\n'
     '\t\t\t\t\tif info, ok := inspectKSZDNSPacket(packet[MessageTransportOffsetContent:]); ok {\n'
@@ -108,11 +89,13 @@ receive_replacement = (
     '\t\t\t\t\t}\n'
     '\t\t\t\t}\n'
     '\t\t\t}\n'
-    '\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)'
+    '\t\t\tdevice.tunWriteMu.Lock()\n'
+    '\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)\n'
+    '\t\t\tdevice.tunWriteMu.Unlock()'
 )
-if 'KSZ TUN DNS packet observed' not in receive_source:
+if "device.tunWriteMu.Lock()" not in receive_source:
     if receive_anchor not in receive_source:
-        raise SystemExit("Pinned AWG TUN write-loop anchor changed; refusing unsafe patch")
+        raise SystemExit("Pinned AWG TUN receive write anchor changed; refusing unsafe serialization patch")
     receive_source = receive_source.replace(receive_anchor, receive_replacement, 1)
     receive.write_text(receive_source, encoding="utf-8")
 
