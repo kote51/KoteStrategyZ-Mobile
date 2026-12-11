@@ -6,10 +6,10 @@ import os
 root = Path(__file__).resolve().parents[1]
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
 workflow = (root / ".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
-r8_enabled = os.environ.get("KSZ_ENABLE_R8", "true").lower() in ("1", "true", "yes")
+r8_enabled = os.environ.get("KSZ_ENABLE_R8", "false").lower() in ("1", "true", "yes")
 
 required_prepare = (
-    'r8_enabled = __import__("os").environ.get("KSZ_ENABLE_R8", "true").lower() in ("1", "true", "yes")',
+    'r8_enabled = __import__("os").environ.get("KSZ_ENABLE_R8", "false").lower() in ("1", "true", "yes")',
     '"armeabi-v7a", "arm64-v8a", "x86", "x86_64"',
     "isUniversalApk = true",
     "-keepclasseswithmembernames,includedescriptorclasses class *",
