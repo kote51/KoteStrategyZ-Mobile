@@ -7,9 +7,9 @@ Status: actively tracked roadmap. All unchecked items remain planned until verif
 
 Use the checkboxes below to track implementation status:
 
-- [ ] [ ] Planned / not started.
-- [ ] [~] In progress; code or investigation has started, but acceptance criteria are not yet met.
-- [ ] [x] Implemented and verified; the required tests and evidence are recorded.
+- `[ ]` Planned / not started.
+- `[~]` In progress; code or investigation has started, but acceptance criteria are not yet met.
+- `[x]` Implemented and verified; the required tests and evidence are recorded.
 
 Only mark an item `[x]` when its stated acceptance criteria pass. A code change, successful compilation, or green unit test alone is not enough for network, routing, security, privacy, or lifecycle claims. Record supporting commit/PR, CI run, relevant test results, and real-device/network verification where applicable. If a regression appears, return the item to `[~]` or `[ ]`. Mark sub-items independently; do not mark a whole section complete while required sub-items remain open.
 
