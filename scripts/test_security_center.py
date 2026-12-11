@@ -12,7 +12,7 @@ required = {
     "bounded event log posture": "logBytes <= 128L * 1024L",
     "DNS protection not overstated": "DNS leak protection: NOT VERIFIED",
     "app split policy is reflected": "AWG app split routing:",
-    "domain/service routing remains unverified": "AWG domain/service split routing: NOT VERIFIED" in source,
+    "domain/service routing remains unverified": "AWG domain/service split routing: NOT VERIFIED",
 }
 missing = [label for label, marker in required.items() if marker not in source]
 if "AwgAppSplitRouting.load(this)" not in source:
