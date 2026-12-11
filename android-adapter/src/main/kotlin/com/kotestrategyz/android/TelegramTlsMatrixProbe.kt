@@ -111,10 +111,64 @@ object TelegramTlsMatrixProbe {
             return listOf("$kind | $host | DNS FAIL | no IPv4")
         }
         // Try every resolved IPv4 address, not just the first DNS answer.
-        return addresses.flatMap { address ->
+        val tlsResults = addresses.flatMap { address ->
             cases.map { probeCase ->
                 runOne(context, network, vpnIpv4, host, address, kind, probeCase)
             }
+        }
+        // TLS readiness does not prove that Telegram accepts a WebSocket route.
+        // Run the real HTTP 101 upgrade on the same AWG-scoped DNS/socket path.
+        val upgradeResults = if (kind.startsWith("telegram")) {
+            listOf(runWebSocketUpgradeProbe(context, network, vpnIpv4, host))
+        } else emptyList()
+        return tlsResults + upgradeResults
+    }
+
+    private fun runWebSocketUpgradeProbe(
+        context: Context,
+        network: Network,
+        vpnIpv4: Set<Inet4Address>,
+        host: String,
+    ): String {
+        val started = SystemClock.elapsedRealtime()
+        var connection: MtProtoWebSocketConnection? = null
+        return try {
+            val connector = MtProtoTlsWebSocketConnector(
+                prepareSocket = { socket ->
+                    network.bindSocket(socket)
+                    true
+                },
+                connectTimeoutMillis = TIMEOUT_MS,
+                eventContext = context,
+                verifyConnected = { socket ->
+                    (socket.localAddress as? Inet4Address)?.let { it in vpnIpv4 } == true
+                },
+                resolveHost = { name -> network.getAllByName(name) },
+            )
+            connection = connector.connect(host)
+            val elapsed = SystemClock.elapsedRealtime() - started
+            KszEventLog.record(context, "mtproto_ws_upgrade_matrix_result", details = mapOf(
+                "kind" to "telegram",
+                "host" to host,
+                "result" to "OK",
+                "stage" to "websocket_upgrade",
+                "duration_ms" to elapsed.toString(),
+                "validated" to "http_101",
+            ))
+            "$host | WebSocket Upgrade OK | ${elapsed} мс"
+        } catch (error: Exception) {
+            val elapsed = SystemClock.elapsedRealtime() - started
+            KszEventLog.record(context, "mtproto_ws_upgrade_matrix_result", "WARN", mapOf(
+                "kind" to "telegram",
+                "host" to host,
+                "result" to "FAIL",
+                "stage" to "websocket_upgrade",
+                "duration_ms" to elapsed.toString(),
+                "reason" to error.javaClass.simpleName,
+            ))
+            "$host | WebSocket Upgrade FAIL | ${error.javaClass.simpleName} | ${elapsed} мс"
+        } finally {
+            runCatching { connection?.close() }
         }
     }
 
