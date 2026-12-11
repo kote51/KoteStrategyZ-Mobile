@@ -53,15 +53,17 @@ jobs:
 
       - name: Configure persistent release signing key
         env:
-          KSZ_SIGNING_KEYSTORE_BASE64: ${{ secrets.KSZ_SIGNING_KEYSTORE_BASE64 }}
-          KSZ_STORE_PASSWORD: ${{ secrets.KSZ_STORE_PASSWORD }}
+          # Prefer the current names, but retain compatibility with the
+          # original KSZ secret names already configured in this repository.
+          KSZ_SIGNING_KEYSTORE_BASE64: ${{ secrets.KSZ_SIGNING_KEYSTORE_BASE64 || secrets.KSZ_KEYSTORE_BASE64 }}
+          KSZ_STORE_PASSWORD: ${{ secrets.KSZ_STORE_PASSWORD || secrets.KSZ_KEYSTORE_PASSWORD }}
           KSZ_KEY_ALIAS: ${{ secrets.KSZ_KEY_ALIAS }}
-          KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD }}
+          KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD || secrets.KSZ_STORE_PASSWORD || secrets.KSZ_KEYSTORE_PASSWORD }}
         run: |
-          test -n "$KSZ_SIGNING_KEYSTORE_BASE64" || { echo "::error::Add KSZ_SIGNING_KEYSTORE_BASE64 to repository Actions secrets. See docs/ANDROID_UPDATES.md"; exit 1; }
-          test -n "$KSZ_STORE_PASSWORD" || { echo "::error::Missing KSZ_STORE_PASSWORD"; exit 1; }
+          test -n "$KSZ_SIGNING_KEYSTORE_BASE64" || { echo "::error::Missing signing keystore secret (KSZ_SIGNING_KEYSTORE_BASE64 or legacy KSZ_KEYSTORE_BASE64)"; exit 1; }
+          test -n "$KSZ_STORE_PASSWORD" || { echo "::error::Missing store password secret (KSZ_STORE_PASSWORD or legacy KSZ_KEYSTORE_PASSWORD)"; exit 1; }
           test -n "$KSZ_KEY_ALIAS" || { echo "::error::Missing KSZ_KEY_ALIAS"; exit 1; }
-          test -n "$KSZ_KEY_PASSWORD" || { echo "::error::Missing KSZ_KEY_PASSWORD"; exit 1; }
+          test -n "$KSZ_KEY_PASSWORD" || { echo "::error::Missing key password secret (KSZ_KEY_PASSWORD, KSZ_STORE_PASSWORD or KSZ_KEYSTORE_PASSWORD)"; exit 1; }
           echo "$KSZ_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
           test -s "$RUNNER_TEMP/ksz-release.jks"
           echo "KSZ_STORE_FILE=$RUNNER_TEMP/ksz-release.jks" >> "$GITHUB_ENV"
