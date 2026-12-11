@@ -124,6 +124,16 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [~] Implement crash recovery and deterministic cleanup of sockets, workers, listeners, and native processes. MTProto relay startup is now single-flight per Service instance and cancels its owner job on destruction; deterministic recovery after OS process death and complete native-resource cleanup still require device verification.
 - [~] Make start/stop/restart operations idempotent and safe under rapid user actions or Android lifecycle changes. Service-engine START/STOP/REPLACE and recovery are serialized through a lifecycle mutex; duplicate MTProto relay starts are ignored while the owner job is active. Rapid-action race tests, process-death tests, and real-device validation remain pending.
 
+
+
+### Network handover recovery implementation notes (2026-12-11)
+
+- [x] Compare physical-underlay snapshots on Android `onAvailable`, `onCapabilitiesChanged`, `onLinkPropertiesChanged`, and `onLost` callbacks instead of reacting only to first discovery.
+- [x] Include validation state, IPv4/IPv6 presence and addresses, and DNS servers in the snapshot fingerprint so link changes on an existing Network trigger recovery.
+- [x] Wait for at least one validated physical underlay before running MTProto recovery probes; expose `WAITING_FOR_NETWORK` instead of repeatedly probing without internet.
+- [ ] Add automated Android callback/fault-injection tests and verify Wi-Fi/mobile handover, DNS changes, IPv4/IPv6 transitions, and loss of all underlays on physical devices.
+- [ ] Extend the same coordinated recovery contract to AWG tunnel reconnection and service-engine route revalidation; current changes specifically harden the MTProto relay path.
+
 ### Lifecycle implementation notes (2026-12-11)
 
 - [x] Add single-flight startup ownership to AmneziaMtProtoRelayService; reject duplicate START while its startup/watchdog job is active.
@@ -132,7 +142,7 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] Add automated concurrency tests for duplicate START, START/STOP, repeated REPLACE, recovery-vs-STOP, and process recreation.
 - [ ] Verify on Xiaomi 15T and a second Android device: rapid start/stop, screen-off, Wi-Fi/mobile handover, force-stop/process death, and VPN permission revocation.
 - [ ] Confirm no duplicate listeners/native workers remain after each scenario and that all retries remain bounded.
-- [ ] Recover cleanly after process death, device sleep/wake, permission changes, and network handover.
+- [~] Recover after physical network handover: MTProto relay now detects validated-state, IPv4/IPv6 address, DNS, and link-property changes; stale upstream sessions are invalidated and health is re-probed only after a validated underlay and AWG route are available. Process-death, sleep/wake, VPN-permission revocation, and full engine/AWG reconnection remain pending.
 - [ ] Avoid restart storms, orphaned workers, port conflicts, and stale "connected" states.
 - [ ] Monitor battery and resource use; use adaptive probe intervals and avoid unnecessary background polling.
 - [~] Add source-level CI guards for the relay listener watchdog, periodic upstream health checks, bounded service-worker recovery, manual-stop cancellation, and native worker cleanup. Process-death, sleep/wake, and real-device recovery acceptance remain pending.
