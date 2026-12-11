@@ -35,6 +35,19 @@ class MtProtoCircuitBreakerTest {
     }
 
     @Test
+    fun successClosesCircuitAndResetsAllFailureCounters() {
+        val clock = VirtualClock()
+        val breaker = openAfterSixFailures(clock)
+        clock.advance(31_000L)
+        assertTrue(breaker.acquire().halfOpen)
+        assertEquals(6, breaker.onSuccess())
+        assertEquals(MtProtoCircuitBreaker.State.CLOSED, breaker.snapshot().state)
+        assertEquals(0, breaker.snapshot().failures)
+        assertEquals(0L, breaker.snapshot().waitMs)
+        assertTrue(breaker.acquire().allowed)
+    }
+
+    @Test
     fun resetAfterAwgHandoverClearsCircuitAndAllowsImmediateAttempt() {
         val clock = VirtualClock()
         val breaker = openAfterSixFailures(clock)
