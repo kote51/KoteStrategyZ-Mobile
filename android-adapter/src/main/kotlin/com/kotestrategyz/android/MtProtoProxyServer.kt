@@ -671,9 +671,7 @@ class MtProtoProxyServer(
                     }
                 }
             } catch (error: java.net.SocketTimeoutException) {
-                if (firstByteReported.compareAndSet(false, true)) {
-                    onFirstByte("timeout_${offset}_of_${count}_after_${android.os.SystemClock.elapsedRealtime() - startedAt}ms")
-                }
+                onFirstByte("timeout_${offset}_of_${count}_after_${android.os.SystemClock.elapsedRealtime() - startedAt}ms")
                 throw error
             }
             return result
