@@ -59,6 +59,8 @@ for item in [
     "mtproto_obfuscated2_server_handshake_received",
     "mtproto_obfuscated2_server_handshake_failed",
     "mtproto_req_pq_sent",
+    "expectedFrameSize",
+    "MTPROTO_RESPQ_FRAME_LENGTH_INVALID",
     "mtproto_relay_circuit_opened",
     "mtproto_relay_circuit_recovered",
     "timeout_",
