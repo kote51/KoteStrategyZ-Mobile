@@ -224,7 +224,7 @@ abstract class KSZServiceEngineHost : Service() {
                 if (shouldRecover) {
                     if (uptimeMs >= 60_000L) recoveryState = RecoveryState()
                     val decision = if (result == -1001) null
-                        else recoveryPolicy.onFailure(recoveryState, System.currentTimeMillis())
+                        else recoveryPolicy.onFailure(recoveryState, android.os.SystemClock.elapsedRealtime())
                     if (decision != null && decision.action == RecoveryAction.RETRY_CONNECTION) {
                         recoveryState = decision.state
                         KszEventLog.record(

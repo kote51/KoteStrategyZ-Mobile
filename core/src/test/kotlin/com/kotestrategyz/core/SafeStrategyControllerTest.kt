@@ -61,6 +61,32 @@ class SafeStrategyControllerTest {
     }
 
     @Test
+    fun rejectedByeDpiCandidateIsCooledDownAndNextProfileCanBeTested() {
+        val controller = SafeStrategyController(
+            listOf(
+                profile("yt-safe", ServiceId.YOUTUBE),
+                profile("yt-candidate-1", ServiceId.YOUTUBE),
+                profile("yt-candidate-2", ServiceId.YOUTUBE),
+            ),
+            candidateCooldownMillis = 300_000L,
+        )
+        val first = controller.beginTrial(ServiceId.YOUTUBE, ServiceHealth.DEGRADED, emptySet(), 1_000L)
+        assertEquals("yt-candidate-1", first.candidateProfile?.id)
+        val rejected = controller.recordCandidateEvidence(
+            ServiceId.YOUTUBE,
+            first.candidateProfile!!.id,
+            mapOf(ServiceId.YOUTUBE to false),
+            2_000L,
+        )
+        assertEquals(StrategyTrialAction.REJECT_CANDIDATE, rejected.action)
+
+        val next = controller.beginTrial(ServiceId.YOUTUBE, ServiceHealth.DEGRADED, emptySet(), 3_000L)
+        assertEquals(StrategyTrialAction.TEST_CANDIDATE, next.action)
+        assertEquals("yt-candidate-2", next.candidateProfile?.id)
+        assertEquals("yt-safe", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+    }
+
+    @Test
     fun failedLiveApplyRollsBackToLastKnownGood() {
         val controller = SafeStrategyController(
             listOf(profile("yt-safe", ServiceId.YOUTUBE), profile("yt-alt", ServiceId.YOUTUBE))

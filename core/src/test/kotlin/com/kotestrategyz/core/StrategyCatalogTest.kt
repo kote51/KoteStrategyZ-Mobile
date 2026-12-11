@@ -21,6 +21,17 @@ class StrategyCatalogTest {
     }
 
     @Test
+    fun defaultLimitIncludesMoreThanTheOldTwentyFourPresetCap() {
+        val lines = (1..40).map { "-q $it -f 2" }
+        val profiles = StrategyCatalog.parseByeByeDpi(
+            lines,
+            services = listOf(ServiceId.YOUTUBE),
+        )
+        assertEquals(40, profiles.size)
+        assertEquals(64, StrategyCatalog.DEFAULT_MAX_PROFILES_PER_SERVICE)
+    }
+
+    @Test
     fun filtersLinuxOnlyFlagsAndIgnoresInvalidLines() {
         val profiles = StrategyCatalog.parseByeByeDpi(
             listOf("-q 1 -S", "-d 1 -Y", "not-an-option", "-f -1"),

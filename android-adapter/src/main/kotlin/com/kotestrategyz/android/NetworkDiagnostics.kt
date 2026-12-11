@@ -11,7 +11,7 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-enum class DiagnosticStage { DNS, TCP, TLS }
+enum class DiagnosticStage { DNS, ADDRESS_FAMILY, TCP, TLS }
 
 data class DiagnosticStep(
     val success: Boolean,
@@ -30,6 +30,8 @@ data class NetworkHostDiagnostic(
     val cipherSuite: String? = null,
     /** Number of destination addresses actually attempted during the TCP stage. */
     val tcpAttempts: Int = 0,
+    /** DNS answers that existed but did not match the requested address family. */
+    val otherFamilyAddresses: List<String> = emptyList(),
 ) {
     val success: Boolean get() = dns.success && tcp.success && tls.success
 
@@ -37,6 +39,7 @@ data class NetworkHostDiagnostic(
     val failedStage: DiagnosticStage?
         get() = when {
             !dns.success -> DiagnosticStage.DNS
+            tcp.detail == "NO_ADDRESS_FOR_FAMILY" -> DiagnosticStage.ADDRESS_FAMILY
             !tcp.success -> DiagnosticStage.TCP
             !tls.success -> DiagnosticStage.TLS
             else -> null
@@ -61,21 +64,32 @@ object NetworkDiagnostics {
         require(timeoutMillis > 0) { "timeout must be positive" }
 
         val dnsStart = SystemClock.elapsedRealtime()
-        val resolved = try {
-            network.getAllByName(host).filter { address ->
-                when (family) {
-                    AddressFamily.IPV4 -> address is Inet4Address
-                    AddressFamily.IPV6 -> address is Inet6Address && !address.isLinkLocalAddress
-                }
-            }
+        val allResolved = try {
+            network.getAllByName(host).toList()
         } catch (error: Exception) {
             val dns = DiagnosticStep(false, SystemClock.elapsedRealtime() - dnsStart, error.javaClass.simpleName)
             return failed(host, family, emptyList(), dns, "DNS_NOT_AVAILABLE")
         }
         val dnsElapsed = SystemClock.elapsedRealtime() - dnsStart
-        if (resolved.isEmpty()) {
-            val dns = DiagnosticStep(false, dnsElapsed, "NO_ADDRESS_FOR_FAMILY")
+        if (allResolved.isEmpty()) {
+            val dns = DiagnosticStep(false, dnsElapsed, "NO_DNS_RECORDS")
             return failed(host, family, emptyList(), dns, "DNS_EMPTY")
+        }
+        val resolved = allResolved.filter { address ->
+            when (family) {
+                AddressFamily.IPV4 -> address is Inet4Address
+                AddressFamily.IPV6 -> address is Inet6Address && !address.isLinkLocalAddress
+            }
+        }
+        if (resolved.isEmpty()) {
+            val recordType = if (family == AddressFamily.IPV4) "A" else "AAAA"
+            val dns = DiagnosticStep(true, dnsElapsed, "RESOLVED_" + allResolved.size + "_NO_" + recordType + "_RECORD")
+            return failed(
+                host, family, emptyList(), dns,
+                "NO_ADDRESS_FOR_FAMILY",
+                tcp = DiagnosticStep(false, 0L, "NO_ADDRESS_FOR_FAMILY"),
+                otherFamilyAddresses = allResolved.mapNotNull { it.hostAddress },
+            )
         }
         val addresses = resolved.mapNotNull { it.hostAddress }
         if (addresses.isEmpty()) {
@@ -163,6 +177,7 @@ object NetworkDiagnostics {
         detail: String,
         tcp: DiagnosticStep = DiagnosticStep(false, null, detail),
         tcpAttempts: Int = 0,
+        otherFamilyAddresses: List<String> = emptyList(),
     ) = NetworkHostDiagnostic(
         host = host,
         family = family,
@@ -171,5 +186,6 @@ object NetworkDiagnostics {
         tcp = tcp,
         tls = DiagnosticStep(false, null, "NOT_REACHED"),
         tcpAttempts = tcpAttempts,
+        otherFamilyAddresses = otherFamilyAddresses,
     )
 }

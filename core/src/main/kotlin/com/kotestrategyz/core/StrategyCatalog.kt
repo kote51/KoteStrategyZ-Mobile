@@ -7,12 +7,13 @@ package com.kotestrategyz.core
  * unsupported flags are filtered before a preset can enter an automatic trial.
  */
 object StrategyCatalog {
+    const val DEFAULT_MAX_PROFILES_PER_SERVICE = 64
     private val unsupportedAndroidFlags = setOf("-S", "--md5sig", "-Y", "--drop-sack")
 
     fun parseByeByeDpi(
         lines: Iterable<String>,
         services: List<ServiceId> = ServiceId.values().toList(),
-        maxProfilesPerService: Int = 24,
+        maxProfilesPerService: Int = DEFAULT_MAX_PROFILES_PER_SERVICE,
     ): List<StrategyProfile> {
         require(maxProfilesPerService > 0)
         val candidates = lines.asSequence()
