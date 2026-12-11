@@ -32,7 +32,12 @@ class DnsResolverHealthControllerTest {
         val failed = controller.recordProbe("cloudflare", false, null, 10)
         assertEquals(1_010L, failed.retryAfterMillis)
         assertEquals("google", controller.select(100)?.provider?.id)
-        assertNull(controller.select(1_009)?.takeIf { it.provider.id == "cloudflare" })
+
+        listOf("google", "quad9", "adguard").forEach { provider ->
+            controller.recordProbe(provider, false, null, 20)
+            controller.recordProbe(provider, false, null, 30)
+        }
+        assertNull(controller.select(1_009))
 
         val retry = controller.select(1_010)
         assertEquals("cloudflare", retry?.provider?.id)
