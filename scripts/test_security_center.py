@@ -11,7 +11,8 @@ required = {
     "debuggable build check": "ApplicationInfo.FLAG_DEBUGGABLE",
     "bounded event log posture": "logBytes <= 128L * 1024L",
     "DNS protection not overstated": "DNS leak protection: NOT VERIFIED",
-    "split routing not overstated": "AWG split routing: NOT VERIFIED",
+    "app split policy is reflected": "AWG app split routing:" in source and "AwgAppSplitRouting.load(this)" in source,
+    "domain/service routing remains unverified": "AWG domain/service split routing: NOT VERIFIED" in source,
 }
 missing = [label for label, marker in required.items() if marker not in source]
 if missing:
