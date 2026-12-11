@@ -135,6 +135,9 @@ object AmneziaWgController {
                 "route_evidence" to "CONFIG_ALLOWEDIPS_COVERS_DNS",
             ),
         )
+        // The DNS adapter's unprotected upstream UDP sockets must be captured by
+        // this same VPN. Reject app-exclusion profiles rather than risk physical bypass.
+        checkDnsAdapterApplicationRouting(context, configText)
         val config = Config.parse(BufferedReader(StringReader(configText)))
         KszEventLog.record(context, "awg_config_validated")
         // Keep only the public peer endpoint for diagnostics; never retain private keys.
@@ -177,6 +180,26 @@ object AmneziaWgController {
             }
             state = Tunnel.State.DOWN
             throw error
+        }
+    }
+
+    private fun checkDnsAdapterApplicationRouting(context: Context, configText: String) {
+        val interfaceSection = Regex("(?is)\\[Interface]([^\\[]*)")
+            .find(configText)?.groupValues?.getOrNull(1).orEmpty()
+        fun applications(key: String): Set<String> =
+            Regex("(?im)^\\s*${key}\\s*=\\s*([^\\r\\n#]+)")
+                .findAll(interfaceSection)
+                .flatMap { it.groupValues[1].split(',').asSequence() }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
+        val included = applications("IncludedApplications")
+        val excluded = applications("ExcludedApplications")
+        val packageName = context.packageName
+        check(packageName !in excluded) { "DNS_ADAPTER_APP_EXCLUDED_FROM_AWG" }
+        check(included.isEmpty() || packageName in included) {
+            "DNS_ADAPTER_APP_NOT_INCLUDED_IN_AWG"
         }
     }
 
