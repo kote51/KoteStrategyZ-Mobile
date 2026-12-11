@@ -8,7 +8,7 @@ class MtProtoDcRouteCatalogTest {
     @Test
     fun mapsPrimaryAndMediaWebSocketHosts() {
         assertEquals(
-            listOf("kws4.web.telegram.org"),
+            listOf("kws4.web.telegram.org", "kws4-1.web.telegram.org"),
             MtProtoDcRouteCatalog.route(4, false)?.websocketHosts,
         )
         assertEquals(
