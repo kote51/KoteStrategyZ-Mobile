@@ -455,9 +455,17 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                     KszEventLog.record(applicationContext, "mtproto_awg_route_ready_after_handover")
 
-                    // Retry short protocol probes while the new route settles. Each
-                    // probe creates fresh upstream sockets, so it cannot reuse a
-                    // socket bound to the previous Android Network.
+                    // A successful route rebuild does not migrate sockets that were
+                    // already bound to the old Android underlay. Retire the old relay
+                    // instance (which closes accepted clients and their upstream
+                    // transports) and bind a fresh listener before testing recovery.
+                    // Keep the same loopback port, secret, endpoint and user settings.
+                    restartListener(settings, "UNDERLAY_NETWORK_CHANGED")
+                    KszEventLog.record(applicationContext, "mtproto_awg_stale_sessions_invalidated",
+                        details = mapOf("reason" to "underlay_network_changed"))
+
+                    // Probe only after the listener and all future upstream sockets
+                    // are attached to the newly available AWG route.
                     var probe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
                     for (attempt in 1..3) {
                         probe = runHealthProbe(settings, timeoutMillis = 8_000)
