@@ -60,3 +60,15 @@ still not called by the Go loop. DNS UDP/TCP interception, DoH forwarding,
 AWG-bound resolver socket verification, leak protection, and end-to-end
 device testing remain open. The Android workflow must pass before this hook
 is considered build-verified.
+
+
+## 2026-12-11 packet-observer test expansion
+
+The Go packet-boundary observer now has additional deterministic cases for:
+
+- IPv4 packets with options (IHL greater than 20 bytes).
+- IPv6 Hop-by-Hop extension headers before UDP.
+- Non-initial IPv6 fragments, which must not be mistaken for complete DNS datagrams.
+- UDP length fields that extend beyond the enclosing IP packet.
+
+These tests run in the existing AmneziaWG Go module test step after the pinned engine source is prepared. They validate parsing/observation only; they do not establish DNS interception, forwarding, or leak prevention.
