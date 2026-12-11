@@ -41,8 +41,12 @@ object SavedAmneziaConfigStore {
             require(plain.isNotBlank() && plain.length <= 256 * 1024) { "Saved AmneziaWG profile is invalid" }
             SavedConfig(plain, prefs.getString(DISPLAY_NAME, "Последний успешный конфиг") ?: "Последний успешный конфиг")
         } catch (error: Exception) {
-            prefs.edit().remove(CONFIG).remove(DISPLAY_NAME).commit()
-            throw IllegalStateException("Не удалось расшифровать сохранённый конфиг. Импортируй его заново.", error)
+            // Preserve the encrypted blob: a transient or invalidated Keystore
+            // key must not silently destroy the user's only saved profile.
+            throw IllegalStateException(
+                "Не удалось расшифровать сохранённый конфиг. Зашифрованные данные сохранены; очистка требует отдельного подтверждения.",
+                error
+            )
         }
     }
 
