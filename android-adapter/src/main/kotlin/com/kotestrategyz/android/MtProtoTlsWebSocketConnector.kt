@@ -57,8 +57,26 @@ internal object MtProtoWsFailureCache {
 
     private fun networkKey(context: Context?): String {
         val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val network = runCatching { manager?.activeNetwork }.getOrNull()
-        return network?.let { "network-${it.networkHandle}" } ?: "network-unknown"
+        val active = runCatching { manager?.activeNetwork }.getOrNull()
+            ?: return "network-unknown"
+        val capabilities = runCatching { manager?.getNetworkCapabilities(active) }.getOrNull()
+        if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) {
+            val linked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { manager?.getLinkProperties(active)?.underlyingLinks }.getOrNull()
+            } else null
+            val linkedHandles = linked.orEmpty().map { it.networkHandle }.sorted()
+            if (linkedHandles.isNotEmpty()) return "underlay-${linkedHandles.joinToString("-")}"
+            val physical = runCatching {
+                manager?.allNetworks.orEmpty().filter { network ->
+                    val caps = manager?.getNetworkCapabilities(network)
+                    caps != null &&
+                        !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }.map { it.networkHandle }.sorted()
+            }.getOrDefault(emptyList())
+            if (physical.isNotEmpty()) return "underlay-${physical.joinToString("-")}"
+        }
+        return "network-${active.networkHandle}"
     }
 }
 
