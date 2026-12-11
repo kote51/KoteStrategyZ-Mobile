@@ -305,8 +305,9 @@ class MtProtoProxyServer(
                     "stage" to "end_to_end_probe",
                 ))
                 try {
-                    // Probe on a disposable session. req_pq/resPQ validates the
-                    // Telegram protocol path, not just TCP/TLS/HTTP 101/obfuscated2.
+                    // Validate the exact upstream socket that will be relayed.
+                    // The probe advances only the upstream cipher directions;
+                    // the local Telegram-client cipher directions remain untouched.
                     val probeSession = openCandidateSession(candidate, candidateRoute, clientHandshake)
                     try {
                         val nonce = com.kotestrategyz.core.MtProtoPlainProbe.newNonce()
@@ -345,29 +346,28 @@ class MtProtoProxyServer(
                             "stage" to "resPQ",
                             "bytes" to plainReply.size.toString(),
                         ))
-                    } finally {
+                        // Keep this same, now-proven socket and its advanced upstream
+                        // cipher state. Reconnecting here would test a different socket.
+                        probeSession.transport.setReadTimeout(0)
+                        val recoveredFailures = synchronized(this) {
+                            val previousFailures = consecutiveRelayFailures
+                            consecutiveRelayFailures = 0
+                            nextRelayAttemptAtMs = 0L
+                            lastKnownGoodTransport = candidate
+                            lastKnownGoodWebSocketHost = if (candidate == TelegramTransportId.WSS) host else null
+                            previousFailures
+                        }
+                        if (recoveredFailures > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
+                            "transport" to candidate.name.lowercase(),
+                            "dc" to route.dcId.toString(),
+                            "candidate_host" to host,
+                            "failures" to recoveredFailures.toString(),
+                        ))
+                        return probeSession
+                    } catch (error: Exception) {
                         runCatching { probeSession.transport.close() }
+                        throw error
                     }
-
-                    // The probe consumed both cipher streams. Open a clean session
-                    // on the same hostname for the real Telegram client.
-                    val selected = openCandidateSession(candidate, candidateRoute, clientHandshake)
-                    selected.transport.setReadTimeout(0)
-                    val recoveredFailures = synchronized(this) {
-                        val previousFailures = consecutiveRelayFailures
-                        consecutiveRelayFailures = 0
-                        nextRelayAttemptAtMs = 0L
-                        lastKnownGoodTransport = candidate
-                        lastKnownGoodWebSocketHost = if (candidate == TelegramTransportId.WSS) host else null
-                        previousFailures
-                    }
-                    if (recoveredFailures > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
-                        "transport" to candidate.name.lowercase(),
-                        "dc" to route.dcId.toString(),
-                        "candidate_host" to host,
-                        "failures" to recoveredFailures.toString(),
-                    ))
-                    return selected
                 } catch (error: Exception) {
                     lastError = error
                     synchronized(this) {
