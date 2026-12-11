@@ -40,6 +40,39 @@ object MtProtoPlainProbe {
         return header + message
     }
 
+    /**
+     * Returns the total encrypted-frame size from a decrypted transport prefix.
+     * The caller must read/decrypt the remaining bytes before reusing the cipher
+     * stream; a partial resPQ frame must never leak into the live Telegram relay.
+     */
+    fun expectedFrameSize(prefix: ByteArray, transport: MtProtoTransport): Int? {
+        if (prefix.isEmpty()) return null
+        val bodySize = when (transport) {
+            MtProtoTransport.INTERMEDIATE, MtProtoTransport.PREFERRED_PADDED_INTERMEDIATE -> {
+                if (prefix.size < 4) return null
+                (prefix[0].toInt() and 0xff) or
+                    ((prefix[1].toInt() and 0xff) shl 8) or
+                    ((prefix[2].toInt() and 0xff) shl 16) or
+                    ((prefix[3].toInt() and 0xff) shl 24)
+            }
+            MtProtoTransport.ABRIDGED -> {
+                val marker = prefix[0].toInt() and 0xff
+                if (marker == 0x7f) {
+                    if (prefix.size < 4) return null
+                    ((prefix[1].toInt() and 0xff) or
+                        ((prefix[2].toInt() and 0xff) shl 8) or
+                        ((prefix[3].toInt() and 0xff) shl 16)) * 4
+                } else marker * 4
+            }
+        }
+        val headerSize = when (transport) {
+            MtProtoTransport.ABRIDGED -> if ((prefix[0].toInt() and 0xff) == 0x7f) 4 else 1
+            else -> 4
+        }
+        if (bodySize < 40 || bodySize > 1_048_576) return null
+        return headerSize + bodySize
+    }
+
     /** True when [reply] is a transport-framed resPQ echoing [nonce]. */
     fun isResPq(reply: ByteArray, transport: MtProtoTransport, nonce: ByteArray): Boolean {
         if (nonce.size != NONCE_SIZE || reply.isEmpty()) return false
