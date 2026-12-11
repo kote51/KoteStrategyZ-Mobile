@@ -51,6 +51,7 @@ class MtProtoProxyServer(
     @Volatile private var acceptThread: Thread? = null
     private var consecutiveRelayFailures = 0
     @Volatile private var lastKnownGoodTransport: com.kotestrategyz.core.TelegramTransportId? = null
+    @Volatile private var lastKnownGoodWebSocketHost: String? = null
     private var nextRelayAttemptAtMs = 0L
     private var lastCooldownLogAtMs = 0L
     private var lastAdmissionCooldownLogAtMs = 0L
@@ -282,83 +283,106 @@ class MtProtoProxyServer(
         )
         var lastError: Exception? = null
         for (candidate in candidates) {
-            record("mtproto_transport_attempt_started", details = mapOf(
-                "transport" to candidate.name.lowercase(),
-                "dc" to route.dcId.toString(),
-                "stage" to "end_to_end_probe",
-            ))
-            try {
-                // Probe on a disposable session. req_pq/resPQ validates the
-                // Telegram protocol path, not just a TCP/TLS/obfuscated2 reply.
-                val probeSession = openCandidateSession(candidate, route, clientHandshake)
+            // Each WSS hostname is a separate end-to-end candidate. Do not stop
+            // after HTTP 101: this host must also pass Obfuscated2 and resPQ.
+            val websocketHosts = if (candidate == TelegramTransportId.WSS) {
+                route.websocketHosts.toMutableList().apply {
+                    val known = lastKnownGoodWebSocketHost
+                    if (known != null && known in this) {
+                        remove(known)
+                        add(0, known)
+                    }
+                }
+            } else listOf("")
+            for (host in websocketHosts) {
+                val candidateRoute = if (candidate == TelegramTransportId.WSS) {
+                    route.copy(websocketHosts = listOf(host))
+                } else route
+                record("mtproto_transport_attempt_started", details = mapOf(
+                    "transport" to candidate.name.lowercase(),
+                    "dc" to route.dcId.toString(),
+                    "candidate_host" to host,
+                    "stage" to "end_to_end_probe",
+                ))
                 try {
-                    val nonce = com.kotestrategyz.core.MtProtoPlainProbe.newNonce()
-                    val probePlain = com.kotestrategyz.core.MtProtoPlainProbe.buildReqPq(
-                        probeSession.session.clientInit.transport,
-                        nonce,
-                    )
-                    val probeCipher = probeSession.mtProxySession?.encryptToProxy(probePlain)
-                        ?: probeSession.session.encryptToTelegram(probePlain)
-                    probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
-                    probeSession.transport.send(probeCipher)
-                    record("mtproto_req_pq_sent", details = mapOf(
-                        "transport" to candidate.name.lowercase(),
-                        "dc" to route.dcId.toString(),
-                        "bytes" to probeCipher.size.toString(),
-                        "stage" to "req_pq",
-                    ))
-                    val encryptedReply = probeSession.transport.receiveExactly(
-                        com.kotestrategyz.core.MtProtoPlainProbe.minReplySize(probeSession.session.clientInit.transport),
-                    )
-                    val plainReply = probeSession.mtProxySession?.decryptFromProxy(encryptedReply)
-                        ?: probeSession.session.decryptFromTelegram(encryptedReply)
-                    if (!com.kotestrategyz.core.MtProtoPlainProbe.isResPq(
-                            plainReply,
+                    // Probe on a disposable session. req_pq/resPQ validates the
+                    // Telegram protocol path, not just TCP/TLS/HTTP 101/obfuscated2.
+                    val probeSession = openCandidateSession(candidate, candidateRoute, clientHandshake)
+                    try {
+                        val nonce = com.kotestrategyz.core.MtProtoPlainProbe.newNonce()
+                        val probePlain = com.kotestrategyz.core.MtProtoPlainProbe.buildReqPq(
                             probeSession.session.clientInit.transport,
                             nonce,
                         )
-                    ) {
-                        throw IOException("MTPROTO_RES_PQ_VALIDATION_FAILED")
+                        val probeCipher = probeSession.mtProxySession?.encryptToProxy(probePlain)
+                            ?: probeSession.session.encryptToTelegram(probePlain)
+                        probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                        probeSession.transport.send(probeCipher)
+                        record("mtproto_req_pq_sent", details = mapOf(
+                            "transport" to candidate.name.lowercase(),
+                            "dc" to route.dcId.toString(),
+                            "candidate_host" to host,
+                            "bytes" to probeCipher.size.toString(),
+                            "stage" to "req_pq",
+                        ))
+                        val encryptedReply = probeSession.transport.receiveExactly(
+                            com.kotestrategyz.core.MtProtoPlainProbe.minReplySize(probeSession.session.clientInit.transport),
+                        )
+                        val plainReply = probeSession.mtProxySession?.decryptFromProxy(encryptedReply)
+                            ?: probeSession.session.decryptFromTelegram(encryptedReply)
+                        if (!com.kotestrategyz.core.MtProtoPlainProbe.isResPq(
+                                plainReply,
+                                probeSession.session.clientInit.transport,
+                                nonce,
+                            )
+                        ) {
+                            throw IOException("MTPROTO_RES_PQ_VALIDATION_FAILED")
+                        }
+                        record("mtproto_transport_protocol_healthy", details = mapOf(
+                            "transport" to candidate.name.lowercase(),
+                            "dc" to route.dcId.toString(),
+                            "candidate_host" to host,
+                            "stage" to "resPQ",
+                            "bytes" to plainReply.size.toString(),
+                        ))
+                    } finally {
+                        runCatching { probeSession.transport.close() }
                     }
-                    record("mtproto_transport_protocol_healthy", details = mapOf(
+
+                    // The probe consumed both cipher streams. Open a clean session
+                    // on the same hostname for the real Telegram client.
+                    val selected = openCandidateSession(candidate, candidateRoute, clientHandshake)
+                    selected.transport.setReadTimeout(0)
+                    val recoveredFailures = synchronized(this) {
+                        val previousFailures = consecutiveRelayFailures
+                        consecutiveRelayFailures = 0
+                        nextRelayAttemptAtMs = 0L
+                        lastKnownGoodTransport = candidate
+                        lastKnownGoodWebSocketHost = if (candidate == TelegramTransportId.WSS) host else null
+                        previousFailures
+                    }
+                    if (recoveredFailures > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
-                        "stage" to "resPQ",
-                        "bytes" to plainReply.size.toString(),
+                        "candidate_host" to host,
+                        "failures" to recoveredFailures.toString(),
                     ))
-                } finally {
-                    runCatching { probeSession.transport.close() }
+                    return selected
+                } catch (error: Exception) {
+                    lastError = error
+                    synchronized(this) {
+                        if (lastKnownGoodTransport == candidate) lastKnownGoodTransport = null
+                        if (lastKnownGoodWebSocketHost == host) lastKnownGoodWebSocketHost = null
+                    }
+                    record("mtproto_transport_attempt_failed", "WARN", mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "candidate_host" to host,
+                        "stage" to "end_to_end_probe_or_session",
+                        "reason" to error.javaClass.simpleName,
+                        "detail" to (error.message ?: "no_message").take(120),
+                    ))
                 }
-
-                // The probe consumed both cipher streams. Open a clean session
-                // for the real Telegram client; never reuse probe cipher state.
-                val selected = openCandidateSession(candidate, route, clientHandshake)
-                selected.transport.setReadTimeout(0)
-                val recoveredFailures = synchronized(this) {
-                    val previousFailures = consecutiveRelayFailures
-                    consecutiveRelayFailures = 0
-                    nextRelayAttemptAtMs = 0L
-                    lastKnownGoodTransport = candidate
-                    previousFailures
-                }
-                if (recoveredFailures > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
-                    "transport" to candidate.name.lowercase(),
-                    "dc" to route.dcId.toString(),
-                    "failures" to recoveredFailures.toString(),
-                ))
-                return selected
-            } catch (error: Exception) {
-                lastError = error
-                synchronized(this) {
-                    if (lastKnownGoodTransport == candidate) lastKnownGoodTransport = null
-                }
-                record("mtproto_transport_attempt_failed", "WARN", mapOf(
-                    "transport" to candidate.name.lowercase(),
-                    "dc" to route.dcId.toString(),
-                    "stage" to "end_to_end_probe_or_session",
-                    "reason" to error.javaClass.simpleName,
-                    "detail" to (error.message ?: "no_message").take(120),
-                ))
             }
         }
 
