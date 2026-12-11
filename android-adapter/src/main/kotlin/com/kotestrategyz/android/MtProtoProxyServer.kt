@@ -325,7 +325,7 @@ class MtProtoProxyServer(
 
                 val winner = if (candidate == TelegramTransportId.WSS) {
                     try {
-                        probeWebSocketTargetsSequential(route, targets, diagnostics, probeTransport, isMedia) {
+                        probeWebSocketTargetsStaggered(route, targets, diagnostics, probeTransport, isMedia) {
                             networkAttemptStarted = true
                         }
                     } catch (error: Exception) {
@@ -522,8 +522,12 @@ class MtProtoProxyServer(
     private data class ProbeTarget(val host: String, val address: String)
     private data class ProbeOutcome(val target: ProbeTarget, val passed: Boolean, val error: Throwable?)
 
-    /** Sequential WSS probing; no parallel races or transport cooling in simple mode. */
-    private fun probeWebSocketTargetsSequential(
+    /**
+     * Stagger WSS probes by 300 ms. The first end-to-end resPQ/nonce success wins;
+     * remaining tasks are cancelled immediately. A small fixed pool bounds sockets
+     * and threads, and each candidate still performs the full AWG-bound probe.
+     */
+    private fun probeWebSocketTargetsStaggered(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         targets: List<ProbeTarget>,
         diagnostics: MutableList<String>,
@@ -531,27 +535,61 @@ class MtProtoProxyServer(
         isMedia: Boolean,
         onAttemptStarted: () -> Unit,
     ): ProbeTarget? {
-        for (target in targets) {
-            if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
+        val eligible = targets.filter { target ->
+            if (settings.simpleUpstreamMode || !MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
+                true
+            } else {
                 val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, target.address)
                 diagnostics += "wss@${target.address}:NEGATIVE_CACHE"
                 record("mtproto_dc_skipped", "WARN", mapOf(
                     "dc" to route.dcId.toString(), "reason" to "negative_cache", "remaining_ms" to remaining.toString(),
                 ))
-                continue
+                false
             }
-            onAttemptStarted()
-            val attempt = runCatching { probeCandidate(TelegramTransportId.WSS, route, target, probeTransport, isMedia) }
-            if (attempt.getOrDefault(false)) {
-                diagnostics += "wss@${target.address}:OK"
-                return target
-            }
-            val error = attempt.exceptionOrNull()
-            diagnostics += "wss@${target.address}:FAIL"
-            if (isRouteBindingFailure(error)) throw IOException("MTPROTO_ROUTE_BIND_FAILED", error)
-            if (!settings.simpleUpstreamMode) MtProtoWsFailureCache.markFailed(eventContext, target.address)
         }
-        return null
+        if (eligible.isEmpty()) return null
+
+        val pool = Executors.newFixedThreadPool(minOf(eligible.size, 4))
+        val completion = java.util.concurrent.ExecutorCompletionService<ProbeOutcome>(pool)
+        val futures = mutableListOf<java.util.concurrent.Future<ProbeOutcome>>()
+        try {
+            eligible.forEachIndexed { index, target ->
+                futures += completion.submit<ProbeOutcome> {
+                    if (index > 0) Thread.sleep(index * 300L)
+                    onAttemptStarted()
+                    try {
+                        ProbeOutcome(target, probeCandidate(TelegramTransportId.WSS, route, target, probeTransport, isMedia), null)
+                    } catch (error: Throwable) {
+                        ProbeOutcome(target, false, error)
+                    }
+                }
+            }
+
+            repeat(futures.size) {
+                val outcome = completion.take().get()
+                if (outcome.passed) {
+                    diagnostics += "wss@${outcome.target.address}:OK"
+                    record("mtproto_wss_staggered_winner", details = mapOf(
+                        "dc" to route.dcId.toString(), "host" to outcome.target.host,
+                        "address" to outcome.target.address, "stagger_ms" to "300",
+                    ))
+                    return outcome.target
+                }
+                diagnostics += "wss@${outcome.target.address}:FAIL"
+                if (isRouteBindingFailure(outcome.error)) {
+                    throw IOException("MTPROTO_ROUTE_BIND_FAILED", outcome.error)
+                }
+                if (!settings.simpleUpstreamMode) MtProtoWsFailureCache.markFailed(eventContext, outcome.target.address)
+            }
+            return null
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("MTPROTO_WSS_PROBE_INTERRUPTED", interrupted)
+        } finally {
+            futures.forEach { it.cancel(true) }
+            pool.shutdownNow()
+            pool.awaitTermination(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
     }
 
     /** Health means an encrypted req_pq received resPQ with the exact same nonce. */
