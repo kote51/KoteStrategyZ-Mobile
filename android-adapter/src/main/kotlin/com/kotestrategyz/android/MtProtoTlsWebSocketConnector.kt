@@ -28,6 +28,33 @@ import java.util.concurrent.ConcurrentHashMap
  * KSZ's TUN; in AmneziaWG mode it deliberately leaves sockets unprotected so
  * Android routes them through the active AWG tunnel.
  */
+internal object MtProtoWsFailureCache {
+    private const val TTL_MS = 60_000L
+    private val failedUntil = ConcurrentHashMap<String, Long>()
+
+    fun isFailed(context: Context?, address: String): Boolean {
+        val key = "${networkKey(context)}|$address|443"
+        val until = failedUntil[key] ?: return false
+        if (until <= android.os.SystemClock.elapsedRealtime()) {
+            failedUntil.remove(key, until)
+            return false
+        }
+        return true
+    }
+
+    fun markFailed(context: Context?, address: String) {
+        if (address.isBlank()) return
+        failedUntil["${networkKey(context)}|$address|443"] =
+            android.os.SystemClock.elapsedRealtime() + TTL_MS
+    }
+
+    private fun networkKey(context: Context?): String {
+        val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val network = runCatching { manager?.activeNetwork }.getOrNull()
+        return network?.let { "network-${it.networkHandle}" } ?: "network-unknown"
+    }
+}
+
 class MtProtoTlsWebSocketConnector(
     private val prepareSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
@@ -64,20 +91,15 @@ class MtProtoTlsWebSocketConnector(
         ))
 
         var lastError: Exception? = null
-        val networkKey = underlayNetworkKey(eventContext)
         for (address in ipv4.distinctBy { it.hostAddress }) {
             val addressText = address.hostAddress.orEmpty()
-            val cacheKey = "$networkKey|$addressText|443"
-            val now = android.os.SystemClock.elapsedRealtime()
-            val failedUntil = failedAddressUntil[cacheKey]
-            if (failedUntil != null && failedUntil > now) {
+            if (MtProtoWsFailureCache.isFailed(eventContext, addressText)) {
+                val failedUntil = android.os.SystemClock.elapsedRealtime() + 60_000L
                 record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                     "endpoint" to host, "address" to addressText,
                     "retry_in_ms" to (failedUntil - now).toString(),
                 ))
                 continue
-            } else if (failedUntil != null) {
-                failedAddressUntil.remove(cacheKey, failedUntil)
             }
             val candidate = Socket()
             val attemptStarted = android.os.SystemClock.elapsedRealtime()
@@ -183,7 +205,7 @@ class MtProtoTlsWebSocketConnector(
                 return MtProtoWebSocketConnection(tls)
             } catch (error: Exception) {
                 lastError = error
-                failedAddressUntil[cacheKey] = android.os.SystemClock.elapsedRealtime() + NEGATIVE_CACHE_TTL_MS
+                MtProtoWsFailureCache.markFailed(eventContext, addressText)
                 record("mtproto_ws_connect_failed", "WARN", mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),

@@ -305,7 +305,7 @@ class MtProtoProxyServer(
                         val passed = result.getOrDefault(false)
                         diagnostics += "native_tcp@${target.address}:${if (passed) "OK" else "FAIL"}"
                         if (!passed) {
-                            MtProtoTlsWebSocketConnector.markAddressFailed(eventContext, target.address)
+                            MtProtoWsFailureCache.markFailed(eventContext, target.address)
                             lastError = result.exceptionOrNull() ?: IOException("MTPROTO_RESPPQ_NOT_MATCHED")
                         }
                         passed
@@ -346,7 +346,7 @@ class MtProtoProxyServer(
                 } catch (error: Exception) {
                     lastError = error
                     diagnostics += "${candidate.name.lowercase()}@${winner.address}:LIVE_CONNECT_FAIL"
-                    MtProtoTlsWebSocketConnector.markAddressFailed(eventContext, winner.address)
+                    MtProtoWsFailureCache.markFailed(eventContext, winner.address)
                     record("mtproto_transport_attempt_failed", "WARN", mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
@@ -516,6 +516,9 @@ class MtProtoProxyServer(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         target: ProbeTarget,
     ): Boolean {
+        if (MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
+            throw IOException("MTPROTO_CANDIDATE_NEGATIVE_CACHED")
+        }
         val upstream = when (candidate) {
             TelegramTransportId.WSS ->
                 connectWebSocket(route.copy(websocketHosts = listOf(target.host)), target.address)
