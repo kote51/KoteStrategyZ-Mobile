@@ -47,9 +47,11 @@ class MtProtoProxyServer(
     private val clients = ConcurrentHashMap<Socket, Boolean>()
     // Exactly one transport-selection chain may be in flight.
     private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
-    private val circuitBreaker = MtProtoCircuitBreaker(
-        nowMs = { android.os.SystemClock.elapsedRealtime() },
-    )
+    private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()
+    private fun circuitBreakerFor(dcId: Int): MtProtoCircuitBreaker =
+        circuitBreakers.getOrPut(dcId) {
+            MtProtoCircuitBreaker(nowMs = { android.os.SystemClock.elapsedRealtime() })
+        }
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
     private val lastKnownGoodByDc = ConcurrentHashMap<Int, TelegramTransportId>()
@@ -123,7 +125,8 @@ class MtProtoProxyServer(
      * their associated upstream transports in handleClient().
      */
     fun resetUpstreamCircuitBreaker(reason: String) {
-        circuitBreaker.reset()
+        circuitBreakers.values.forEach { it.reset() }
+        circuitBreakers.clear()
         lastKnownGoodByDc.clear()
         lastKnownGoodWebSocketByDc.clear()
         MtProtoWsFailureCache.clearAll()
@@ -251,6 +254,7 @@ class MtProtoProxyServer(
     ): SelectedRelayTransport {
         relaySelectionLock.lock()
         try {
+            val circuitBreaker = circuitBreakerFor(route.dcId)
             val admission = circuitBreaker.acquire()
             if (!admission.allowed) {
                 record("mtproto_dc_skipped", "WARN", mapOf(
@@ -320,8 +324,13 @@ class MtProtoProxyServer(
                 }
 
                 val winner = if (candidate == TelegramTransportId.WSS) {
-                    probeWebSocketTargetsSequential(route, targets, diagnostics, probeTransport, isMedia) {
-                        networkAttemptStarted = true
+                    try {
+                        probeWebSocketTargetsSequential(route, targets, diagnostics, probeTransport, isMedia) {
+                            networkAttemptStarted = true
+                        }
+                    } catch (error: Exception) {
+                        lastError = error
+                        null
                     }
                 } else {
                     targets.firstOrNull { target ->
