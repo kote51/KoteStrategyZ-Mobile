@@ -41,6 +41,7 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 Build a provider registry that can be extended without redesigning the app. Initial providers to investigate and support where technically compatible:
 
 - [~] Add a portable provider catalog and resolver-selection policy with manual pinning, latency EWMA, bounded exponential backoff, and automatic failover selection. The initial catalog contains four public DoH providers (Cloudflare, Google Public DNS, Quad9, AdGuard); CI verification is pending. This is policy/catalog code only, not active network I/O.
+- [~] Add a bounded DoH transport primitive that uses an explicitly supplied Android `Network`, numeric bootstrap IPs, TLS hostname verification, DNS transaction-ID checks, and response-size limits. It is not yet invoked by TUN interception or verified against the live AWG network.
 - [ ] Comss.one
 - [ ] Zapret DNS (as a distinct targeted/selective DNS profile where applicable; do not assume it is a generic interchangeable resolver)
 - [ ] Cloudflare
