@@ -275,7 +275,7 @@ class MtProtoProxyServer(
                 configured = configured,
                 lastKnownGood = lastKnownGoodByDc[route.dcId],
             )
-            var lastError: Exception? = null
+            var lastError: Throwable? = null
             val diagnostics = mutableListOf<String>()
             for (candidate in candidates) {
                 record("mtproto_transport_attempt_started", details = mapOf(
@@ -490,7 +490,7 @@ class MtProtoProxyServer(
     }
 
     private data class ProbeTarget(val host: String, val address: String)
-    private data class ProbeOutcome(val target: ProbeTarget, val passed: Boolean, val error: Exception?)
+    private data class ProbeOutcome(val target: ProbeTarget, val passed: Boolean, val error: Throwable?)
 
     /** Start WSS candidate checks 300ms apart; only a matching resPQ can win. */
     private fun probeWebSocketTargetsStaggered(
@@ -519,7 +519,7 @@ class MtProtoProxyServer(
                     futures.forEach { it.cancel(true) }
                     return outcome.target
                 }
-                MtProtoTlsWebSocketConnector.markAddressFailed(eventContext, outcome.target.address)
+                MtProtoWsFailureCache.markFailed(eventContext, outcome.target.address)
             }
         } catch (error: Exception) {
             record("mtproto_ws_candidate_race_failed", "WARN", mapOf(
