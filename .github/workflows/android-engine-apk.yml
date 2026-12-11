@@ -81,6 +81,8 @@ jobs:
         run: python3 scripts/test_dns_network_foundation.py
       - name: Test diagnostics, MTProto end-to-end probe, and engine lifecycle
         run: python3 scripts/test_diagnostics_mtproto_lifecycle.py
+      - name: Test persistent event-log privacy and retention
+        run: python3 scripts/test_event_log_privacy.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
