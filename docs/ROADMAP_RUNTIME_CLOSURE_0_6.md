@@ -17,13 +17,13 @@ Status: implementation in progress. This document does not mark any runtime acce
 
 ### A. DNS through the existing AWG TUN
 
-Implementation note: the Android connect path now validates the profile DNS server list against peer AllowedIPs before establishing the AWG TUN. CI includes IPv4/IPv6 prefix-coverage tests and a regression guard for this fail-closed gate.
+Implementation note: the Android connect path validates configured DNS servers against peer AllowedIPs before establishing AWG. The pinned AWG Go TUN reader now intercepts UDP/53 only when the destination resolves to an active AllowedIPs peer, forwards it through an unprotected UDP socket (so Android routes it through the same VPN TUN), suppresses recursive interception by tracking the upstream socket tuple, and injects a synthesized response into the existing TUN with validated DNS ID/QR, IPv4/IPv6 and UDP checksums, MTU-aware TC truncation, bounded queue/workers, and teardown cancellation. TCP/53 remains transparently forwarded by the normal AWG peer packet path and is not terminated by the adapter. Go tests cover response packet construction/checksums/MTU handling. This is source+CI evidence, not proof of no physical-underlay leakage; device packet capture remains mandatory.
 
-1. Extend the pinned AWG packet hook from read-only observation to a bounded DNS packet adapter only after proving packet ownership, read/write semantics, MTU, concurrency, cancellation, and backpressure.
-2. Support UDP and TCP DNS separately; preserve IPv4 and IPv6, checksums, fragmentation behavior, transaction IDs, and bounded response sizes.
-3. Route resolver sockets through the exact active AWG Network. Bootstrap must use pinned IP endpoints with TLS hostname verification; it must not use ambient DNS or recurse into the intercepted resolver.
-4. Feed real probe outcomes into DnsResolverHealthController and implement deterministic provider failover.
-5. Tests: Go packet tests, UDP/TCP integration tests, IPv4/IPv6 tests, timeout/cancellation tests, no-recursion tests, and packet capture proving requests and responses remain inside AWG.
+1. Validate packet ownership, bounded queue behavior, socket routing, response injection, write serialization, cancellation and backpressure in the existing AWG TUN owner (UDP path implemented; device verification pending).
+2. Keep UDP DNS interception and TCP DNS transparent forwarding distinct; test IPv4 and IPv6, transaction IDs, response size/MTU, TCP fallback and fragmentation behavior.
+3. Confirm adapter-created sockets are not protected and their destination is covered by the active AWG peer AllowedIPs; prove with packet capture that the sockets traverse the AWG peer and do not use physical underlay.
+4. Feed real resolver probe outcomes into DnsResolverHealthController and implement deterministic provider failover (not yet wired to adapter outcomes).
+5. Tests: Go packet tests, Android UDP/TCP integration tests, IPv4/IPv6 tests, timeout/cancellation tests, queue saturation/no-recursion tests, and device packet capture proving requests and responses remain inside AWG.
 
 Acceptance: DNS queries succeed through AWG; AWG loss in FAIL_CLOSED blocks rather than leaks; captures show no DNS on the physical underlay.
 
