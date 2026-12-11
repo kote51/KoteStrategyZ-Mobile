@@ -151,7 +151,7 @@ signing = """
 if 'signingConfigs {' not in s:
     s = s.replace('android {', 'android {', 1)
     s = s.replace('    buildTypes {', signing + '\n    buildTypes {', 1)
-r8_enabled = __import__("os").environ.get("KSZ_ENABLE_R8", "true").lower() in ("1", "true", "yes")
+r8_enabled = __import__("os").environ.get("KSZ_ENABLE_R8", "false").lower() in ("1", "true", "yes")
 release_marker = '        release {\n            buildConfigField'
 if release_marker not in s: raise SystemExit("release block not found")
 shrink_line = '            isShrinkResources = true\n' if r8_enabled else '            isShrinkResources = false\n'
