@@ -42,7 +42,7 @@ object NetworkProfileSelector {
         require(defaultProfile.enabled) { "DEFAULT_NETWORK_PROFILE_DISABLED" }
         val configured = profiles[networkKind]
         val useDefault = configured == null || !configured.enabled
-        val selected = if (useDefault) defaultProfile else configured
+        val selected = configured?.takeIf { it.enabled } ?: defaultProfile
         val identityChanged = previousNetworkIdentity != currentNetworkIdentity
         val profileChanged = previousProfile != selected
         val reconnect = previousNetworkIdentity == null || identityChanged || profileChanged
