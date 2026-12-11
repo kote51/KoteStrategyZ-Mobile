@@ -72,24 +72,36 @@ if 'if (transport != null) record("mtproto_client_session_closed")' not in serve
     raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
 
 required_backoff = [
-    "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()",
+    "private val circuitBreaker = MtProtoCircuitBreaker(",
+    "val admission = circuitBreaker.acquire()",
+    "circuitBreaker.onSuccess()",
+    "circuitBreaker.onFailure()",
+    "circuitBreaker.onSkipped()",
+    "mtproto_dc_skipped",
+    "remaining_ms",
+    "mtproto_relay_circuit_half_open_probe",
     "relaySelectionLock.lock()",
     "relaySelectionLock.unlock()",
-    "mtproto_relay_circuit_open",
-    "mtproto_relay_circuit_opened",
-    "mtproto_relay_circuit_recovered",
-    "mtproto_client_rejected_upstream_cooldown",
-    "rejectClientDuringCooldown()",
-    "val backoffMs = synchronized(this)",
-    "val delayMs = (1_000L * (1L shl (consecutiveRelayFailures - 1))).coerceAtMost(30_000L)",
-    "nextRelayAttemptAtMs = android.os.SystemClock.elapsedRealtime() + delayMs",
-    "maxConcurrentClients: Int = 64",
-    "require(it in 1..256)",
-    "consecutiveRelayFailures",
-    "nextRelayAttemptAtMs",
-    "retry_in_ms",
-    "coerceAtMost(30_000L)",
+    "probeWebSocketTargetsSequential(",
+    "settings.simpleUpstreamMode",
+    "useNegativeCache = !settings.simpleUpstreamMode",
+    "connectTimeoutMillis = if (settings.simpleUpstreamMode) 3_000 else connectTimeoutMillis",
 ]
+missing = [f"MTProto retry control: {item}" for item in required_backoff if item not in server]
+if missing:
+    raise SystemExit("Missing MTProto reconnect guarantees: " + "; ".join(missing))
+
+if "rejectClientDuringCooldown()" in server:
+    raise SystemExit("Legacy accept-loop half-open admission is still present")
+if "probeWebSocketTargetsStaggered" in server or "ExecutorCompletionService" in server:
+    raise SystemExit("Simple upstream mode must probe WSS endpoints sequentially")
+if "private val useNegativeCache: Boolean = true" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8"):
+    raise SystemExit("WebSocket negative cache cannot be disabled in simple mode")
+breaker = Path("core/src/main/kotlin/com/kotestrategyz/core/MtProtoCircuitBreaker.kt").read_text(encoding="utf-8")
+for item in ["State.HALF_OPEN", "minimumHalfOpenIntervalMs", "openedAtMs + waitMs", "fun onSkipped()", "fun reset()"]:
+    if item not in breaker:
+        raise SystemExit(f"Circuit breaker is missing required behavior: {item}")
+
 missing = [f"MTProto retry control: {item}" for item in required_backoff if item not in server]
 if missing:
     raise SystemExit("Missing MTProto reconnect backoff: " + "; ".join(missing))
