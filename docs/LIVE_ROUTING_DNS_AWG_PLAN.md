@@ -54,3 +54,17 @@ A green source-level test or APK build is not packet-routing evidence. Completio
 requires deterministic unit/integration tests, a packet capture showing resolver
 transport inside AWG and no plaintext DNS on the physical interface, plus device
 tests on Wi-Fi/mobile and handover. Until then items remain `[~]` or `[ ]`.
+
+
+## 2026-12-12 — roadmap item 11 implementation slice
+
+A separate Draft workstream, based on the item 9–12 branch, has started the AWG-side DNS packet adapter core:
+
+- Added a Go adapter contract that accepts an explicitly injected resolver; it does not create a process-default socket or guess a physical-network route.
+- Added IPv4/IPv6 UDP/53 query parsing for complete, unfragmented datagrams.
+- Added transaction-ID, QR-bit, question-count, and question-section validation before accepting a resolver response.
+- Added construction of IPv4/IPv6 UDP response packets with swapped endpoints and computed IP/UDP checksums.
+- Added a bounded 1232-byte UDP response policy. Larger valid responses are converted to DNS TC responses so clients can retry over TCP rather than receiving an oversized packet.
+- Added deterministic Go tests for IPv4, IPv6, mismatched transactions, fragments, and malformed resolver responses.
+
+This is not yet a live DNS forwarder: the resolver is an injected interface, not yet connected to the existing network-bound DoH transport. The adapter is not yet scheduled from RoutineReadFromTUN, responses are not yet reinjected with tun.Device.Write, and TCP DNS stream handling is not yet implemented. The next slice is the bounded/cancellable resolver bridge through the selected AWG VPN Network, followed by TUN reinjection and TCP/53 support. Item 11 stays [~] until those paths and packet-level tests pass.
