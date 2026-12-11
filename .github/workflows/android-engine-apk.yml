@@ -95,6 +95,8 @@ jobs:
         run: python3 scripts/test_awg_app_split_routing.py
       - name: Test bidirectional AWG DNS packet-path observation
         run: python3 scripts/test_awg_dns_bidirectional_path.py
+      - name: Test AWG DNS provider selection
+        run: python3 scripts/test_awg_dns_provider_policy.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
