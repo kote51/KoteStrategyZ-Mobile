@@ -72,6 +72,15 @@ class AmneziaMtProtoRelayService : Service() {
                         removeUnderlay("capabilities_lost", network)
                     }
                 }
+                override fun onLinkPropertiesChanged(
+                    network: Network,
+                    linkProperties: android.net.LinkProperties,
+                ) {
+                    val caps = connectivity.getNetworkCapabilities(network) ?: return
+                    if (isPhysicalUnderlay(caps)) {
+                        updateUnderlay("link_properties", network, caps, connectivity)
+                    }
+                }
             }
             // Seed existing physical networks before callback registration.
             // Android may replay onAvailable for networks that are already present.
