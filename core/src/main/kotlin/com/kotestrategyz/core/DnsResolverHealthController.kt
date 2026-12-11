@@ -73,7 +73,12 @@ class DnsResolverHealthController(
                 lastFailureReason = if (recovered) null else previous.lastFailureReason,
             )
             states[providerId] = next
-            if (nextStatus == ResolverHealthStatus.HEALTHY) activeProviderId = providerId
+            if (nextStatus == ResolverHealthStatus.HEALTHY) {
+                val activeStatus = activeProviderId?.let(states::get)?.status
+                if (activeProviderId == null || activeProviderId == providerId || activeStatus != ResolverHealthStatus.HEALTHY) {
+                    activeProviderId = providerId
+                }
+            }
             next
         } else {
             val failures = (previous.consecutiveFailures + 1).coerceAtMost(30)
