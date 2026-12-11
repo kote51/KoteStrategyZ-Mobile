@@ -62,6 +62,8 @@ if "token.replace(\"{sni}\"" not in candidate:
 for token in ["CompletableDeferred<Int>()", "-1001 -> \"NATIVE_ARGS_REJECTED\"", "-1002 -> \"NATIVE_LISTENER_FAILED\"", '"strategy_candidate_native_exit"', '"strategy_candidate_failed"']:
     if token not in candidate:
         raise SystemExit(f"Candidate native failure stage is not observable: {token}")
+if "error.message?.take(96)" in candidate or 'Log.w(TAG, "Candidate test failed: $profileId ($reason)", error)' in candidate:
+    raise SystemExit("Candidate diagnostics must not write arbitrary exception messages or stack traces to logs")
 
 # Keep the entire bounded source catalog available; only actually tested profiles are eligible to commit.
 if "DEFAULT_MAX_PROFILES_PER_SERVICE = 64" not in catalog:
