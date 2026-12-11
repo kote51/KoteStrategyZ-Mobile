@@ -392,6 +392,7 @@ class MtProtoProxyServer(
         candidate: TelegramTransportId,
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
+        connectAddress: String = "",
     ): SelectedRelayTransport {
         val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBytes())
             ?: throw IOException("MTPROTO_SESSION_INIT_FAILED")
@@ -527,9 +528,15 @@ class MtProtoProxyServer(
             val init = MtProtoProbeHandshake.create(secret, route.dcId, transport)
             val client = MtProtoProbeClient(init, secret)
             val nonce = MtProtoPlainProbe.newNonce()
-            val reqPq = client.encrypt(MtProtoPlainProbe.buildReqPq(transport, nonce))
+            val plainReqPq = MtProtoPlainProbe.buildReqPq(transport, nonce)
+            val reqPq = client.encrypt(plainReqPq)
             upstream.setReadTimeout(7_000)
-            upstream.send(init + reqPq)
+            if (candidate == TelegramTransportId.WSS) {
+                upstream.send(init)
+                MtProtoPacketSplitter(transport).split(reqPq, plainReqPq).forEach(upstream::send)
+            } else {
+                upstream.send(init + reqPq)
+            }
             val encryptedReply = upstream.receiveExactly(MtProtoPlainProbe.minReplySize(transport))
             val decoded = client.decrypt(encryptedReply)
             if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
