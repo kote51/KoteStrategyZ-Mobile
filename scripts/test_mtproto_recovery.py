@@ -72,7 +72,8 @@ if 'if (transport != null) record("mtproto_client_session_closed")' not in serve
     raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
 
 required_backoff = [
-    "private val circuitBreaker = MtProtoCircuitBreaker(",
+    "private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()",
+    "val circuitBreaker = circuitBreakerFor(route.dcId)",
     "val admission = circuitBreaker.acquire()",
     "circuitBreaker.onSuccess()",
     "circuitBreaker.onFailure()",
@@ -91,6 +92,8 @@ missing = [f"MTProto retry control: {item}" for item in required_backoff if item
 if missing:
     raise SystemExit("Missing MTProto reconnect guarantees: " + "; ".join(missing))
 
+if "if (networkAttemptStarted)" not in server or '"result" to "skipped"' not in server:
+    raise SystemExit("A skipped or empty candidate set can still be mislabeled dc_unreachable")
 if "rejectClientDuringCooldown()" in server:
     raise SystemExit("Legacy accept-loop half-open admission is still present")
 if "probeWebSocketTargetsStaggered" in server or "ExecutorCompletionService" in server:
