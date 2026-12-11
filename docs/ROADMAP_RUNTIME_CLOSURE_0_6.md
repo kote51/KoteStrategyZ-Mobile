@@ -67,6 +67,8 @@ Acceptance: successful Telegram client handshake and sustained bidirectional tra
 
 ### F. Automatic recovery and Android lifecycle
 
+Implementation note: the MTProto foreground service now rejects duplicate concurrent start intents with an atomic single-start gate, releases that gate in a finally block, and rejects new starts once destruction begins. This prevents duplicate relay listeners from being created by overlapping onStartCommand calls. This is a source/CI lifecycle safeguard; process-death, OEM doze, VPN revocation, and device-level restart acceptance remain open.
+
 1. Exercise process death, service recreation, task removal, screen-off/doze, reboot, VPN revocation, network loss/handover, and native worker crash.
 2. Ensure one recovery owner per component, bounded retries, one half-open attempt, cancellation on manual stop, and no duplicate workers.
 3. Ensure native sockets, callbacks, foreground notifications, coroutines, and TUN resources are closed exactly once.
