@@ -103,6 +103,10 @@ callback_start = service.index("private fun onUnderlayNetworkChanged")
 callback_end = service.index("@Synchronized", callback_start)
 if "restartListener(" in service[callback_start:callback_end]:
     raise SystemExit("Underlay changes must not restart the loopback MTProto listener")
+if "relay?.invalidateUpstreamSessions()" not in service[callback_start:callback_end]:
+    raise SystemExit("Underlay changes must invalidate stale upstream sessions without replacing the listener")
+if "fun invalidateUpstreamSessions(): Int" not in server or '"listener_preserved" to "true"' not in server:
+    raise SystemExit("MTProto relay must close stale client/upstream sessions while preserving its loopback listener")
 
 if "verifyConnected.invoke(socket)" not in server or "VPN_SOCKET_LEAK_BLOCKED" not in server:
     raise SystemExit("TCP fallback must verify the connected VPN source before use")
