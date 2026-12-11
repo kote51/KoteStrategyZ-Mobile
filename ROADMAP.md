@@ -23,7 +23,7 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 
 ## 1. TUN integration in the existing AmneziaWG path
 
-- [~] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code. Confirmed Android `GoBackend` establishes the single AWG TUN and passes its detached FD to `awgTurnOn`; `PacketClassificationPipeline` is not wired into that path. The pinned ByeDPI/hev engine owns a separate `VpnService`, mutually exclusive with AWG. The upstream Go packet loop and a safe in-process integration seam still need inspection.
+- [x] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code. Audit recorded in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`: the pinned AWG Go loop reads outbound packets in `device/send.go:RoutineReadFromTUN()` and writes decrypted inbound packets in `device/receive.go`; the Android TUN FD is passed through `awgTurnOn()`. ByeDPI/hev owns a separate, mutually exclusive `VpnService`; it is not the AWG packet loop.
 - [ ] Wire the existing `PacketClassificationPipeline` into real TUN packet processing; classification alone is not packet interception or forwarding.
 - [ ] Implement packet handling with clear ownership, bounded queues/buffers, cancellation, backpressure, and safe shutdown/restart behavior.
 - [ ] Intercept DNS traffic (UDP and TCP port 53) at the packet boundary and pass it to the internal DNS manager.
@@ -150,7 +150,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 ## 12. Suggested implementation order
 
 - [~] 1. Stabilize and verify the current build and AWG handover fix (build/artifact/PR gates verified; physical handover acceptance pending).
-- [~] 2. Inspect the real TUN/native packet path and document its lifecycle and routing (Android TUN ownership and FD handoff confirmed; native Go packet loop inspection pending).
+- [x] 2. Inspect the real TUN/native packet path and document its lifecycle and routing (Android TUN ownership, FD handoff, outbound Go read loop, inbound TUN write path, and separate ByeDPI/hev VPN ownership documented in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`).
 - [ ] 3. Integrate packet processing and DNS interception into the existing AWG path.
 - [ ] 4. Implement DNS Manager with a small verified provider set and secure bootstrap.
 - [ ] 5. Add resolver health, automatic failover, caching, and provider expansion.
