@@ -40,7 +40,7 @@ class ConnectionRecoveryPolicy(
 
     fun onFailure(previous: RecoveryState, nowMs: Long): RecoveryDecision {
         if (previous.safeMode || previous.consecutiveFailures >= maxRetries) {
-            val safe = previous.copy(safeMode = true, nextAttemptAtEpochMs = null)
+            val safe = previous.copy(safeMode = true, nextAttemptAtMs = null)
             return RecoveryDecision(safe, RecoveryAction.ENTER_SAFE_MODE, 0,
                 "Retry limit reached; stop reconnect loop and keep safe networking")
         }
@@ -50,30 +50,30 @@ class ConnectionRecoveryPolicy(
         val multiplier = 1L shl exponent
         val delay = if (baseDelayMs > maxDelayMs / multiplier) maxDelayMs
                     else (baseDelayMs * multiplier).coerceAtMost(maxDelayMs)
-        val nextAt = if (nowEpochMs > Long.MAX_VALUE - delay) Long.MAX_VALUE else nowEpochMs + delay
+        val nextAt = if (nowMs > Long.MAX_VALUE - delay) Long.MAX_VALUE else nowMs + delay
         val next = RecoveryState(failures, nextAt, null, false)
         return RecoveryDecision(next, RecoveryAction.RETRY_CONNECTION, delay,
             "Bounded exponential backoff after connection failure")
     }
 
     /** Keep failure history until the connection has remained healthy long enough. */
-    fun onProbeSuccess(previous: RecoveryState, nowEpochMs: Long): RecoveryDecision {
+    fun onProbeSuccess(previous: RecoveryState, nowMs: Long): RecoveryDecision {
         if (previous.safeMode) {
             return RecoveryDecision(previous, RecoveryAction.KEEP_CONNECTION, 0,
                 "Safe mode requires an explicit user or adapter recovery")
         }
-        val healthySince = previous.healthySinceEpochMs ?: nowEpochMs
-        val stableFor = (nowEpochMs - healthySince).coerceAtLeast(0)
+        val healthySince = previous.healthySinceMs ?: nowMs
+        val stableFor = (nowMs - healthySince).coerceAtLeast(0)
         val next = if (stableFor >= stableResetAfterMs) {
             RecoveryState()
         } else {
-            previous.copy(nextAttemptAtEpochMs = null, healthySinceEpochMs = healthySince)
+            previous.copy(nextAttemptAtMs = null, healthySinceMs = healthySince)
         }
         return RecoveryDecision(next, RecoveryAction.KEEP_CONNECTION, 0,
             if (next.consecutiveFailures == 0) "Connection stable; retry counter reset"
             else "Connection probe passed; waiting for stability window")
     }
 
-    fun isRetryDue(state: RecoveryState, nowEpochMs: Long): Boolean =
-        !state.safeMode && state.nextAttemptAtEpochMs?.let { nowEpochMs >= it } == true
+    fun isRetryDue(state: RecoveryState, nowMs: Long): Boolean =
+        !state.safeMode && state.nextAttemptAtMs?.let { nowMs >= it } == true
 }
