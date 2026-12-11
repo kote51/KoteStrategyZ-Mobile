@@ -300,13 +300,13 @@ class MtProtoProxyServer(
                     val probeCipher = probeSession.mtProxySession?.encryptToProxy(probePlain)
                         ?: probeSession.session.encryptToTelegram(probePlain)
                     probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    probeSession.transport.send(probeCipher)
                     record("mtproto_req_pq_sent", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
                         "bytes" to probeCipher.size.toString(),
                         "stage" to "req_pq",
                     ))
-                    probeSession.transport.send(probeCipher)
                     val encryptedReply = probeSession.transport.receiveExactly(
                         com.kotestrategyz.core.MtProtoPlainProbe.minReplySize(probeSession.session.clientInit.transport),
                     )
@@ -412,13 +412,13 @@ class MtProtoProxyServer(
                     ))
                     openedTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
                     val handshakeStartedAt = android.os.SystemClock.elapsedRealtime()
+                    openedTransport.send(session.relayInit)
                     record("mtproto_obfuscated2_client_init_sent", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
                         "bytes" to session.relayInit.size.toString(),
                         "stage" to "obfuscated2_client_init",
                     ))
-                    openedTransport.send(session.relayInit)
                     record("mtproto_obfuscated2_server_handshake_wait_started", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
@@ -463,13 +463,13 @@ class MtProtoProxyServer(
                     ))
                     openedTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
                     val handshakeStartedAt = android.os.SystemClock.elapsedRealtime()
+                    openedTransport.send(openedProxySession.proxyInit)
                     record("mtproto_obfuscated2_client_init_sent", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
                         "bytes" to openedProxySession.proxyInit.size.toString(),
                         "stage" to "mtproxy_obfuscated2_client_init",
                     ))
-                    openedTransport.send(openedProxySession.proxyInit)
                     val encryptedServerHandshake = try {
                         openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
                     } catch (error: Exception) {
