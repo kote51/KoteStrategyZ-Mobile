@@ -17,6 +17,8 @@ Status: implementation in progress. This document does not mark any runtime acce
 
 ### A. DNS through the existing AWG TUN
 
+Implementation note: the Android connect path now validates the profile DNS server list against peer AllowedIPs before establishing the AWG TUN. CI includes IPv4/IPv6 prefix-coverage tests and a regression guard for this fail-closed gate.
+
 1. Extend the pinned AWG packet hook from read-only observation to a bounded DNS packet adapter only after proving packet ownership, read/write semantics, MTU, concurrency, cancellation, and backpressure.
 2. Support UDP and TCP DNS separately; preserve IPv4 and IPv6, checksums, fragmentation behavior, transaction IDs, and bounded response sizes.
 3. Route resolver sockets through the exact active AWG Network. Bootstrap must use pinned IP endpoints with TLS hostname verification; it must not use ambient DNS or recurse into the intercepted resolver.
