@@ -124,9 +124,15 @@ abstract class KSZServiceEngineHost : Service() {
                     }
                 }
             } else {
-                scope.launch {
-                    stopEngine()
-                    withContext(Dispatchers.Main) { startEngine(intent, startId) }
+                // A profile replacement is a lifecycle command too; queue it behind
+                // any pending START/STOP/REPLACE so cleanup cannot race another owner.
+                scope.launch(Dispatchers.IO) {
+                    lifecycleMutex.withLock {
+                        stopEngine()
+                        withContext(Dispatchers.Main) {
+                            if (!manualStopRequested) startEngine(intent, startId)
+                        }
+                    }
                 }
             }
             return
