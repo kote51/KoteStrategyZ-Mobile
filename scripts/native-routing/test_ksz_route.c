@@ -197,7 +197,7 @@ test_udp_and_quic_destination_classification(void)
 
     ksz_route_clear();
     assert(ksz_route_dns_response(reply, length) == 1);
-    /* The IP classifier is transport-agnostic: UDP/443 (QUIC) and voice UDP map to Discord. */
+    /* The address classifier is transport-agnostic. The generated UDP session intentionally keeps the shared route until a UDP worker relay exists. */
     assert(route_v4_port(discord_ip, 443) == 18102);
     assert(route_v4_port(discord_ip, 3478) == 18102);
     /* Unknown UDP destinations remain on the shared safe-default route. */
