@@ -87,6 +87,42 @@ if "val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBy
 if "vpnNetworks.firstOrNull" in service[service.index("private fun prepareAwgSocket"):service.index("private fun recordRouteFailure")]:
     raise SystemExit("MTProto must not bind to the first arbitrary VPN network")
 
+# AWG VPN Network lifecycle is independent from physical Wi-Fi/cellular handover.
+for item in [
+    "private val awgVpnNetworkDetails",
+    "override fun onAvailable(network: Network)",
+    "override fun onLost(network: Network)",
+    "override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities)",
+    "override fun onLinkPropertiesChanged(",
+    "isSelectedAwgVpn(network, caps, connectivity)",
+    "private fun onAwgVpnNetworkChanged(",
+    "awgRouteChangePending.set(true)",
+    "awgRouteChangePending.getAndSet(false)",
+    '"mtproto_awg_vpn_network_changed"',
+    "while (isActive)",
+    '"WAITING_FOR_AWG"',
+    '"awg_route_lost"',
+    '"awg_route_restored"',
+    "relay?.invalidateUpstreamSessions()",
+    "relay?.resetUpstreamCircuitBreaker(",
+]:
+    if item not in service:
+        raise SystemExit(f"MTProto relay does not recover independently from AWG VPN lifecycle changes: {item}")
+if "while (isActive && AmneziaWgController.isRunning())" in service:
+    raise SystemExit("MTProto watchdog still exits permanently when AWG briefly reports DOWN")
+
+# Intentional user disconnect must still stop the relay before tearing down AWG.
+controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
+disconnect_start = controller.index("fun disconnect(context: Context? = null)")
+# disconnect() is an expression-bodied synchronized block whose closing brace
+# is currently at column zero; do not assume a four-space function brace.
+disconnect_end = controller.index("\n}", disconnect_start)
+disconnect_body = controller[disconnect_start:disconnect_end]
+if disconnect_body.index("AmneziaMtProtoRelayService.stop") > disconnect_body.index("activeBackend.setState(tunnel, Tunnel.State.DOWN, null)"):
+    raise SystemExit("Intentional AWG disconnect must stop the MTProto relay before taking down the VPN")
+if "AmneziaMtProtoRelayService.start(context.applicationContext)" not in controller:
+    raise SystemExit("Successful AWG startup no longer starts the local MTProto relay")
+
 if "vpnNetworks.singleOrNull()?.first" in service:
     raise SystemExit("Android 10+ must log and guard the single-VPN fallback using AWG state")
 
@@ -138,6 +174,21 @@ if "fun invalidateUpstreamSessions(): Int" not in server or '"listener_preserved
 
 if "verifyConnected.invoke(socket)" not in server or "VPN_SOCKET_LEAK_BLOCKED" not in server:
     raise SystemExit("TCP fallback must verify the connected VPN source before use")
+
+# Every upstream transport must bind before connect and verify the source after connect.
+tcp_start = server.index("private fun connectTcpFallback")
+tcp_end = server.index("override fun close()", tcp_start)
+tcp_body = server[tcp_start:tcp_end]
+if not (tcp_body.index("prepareSocket(socket)") < tcp_body.index("socket.connect(") < tcp_body.index("verifyConnected.invoke(socket)")):
+    raise SystemExit("Native TCP must bind to AWG before connect and verify the source afterwards")
+proxy_start = server.index("private fun connectMtProxy")
+proxy_end = server.index("private fun connectTcpFallback", proxy_start)
+proxy_body = server[proxy_start:proxy_end]
+if not (proxy_body.index("resolveHost(endpoint.normalizedHost)") < proxy_body.index("prepareSocket(socket)") < proxy_body.index("socket.connect(") < proxy_body.index("verifyConnected.invoke(socket)")):
+    raise SystemExit("MTProxy DNS/socket path must resolve through AWG and verify its bound source")
+connector_body = connector[connector.index("fun connect("):]
+if not (connector_body.index("prepareSocket(candidate)") < connector_body.index("candidate.connect(") < connector_body.index("verifyConnected.invoke(candidate)")):
+    raise SystemExit("WSS must bind each fresh candidate socket to AWG before TCP/TLS")
 
 if "resolveHost: (String) -> Array<InetAddress>" not in server:
     raise SystemExit("MTProto server does not accept a network-scoped DNS resolver")
