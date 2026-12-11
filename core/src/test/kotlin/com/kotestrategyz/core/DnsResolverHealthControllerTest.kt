@@ -52,6 +52,16 @@ class DnsResolverHealthControllerTest {
     }
 
     @Test
+    fun successfulBackupProbeDoesNotDisplaceHealthyActiveResolver() {
+        val controller = DnsResolverHealthController()
+        controller.select(0)
+        controller.recordProbe("cloudflare", true, 30, 10)
+        controller.recordProbe("google", true, 5, 20)
+        assertEquals("cloudflare", controller.activeProviderId())
+        assertEquals("cloudflare", controller.select(30)?.provider?.id)
+    }
+
+    @Test
     fun manualPinNeverFallsThroughToAnotherResolver() {
         val controller = DnsResolverHealthController()
         controller.recordProbe("quad9", false, null, 0)
