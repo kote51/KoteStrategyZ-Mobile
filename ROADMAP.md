@@ -133,11 +133,13 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] Preserve the current database, settings compatibility, UI flows, and working functionality; use migrations only when genuinely required.
 - [ ] Add tested database migrations and rollback/recovery strategy before schema changes.
 - [ ] Provide configuration backup/restore with validation and compatibility checks.
-- [ ] Store secrets using Android-appropriate secure storage; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
-- [ ] Keep persistent event logging bounded, rotated, copyable, and exportable to TXT.
+- [~] Store secrets using Android-appropriate secure storage; AWG config and MTProto shared secret use Android Keystore AES-GCM stores. Audit and migrate any remaining sensitive settings; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
+- [~] Keep persistent event logging bounded, rotated, copyable, and exportable to TXT. Existing journal is capped at 128 KiB with a 96 KiB retained tail and supports copy/TXT export; credential, bearer-token, URL-query-secret, and private IPv4 redaction has been hardened with a CI source guard. Runtime redaction tests and broader privacy review remain pending.
 - [ ] Add a redacted diagnostic bundle with app/build/device/network state and relevant event history.
 - [ ] Make engine updates/version compatibility explicit and verify bundled binaries before use.
 - [ ] Handle corrupt, missing, or incompatible configuration without destroying the last known-good settings.
+
+Implementation note (2026-12-11): the first point-8 change hardens KszEventLog.safeToken() and adds scripts/test_event_log_privacy.py to the Android CI workflow. This is a source-level regression guard, not a substitute for runtime tests. No configuration backup/restore or database migration has been implemented yet.
 
 ## 9. Routing and future transport extensions
 
