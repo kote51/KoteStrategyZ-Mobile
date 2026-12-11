@@ -120,6 +120,8 @@ class AmneziaMtProtoRelayService : Service() {
                     awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
                 )
                 server.start()
+                server.resetUpstreamCircuitBreaker("awg_connected")
+                KszEventLog.record(applicationContext, "mtproto_awg_connected")
                 prefs.edit()
                     .putBoolean("ksz_mtproto_proxy_running", true)
                     .putBoolean("ksz_mtproto_proxy_healthy", false)
@@ -462,6 +464,7 @@ class AmneziaMtProtoRelayService : Service() {
         val validated = details.second
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
             mapOf("event" to event, "network" to id, "kind" to kind, "validated" to validated.toString()))
+        relay?.resetUpstreamCircuitBreaker("underlay_network_changed")
         scope.launch {
             // Collapse bursts of Android callbacks (available/capabilities/lost)
             // into one recovery attempt, then serialize against the watchdog.
