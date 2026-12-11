@@ -47,10 +47,10 @@ for token in [
         raise SystemExit(f"DNS adapter app-routing fail-closed guard is missing: {token}")
 
 for token in [
-    "TCP/53 is not intercepted",
+    "TCP DNS is not intercepted",
     "physical-underlay",
-    "UDP forwarding",
-    "TUN",
+    "UDP DNS forwarding",
+    "existing TUN",
 ]:
     if token not in roadmap:
         raise SystemExit(f"DNS adapter implementation evidence is missing: {token}")
