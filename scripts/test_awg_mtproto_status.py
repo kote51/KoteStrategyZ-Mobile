@@ -37,8 +37,8 @@ if missing:
 
 if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
-if "    @Synchronized\n    private fun connectRelay(" not in server:
-    raise SystemExit("MTProto end-to-end candidate probes must be serialized across local Telegram sessions")
+if "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
+    raise SystemExit("MTProto end-to-end candidate probes must be serialized with a dedicated lock")
 if "probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)" not in server:
     raise SystemExit("MTProto end-to-end candidate probe must have a bounded read deadline")
 if "openedTransport.send(session.relayInit)" not in server or "openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)" not in server:
@@ -47,6 +47,18 @@ if "openedProxySession.proxyInit" not in server or "openedTransport.receiveExact
     raise SystemExit("Configured MTProxy candidate must complete its obfuscated2 server handshake before selection")
 if "lastKnownGoodTransport = candidate" not in server or "mtproto_transport_protocol_healthy" not in server:
     raise SystemExit("Last-known-good transport may only be updated after protocol handshake")
+for item in [
+    "mtproto_obfuscated2_client_init_sent",
+    "mtproto_obfuscated2_server_handshake_wait_started",
+    "mtproto_obfuscated2_server_handshake_received",
+    "mtproto_obfuscated2_server_handshake_failed",
+    "mtproto_req_pq_sent",
+    "mtproto_relay_circuit_opened",
+    "mtproto_relay_circuit_recovered",
+    "timeout_",
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto handshake/circuit diagnostics are missing: {item}")
 if "val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBytes())" not in server:
     raise SystemExit("Each fallback candidate must get a fresh MTProto cipher session")
 
@@ -153,6 +165,18 @@ if "val deadline = started + timeoutMillis" not in probe or "remainingTimeout(de
 
 if "for (address in ipv4)" not in connector or "failureStage = \"tls_handshake\"" not in connector:
     raise SystemExit("WSS must retry the complete TCP/TLS/Upgrade chain for each IPv4 address")
+for item in [
+    "mtproto_ws_tls_client_hello_started",
+    "mtproto_ws_tls_handshake_failed",
+    "mtproto_ws_upgrade_response_received",
+    "mtproto_ws_upgrade_succeeded",
+]:
+    if item not in connector:
+        raise SystemExit(f"WSS TLS/HTTP Upgrade diagnostics are missing: {item}")
+if "runWebSocketUpgradeProbe" not in tls_matrix or "network.getAllByName(name)" not in tls_matrix:
+    raise SystemExit("Telegram alternate endpoints must be tested through VPN-scoped WebSocket Upgrade")
+if 'val sibling = "kws${data.websocketDc}-1.web.telegram.org"' not in route_catalog:
+    raise SystemExit("DC-specific WSS sibling fallback is missing")
 if 'append("GET ").append(path).append(" HTTP/1.1\\r\\n")' not in upgrade_builder:
     raise SystemExit("WebSocket Upgrade builder must emit real CRLF delimiters")
 if "buildsHttpUpgradeWithRealCrLfTerminators" not in (root / "core/src/test/kotlin/com/kotestrategyz/core/WebSocketUpgradeRequestTest.kt").read_text(encoding="utf-8"):
