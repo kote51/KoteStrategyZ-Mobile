@@ -100,6 +100,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [~] Network Lab reports the resolved addresses for each family and the first failed stage; physical-underlay evidence remains explicitly separate from AWG/VPN route verification.
 - [~] Service-engine retry policy now uses Android monotonic elapsed time for retry deadlines; bounded exponential backoff and safe-mode limits remain in place. CI verification is pending.
 - [~] ByeDPI candidate testing now passes an argv array directly to the native preferences constructor, matching the live engine path and avoiding shell-style argument reparsing.
+- [~] Candidate startup failures now preserve native result categories (`NATIVE_ARGS_REJECTED`, `NATIVE_LISTENER_FAILED`, and other exits) in redacted events, without recording strategy arguments or secrets.
 - [~] The default ByeDPI strategy catalog limit is raised from 24 to 64 profiles per service so the bundled catalog is not silently truncated; each candidate still requires isolated native testing and guarded confirmation before live promotion.
 - [ ] Verify native argument acceptance across the full catalog, CI on the final branch head, and real-device IPv4/IPv6 plus ByeDPI strategy trials on Xiaomi 15T and a second device. Source guards do not prove successful native startup or traffic routing.
 
