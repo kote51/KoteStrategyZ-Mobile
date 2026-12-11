@@ -29,6 +29,21 @@ class MtProtoPlainProbeTest {
     }
 
     @Test
+    fun expectedFrameSizeConsumesTheEntireResPqForIntermediateAndAbridged() {
+        val nonce = MtProtoPlainProbe.newNonce()
+        val intermediate = fakeResPq(nonce)
+        assertEquals(intermediate.size, MtProtoPlainProbe.expectedFrameSize(intermediate, MtProtoTransport.INTERMEDIATE))
+
+        val body = intermediate.copyOfRange(4, intermediate.size)
+        val abridged = ByteArray(1 + body.size)
+        abridged[0] = (body.size / 4).toByte()
+        body.copyInto(abridged, 1)
+        assertEquals(abridged.size, MtProtoPlainProbe.expectedFrameSize(abridged, MtProtoTransport.ABRIDGED))
+        assertEquals(null, MtProtoPlainProbe.expectedFrameSize(byteArrayOf(0x7f), MtProtoTransport.ABRIDGED))
+        assertEquals(null, MtProtoPlainProbe.expectedFrameSize(byteArrayOf(0xff.toByte(), 0xff.toByte(), 0x7f, 0x7f), MtProtoTransport.INTERMEDIATE))
+    }
+
+    @Test
     fun probeClientStaysInSyncWithProxySessionAndResPqIsRecognised() {
         val init = MtProtoProbeHandshake.create(secret, 2, MtProtoTransport.INTERMEDIATE)
         val client = MtProtoProbeClient(init, secret)
