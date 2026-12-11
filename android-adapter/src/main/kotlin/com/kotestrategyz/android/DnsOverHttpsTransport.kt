@@ -42,7 +42,7 @@ class DnsOverHttpsTransport(
         dnsMessage: ByteArray,
     ): DnsOverHttpsResult {
         require(dnsMessage.size in DNS_HEADER_SIZE..MAX_QUERY_BYTES) { "DNS_QUERY_SIZE_INVALID" }
-        require(dnsMessage[2].toInt() and 0x80 == 0) { "DNS_QUERY_EXPECTED" }
+        require((dnsMessage[2].toInt() and 0x80) == 0) { "DNS_QUERY_EXPECTED" }
         val endpoint = URL(provider.dohUrl)
         require(endpoint.protocol.equals("https", ignoreCase = true)) { "DOH_HTTPS_REQUIRED" }
         require(endpoint.host.isNotBlank() && endpoint.userInfo == null) { "DOH_ENDPOINT_INVALID" }
@@ -132,7 +132,7 @@ class DnsOverHttpsTransport(
                 throw IOException("DOH_RESPONSE_SIZE_INVALID")
             }
             if (body[0] != dnsMessage[0] || body[1] != dnsMessage[1] ||
-                body[2].toInt() and 0x80 == 0
+                (body[2].toInt() and 0x80) == 0
             ) {
                 throw IOException("DOH_DNS_RESPONSE_MISMATCH")
             }
