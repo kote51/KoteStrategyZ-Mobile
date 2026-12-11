@@ -29,6 +29,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var importAction: Button
     private lateinit var telegramAction: Button
     private lateinit var tlsMatrixAction: Button
+    private lateinit var appSplitAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -173,6 +174,20 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
+        appSplitAction = Button(this).apply {
+            text = "Раздельная маршрутизация приложений"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { showAppSplitRoutingDialog() }
+        }
+        root.addView(appSplitAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
         tlsMatrixAction = Button(this).apply {
             text = "TLS-диагностика Telegram + контроль"
@@ -195,6 +210,65 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
     private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+
+    private fun showAppSplitRoutingDialog() {
+        val saved = AwgAppSplitRouting.load(applicationContext)
+        val choices = arrayOf(
+            "Только выбранные приложения через AmneziaWG",
+            "Все приложения через AmneziaWG, кроме выбранных",
+            "Сбросить правило (использовать конфиг как есть)",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Раздельная маршрутизация")
+            .setSingleChoiceItems(choices, -1) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> showInstalledAppsForSplit(AwgAppSplitRouting.Mode.INCLUDE_ONLY, saved)
+                    1 -> showInstalledAppsForSplit(AwgAppSplitRouting.Mode.EXCLUDE_SELECTED, saved)
+                    2 -> {
+                        AwgAppSplitRouting.clear(applicationContext)
+                        showStatus("Правило разделения сброшено. При следующем подключении будет использована исходная маршрутизация конфига.")
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showInstalledAppsForSplit(
+        mode: AwgAppSplitRouting.Mode,
+        previous: AwgAppSplitRouting.Policy?,
+    ) {
+        val apps = AwgAppSplitRouting.installedLaunchableApps(this)
+        if (apps.isEmpty()) {
+            showStatus("Не удалось получить список приложений с иконкой запуска.")
+            return
+        }
+        val selected = if (previous?.mode == mode) previous.packages else emptySet()
+        val checked = BooleanArray(apps.size) { apps[it].packageName in selected }
+        val labels = apps.map { "${it.label}  ·  ${it.packageName}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(if (mode == AwgAppSplitRouting.Mode.INCLUDE_ONLY) "Какие приложения пускать через AWG?" else "Какие приложения исключить из AWG?")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("Применить") { _, _ ->
+                val packages = apps.indices.filter { checked[it] }.map { apps[it].packageName }.toSet()
+                if (packages.isEmpty()) {
+                    showStatus("Нужно выбрать хотя бы одно приложение. Пустое правило не сохранено.")
+                    return@setPositiveButton
+                }
+                runCatching {
+                    AwgAppSplitRouting.save(applicationContext, AwgAppSplitRouting.Policy(mode, packages))
+                }.onSuccess {
+                    showStatus(
+                        "Правило сохранено для ${packages.size} приложений. Оно применяется при следующем подключении; переподключи AmneziaWG."
+                    )
+                }.onFailure {
+                    showStatus("Не удалось сохранить правило: ${it.message ?: it.javaClass.simpleName}")
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
 
     private fun runTlsMatrix() {
         if (!AmneziaWgController.isRunning()) {
@@ -410,13 +484,17 @@ class AmneziaWgActivity : AppCompatActivity() {
         setBusy(true, "Запускаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
+                val effectiveConfig = AwgAppSplitRouting.apply(
+                    config,
+                    AwgAppSplitRouting.load(applicationContext),
+                )
                 val connectStartedAt = System.currentTimeMillis() / 1000L
-                AmneziaWgController.connect(this@AmneziaWgActivity, config)
+                AmneziaWgController.connect(this@AmneziaWgActivity, effectiveConfig)
                 val peerConfirmed = waitForPeerHandshake(connectStartedAt)
                 var saved = false
                 if (peerConfirmed) {
                     // Replace last-known-good only after a fresh peer handshake.
-                    SavedAmneziaConfigStore.save(applicationContext, config, displayName)
+                    SavedAmneziaConfigStore.save(applicationContext, effectiveConfig, displayName)
                     KszEventLog.record(applicationContext, "awg_last_known_good_saved")
                     saved = true
                 } else {
