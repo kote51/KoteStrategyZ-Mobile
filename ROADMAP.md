@@ -136,10 +136,10 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 
 ### MTProto relay / AWG route recovery implementation notes (2026-12-11)
 
-- [x] Observe the selected `kszawg` VPN Network independently from physical Wi-Fi/cellular networks: available, lost, capability, and link-property changes.
-- [x] Keep the MTProto relay owner loop alive while AWG temporarily reports DOWN; expose `WAITING_FOR_AWG` rather than exiting the Service watchdog.
-- [x] On AWG route loss/change, reset upstream circuit state and invalidate stale client/upstream sessions without replacing the loopback listener.
-- [x] When the AWG route and peer handshake return, re-probe the local MTProto relay up to three times and publish READY/DEGRADED state.
+- [~] Observe the selected `kszawg` VPN Network independently from physical Wi-Fi/cellular networks: available, lost, capability, and link-property changes; CI and device validation are pending.
+- [~] Keep the MTProto relay owner loop alive while AWG temporarily reports DOWN; expose `WAITING_FOR_AWG` rather than exiting the Service watchdog; CI and device validation are pending.
+- [~] On AWG route loss/change, reset upstream circuit state and invalidate stale client/upstream sessions without replacing the loopback listener; CI and device validation are pending.
+- [~] When the AWG route and peer handshake return, re-probe the local MTProto relay up to three times and publish READY/DEGRADED state; CI and device validation are pending.
 - [ ] Add Android callback/fault-injection tests for AWG VPN loss/return and verify real WSS/TCP traffic source addresses on Xiaomi 15T and a second device; CI source guards do not prove packet routing.
 - [ ] Confirm stop/disconnect semantics, service teardown, and no restart loops during intentional AWG shutdown.
 
