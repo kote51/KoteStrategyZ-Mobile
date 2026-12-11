@@ -61,11 +61,6 @@ internal object MtProtoWsFailureCache {
             ?: return "network-unknown"
         val capabilities = runCatching { manager?.getNetworkCapabilities(active) }.getOrNull()
         if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) {
-            val linked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching { manager?.getLinkProperties(active)?.underlyingNetworks }.getOrNull()
-            } else null
-            val linkedHandles = linked.orEmpty().map { it.networkHandle }.sorted()
-            if (linkedHandles.isNotEmpty()) return "underlay-${linkedHandles.joinToString("-")}"
             val physical = runCatching {
                 manager?.allNetworks.orEmpty().filter { network ->
                     val caps = manager?.getNetworkCapabilities(network)
