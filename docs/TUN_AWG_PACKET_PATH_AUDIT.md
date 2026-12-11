@@ -23,7 +23,7 @@ Branch: `feature/telegram-multi-transport-engine`
 
 ## Current status
 
-The Kotlin ownership boundary and TUN file-descriptor handoff are confirmed. The native Go packet loop and the precise extension seam are not yet audited. No production packet interception or DNS forwarding has been added by this audit. The packet pipeline must remain described as a tested building block, not live routing.
+The Kotlin ownership boundary, TUN file-descriptor handoff, and native Go packet loop are confirmed. A read-only DNS observation hook is now injected into the pinned Go loop before peer lookup/encryption. No DNS interception or forwarding has been added. The Kotlin packet-classification pipeline remains a tested building block and is not yet invoked by the Go loop.
 
 ## Source anchors
 
