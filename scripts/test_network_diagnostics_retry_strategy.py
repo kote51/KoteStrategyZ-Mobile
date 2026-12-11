@@ -29,7 +29,7 @@ for token in [
 ]:
     if token not in diagnostics:
         raise SystemExit(f"IPv4/IPv6 diagnostic distinction missing: {token}")
-for token in ["IPv4-адреса:", "IPv6-адреса:", "item.resolvedAddresses.joinToString", "item.failedStage"]:
+for token in ["IPv4-адреса:", "IPv6-адреса:", "item.resolvedAddresses.joinToString", "item.otherFamilyAddresses", "item.failedStage"]:
     if token not in activity:
         raise SystemExit(f"Network Lab does not expose family evidence: {token}")
 
