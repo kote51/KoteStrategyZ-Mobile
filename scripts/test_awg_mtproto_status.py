@@ -110,6 +110,16 @@ for item in [
 if "while (isActive && AmneziaWgController.isRunning())" in service:
     raise SystemExit("MTProto watchdog still exits permanently when AWG briefly reports DOWN")
 
+# Intentional user disconnect must still stop the relay before tearing down AWG.
+controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
+disconnect_start = controller.index("fun disconnect(context: Context? = null)")
+disconnect_end = controller.index("\n    }", disconnect_start)
+disconnect_body = controller[disconnect_start:disconnect_end]
+if disconnect_body.index("AmneziaMtProtoRelayService.stop") > disconnect_body.index("activeBackend.setState(tunnel, Tunnel.State.DOWN, null)"):
+    raise SystemExit("Intentional AWG disconnect must stop the MTProto relay before taking down the VPN")
+if "AmneziaMtProtoRelayService.start(context.applicationContext)" not in controller:
+    raise SystemExit("Successful AWG startup no longer starts the local MTProto relay")
+
 if "vpnNetworks.singleOrNull()?.first" in service:
     raise SystemExit("Android 10+ must log and guard the single-VPN fallback using AWG state")
 
