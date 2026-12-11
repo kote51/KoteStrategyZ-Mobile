@@ -51,7 +51,9 @@ for item in ["AddressFamily.IPV4", "AddressFamily.IPV6", "ipv4.count { it.tcp.su
 
 # Network Lab deliberately probes the physical underlay. Do not silently relabel
 # this evidence as proof of the active AWG route.
-if "physical network path" not in diagnostics:
-    raise SystemExit("Network diagnostics must preserve the physical-underlay boundary")
+# Normalize source whitespace so a wrapped KDoc sentence remains readable to this check.
+diagnostics_contract = " ".join(diagnostics.split())
+if "physical network path" not in diagnostics_contract or "does not claim that an app-specific VPN/proxy route works" not in diagnostics_contract:
+    raise SystemExit("Network diagnostics must explicitly preserve the physical-underlay boundary")
 
 print("KSZ DNS health, leak policy, and IPv4/IPv6 diagnostics foundation: OK")
