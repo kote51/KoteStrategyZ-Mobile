@@ -65,11 +65,11 @@ internal object MtProtoWsFailureCache {
 class MtProtoTlsWebSocketConnector(
     private val prepareSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
-    private val tlsHandshakeTimeoutMillis: Int = 3_000,
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
     private val eventContext: Context? = null,
     private val verifyConnected: ((Socket) -> Boolean)? = null,
     private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
+    private val tlsHandshakeTimeoutMillis: Int = 3_000,
 ) {
     fun connect(
         host: String,

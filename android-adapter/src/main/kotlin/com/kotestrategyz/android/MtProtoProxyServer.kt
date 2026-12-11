@@ -285,7 +285,9 @@ class MtProtoProxyServer(
                 val targets = if (candidate == TelegramTransportId.WSS) {
                     buildList {
                         val knownHost = lastKnownGoodWebSocketByDc[route.dcId]
-                        val orderedHosts = route.websocketHosts.toMutableList().apply {
+                        val orderedHosts = (if (route.websocketIpv4Candidates.isNotEmpty()) {
+                            listOf(route.websocketHosts.firstOrNull { !it.contains("-1") } ?: route.websocketHosts.first())
+                        } else route.websocketHosts).toMutableList().apply {
                             if (knownHost != null && knownHost in this) {
                                 remove(knownHost)
                                 add(0, knownHost)
@@ -335,6 +337,11 @@ class MtProtoProxyServer(
                         nextRelayAttemptAtMs = 0L
                         previousFailures
                     }
+                    record("mtproto_dc_diagnostic_summary", details = mapOf(
+                        "dc" to route.dcId.toString(),
+                        "tried" to diagnostics.joinToString(",").take(900),
+                        "result" to "connected",
+                    ))
                     record("mtproto_relay_transport_selected", details = mapOf(
                         "transport" to candidate.name.lowercase(),
                         "dc" to route.dcId.toString(),
