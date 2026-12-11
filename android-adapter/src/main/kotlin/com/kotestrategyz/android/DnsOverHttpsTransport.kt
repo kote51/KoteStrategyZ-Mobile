@@ -144,7 +144,7 @@ class DnsOverHttpsTransport(
     }
 
     private fun parseNumericAddress(value: String): InetAddress {
-        val ipv4 = value.matches(Regex("""[0-9]{1,3}(\\.[0-9]{1,3}){3}"""))
+        val ipv4 = value.matches(Regex("""[0-9]{1,3}(\.[0-9]{1,3}){3}"""))
         val ipv6 = value.contains(':') && value.matches(Regex("""[0-9A-Fa-f:.]+"""))
         if (!ipv4 && !ipv6) throw IOException("DOH_BOOTSTRAP_MUST_BE_IP_LITERAL")
         return try {
