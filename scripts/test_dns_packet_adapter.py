@@ -47,7 +47,7 @@ for token in [
         raise SystemExit(f"DNS adapter app-routing fail-closed guard is missing: {token}")
 
 for token in [
-    "TCP DNS is not intercepted",
+    "TCP/53 is not intercepted",
     "physical-underlay",
     "UDP DNS forwarding",
     "existing TUN",
