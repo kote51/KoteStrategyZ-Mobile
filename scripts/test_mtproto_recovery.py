@@ -72,8 +72,12 @@ if 'if (transport != null) record("mtproto_client_session_closed")' not in serve
     raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
 
 required_backoff = [
-    "@Synchronized\n    private fun connectRelay",
+    "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()",
+    "relaySelectionLock.lock()",
+    "relaySelectionLock.unlock()",
     "mtproto_relay_circuit_open",
+    "mtproto_relay_circuit_opened",
+    "mtproto_relay_circuit_recovered",
     "mtproto_client_rejected_upstream_cooldown",
     "rejectClientDuringCooldown()",
     "val backoffMs = synchronized(this)",
