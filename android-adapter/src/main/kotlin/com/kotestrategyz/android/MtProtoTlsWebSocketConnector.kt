@@ -48,6 +48,10 @@ internal object MtProtoWsFailureCache {
             android.os.SystemClock.elapsedRealtime() + TTL_MS
     }
 
+    fun clearAll() {
+        failedUntil.clear()
+    }
+
     fun remainingMillis(context: Context?, address: String): Long {
         val until = failedUntil["${networkKey(context)}|$address|443"] ?: return 0L
         val remaining = until - android.os.SystemClock.elapsedRealtime()
@@ -83,6 +87,7 @@ class MtProtoTlsWebSocketConnector(
     private val verifyConnected: ((Socket) -> Boolean)? = null,
     private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
     private val tlsHandshakeTimeoutMillis: Int = 3_000,
+    private val useNegativeCache: Boolean = true,
 ) {
     fun connect(
         host: String,
@@ -113,7 +118,7 @@ class MtProtoTlsWebSocketConnector(
         var lastError: Exception? = null
         for (address in ipv4.distinctBy { it.hostAddress }) {
             val addressText = address.hostAddress.orEmpty()
-            if (MtProtoWsFailureCache.isFailed(eventContext, addressText)) {
+            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, addressText)) {
                 record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                     "endpoint" to host, "address" to addressText,
                     "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, addressText).toString(),
@@ -230,7 +235,7 @@ class MtProtoTlsWebSocketConnector(
                 }
             } catch (error: Exception) {
                 lastError = error
-                MtProtoWsFailureCache.markFailed(eventContext, addressText)
+                if (useNegativeCache) MtProtoWsFailureCache.markFailed(eventContext, addressText)
                 record("mtproto_ws_connect_failed", "WARN", mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
