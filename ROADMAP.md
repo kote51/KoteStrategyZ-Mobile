@@ -200,3 +200,120 @@ UX acceptance criteria:
 - Existing core actions and settings remain available; new design work is additive and regression-tested.
 - Animations can be reduced or disabled, and the interface remains usable without them.
 - Concept art is a design reference, not evidence that the represented functionality has been implemented.
+
+
+## 14. Security Center
+
+- Add a dedicated Security Center that reports the integrity and operational state of critical components, bundled engines, and configuration.
+- Verify downloaded or bundled binaries using trusted checksums/signatures where available; reject corrupted or unexpected files.
+- Audit Android permissions and explain why each permission is required.
+- Enforce TLS certificate and hostname validation for secure resolver and transport connections; never add insecure bypasses as a silent fallback.
+- Protect keys, tokens, private configuration, and third-party service credentials with Android-appropriate secure storage.
+- Redact secrets from logs, crash reports, exports, notifications, and support bundles.
+- Show security warnings with a clear cause, impact, and safe remediation; do not present a cosmetic score as a security audit.
+
+## 15. Smart Network Intelligence
+
+- Build an adaptive decision layer that coordinates DNS, transport selection, network profiles, and recovery while remaining inside the existing AmneziaWG architecture.
+- Base decisions on measured DNS, TCP, TLS, WSS, MTProto, UDP, IPv4/IPv6, latency, timeout, and stability results.
+- Distinguish observed facts from hypotheses; never infer that a route is healthy from a socket connection alone.
+- Adapt resolver and transport choice to the current network conditions, with explainable reasons and bounded retries.
+- Learn local network behavior from privacy-safe measurements; keep learning data local by default and provide reset/disable controls.
+- Handle Wi-Fi/mobile transitions and changing network capabilities without creating restart storms or bypassing AWG.
+- Provide deterministic manual override and a safe fallback policy.
+
+## 16. Network Profiles
+
+- Provide built-in Home Wi-Fi, Mobile data, Public Wi-Fi, and Custom profiles.
+- Allow profile-specific resolver pools, DNS filtering options, transport preferences, probe policies, and fail-safe behavior.
+- Detect network changes and switch profiles only when the selected policy allows it; explain every automatic switch.
+- Support manual profile pinning and an explicit Auto mode.
+- Avoid identifying networks using exposed passwords or collecting unnecessary network identifiers.
+- Test profile changes during active connections, handovers, sleep/wake, and tunnel recovery.
+
+## 17. Self-Diagnostics and Repair
+
+- Add a self-check for TUN, AWG, DNS manager, resolver routes, MTProto listener, transport workers, and service engines.
+- Identify stalled, crashed, misconfigured, or incompatible components using verifiable health signals.
+- Offer safe repair actions such as restarting an isolated worker, refreshing a resolver, or rebuilding a stale session.
+- Require confirmation for disruptive actions and preserve the last known-good configuration.
+- Use bounded retries, cooldowns, and rollback; never repeatedly restart a failing component without limits.
+- Produce a concise repair report with detected issue, action taken, result, and remaining limitations.
+- Keep diagnostic checks separate from claims of successful end-to-end service access.
+
+## 18. Update and Recovery Center
+
+- Provide a clear view of app, native engine, and bundled component versions and their compatibility.
+- Verify update integrity before installation using trusted signatures/checksums where available.
+- Back up compatible settings/configuration before updates and validate restoration.
+- Support safe recovery from failed or interrupted updates and preserve the last known-good state.
+- Maintain a concise update and recovery history with version, result, and relevant non-sensitive details.
+- Respect Android package/signing constraints; do not promise in-app APK replacement where the platform requires user confirmation or an external installer.
+
+## 19. Performance Lab
+
+- Measure app and engine CPU, memory, battery impact, startup time, latency, throughput, and thermal/resource pressure where Android exposes reliable data.
+- Track probe overhead and adapt probe frequency to network state, battery, and user-selected mode.
+- Detect resource leaks, excessive retries, stalled workers, and sustained high resource use.
+- Compare performance before/after changes using repeatable tests and clearly state measurement conditions.
+- Keep performance telemetry local by default and avoid continuous high-cost benchmarking in normal operation.
+
+## 20. Compatibility and Device Intelligence
+
+- Maintain a tested compatibility matrix for Android 7+ and supported CPU ABIs.
+- Validate behavior across vendor-specific Android restrictions, including Xiaomi, Samsung, Pixel, and other devices as test coverage becomes available.
+- Detect relevant background-execution, battery-optimization, permission, and VPN lifecycle restrictions and explain their impact.
+- Provide device-specific guidance without requesting unnecessary privileges or disabling system protections indiscriminately.
+- Build and verify ABI-specific packages where they materially reduce size or improve compatibility; retain a suitable universal package when practical.
+- Treat device detection as diagnostic context, not as proof that a feature works on that device.
+
+## 21. Privacy Center
+
+- Explain what KSZ processes locally, what is stored, and what may be included in diagnostic exports.
+- Keep analytics and network-learning data local by default; do not add hidden telemetry.
+- Provide controls to inspect, clear, and export diagnostic history.
+- Redact secrets and personal identifiers from all shareable reports by default.
+- Define bounded retention and rotation for logs and local measurements.
+- Make any future optional data sharing explicit, granular, and opt-in.
+
+## 22. Developer and Experimental Lab
+
+- Provide an optional advanced mode for experimental DNS providers, transports, routing policies, and diagnostic probes.
+- Clearly separate stable features from experimental or unsupported capabilities.
+- Show compatibility requirements, known limitations, and risk before enabling an experiment.
+- Capture structured, redacted diagnostics for experiments without exposing secrets.
+- Automatically disable or roll back an experiment after repeated failures when safe to do so, and preserve the last known-good stable configuration.
+- Keep experimental code isolated so it cannot destabilize the main connection path.
+
+## 23. New KSZ concept features
+
+### Network Radar
+
+- Create a live, readable visualization of verified network components and measured paths, including device, existing AWG tunnel, resolver, selected transport, and service checks.
+- Display latency, health, and failure points only when measured; label unavailable or inferred data clearly.
+- Keep the radar useful as a diagnostic view, not merely an animated decoration.
+
+### KSZ Adaptive Core
+
+- Introduce one orchestration layer for coordinated DNS selection, transport choice, network profiles, and recovery.
+- Integrate with the existing AWG/TUN architecture; this is not a second VPN service, parallel tunnel, or replacement for existing engines.
+- Use explicit component contracts, observable decisions, bounded retries, and manual override.
+- Roll out incrementally only after the underlying DNS, routing, and transport functions are independently verified.
+
+### Connection Health Score
+
+- Provide an explainable connection-quality indicator derived from measured DNS success, TCP/TLS/WSS stages, MTProto end-to-end checks, latency, packet loss where measurable, and stability over time.
+- Show contributing factors and missing measurements so the score cannot hide a failing layer.
+- Never equate a green score, open socket, or successful DNS lookup with verified access to a particular service.
+- Keep thresholds documented and validate them against real-device/network test results.
+
+## 24. Priority and delivery gates for the extended roadmap
+
+- **Critical foundation:** complete the current build/release gate, stabilize AWG/TUN packet processing, implement verified DNS interception and routing, prevent leaks, and finish layered diagnostics.
+- **Critical security:** implement secret handling, binary integrity checks, TLS validation, and privacy-safe diagnostics alongside the network foundation—not as a cosmetic final pass.
+- **High priority:** resolver health/failover, MTProto end-to-end transport selection, lifecycle watchdog/recovery, and Smart Network Intelligence.
+- **High priority after core stability:** Network Profiles, Self-Diagnostics and Repair, and Update and Recovery Center.
+- **Medium priority:** Compatibility and Device Intelligence, Privacy Center controls, Performance Lab, and Network Analytics/Network Radar.
+- **Later/opt-in:** Developer and Experimental Lab and additional transport/routing experiments.
+- The order is dependency-aware, not a promise that every feature ships in one release. Each feature must pass unit, integration, real-device, network-handover, privacy, and regression checks appropriate to its risk.
+- No visual indicator, score, automatic decision, or repair action may claim success without a verifiable underlying result.
