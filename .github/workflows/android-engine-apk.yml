@@ -60,6 +60,14 @@ jobs:
       - name: Verify strategy and MTProto core
         run: gradle --no-daemon clean :core:test
 
+      - name: Reject double-escaped CR/LF in Kotlin sources
+        shell: bash
+        run: |
+          if grep -rnP '\\\\[rn]' android-adapter/src core/src --include='*.kt'; then
+            echo 'Found double-escaped CR/LF sequence in Kotlin source.' >&2
+            exit 1
+          fi
+
       - name: Test native per-service route classifier
         run: |
           cc -std=c11 -Wall -Wextra -Werror -pthread scripts/native-routing/ksz-route.c scripts/native-routing/test_ksz_route.c -o /tmp/ksz-route-test
