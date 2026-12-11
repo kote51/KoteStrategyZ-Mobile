@@ -20,7 +20,8 @@ class DnsProviderCatalogTest {
                 val octets = address.split('.')
                 assertEquals(4, octets.size, address)
                 octets.forEach { octet ->
-                    assertTrue(octet.toIntOrNull() in 0..255, address)
+                    val value = octet.toIntOrNull()
+                    assertTrue(value != null && value in 0..255, address)
                 }
             }
         }
