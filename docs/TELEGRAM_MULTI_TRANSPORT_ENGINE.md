@@ -10,8 +10,8 @@ Created: 2026-12-10
 Add four independently testable Telegram connectivity paths without changing the known-good 0.7.1 backup branch or the existing YouTube/Discord service routes:
 
 1. **Native MTProto relay** — retain and repair the current KSZ loopback relay and its TCP upstream.
-2. **TDLib backend** — evaluate and integrate TDLib as a complete Telegram client engine, not pretend it is a drop-in socket transport. This is a separate architecture path because TDLib owns Telegram authorization/session state and normally serves an application UI/API.
-3. **MTProxy path** — support an explicitly configured, trusted upstream Telegram MTProxy endpoint/secret. Do not silently use public proxy lists or invent credentials. Confirm whether the intended product is (a) Telegram app configured to use a proxy, or (b) a KSZ-managed local relay chained to a remote MTProxy; these are different implementations.
+2. **Existing Telegram app compatibility** — keep the official Telegram app installed and separate. KSZ exposes its local MTProto relay through a `tg://proxy` deep link; the user enables that proxy in Telegram once. KSZ must not duplicate Telegram UI, authorization, account state, or local message storage.
+3. **MTProxy path** — support an explicitly configured, trusted upstream Telegram MTProxy endpoint/secret. Do not silently use public proxy lists or invent credentials. KSZ chains the existing Telegram app's local loopback relay to the configured remote MTProxy.
 4. **TLS WebSocket (WSS) path** — retain the existing connector, instrument TLS and HTTP Upgrade separately, and validate the actual binary MTProto stream after upgrade.
 
 A single coordinator may select among compatible relay transports. TDLib remains a separate client backend unless a supported integration boundary is proven.
@@ -91,11 +91,12 @@ This is a first implementation slice, not a completed multi-transport release. T
 - Add endpoint validation, timeouts, explicit trust warning, and protocol-level health checks.
 - No public proxy aggregation or silent fallback.
 
-### Phase 3 — TDLib feasibility and integration
-- Review current official TDLib Android distribution, ABI coverage, minimum Android/API requirements, licensing, native library size, and maintenance status.
-- Prototype in an isolated module/branch or sample app first.
-- Keep TDLib authorization/session data separate and encrypted; do not copy existing app secrets.
-- Integrate only if the product requirement is to provide Telegram client functionality. TDLib is not a transparent replacement for the current local MTProto proxy server.
+### Phase 3 — installed Telegram app compatibility
+- Do not embed TDLib or another Telegram client backend.
+- Keep the existing official Telegram app responsible for login, authorization, messages, media, and local account data.
+- Generate and open the local `tg://proxy` link from KSZ; verify that Android hands it to the installed Telegram app.
+- Show a clear status when Telegram has not enabled the KSZ local proxy; do not claim that starting the relay alone routes Telegram automatically.
+- Verify that disabling/removing the local proxy in Telegram restores its previous connection behavior.
 
 ### Phase 4 — coordinator and device acceptance
 - Add user-visible transport mode: Auto / Native TCP / WSS / MTProxy (TDLib only if its separate client backend is adopted).
@@ -130,3 +131,17 @@ The first code change is not considered a fix until:
 - MTProxy has not yet been tested against a real user-supplied server on the Xiaomi device. Do not mark it production-ready until resPQ, login, message exchange, media, reconnect and handover tests pass.
 - Native TCP and WSS end-to-end selection are implemented but still require physical-device acceptance on both Rostelecom Wi-Fi and mobile networks.
 - TDLib remains a separate TelegramClientBackend, not a relay transport. Integrating it means embedding a full Telegram client with its own UI, authorization and encrypted local database; it is not required for the existing external Telegram app to use KSZ routing. Do not add its native libraries to the VPN APK until that product choice is explicit.
+
+
+## Product scope clarification — 2026-12-11
+
+The user explicitly confirmed that Telegram is already installed and does **not** want an embedded Telegram client. TDLib is out of scope and must not be added as a dependency, native library, or backend. All six workstreams refer to the existing external Telegram app:
+
+1. Native TCP transport.
+2. WSS transport.
+3. Explicitly configured remote MTProxy as an optional upstream.
+4. Automatic sequential selection based on nonce-validated `req_pq/resPQ`, not socket connection.
+5. Recovery after Wi-Fi/mobile handover, with fresh sockets and bounded retries.
+6. Compatibility with the installed Telegram app through the KSZ local `tg://proxy` integration, preserving Telegram's own login and data.
+
+Important: the Telegram app must have the KSZ local proxy selected once. Installing KSZ or starting its relay alone does not silently redirect the Telegram app. No changes are made to Telegram's own package or data.
