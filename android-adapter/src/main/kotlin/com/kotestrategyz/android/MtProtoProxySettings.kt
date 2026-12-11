@@ -6,6 +6,7 @@ data class MtProtoProxySettings(
     val host: String = "127.0.0.1",
     val port: Int = 1443,
     val secretHex: String,
+    val simpleUpstreamMode: Boolean = true,
 ) {
     init {
         require(host == "127.0.0.1") { "KSZ local MTProto proxy must bind to loopback" }

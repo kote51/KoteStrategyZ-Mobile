@@ -17,6 +17,7 @@ class PacketClassificationPipeline(
     private val dnsAddresses: DnsAddressRegistry = DnsAddressRegistry(classifier),
     private val flowRoutes: FlowRouteRegistry = FlowRouteRegistry(classifier),
     private val tcpStreams: TcpPayloadAssembler = TcpPayloadAssembler(),
+    private val tcpDnsStreams: TcpPayloadAssembler = TcpPayloadAssembler(maxBytesPerFlow = 8 * 1024),
 ) {
     private var lastNetworkGeneration: Long? = null
 
@@ -50,6 +51,35 @@ class PacketClassificationPipeline(
         if (decoded.protocol == TransportProtocol.UDP && decoded.destination.port == DNS_PORT) {
             hostname = HostnameExtractor.dnsQuestionHostname(decoded.payload)
             return PacketClassification(classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS)
+        }
+
+        if (decoded.protocol == TransportProtocol.TCP &&
+            (decoded.destination.port == DNS_PORT || decoded.source.port == DNS_PORT)
+        ) {
+            val streamKey = "${networkGeneration}|dns-tcp|${decoded.source.address}:${decoded.source.port}->" +
+                "${decoded.destination.address}:${decoded.destination.port}"
+            val sequence = decoded.tcpSequenceNumber ?: return null
+            val stream = tcpDnsStreams.append(
+                streamKey, sequence, decoded.payload,
+                syn = decoded.tcpSyn, fin = decoded.tcpFin, rst = decoded.tcpRst,
+            )
+            val dnsMessage = stream?.let(::firstTcpDnsMessage)
+            if (dnsMessage != null) {
+                if (decoded.source.port == DNS_PORT) {
+                    DnsResponseParser.addressAnswers(dnsMessage).forEach { record ->
+                        if (dnsAddresses.remember(
+                                record.address, record.hostname, record.ttlSeconds,
+                                nowMillis, networkGeneration,
+                            ) != null
+                        ) learned++
+                    }
+                } else {
+                    hostname = HostnameExtractor.dnsQuestionHostname(dnsMessage)
+                }
+                return PacketClassification(
+                    classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS
+                )
+            }
         }
 
         if (decoded.protocol == TransportProtocol.TCP && decoded.destination.port == TLS_PORT) {
@@ -88,6 +118,14 @@ class PacketClassificationPipeline(
         dnsAddresses.clear()
         flowRoutes.clear()
         tcpStreams.clear()
+        tcpDnsStreams.clear()
+    }
+
+    private fun firstTcpDnsMessage(stream: ByteArray): ByteArray? {
+        if (stream.size < 2) return null
+        val length = ((stream[0].toInt() and 0xff) shl 8) or (stream[1].toInt() and 0xff)
+        if (length !in 12..4096 || stream.size < length + 2) return null
+        return stream.copyOfRange(2, length + 2)
     }
 
     companion object {

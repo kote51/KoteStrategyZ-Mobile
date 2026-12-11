@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [ main ]
   push:
-    branches: [ main, 'fix/**' ]
+    branches: [ main, 'fix/**', 'feature/telegram-multi-transport-engine' ]
     paths:
       - 'scripts/**'
       - 'core/**'
@@ -77,6 +77,8 @@ jobs:
         run: python3 scripts/test_ui_navigation.py
       - name: Test AmneziaWG MTProto routing and recovery
         run: python3 scripts/test_awg_mtproto_status.py
+      - name: Test DNS health, leak policy, and IPv4/IPv6 diagnostics
+        run: python3 scripts/test_dns_network_foundation.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
@@ -85,6 +87,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.25.0'
+
+      - name: Test AmneziaWG TUN DNS packet observer
+        working-directory: engine/ByeDPIAndroid/awg-tunnel/tools/libwg-go/amneziawg-go
+        # The upstream TestAWGDevicePing sends ICMP to public 1.0.0.2; hosted runners
+        # do not guarantee external ICMP transit. Keep all deterministic device tests.
+        run: go test ./device -skip '^TestAWGDevicePing'
 
       - name: Prepare release signing
         id: signing
@@ -172,7 +180,7 @@ jobs:
           python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/APK_SIZE_REPORT.txt
           for apk in dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do python3 scripts/report-apk-size.py "$apk" "$apk.size.txt"; done
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/report-apk-size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/awg scripts/report-apk-size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

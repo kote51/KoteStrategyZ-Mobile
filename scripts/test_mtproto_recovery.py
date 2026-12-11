@@ -66,24 +66,72 @@ event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszE
 for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed"']:
     if key not in event_log:
         raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
-if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
-    raise SystemExit("MTProto session failure logging is not rate-limited")
-if 'if (transport != null) record("mtproto_client_session_closed")' not in server:
-    raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
+if "recordSessionFailure(error, sessionId, phase)" not in server or "suppressedSessionFailures++" not in server:
+    raise SystemExit("MTProto session failure logging is not rate-limited or correlated")
+if 'if (transport != null) record("mtproto_client_session_closed", details = mapOf("session_id" to sessionId))' not in server:
+    raise SystemExit("Session close event is missing its client correlation ID")
+for item in [
+    "mtproto_client_connected",
+    "mtproto_client_handshake_received",
+    "mtproto_client_handshake_accepted",
+    "mtproto_client_upstream_ready",
+    "mtproto_relay_started",
+    "mtproto_relay_direction_failed",
+    "mtproto_relay_direction_ended",
+    "val sessionClosed = AtomicBoolean(false)",
+    "sessionClosed.compareAndSet(false, true)",
+    "closeOnce()",
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto client-session lifecycle is missing: {item}")
 
 required_backoff = [
-    "@Synchronized\n    private fun connectRelay",
-    "mtproto_relay_circuit_open",
-    "mtproto_client_rejected_upstream_cooldown",
-    "rejectClientDuringCooldown()",
-    "Do not queue every Telegram reconnect until the cooldown expires",
-    "maxConcurrentClients: Int = 64",
-    "require(it in 1..256)",
-    "consecutiveRelayFailures",
-    "nextRelayAttemptAtMs",
-    "retry_in_ms",
-    "coerceAtMost(30_000L)",
+    "private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()",
+    "val circuitBreaker = circuitBreakerFor(route.dcId)",
+    "val admission = circuitBreaker.acquire()",
+    "circuitBreaker.onSuccess()",
+    "circuitBreaker.onFailure()",
+    "circuitBreaker.onSkipped()",
+    "mtproto_dc_skipped",
+    "remaining_ms",
+    "mtproto_relay_circuit_half_open_probe",
+    "relaySelectionLock.lock()",
+    "relaySelectionLock.unlock()",
+    "probeWebSocketTargetsSequential(",
+    "settings.simpleUpstreamMode",
+    "useNegativeCache = !settings.simpleUpstreamMode",
+    "connectTimeoutMillis = if (settings.simpleUpstreamMode) 3_000 else connectTimeoutMillis",
 ]
+missing = [f"MTProto retry control: {item}" for item in required_backoff if item not in server]
+if missing:
+    raise SystemExit("Missing MTProto reconnect guarantees: " + "; ".join(missing))
+
+if "if (networkAttemptStarted)" not in server or '"result" to "skipped"' not in server:
+    raise SystemExit("A skipped or empty candidate set can still be mislabeled dc_unreachable")
+if "MtProtoWsFailureCache.clearAll()" not in server:
+    raise SystemExit("AWG recovery does not clear the MTProto negative address cache")
+service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+for reason in ['"awg_connected"', '"underlay_network_changed"', '"awg_route_ready_after_handover"']:
+    if reason not in service:
+        raise SystemExit(f"MTProto upstream state is not reset for {reason}")
+settings = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxySettings.kt").read_text(encoding="utf-8")
+if "simpleUpstreamMode: Boolean = true" not in settings:
+    raise SystemExit("Simple upstream mode must be enabled by default")
+if "rejectClientDuringCooldown()" in server:
+    raise SystemExit("Legacy accept-loop half-open admission is still present")
+if "if (settings.simpleUpstreamMode)" not in server or "probeWebSocketTargetsSequential(" not in server:
+    raise SystemExit("Simple upstream mode must use deterministic sequential WSS probing")
+if "probeWebSocketTargetsStaggered(" not in server or "MTPROTO_STAGGERED_DISABLED_IN_SIMPLE_MODE" not in server:
+    raise SystemExit("Advanced WSS probing must be isolated behind the non-simple mode guard")
+if "simpleUpstreamMode: Boolean = true" not in settings:
+    raise SystemExit("Sequential, cache-free upstream mode must remain the default")
+if "private val useNegativeCache: Boolean = true" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8"):
+    raise SystemExit("WebSocket negative cache cannot be disabled in simple mode")
+breaker = Path("core/src/main/kotlin/com/kotestrategyz/core/MtProtoCircuitBreaker.kt").read_text(encoding="utf-8")
+for item in ["State.HALF_OPEN", "minimumHalfOpenIntervalMs", "openedAtMs + waitMs", "fun onSkipped()", "fun reset()"]:
+    if item not in breaker:
+        raise SystemExit(f"Circuit breaker is missing required behavior: {item}")
+
 missing = [f"MTProto retry control: {item}" for item in required_backoff if item not in server]
 if missing:
     raise SystemExit("Missing MTProto reconnect backoff: " + "; ".join(missing))
@@ -109,6 +157,14 @@ if missing:
 
 if "MtProtoProbeClient" not in relay_probe or "MtProtoPlainProbe.isResPq" not in relay_probe:
     raise SystemExit("Local MTProto relay health probe does not verify a nonce-matched resPQ")
+send_init = relay_probe.find("connected.getOutputStream().write(init + firstPacket)")
+read_reply = relay_probe.find("readExact(connected, MtProtoPlainProbe.minReplySize(transport), deadline)")
+if send_init < 0 or read_reply < 0 or send_init > read_reply:
+    raise SystemExit("MTProto probe must send obfuscated2 init + reqPQ before waiting for resPQ")
+if "MtProtoHandshakeInspector" in relay_probe or "mtproto_probe_server_handshake_received" in relay_probe:
+    raise SystemExit("MTProto probe must not wait for a server handshake before sending client init")
+if "client.decrypt(encrypted)" not in relay_probe:
+    raise SystemExit("MTProto probe does not decrypt the encrypted resPQ response")
 if "MTPROTO_LOCAL_RELAY_RESPQ_OK" not in relay_probe:
     raise SystemExit("Local MTProto relay health probe has no positive resPQ result")
 if "mtProtoRelayFailures >= 3" not in prepare:

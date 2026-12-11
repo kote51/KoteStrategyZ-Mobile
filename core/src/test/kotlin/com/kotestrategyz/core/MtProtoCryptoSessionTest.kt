@@ -51,11 +51,20 @@ class MtProtoCryptoSessionTest {
         ).apply { update(ByteArray(64)) }.update(toTelegramPlain)
         assertContentEquals(expectedTelegramCipher, session.encryptToTelegram(toTelegramPlain))
 
-        val fromTelegramPlain = "telegram-to-proxy".toByteArray()
         val reverseRelaySeed = relaySeed.reversedArray()
-        val telegramCipher = aesCtr(
-            reverseRelaySeed.copyOfRange(0, 32), reverseRelaySeed.copyOfRange(32, 48), Cipher.ENCRYPT_MODE,
-        ).update(fromTelegramPlain)
+        val serverEncryptor = aesCtr(
+            reverseRelaySeed.copyOfRange(0, 32),
+            reverseRelaySeed.copyOfRange(32, 48),
+            Cipher.ENCRYPT_MODE,
+        )
+        // The server's first 64 encrypted bytes are the Obfuscated2 handshake.
+        // Decrypting them must advance the same inbound stream used for MTProto.
+        val serverHandshakePlain = ByteArray(64) { (it * 3 + 1).toByte() }
+        val encryptedServerHandshake = serverEncryptor.update(serverHandshakePlain)
+        assertContentEquals(serverHandshakePlain, session.decryptFromTelegram(encryptedServerHandshake))
+
+        val fromTelegramPlain = "telegram-to-proxy".toByteArray()
+        val telegramCipher = serverEncryptor.update(fromTelegramPlain)
         assertContentEquals(fromTelegramPlain, session.decryptFromTelegram(telegramCipher))
     }
 

@@ -36,6 +36,9 @@ object MtProtoProxyHealthProbe {
             connected.connect(InetSocketAddress(settings.host, settings.port), timeoutMillis)
             val deadline = started + timeoutMillis
             connected.soTimeout = remainingTimeout(deadline)
+            // Send the obfuscated2 header and first encrypted MTProto packet
+            // together. Telegram does not emit its handshake reply until it
+            // has received the client's initial bytes.
             connected.getOutputStream().write(init + firstPacket)
             connected.getOutputStream().flush()
             val encrypted = readExact(connected, MtProtoPlainProbe.minReplySize(transport), deadline)

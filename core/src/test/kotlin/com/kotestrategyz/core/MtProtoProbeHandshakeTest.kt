@@ -29,4 +29,19 @@ class MtProtoProbeHandshakeTest {
             )
         }
     }
+    @Test
+    fun mediaProbeHandshakeEncodesNegativeDcId() {
+        val secret = ByteArray(16) { (it * 9 + 3).toByte() }
+        val packet = MtProtoProbeHandshake.create(
+            secret = secret,
+            dcId = 2,
+            transport = MtProtoTransport.INTERMEDIATE,
+            isMedia = true,
+            random = SecureRandom(byteArrayOf(9, 8, 7, 6)),
+        )
+        val parsed = assertNotNull(MtProtoHandshakeInspector.inspect(packet, secret))
+        assertEquals(2, parsed.dcId)
+        kotlin.test.assertTrue(parsed.isMedia)
+    }
+
 }

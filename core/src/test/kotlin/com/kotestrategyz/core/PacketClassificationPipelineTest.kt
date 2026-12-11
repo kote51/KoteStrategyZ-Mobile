@@ -107,8 +107,49 @@ class PacketClassificationPipelineTest {
     }
 
     @Test
+    fun classifiesDnsOverTcpWhenLengthPrefixedQueryIsSplitAcrossSegments() {
+        val pipeline = PacketClassificationPipeline()
+        val dns = dnsQuery("telegram.org")
+        val framed = byteArrayOf((dns.size ushr 8).toByte(), dns.size.toByte()) + dns
+        val split = framed.size / 2
+        val first = tcpDnsPacket(framed.copyOfRange(0, split), 20_000)
+        val second = tcpDnsPacket(framed.copyOfRange(split, framed.size), 20_000 + split)
+
+        assertEquals(PacketTrafficKind.TCP, pipeline.inspect(first, 1_000)?.trafficKind)
+        val result = pipeline.inspect(second, 1_001)
+        assertEquals("telegram.org", result?.hostname)
+        assertEquals(ServiceId.TELEGRAM, result?.service)
+        assertEquals(PacketTrafficKind.DNS, result?.trafficKind)
+    }
+
+    @Test
     fun rejectsMalformedIpPacket() {
         assertNull(PacketClassificationPipeline().inspect(byteArrayOf(0x45), 0))
+    }
+
+    private fun dnsQuery(host: String): ByteArray {
+        val labels = host.split(".").flatMap { label ->
+            listOf(label.length.toByte()) + label.toByteArray(Charsets.US_ASCII).toList()
+        } + 0.toByte()
+        return byteArrayOf(0x12, 0x34, 0x01, 0, 0, 1, 0, 0, 0, 0, 0, 0) +
+            labels + byteArrayOf(0, 1, 0, 1)
+    }
+
+    private fun tcpDnsPacket(payload: ByteArray, sequence: Int): ByteArray {
+        val packet = ByteArray(20 + 20 + payload.size)
+        packet[0] = 0x45
+        put16(packet, 2, packet.size)
+        packet[9] = 6
+        packet[12] = 192.toByte(); packet[13] = 0; packet[14] = 2; packet[15] = 1
+        packet[16] = 1; packet[17] = 1; packet[18] = 1; packet[19] = 1
+        put16(packet, 20, 49152); put16(packet, 22, 53)
+        packet[24] = (sequence ushr 24).toByte()
+        packet[25] = (sequence ushr 16).toByte()
+        packet[26] = (sequence ushr 8).toByte()
+        packet[27] = sequence.toByte()
+        packet[32] = 0x50
+        payload.copyInto(packet, 40)
+        return packet
     }
 
     private fun tlsPayload(hostname: String): ByteArray {
