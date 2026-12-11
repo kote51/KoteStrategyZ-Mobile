@@ -87,6 +87,29 @@ if "val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBy
 if "vpnNetworks.firstOrNull" in service[service.index("private fun prepareAwgSocket"):service.index("private fun recordRouteFailure")]:
     raise SystemExit("MTProto must not bind to the first arbitrary VPN network")
 
+# AWG VPN Network lifecycle is independent from physical Wi-Fi/cellular handover.
+for item in [
+    "private val awgVpnNetworkDetails",
+    "override fun onAvailable(network: Network)",
+    "override fun onLost(network: Network)",
+    "override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities)",
+    "override fun onLinkPropertiesChanged(",
+    "isSelectedAwgVpn(network, caps, connectivity)",
+    "private fun onAwgVpnNetworkChanged(",
+    "awgRouteChangePending = true",
+    '"mtproto_awg_vpn_network_changed"',
+    "while (isActive)",
+    '"WAITING_FOR_AWG"',
+    '"awg_route_lost"',
+    '"awg_route_restored"',
+    "relay?.invalidateUpstreamSessions()",
+    "relay?.resetUpstreamCircuitBreaker(",
+]:
+    if item not in service:
+        raise SystemExit(f"MTProto relay does not recover independently from AWG VPN lifecycle changes: {item}")
+if "while (isActive && AmneziaWgController.isRunning())" in service:
+    raise SystemExit("MTProto watchdog still exits permanently when AWG briefly reports DOWN")
+
 if "vpnNetworks.singleOrNull()?.first" in service:
     raise SystemExit("Android 10+ must log and guard the single-VPN fallback using AWG state")
 
