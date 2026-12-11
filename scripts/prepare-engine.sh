@@ -153,7 +153,7 @@ if 'signingConfigs {' not in s:
     s = s.replace('    buildTypes {', signing + '\n    buildTypes {', 1)
 release_marker = '        release {\n            buildConfigField'
 if release_marker not in s: raise SystemExit("release block not found")
-s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            buildConfigField', 1)
+s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            isMinifyEnabled = true\n            isShrinkResources = true\n            buildConfigField', 1)
 # Allow CI to generate universal or per-ABI APKs without editing generated files.
 abi_lines = [
     '            abiFilters.add("armeabi-v7a")',
@@ -163,10 +163,46 @@ abi_lines = [
 ]
 if any(s.count(line) != 1 for line in abi_lines):
     raise SystemExit("Expected upstream ABI filter set changed; refusing unsafe patch")
-s = s.replace(abi_lines[0], '            abiFilters.addAll((System.getenv("KSZ_ABI_FILTERS") ?: "armeabi-v7a,arm64-v8a,x86,x86_64").split(",").map { it.trim() }.filter { it.isNotEmpty() })', 1)
-for line in abi_lines[1:]:
+for line in abi_lines:
     s = s.replace(line + "\n", "", 1)
+# Build all ABI splits plus one universal APK in a single Gradle invocation.
+abi_splits = """    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+"""
+if '    splits {\n        abi {' not in s:
+    marker = '    buildFeatures {'
+    if marker not in s:
+        raise SystemExit("Could not locate Android buildFeatures block for ABI splits")
+    s = s.replace(marker, abi_splits + marker, 1)
 gradle.write_text(s, encoding='utf-8')
+
+# Enable conservative R8 shrinking while preserving KSZ adapter APIs, JNI entry
+# points and Gson-annotated fields. Native and tunnel code must remain callable.
+proguard = root / 'app/proguard-rules.pro'
+rules = """
+# KSZ: keep Android adapter entry points and callbacks stable.
+-keep class com.kotestrategyz.android.** { *; }
+
+# JNI methods are resolved by exported native symbol names.
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
+
+# Gson inspects annotated fields at runtime.
+-keepattributes Signature,*Annotation*
+-keepclassmembers,allowobfuscation class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+"""
+existing_rules = proguard.read_text(encoding='utf-8') if proguard.exists() else ''
+if '# KSZ: keep Android adapter entry points' not in existing_rules:
+    proguard.write_text(existing_rules.rstrip() + '\\n' + rules.lstrip(), encoding='utf-8')
 
 root_build = root / 'build.gradle.kts'
 rb = root_build.read_text(encoding='utf-8')
