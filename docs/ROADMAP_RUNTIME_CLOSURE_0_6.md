@@ -29,7 +29,7 @@ Acceptance: DNS queries succeed through AWG; AWG loss in FAIL_CLOSED blocks rath
 
 ### B. DNS leak protection
 
-1. Invoke DnsLeakProtectionPolicy at the actual packet forwarding boundary, not only in portable policy code.
+1. Invoke DnsLeakProtectionPolicy at the actual packet forwarding boundary, not only in portable policy code. Current code still has no enforcement hook for this policy.
 2. Obtain route evidence from the socket/network actually used for each resolver request.
 3. Default to FAIL_CLOSED for unknown, starting, stopping, and unverified route states.
 4. Cover startup, disconnect, handover, shutdown, IPv4, IPv6, UDP, and TCP.
@@ -48,7 +48,7 @@ Acceptance: packet captures and per-flow logs show YouTube/Discord/Telegram/Inst
 
 ### D. Split routing
 
-1. Keep disabled until A–C pass.
+1. Keep disabled until DNS leak enforcement and service-routing protocol coverage are proven. Current split routing remains disabled; do not enable it as a UI-only switch.
 2. Implement per-app selection using Android VpnService.Builder.addAllowedApplication/disallowed application only if compatible with the existing AWG ownership model; do not create a second VPN service.
 3. For per-destination split, use verified packet-level route publication inside the existing TUN owner.
 4. Persist user choice and expose explicit Auto/manual state.
@@ -84,7 +84,8 @@ Acceptance: repeated lifecycle test matrix passes without orphan processes, dupl
 - Live packet-capture verification that DNS queries and replies traverse the AWG peer, and verification for apps using hard-coded external DNS destinations, remain required before claiming complete DNS leak protection.
 - AwgBoundDohTransport binds to an explicit Android Network but is intentionally not called by a DNS interceptor.
 - DnsLeakProtectionPolicy is portable policy and is not enforced by the live packet path.
-- PacketClassificationPipeline and ServiceEngineRouteTable are portable components; the running TUN packet loop does not yet invoke them.
+- PacketClassificationPipeline and ServiceEngineRouteTable remain portable components; they are not yet invoked by the upstream packet loop.
+- Separately, `scripts/prepare-native-routing.py` wires a DNS-answer cache and TCP destination dispatcher into the generated hev-socks5-tunnel loop. Verified worker endpoints are selected for classified TCP flows; unknown, ambiguous, expired, or unavailable routes use the shared SOCKS endpoint. UDP/QUIC sessions deliberately return the shared route and are not yet split to per-service workers. This is partial live TCP service routing, not full protocol coverage.
 - ServiceRoutingPolicy has deterministic precedence tests; that is not live split routing.
 - MTProto relay has a local health probe/watchdog and underlay callback; target-device sustained end-to-end validation remains outstanding.
 - Service engine recovery is bounded in source; full Android lifecycle/OEM acceptance remains outstanding.
