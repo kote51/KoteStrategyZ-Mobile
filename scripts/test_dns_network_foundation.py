@@ -76,7 +76,7 @@ awg_route_policy = Path("core/src/main/kotlin/com/kotestrategyz/core/AwgDnsRoute
 awg_controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 if "AwgDnsRoutePolicy.assess(" not in awg_controller or "check(dnsRoute.ready)" not in awg_controller:
     raise SystemExit("AWG connect path does not fail closed when DNS servers are not routed through AllowedIPs")
-for token in ["NO_DNS_SERVERS", "DNS_SERVER_NOT_ROUTED", "INVALID_DNS_SERVER", "contains(prefix, address)"]:
+for token in ["NO_DNS_SERVERS", "DNS_SERVER_NOT_ROUTED", "INVALID_DNS_SERVER", "routes.none { contains(it, address) }"]:
     if token not in awg_route_policy:
         raise SystemExit(f"AWG DNS route policy missing: {token}")
 
