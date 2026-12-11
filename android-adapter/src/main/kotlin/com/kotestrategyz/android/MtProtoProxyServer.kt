@@ -593,7 +593,7 @@ class MtProtoProxyServer(
         val futures = mutableListOf<java.util.concurrent.Future<ProbeOutcome>>()
         try {
             eligible.forEachIndexed { index, target ->
-                futures += completion.submit<ProbeOutcome> {
+                futures += completion.submit(java.util.concurrent.Callable {
                     if (index > 0) Thread.sleep(index * 300L)
                     onAttemptStarted()
                     try {
@@ -601,7 +601,7 @@ class MtProtoProxyServer(
                     } catch (error: Throwable) {
                         ProbeOutcome(target, false, error)
                     }
-                }
+                })
             }
             repeat(futures.size) {
                 val outcome = completion.take().get()
