@@ -219,7 +219,7 @@ class AmneziaMtProtoRelayService : Service() {
                         var routeRecovered = false
                         relayRestartMutex.withLock {
                             val now = SystemClock.elapsedRealtime()
-                            if (now - lastAwgRouteRecoveryAtMs < 1_500L) {
+                            if (lastAwgRouteRecoveryAtMs > 0L && now - lastAwgRouteRecoveryAtMs < 1_500L) {
                                 // A concurrent underlay callback already completed this recovery.
                                 awgWasReady = true
                                 lastProbeAt = now
@@ -691,7 +691,7 @@ class AmneziaMtProtoRelayService : Service() {
             relayRestartMutex.withLock {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUnderlayRecoveryAt < 1_500L) return@withLock
-                if (now - lastAwgRouteRecoveryAtMs < 1_500L) return@withLock
+                if (lastAwgRouteRecoveryAtMs > 0L && now - lastAwgRouteRecoveryAtMs < 1_500L) return@withLock
                 lastUnderlayRecoveryAt = now
                 if (!AmneziaWgController.isRunning() || relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
