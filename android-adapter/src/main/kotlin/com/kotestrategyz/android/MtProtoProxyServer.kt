@@ -57,6 +57,7 @@ class MtProtoProxyServer(
     private val lastKnownGoodByDc = ConcurrentHashMap<Int, TelegramTransportId>()
     private val lastKnownGoodWebSocketByDc = ConcurrentHashMap<Int, String>()
     private var nextRelayAttemptAtMs = 0L
+    private var lastHalfOpenProbeAtMs = 0L
     private var lastCooldownLogAtMs = 0L
     private var lastAdmissionCooldownLogAtMs = 0L
     private var lastSessionFailureLogAtMs = 0L
@@ -138,6 +139,7 @@ class MtProtoProxyServer(
         synchronized(this) {
             consecutiveRelayFailures = 0
             nextRelayAttemptAtMs = 0L
+            lastHalfOpenProbeAtMs = 0L
         }
         record("mtproto_relay_circuit_reset", details = mapOf("reason" to reason))
     }
@@ -258,6 +260,16 @@ class MtProtoProxyServer(
         val now = android.os.SystemClock.elapsedRealtime()
         val waitMs = nextRelayAttemptAtMs - now
         if (waitMs <= 0L) return false
+        // Circuit breaker limits repeated client admissions but permits one
+        // controlled half-open end-to-end candidate probe per second.
+        if (now - lastHalfOpenProbeAtMs >= 1_000L) {
+            lastHalfOpenProbeAtMs = now
+            record("mtproto_relay_circuit_half_open_probe", details = mapOf(
+                "wait_ms" to waitMs.toString(),
+                "failures" to consecutiveRelayFailures.toString(),
+            ))
+            return false
+        }
         if (now - lastAdmissionCooldownLogAtMs >= 5_000L) {
             lastAdmissionCooldownLogAtMs = now
             record("mtproto_client_rejected_upstream_cooldown", "WARN", mapOf(
@@ -285,18 +297,6 @@ class MtProtoProxyServer(
                 ))
                 throw IOException("MTPROTO_TUNNEL_DOWN")
             }
-            val waitMs = synchronized(this) {
-                (nextRelayAttemptAtMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            }
-            if (waitMs > 0L) {
-                record("mtproto_relay_circuit_open", "WARN", mapOf(
-                    "wait_ms" to waitMs.toString(),
-                    "failures" to synchronized(this) { consecutiveRelayFailures }.toString(),
-                    "dc" to route.dcId.toString(),
-                ))
-                throw IOException("MTPROTO_UPSTREAM_COOLDOWN_" + waitMs + "MS")
-            }
-
             val configured = linkedSetOf(
                 TelegramTransportId.WSS,
                 TelegramTransportId.NATIVE_TCP,
