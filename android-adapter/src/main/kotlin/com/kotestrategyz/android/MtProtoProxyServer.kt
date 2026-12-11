@@ -276,6 +276,11 @@ class MtProtoProxyServer(
             var lastError: Exception? = null
             val diagnostics = mutableListOf<String>()
             for (candidate in candidates) {
+                record("mtproto_transport_attempt_started", details = mapOf(
+                    "transport" to candidate.name.lowercase(),
+                    "dc" to route.dcId.toString(),
+                    "stage" to "end_to_end_probe",
+                ))
                 if (candidate == TelegramTransportId.MTPROXY) {
                     // MTProxy has its own obfuscation layer; don't call it healthy
                     // until it has a matching-resPQ probe implementation.

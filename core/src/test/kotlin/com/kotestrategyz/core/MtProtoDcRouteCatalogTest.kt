@@ -18,6 +18,14 @@ class MtProtoDcRouteCatalogTest {
     }
 
     @Test
+    fun exposesDc2FrontendIpCrossTestMatrix() {
+        assertEquals(
+            listOf("149.154.174.100", "149.154.170.100", "149.154.167.99"),
+            MtProtoDcRouteCatalog.route(2, false)?.websocketIpv4Candidates,
+        )
+    }
+
+    @Test
     fun mapsSpecialCdnDcAndRejectsUnknownDc() {
         val cdn = MtProtoDcRouteCatalog.route(203, true)
         assertEquals("91.105.192.100", cdn?.fallbackIpv4)

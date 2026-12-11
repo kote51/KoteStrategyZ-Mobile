@@ -52,10 +52,10 @@ if "mtproto_obfuscated2_server_handshake_wait_started" in server:
 if "mtproto_req_pq_sent" in server or "mtproto_transport_protocol_healthy" in server:
     raise SystemExit("Live client relay must not inject a synthetic req_pq health probe")
 for item in [
-    "for (host in websocketHosts)",
-    "route.copy(websocketHosts = listOf(host))",
-    "lastKnownGoodWebSocketHost",
-    '"candidate_host" to host',
+    "for (host in orderedHosts)",
+    "route.copy(websocketHosts = listOf(target.host))",
+    "lastKnownGoodWebSocketByDc",
+    '"candidate_host" to winner.host',
     "mtproto_obfuscated2_client_init_sent",
      "mtproto_relay_circuit_opened",
     "mtproto_relay_circuit_recovered",
@@ -82,6 +82,19 @@ if service.index("connectivity.allNetworks.forEach") > service.index("connectivi
 
 if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
+
+for item in [
+    "MtProtoWsFailureCache", "60_000L", "tlsHandshakeTimeoutMillis",
+    "probeWebSocketTargetsStaggered", "Thread.sleep(index * 300L)",
+    "MtProtoProbeHandshake.create(secret, route.dcId, transport)",
+    "MtProtoPlainProbe.isResPq(decoded, transport, nonce)",
+    '"stage" to "resPQ_nonce_matched"',
+    "mtproto_dc_diagnostic_summary",
+]:
+    if item not in server + connector:
+        raise SystemExit(f"End-to-end Telegram transport selection is missing: {item}")
+if "websocketIpv4Candidates" not in route_catalog:
+    raise SystemExit("DC2 WebSocket IP cross-test matrix is missing")
 
 callback_start = service.index("private fun onUnderlayNetworkChanged")
 callback_end = service.index("@Synchronized", callback_start)
@@ -165,7 +178,7 @@ for item in ['failureStage = "tcp_connect"', 'failureStage = "tls_handshake"', '
 if "val deadline = started + timeoutMillis" not in probe or "remainingTimeout(deadline)" not in probe:
     raise SystemExit("MTProto local health probe does not enforce one total timeout deadline")
 
-if "for (address in ipv4)" not in connector or "failureStage = \"tls_handshake\"" not in connector:
+if "for (address in ipv4.distinctBy" not in connector or "failureStage = \"tls_handshake\"" not in connector:
     raise SystemExit("WSS must retry the complete TCP/TLS/Upgrade chain for each IPv4 address")
 for item in [
     "mtproto_ws_tls_client_hello_started",
