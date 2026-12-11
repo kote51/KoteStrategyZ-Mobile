@@ -32,8 +32,12 @@ import kotlinx.coroutines.sync.withLock
 class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var relay: MtProtoProxyServer? = null
-    private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
+    private data class UnderlaySnapshot(
+        val kind: String,
+        val validated: Boolean,
+        val fingerprint: String,
+    )
+    private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, UnderlaySnapshot>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
     // One startup/watchdog coroutine owns the relay for this Service instance.
@@ -55,24 +59,17 @@ class AmneziaMtProtoRelayService : Service() {
                 override fun onAvailable(network: Network) {
                     val caps = connectivity.getNetworkCapabilities(network) ?: return
                     if (isPhysicalUnderlay(caps)) {
-                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
-                        if (physicalNetworkIds.add(network.toString())) {
-                            onUnderlayNetworkChanged("available", network, physicalNetworkDetails[network.toString()])
-                        }
+                        updateUnderlay("available", network, caps, connectivity)
                     }
                 }
                 override fun onLost(network: Network) {
-                    val details = physicalNetworkDetails.remove(network.toString())
-                    if (physicalNetworkIds.remove(network.toString())) {
-                        onUnderlayNetworkChanged("lost", network, details)
-                    }
+                    removeUnderlay("lost", network)
                 }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     if (isPhysicalUnderlay(caps)) {
-                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
-                        if (physicalNetworkIds.add(network.toString())) {
-                            onUnderlayNetworkChanged("capabilities", network, physicalNetworkDetails[network.toString()])
-                        }
+                        updateUnderlay("capabilities", network, caps, connectivity)
+                    } else {
+                        removeUnderlay("capabilities_lost", network)
                     }
                 }
             }
@@ -82,8 +79,8 @@ class AmneziaMtProtoRelayService : Service() {
             connectivity.allNetworks.forEach { network ->
                 val caps = connectivity.getNetworkCapabilities(network)
                 if (caps != null && isPhysicalUnderlay(caps)) {
-                    physicalNetworkIds.add(network.toString())
-                    physicalNetworkDetails[network.toString()] = underlayDetails(caps)
+                    physicalNetworkDetails[network.toString()] =
+                        underlayDetails(caps, connectivity.getLinkProperties(network))
                 }
             }
             networkCallback = callback
@@ -210,15 +207,54 @@ class AmneziaMtProtoRelayService : Service() {
         super.onDestroy()
     }
 
-    /** Excludes VPN transports so recovery reacts only to Wi-Fi/cellular/Ethernet changes. */
-    private fun underlayDetails(caps: NetworkCapabilities): Pair<String, Boolean> {
+    /** Excludes VPN transports and fingerprints link/capability changes on the physical underlay. */
+    private fun underlayDetails(
+        caps: NetworkCapabilities,
+        links: android.net.LinkProperties?,
+    ): UnderlaySnapshot {
         val kind = when {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
             else -> "unknown"
         }
-        return kind to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val addresses = links?.linkAddresses.orEmpty().map { it.address.hostAddress }.sorted()
+        val dnsServers = links?.dnsServers.orEmpty().map { it.hostAddress }.sorted()
+        val fingerprint = buildString {
+            append("validated=").append(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            append("|ipv4=").append(addresses.any { it.contains('.') })
+            append("|ipv6=").append(addresses.any { it.contains(':') })
+            append("|addresses=").append(addresses.joinToString(","))
+            append("|dns=").append(dnsServers.joinToString(","))
+        }
+        return UnderlaySnapshot(
+            kind = kind,
+            validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            fingerprint = fingerprint,
+        )
+    }
+
+    private fun updateUnderlay(
+        event: String,
+        network: Network,
+        caps: NetworkCapabilities,
+        connectivity: ConnectivityManager,
+    ) {
+        val id = network.toString()
+        val next = underlayDetails(caps, connectivity.getLinkProperties(network))
+        val previous = physicalNetworkDetails.put(id, next)
+        if (previous != next) {
+            onUnderlayNetworkChanged(
+                if (previous == null) event else "capabilities_changed",
+                network,
+                next,
+            )
+        }
+    }
+
+    private fun removeUnderlay(event: String, network: Network) {
+        val previous = physicalNetworkDetails.remove(network.toString()) ?: return
+        onUnderlayNetworkChanged(event, network, previous)
     }
 
     private fun isPhysicalUnderlay(caps: NetworkCapabilities): Boolean {
@@ -465,14 +501,16 @@ class AmneziaMtProtoRelayService : Service() {
     private fun onUnderlayNetworkChanged(
         event: String,
         network: Network,
-        knownDetails: Pair<String, Boolean>? = null,
+        knownDetails: UnderlaySnapshot? = null,
     ) {
         val id = network.toString()
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         val capabilities = connectivity?.getNetworkCapabilities(network)
-        val details = knownDetails ?: capabilities?.let(::underlayDetails) ?: ("unknown" to false)
-        val kind = details.first
-        val validated = details.second
+        val details = knownDetails ?: capabilities?.let {
+            underlayDetails(it, connectivity?.getLinkProperties(network))
+        } ?: UnderlaySnapshot("unknown", false, "")
+        val kind = details.kind
+        val validated = details.validated
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
             mapOf("event" to event, "network" to id, "kind" to kind, "validated" to validated.toString()))
         relay?.resetUpstreamCircuitBreaker("underlay_network_changed")
@@ -486,6 +524,14 @@ class AmneziaMtProtoRelayService : Service() {
                 lastUnderlayRecoveryAt = now
                 if (!AmneziaWgController.isRunning() || relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                if (physicalNetworkDetails.values.none { it.validated }) {
+                    prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                        .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                        .putString("ksz_mtproto_proxy_error", "Ожидаем подтверждённый доступ к интернету")
+                        .apply()
+                    KszEventLog.record(applicationContext, "mtproto_recovery_waiting_for_validated_underlay", "WARN")
+                    return@withLock
+                }
                 prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
                     .putString("ksz_mtproto_proxy_state", "RECOVERING")
                     .putString("ksz_mtproto_proxy_error", "Смена сети: проверяем маршрут через AmneziaWG")
