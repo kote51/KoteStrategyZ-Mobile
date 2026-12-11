@@ -179,6 +179,17 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 
 Implementation note (2026-12-11): the first point-8 change hardens KszEventLog.safeToken() and adds scripts/test_event_log_privacy.py to the Android CI workflow. This is a source-level regression guard, not a substitute for runtime tests. No configuration backup/restore or database migration has been implemented yet.
 
+## User roadmap items 9–12: live routing, split routing, DNS through AWG, DNS leak protection
+
+Status is intentionally conservative and maps to the user's numbered list:
+
+- [~] **9. Live service routing — partial.** Native per-service DNS/IP classification and worker-port dispatch exist in the ByeDPI/hev VPN path; isolated service workers are verified before publication. This is not yet a service-aware router inside the AmneziaWG TUN path.
+- [ ] **10. Split routing — not complete.** No verified AWG per-app/per-domain/per-service split policy is active. Do not silently bypass AWG or infer that the ByeDPI route dispatcher provides AWG split tunneling.
+- [~] **11. DNS through AWG TUN — foundation only.** The pinned AWG Go TUN loop has a read-only DNS observer; portable parsing/classification and a network-bound DoH transport primitive exist. UDP/TCP DNS interception, AWG-bound resolver execution, response reinjection, TCP fallback, and loop prevention are not implemented end-to-end.
+- [~] **12. DNS leak protection — policy only.** A fail-closed/fail-open policy exists, but it is not enforced at the AWG packet boundary. No packet capture has yet verified absence of DNS leakage on physical Wi-Fi/mobile interfaces.
+
+Implementation boundary and acceptance sequence: `docs/LIVE_ROUTING_DNS_AWG_PLAN.md`. CI guard: `scripts/test_routing_dns_awg_milestones.py`. These checks prevent overclaiming; they do not prove live packet routing or leak protection.
+
 ## 9. Routing and future transport extensions
 
 - [ ] Plan service-aware routing rules for YouTube, Discord, Telegram, Instagram, and other supported services, with clear precedence and conflict handling.
