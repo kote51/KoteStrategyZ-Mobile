@@ -34,3 +34,29 @@ The Kotlin ownership boundary and TUN file-descriptor handoff are confirmed. The
 - Upstream AmneziaWG `libwg-go/api-android.go`: `awgTurnOn()` wraps the FD with `tun.CreateUnmonitoredTUNFromFD()` and creates the WireGuard `device.Device`.
 - Upstream `amneziawg-go` `device/send.go`: `Device.RoutineReadFromTUN()` is the outbound packet read/classify/peer-lookup/enqueue loop.
 - Upstream `amneziawg-go` `device/receive.go`: decrypted packets are written to the TUN device at `device.tun.device.Write()`.
+
+
+## 2026-12-11 implementation update
+
+A first, deliberately read-only hook is now applied by
+`scripts/patch-awg-tun-inspector.py` to the pinned
+`amneziawg-go/v3.1.20260814` module during engine preparation.
+
+- The hook runs in `device/send.go:RoutineReadFromTUN()` immediately after a
+  packet is read from the Android-backed TUN and before AllowedIPs lookup and
+  encryption.
+- It recognizes bounded IPv4/IPv6 UDP and TCP DNS query/response packets,
+  including common IPv6 extension headers.
+- It logs only IP version, transport protocol, and query/response direction;
+  it does not log DNS names, payloads, addresses, keys, or credentials.
+- It is read-only: it does not rewrite, drop, forward, or reroute packets and
+  does not alter WireGuard peer selection or encryption.
+- Go tests cover IPv4 UDP query, IPv6 TCP response, malformed input, and
+  fragmented IPv4 rejection.
+
+This is the first live packet-boundary observation in the existing AWG TUN
+loop, not DNS interception. The Kotlin `PacketClassificationPipeline` is
+still not called by the Go loop. DNS UDP/TCP interception, DoH forwarding,
+AWG-bound resolver socket verification, leak protection, and end-to-end
+device testing remain open. The Android workflow must pass before this hook
+is considered build-verified.
