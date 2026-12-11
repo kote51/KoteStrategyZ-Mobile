@@ -111,3 +111,18 @@ func TestKSZInspectorRejectsTruncatedUdpDatagram(t *testing.T) {
         t.Fatal("accepted a UDP datagram whose declared length exceeds the IP packet")
     }
 }
+
+func TestKSZInspectDNSOverIPv4UDPResponse(t *testing.T) {
+    packet := make([]byte, 20+8+12)
+    packet[0] = 0x45
+    binary.BigEndian.PutUint16(packet[2:4], uint16(len(packet)))
+    packet[9] = 17
+    binary.BigEndian.PutUint16(packet[20:22], 53)
+    binary.BigEndian.PutUint16(packet[22:24], 53005)
+    binary.BigEndian.PutUint16(packet[24:26], 20)
+
+    info, ok := inspectKSZDNSPacket(packet)
+    if !ok || info.ipVersion != 4 || info.protocol != 17 || info.direction != "response" {
+        t.Fatalf("unexpected inbound DNS observation: %+v, ok=%v", info, ok)
+    }
+}
