@@ -70,8 +70,13 @@ class KSZStrategyTestService : Service() {
                 val results = runCandidate(profileId, args, targetService)
                 sendResult(receiver, results, null, targetService)
             } catch (error: Exception) {
-                val reason = error.message?.take(96) ?: error.javaClass.simpleName
-                Log.w(TAG, "Candidate test failed: $profileId ($reason)", error)
+                val candidateReason = error.message?.removePrefix("TEST_PROXY_")
+                val reason = candidateReason?.takeIf {
+                    it in setOf("NATIVE_ARGS_REJECTED", "NATIVE_LISTENER_FAILED", "NATIVE_EXCEPTION", "START_TIMEOUT") ||
+                        Regex("NATIVE_EXIT_-?[0-9]+").matches(it)
+                } ?: error.javaClass.simpleName
+                // Do not log arbitrary exception messages: they may contain host, URL, or native argv data.
+                Log.w(TAG, "Candidate test failed: $profileId ($reason)")
                 KszEventLog.record(this@KSZStrategyTestService, "strategy_candidate_failed", "WARN", mapOf(
                     "service" to targetService.name,
                     "profile" to profileId,
