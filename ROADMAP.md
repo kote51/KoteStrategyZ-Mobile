@@ -102,6 +102,15 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [ ] Track per-DC and per-transport outcomes and expose meaningful failure stages.
 - [ ] Keep the official Telegram app separate; KSZ remains a local MTProto relay/proxy.
 
+### Current MTProto recovery correction — in progress
+
+- [~] Replace permissive half-open retry admission with a monotonic-clock breaker: one half-open attempt after the full wait, exponential reopening capped at 30 seconds, and a five-second half-open guard.
+- [~] Make the default upstream path deterministic: sequential WSS endpoint probes followed by Native TCP, with negative address caching disabled in simple mode.
+- [~] Reset circuit state, sticky transport decisions, and negative address cache after AWG connection, underlay changes, and AWG route recovery.
+- [~] Emit dc_unreachable only after a real upstream attempt; report skipped work separately with a reason and remaining cooldown.
+- [ ] Verify virtual-clock 29s/31s, handover-reset, empty-candidate, and single-half-open tests in CI.
+- [ ] Verify the acceptance log on Xiaomi 15T over one stable mobile underlay for at least 60 seconds.
+
 ## 7. Reliability of engines and application lifecycle
 
 - [ ] Add a watchdog for stalled or unexpectedly exited engines, with bounded restart attempts and backoff.
