@@ -94,6 +94,15 @@ if missing:
 
 if "if (networkAttemptStarted)" not in server or '"result" to "skipped"' not in server:
     raise SystemExit("A skipped or empty candidate set can still be mislabeled dc_unreachable")
+if "MtProtoWsFailureCache.clearAll()" not in server:
+    raise SystemExit("AWG recovery does not clear the MTProto negative address cache")
+service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+for reason in ['"awg_connected"', '"underlay_network_changed"', '"awg_route_ready_after_handover"']:
+    if reason not in service:
+        raise SystemExit(f"MTProto upstream state is not reset for {reason}")
+settings = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxySettings.kt").read_text(encoding="utf-8")
+if "simpleUpstreamMode: Boolean = true" not in settings:
+    raise SystemExit("Simple upstream mode must be enabled by default")
 if "rejectClientDuringCooldown()" in server:
     raise SystemExit("Legacy accept-loop half-open admission is still present")
 if "probeWebSocketTargetsStaggered" in server or "ExecutorCompletionService" in server:
