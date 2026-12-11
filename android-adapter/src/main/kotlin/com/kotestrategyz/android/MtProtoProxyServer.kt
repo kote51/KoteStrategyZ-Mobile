@@ -24,6 +24,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Optional loopback MTProto proxy. Telegram must be configured once with the
@@ -44,7 +45,8 @@ class MtProtoProxyServer(
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
     private val handlers: ExecutorService = Executors.newCachedThreadPool()
-    private val clients = ConcurrentHashMap<Socket, Boolean>()
+    private val clients = ConcurrentHashMap<Socket, String>()
+    private val sessionSequence = AtomicLong(0L)
     // Exactly one transport-selection chain may be in flight.
     private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
     private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()
@@ -76,11 +78,13 @@ class MtProtoProxyServer(
                             runCatching { client.close() }
                             continue
                         }
-                        clients[client] = true
+                        val sessionId = "mt${sessionSequence.incrementAndGet()}"
+                        clients[client] = sessionId
+                        record("mtproto_client_connected", details = mapOf("session_id" to sessionId))
                         try {
                             handlers.execute {
                                 try {
-                                    handleClient(client)
+                                    handleClient(client, sessionId)
                                 } finally {
                                     clients.remove(client)
                                     clientSlots.release()
@@ -143,25 +147,45 @@ class MtProtoProxyServer(
         return active.size
     }
 
-    private fun handleClient(client: Socket) {
+    private fun handleClient(client: Socket, sessionId: String) {
         var transport: RelayTransport? = null
+        var closeSession: (() -> Unit)? = null
+        var phase = "client_handshake_read"
         try {
             client.soTimeout = 10_000
             val handshake = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
             DataInputStream(client.getInputStream()).readFully(handshake)
+            record("mtproto_client_handshake_received", details = mapOf("session_id" to sessionId, "bytes" to handshake.size.toString()))
             val parsed = MtProtoHandshakeInspector.inspect(handshake, settings.secretBytes())
                 ?: throw IOException("INVALID_MTPROTO_HANDSHAKE")
             val route = MtProtoDcRouteCatalog.route(parsed.dcId, parsed.isMedia)
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
+            record("mtproto_client_handshake_accepted", details = mapOf(
+                "session_id" to sessionId, "dc" to parsed.dcId.toString(),
+                "transport" to parsed.transport.name.lowercase(), "media" to parsed.isMedia.toString(),
+            ))
+            phase = "upstream_selection"
             val selected = connectRelay(route, handshake, parsed.transport, parsed.isMedia)
             val relayTransport = selected.transport
             val session = selected.session
             val mtProxySession = selected.mtProxySession
             transport = relayTransport
+            record("mtproto_client_upstream_ready", details = mapOf(
+                "session_id" to sessionId, "dc" to parsed.dcId.toString(),
+                "transport" to if (relayTransport.isWebSocket) "wss" else "native_tcp",
+            ))
             record("mtproto_client_session_started", details = mapOf(
-                "dc" to parsed.dcId.toString(),
+                "session_id" to sessionId, "dc" to parsed.dcId.toString(),
                 "transport" to parsed.transport.name,
             ))
+            val sessionClosed = AtomicBoolean(false)
+            val closeOnce = {
+                if (sessionClosed.compareAndSet(false, true)) {
+                    runCatching { relayTransport.close() }
+                    runCatching { client.close() }
+                }
+            }
+            closeSession = closeOnce
             // The 64-byte Obfuscated2 init is client-to-server only. Do not
             // wait for or synthesize a server handshake: the client's first
             // MTProto frame is forwarded immediately by the relay thread.
@@ -184,10 +208,16 @@ class MtProtoProxyServer(
                     }
                     splitter?.flush()?.forEach(relayTransport::send)
                 } catch (error: Exception) {
-                    if (running.get()) android.util.Log.d(TAG, "MTProto client stream ended", error)
+                    if (running.get() && !sessionClosed.get()) {
+                        record("mtproto_relay_direction_failed", "WARN", mapOf(
+                            "session_id" to sessionId, "direction" to "client_to_upstream",
+                            "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(100),
+                        ))
+                        android.util.Log.d(TAG, "MTProto client stream ended", error)
+                    }
                 } finally {
-                    runCatching { relayTransport.close() }
-                    runCatching { client.close() }
+                    record("mtproto_relay_direction_ended", details = mapOf("session_id" to sessionId, "direction" to "client_to_upstream"))
+                    closeOnce()
                 }
             }, "KSZ-MTProto-Up")
 
@@ -202,10 +232,16 @@ class MtProtoProxyServer(
                         output.flush()
                     }
                 } catch (error: Exception) {
-                    if (running.get()) android.util.Log.d(TAG, "MTProto relay stream ended", error)
+                    if (running.get() && !sessionClosed.get()) {
+                        record("mtproto_relay_direction_failed", "WARN", mapOf(
+                            "session_id" to sessionId, "direction" to "upstream_to_client",
+                            "reason" to error.javaClass.simpleName, "detail" to (error.message ?: "no_message").take(100),
+                        ))
+                        android.util.Log.d(TAG, "MTProto relay stream ended", error)
+                    }
                 } finally {
-                    runCatching { relayTransport.close() }
-                    runCatching { client.close() }
+                    record("mtproto_relay_direction_ended", details = mapOf("session_id" to sessionId, "direction" to "upstream_to_client"))
+                    closeOnce()
                 }
             }, "KSZ-MTProto-Down")
 
@@ -213,22 +249,27 @@ class MtProtoProxyServer(
             relayToClient.isDaemon = true
             clientToRelay.start()
             relayToClient.start()
+            phase = "relay_running"
+            record("mtproto_relay_started", details = mapOf("session_id" to sessionId, "dc" to parsed.dcId.toString()))
             clientToRelay.join()
             relayToClient.join()
         } catch (error: Exception) {
-            recordSessionFailure(error)
+            recordSessionFailure(error, sessionId, phase)
             if (running.get()) android.util.Log.w(TAG, "MTProto session rejected", error)
         } finally {
-            runCatching { transport?.close() }
-            runCatching { client.close() }
+            val close = closeSession
+            if (close != null) close.invoke() else {
+                runCatching { transport?.close() }
+                runCatching { client.close() }
+            }
             // A failed pre-relay attempt is already represented by the aggregated
             // failure event. Emit "closed" only for a session that reached a relay.
-            if (transport != null) record("mtproto_client_session_closed")
+            if (transport != null) record("mtproto_client_session_closed", details = mapOf("session_id" to sessionId))
         }
     }
 
     @Synchronized
-    private fun recordSessionFailure(error: Exception) {
+    private fun recordSessionFailure(error: Exception, sessionId: String, phase: String) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastSessionFailureLogAtMs < 5_000L) {
             suppressedSessionFailures++
@@ -238,6 +279,8 @@ class MtProtoProxyServer(
         suppressedSessionFailures = 0L
         lastSessionFailureLogAtMs = now
         record("mtproto_client_session_failed", "WARN", mapOf(
+            "session_id" to sessionId,
+            "phase" to phase,
             "reason" to error.javaClass.simpleName,
             "detail" to (error.message ?: "no_message").take(120),
             "suppressed" to suppressed.toString()
