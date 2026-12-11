@@ -494,7 +494,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 var saved = false
                 if (peerConfirmed) {
                     // Replace last-known-good only after a fresh peer handshake.
-                    SavedAmneziaConfigStore.save(applicationContext, effectiveConfig, displayName)
+                    SavedAmneziaConfigStore.save(applicationContext, config, displayName)
                     KszEventLog.record(applicationContext, "awg_last_known_good_saved")
                     saved = true
                 } else {
