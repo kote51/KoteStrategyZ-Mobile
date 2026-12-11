@@ -138,7 +138,7 @@ class MtProtoProxyServer(
                 ?: throw IOException("INVALID_MTPROTO_HANDSHAKE")
             val route = MtProtoDcRouteCatalog.route(parsed.dcId, parsed.isMedia)
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
-            val selected = connectRelay(route, handshake, parsed.transport)
+            val selected = connectRelay(route, handshake, parsed.transport, parsed.isMedia)
             val relayTransport = selected.transport
             val session = selected.session
             val mtProxySession = selected.mtProxySession
@@ -249,6 +249,7 @@ class MtProtoProxyServer(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
         probeTransport: MtProtoTransport,
+        isMedia: Boolean,
     ): SelectedRelayTransport {
         relaySelectionLock.lock()
         try {
@@ -312,10 +313,10 @@ class MtProtoProxyServer(
                 } else listOf(ProbeTarget("", route.fallbackIpv4))
 
                 val winner = if (candidate == TelegramTransportId.WSS) {
-                    probeWebSocketTargetsStaggered(route, targets, diagnostics, probeTransport)
+                    probeWebSocketTargetsStaggered(route, targets, diagnostics, probeTransport, isMedia)
                 } else {
                     targets.firstOrNull { target ->
-                        val result = runCatching { probeCandidate(candidate, route, target, probeTransport) }
+                        val result = runCatching { probeCandidate(candidate, route, target, probeTransport, isMedia) }
                         val passed = result.getOrDefault(false)
                         diagnostics += "native_tcp@${target.address}:${if (passed) "OK" else "FAIL"}"
                         if (!passed) {
@@ -497,6 +498,7 @@ class MtProtoProxyServer(
         targets: List<ProbeTarget>,
         diagnostics: MutableList<String>,
         probeTransport: MtProtoTransport,
+        isMedia: Boolean,
     ): ProbeTarget? {
         if (targets.isEmpty()) return null
         val executor = Executors.newFixedThreadPool(minOf(4, targets.size))
@@ -506,7 +508,7 @@ class MtProtoProxyServer(
             targets.forEachIndexed { index, target ->
                 futures += completion.submit(java.util.concurrent.Callable {
                     if (index > 0) Thread.sleep(index * 300L)
-                    val attempt = runCatching { probeCandidate(TelegramTransportId.WSS, route, target, probeTransport) }
+                    val attempt = runCatching { probeCandidate(TelegramTransportId.WSS, route, target, probeTransport, isMedia) }
                     ProbeOutcome(target, attempt.getOrDefault(false), attempt.exceptionOrNull())
                 })
             }
@@ -536,6 +538,7 @@ class MtProtoProxyServer(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         target: ProbeTarget,
         transport: MtProtoTransport,
+        isMedia: Boolean,
     ): Boolean {
         if (MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
             throw IOException("MTPROTO_CANDIDATE_NEGATIVE_CACHED")
@@ -548,7 +551,7 @@ class MtProtoProxyServer(
         }
         try {
             val secret = settings.secretBytes()
-            val init = MtProtoProbeHandshake.create(secret, route.dcId, transport)
+            val init = MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)
             val client = MtProtoProbeClient(init, secret)
             val nonce = MtProtoPlainProbe.newNonce()
             val plainReqPq = MtProtoPlainProbe.buildReqPq(transport, nonce)

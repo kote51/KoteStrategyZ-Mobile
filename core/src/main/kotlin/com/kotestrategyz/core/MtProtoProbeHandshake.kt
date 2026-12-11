@@ -15,6 +15,7 @@ object MtProtoProbeHandshake {
         secret: ByteArray,
         dcId: Int,
         transport: MtProtoTransport = MtProtoTransport.INTERMEDIATE,
+        isMedia: Boolean = false,
         random: SecureRandom = SecureRandom(),
     ): ByteArray {
         require(secret.size == MtProtoHandshakeInspector.SECRET_SIZE) { "MTProto probe secret must be 16 bytes" }
@@ -31,8 +32,9 @@ object MtProtoProbeHandshake {
             plain[index + 8] = (seed[index].toInt() xor stream[index + 8].toInt()).toByte()
         }
         transport.tag.copyInto(plain, 56)
-        plain[60] = dcId.toByte()
-        plain[61] = (dcId shr 8).toByte()
+        val signedDcId = if (isMedia) -dcId else dcId
+        plain[60] = signedDcId.toByte()
+        plain[61] = (signedDcId shr 8).toByte()
 
         return aesCtr(key, iv, Cipher.ENCRYPT_MODE).doFinal(plain)
     }
