@@ -63,6 +63,7 @@ class MtProtoTlsWebSocketConnector(
         var lastError: Exception? = null
         for (address in ipv4) {
             val candidate = Socket()
+            val attemptStarted = android.os.SystemClock.elapsedRealtime()
             var failureStage = "socket_prepare"
             try {
                 // Re-run this for every address: in AWG mode the callback must
@@ -80,19 +81,50 @@ class MtProtoTlsWebSocketConnector(
                     throw IOException("VPN_SOCKET_LEAK_BLOCKED")
                 }
                 candidate.soTimeout = connectTimeoutMillis
+                record("mtproto_ws_tcp_connected", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "stage" to "tcp_connected",
+                ))
 
                 failureStage = "tls_handshake"
                 val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(candidate, host, 443, true) as SSLSocket
+                tls.soTimeout = connectTimeoutMillis
                 configureSni(tls, host)
-                tls.startHandshake()
+                record("mtproto_ws_tls_client_hello_started", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "sni" to host,
+                    "timeout_ms" to connectTimeoutMillis.toString(),
+                ))
+                try {
+                    tls.startHandshake()
+                } catch (error: Exception) {
+                    record("mtproto_ws_tls_handshake_failed", "WARN", mapOf(
+                        "endpoint" to host,
+                        "address" to address.hostAddress.orEmpty(),
+                        "sni" to host,
+                        "stage" to "tls_handshake",
+                        "reason" to error.javaClass.simpleName,
+                        "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
+                    ))
+                    throw error
+                }
                 if (verifyConnected != null && !verifyConnected.invoke(tls)) {
                     throw IOException("VPN_SOCKET_ROUTE_CHANGED_DURING_TLS")
                 }
                 if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
                     throw SSLException("WebSocket TLS hostname verification failed")
                 }
-                record("mtproto_ws_tls_ready", details = mapOf("endpoint" to host, "stage" to "tls_handshake"))
+                record("mtproto_ws_tls_ready", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "stage" to "tls_handshake",
+                    "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
+                    "tls_protocol" to tls.session.protocol,
+                    "sni" to host,
+                ))
 
                 failureStage = "websocket_upgrade"
                 val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -102,6 +134,12 @@ class MtProtoTlsWebSocketConnector(
                 tls.outputStream.flush()
 
                 val headers = readUpgradeHeaders(tls, maxHandshakeHeaderBytes)
+                record("mtproto_ws_upgrade_response_received", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "http_status" to (headers["__status"] ?: "missing"),
+                    "stage" to "websocket_upgrade",
+                ))
                 val accept = headers["sec-websocket-accept"]
                 val expected = Base64.encodeToString(
                     MessageDigest.getInstance("SHA-1")
@@ -119,7 +157,12 @@ class MtProtoTlsWebSocketConnector(
                 if (protocol != null && protocol != "binary") throw IOException("Unexpected WebSocket subprotocol")
                 if (headers.containsKey("sec-websocket-extensions")) throw IOException("Unexpected WebSocket extension")
                 tls.soTimeout = 0
-                record("mtproto_ws_upgrade_succeeded", details = mapOf("endpoint" to host))
+                record("mtproto_ws_upgrade_succeeded", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "stage" to "websocket_upgrade",
+                    "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
+                ))
                 return MtProtoWebSocketConnection(tls)
             } catch (error: Exception) {
                 lastError = error
@@ -128,6 +171,7 @@ class MtProtoTlsWebSocketConnector(
                     "address" to address.hostAddress.orEmpty(),
                     "stage" to failureStage,
                     "reason" to error.javaClass.simpleName,
+                    "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
                     "detail" to (error.message ?: "no_message").take(120),
                 ))
                 runCatching { candidate.close() }
