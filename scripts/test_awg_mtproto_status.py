@@ -39,8 +39,8 @@ if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if "    @Synchronized\n    private fun connectRelay(" not in server:
     raise SystemExit("MTProto end-to-end candidate probes must be serialized across local Telegram sessions")
-if "candidateTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)" not in server:
-    raise SystemExit("MTProto candidate handshake must have a bounded read deadline")
+if "probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)" not in server:
+    raise SystemExit("MTProto end-to-end candidate probe must have a bounded read deadline")
 if "candidateTransport.send(session.relayInit)" not in server or "candidateTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)" not in server:
     raise SystemExit("Each candidate must complete the obfuscated2 server handshake before selection")
 if "lastKnownGoodTransport = candidate" not in server or "mtproto_transport_protocol_healthy" not in server:
