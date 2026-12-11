@@ -53,33 +53,11 @@ object AwgAppSplitRouting {
 
     fun apply(configText: String, policy: Policy?): String {
         if (policy == null) return configText
-        require(policy.packages.isNotEmpty() && policy.packages.size <= 128) { "APP_SPLIT_SELECTION_INVALID" }
-        require(policy.packages.all { packagePattern.matches(it) }) { "APP_SPLIT_PACKAGE_INVALID" }
-
-        val newline = if (configText.contains("\r\n")) "\r\n" else "\n"
-        val hadTrailingNewline = configText.endsWith("\n")
-        val lines = configText.replace("\r\n", "\n").split("\n").toMutableList()
-        if (hadTrailingNewline && lines.lastOrNull().isNullOrEmpty()) lines.removeAt(lines.lastIndex)
-
-        val interfaceStart = lines.indexOfFirst { it.trim().equals("[Interface]", ignoreCase = true) }
-        require(interfaceStart >= 0) { "AWG_INTERFACE_SECTION_MISSING" }
-        var interfaceEnd = interfaceStart + 1
-        while (interfaceEnd < lines.size && !lines[interfaceEnd].trim().startsWith("[")) interfaceEnd++
-
-        val directive = Regex("^\\s*(IncludedApplications|ExcludedApplications)\\s*=", RegexOption.IGNORE_CASE)
-        val iterator = lines.listIterator(interfaceStart + 1)
-        while (iterator.nextIndex() < interfaceEnd) {
-            val line = iterator.next()
-            if (directive.containsMatchIn(line)) {
-                iterator.remove()
-                interfaceEnd--
-            }
-        }
-
-        val key = if (policy.mode == Mode.INCLUDE_ONLY) "IncludedApplications" else "ExcludedApplications"
-        val value = policy.packages.toSortedSet().joinToString(", ")
-        lines.add(interfaceEnd, "$key = $value")
-        return lines.joinToString(newline) + if (hadTrailingNewline) newline else ""
+        return com.kotestrategyz.core.AwgInterfaceConfigEditor.replaceApplicationFilter(
+            configText = configText,
+            includeOnly = policy.mode == Mode.INCLUDE_ONLY,
+            packages = policy.packages,
+        )
     }
 
     @Suppress("DEPRECATION")
