@@ -326,11 +326,26 @@ class MtProtoProxyServer(
                             "bytes" to probeCipher.size.toString(),
                             "stage" to "req_pq",
                         ))
-                        val encryptedReply = probeSession.transport.receiveExactly(
-                            com.kotestrategyz.core.MtProtoPlainProbe.minReplySize(probeSession.session.clientInit.transport),
+                        val probeTransport = probeSession.session.clientInit.transport
+                        val encryptedPrefix = probeSession.transport.receiveExactly(
+                            com.kotestrategyz.core.MtProtoPlainProbe.minReplySize(probeTransport),
                         )
-                        val plainReply = probeSession.mtProxySession?.decryptFromProxy(encryptedReply)
-                            ?: probeSession.session.decryptFromTelegram(encryptedReply)
+                        val plainPrefix = probeSession.mtProxySession?.decryptFromProxy(encryptedPrefix)
+                            ?: probeSession.session.decryptFromTelegram(encryptedPrefix)
+                        val fullReplySize = com.kotestrategyz.core.MtProtoPlainProbe.expectedFrameSize(
+                            plainPrefix,
+                            probeTransport,
+                        ) ?: throw IOException("MTPROTO_RESPQ_FRAME_LENGTH_INVALID")
+                        val remainingReplyBytes = fullReplySize - plainPrefix.size
+                        if (remainingReplyBytes < 0) throw IOException("MTPROTO_RESPQ_FRAME_LENGTH_INVALID")
+                        val plainReply = if (remainingReplyBytes == 0) {
+                            plainPrefix
+                        } else {
+                            val encryptedTail = probeSession.transport.receiveExactly(remainingReplyBytes)
+                            val plainTail = probeSession.mtProxySession?.decryptFromProxy(encryptedTail)
+                                ?: probeSession.session.decryptFromTelegram(encryptedTail)
+                            plainPrefix + plainTail
+                        }
                         if (!com.kotestrategyz.core.MtProtoPlainProbe.isResPq(
                                 plainReply,
                                 probeSession.session.clientInit.transport,
