@@ -221,7 +221,13 @@ class MtProtoTlsWebSocketConnector(
                     "stage" to "websocket_upgrade",
                     "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
                 ))
-                return MtProtoWebSocketConnection(tls)
+                return MtProtoWebSocketConnection(tls) { close ->
+                    record("mtproto_ws_close_received", "WARN", mapOf(
+                        "code" to (close.code?.toString() ?: "none"),
+                        "reason" to close.reason,
+                        "after_bytes" to close.afterBytes.toString(),
+                    ))
+                }
             } catch (error: Exception) {
                 lastError = error
                 MtProtoWsFailureCache.markFailed(eventContext, addressText)
@@ -291,6 +297,7 @@ class MtProtoTlsWebSocketConnector(
 
 class MtProtoWebSocketConnection internal constructor(
     private val socket: SSLSocket,
+    private val onClose: ((com.kotestrategyz.core.WebSocketCloseFrame) -> Unit)? = null,
 ) : AutoCloseable {
     private val codec = WebSocketFrameCodec()
     private val writeLock = Any()
@@ -313,7 +320,11 @@ class MtProtoWebSocketConnection internal constructor(
         socket.soTimeout = timeoutMillis
     }
 
-    fun receiveMessage(): ByteArray? = codec.readMessage(socket.inputStream, output)
+    fun receiveMessage(): ByteArray? {
+        val message = codec.readMessage(socket.inputStream, output)
+        if (message == null) codec.lastCloseFrame?.let { close -> onClose?.invoke(close) }
+        return message
+    }
 
     override fun close() {
         runCatching {
