@@ -91,6 +91,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [ ] Verify that DNS tests and resolver sockets actually use the intended AWG route.
 - [ ] Measure latency, time-to-first-byte/response, timeouts, and packet loss where measurable.
 - [ ] Provide a privacy-safe diagnostic report that redacts keys, tokens, credentials, and personal data.
+- [~] Preserve cumulative TCP connection time and address-attempt count when IPv4/IPv6 probes fail; expose both in Network Lab output and event records. This improves failure evidence but does not change physical-underlay routing.
 
 
 Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProtectionPolicy` provide portable policy foundations only. They do not perform DNS network I/O, bind resolver sockets to AWG, intercept/rewrite DNS packets, or enforce leak blocking yet. `NetworkDiagnostics` currently probes the selected physical Android Network, not the AWG tunnel; that distinction must remain explicit until route evidence is available.
@@ -106,6 +107,7 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] On Wi-Fi/mobile handover, invalidate stale sessions and reconnect without unnecessarily restarting the local listener.
 - [ ] Track per-DC and per-transport outcomes and expose meaningful failure stages.
 - [ ] Keep the official Telegram app separate; KSZ remains a local MTProto relay/proxy.
+- [~] Add a CI regression gate for the nonce-matched MTProto resPQ health probe and correlated one-time client-session cleanup; full bidirectional client traffic and device acceptance remain pending.
 
 ### Current MTProto recovery correction — in progress
 
@@ -124,6 +126,7 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] Recover cleanly after process death, device sleep/wake, permission changes, and network handover.
 - [ ] Avoid restart storms, orphaned workers, port conflicts, and stale "connected" states.
 - [ ] Monitor battery and resource use; use adaptive probe intervals and avoid unnecessary background polling.
+- [~] Add source-level CI guards for the relay listener watchdog, periodic upstream health checks, bounded service-worker recovery, manual-stop cancellation, and native worker cleanup. Process-death, sleep/wake, and real-device recovery acceptance remain pending.
 
 ## 8. Configuration, data safety, and diagnostics
 
