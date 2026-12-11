@@ -44,6 +44,9 @@ class MtProtoProxyServer(
     private val running = AtomicBoolean(false)
     private val handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()
+    // Serialize candidate chains without holding this object's monitor while
+    // network I/O blocks; status/cooldown logging remains independently callable.
+    private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
     private var consecutiveRelayFailures = 0
@@ -246,12 +249,13 @@ class MtProtoProxyServer(
         return true
     }
 
-    /** Serialize transport probes and selection: only one Telegram candidate chain may run at a time. */
-    @Synchronized
+    /** Serialize transport probes and selection without monopolizing the object monitor. */
     private fun connectRelay(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
     ): SelectedRelayTransport {
+        relaySelectionLock.lock()
+        try {
         val waitMs = synchronized(this) {
             (nextRelayAttemptAtMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         }
@@ -295,8 +299,14 @@ class MtProtoProxyServer(
                     )
                     val probeCipher = probeSession.mtProxySession?.encryptToProxy(probePlain)
                         ?: probeSession.session.encryptToTelegram(probePlain)
-                    probeSession.transport.send(probeCipher)
                     probeSession.transport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    record("mtproto_req_pq_sent", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "bytes" to probeCipher.size.toString(),
+                        "stage" to "req_pq",
+                    ))
+                    probeSession.transport.send(probeCipher)
                     val encryptedReply = probeSession.transport.receiveExactly(
                         com.kotestrategyz.core.MtProtoPlainProbe.minReplySize(probeSession.session.clientInit.transport),
                     )
@@ -324,11 +334,18 @@ class MtProtoProxyServer(
                 // for the real Telegram client; never reuse probe cipher state.
                 val selected = openCandidateSession(candidate, route, clientHandshake)
                 selected.transport.setReadTimeout(0)
-                synchronized(this) {
+                val recoveredFailures = synchronized(this) {
+                    val previousFailures = consecutiveRelayFailures
                     consecutiveRelayFailures = 0
                     nextRelayAttemptAtMs = 0L
                     lastKnownGoodTransport = candidate
+                    previousFailures
                 }
+                if (recoveredFailures > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
+                    "transport" to candidate.name.lowercase(),
+                    "dc" to route.dcId.toString(),
+                    "failures" to recoveredFailures.toString(),
+                ))
                 return selected
             } catch (error: Exception) {
                 lastError = error
@@ -356,7 +373,16 @@ class MtProtoProxyServer(
             "retry_in_ms" to backoffMs.toString(),
             "last_error" to (lastError?.javaClass?.simpleName ?: "unknown"),
         ))
+        record("mtproto_relay_circuit_opened", "WARN", mapOf(
+            "dc" to route.dcId.toString(),
+            "failures" to synchronized(this) { consecutiveRelayFailures }.toString(),
+            "retry_in_ms" to backoffMs.toString(),
+            "reason" to (lastError?.javaClass?.simpleName ?: "unknown"),
+        ))
         throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
+        } finally {
+            relaySelectionLock.unlock()
+        }
     }
 
     private fun openCandidateSession(
@@ -385,10 +411,40 @@ class MtProtoProxyServer(
                         "stage" to "socket_or_websocket_connected",
                     ))
                     openedTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    val handshakeStartedAt = android.os.SystemClock.elapsedRealtime()
+                    record("mtproto_obfuscated2_client_init_sent", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "bytes" to session.relayInit.size.toString(),
+                        "stage" to "obfuscated2_client_init",
+                    ))
                     openedTransport.send(session.relayInit)
-                    serverHandshake = session.decryptFromTelegram(
-                        openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
-                    )
+                    record("mtproto_obfuscated2_server_handshake_wait_started", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
+                        "timeout_ms" to MTPROTO_HANDSHAKE_TIMEOUT_MS.toString(),
+                    ))
+                    val encryptedServerHandshake = try {
+                        openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+                    } catch (error: Exception) {
+                        record("mtproto_obfuscated2_server_handshake_failed", "WARN", mapOf(
+                            "transport" to candidate.name.lowercase(),
+                            "dc" to route.dcId.toString(),
+                            "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
+                            "received_bytes" to "unknown",
+                            "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - handshakeStartedAt).toString(),
+                            "reason" to error.javaClass.simpleName,
+                        ))
+                        throw error
+                    }
+                    record("mtproto_obfuscated2_server_handshake_received", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "bytes" to encryptedServerHandshake.size.toString(),
+                        "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - handshakeStartedAt).toString(),
+                    ))
+                    serverHandshake = session.decryptFromTelegram(encryptedServerHandshake)
                 }
                 TelegramTransportId.MTPROXY -> {
                     val endpoint = mtProxyEndpoint ?: throw IOException("MTPROXY_NOT_CONFIGURED")
@@ -406,10 +462,34 @@ class MtProtoProxyServer(
                         "endpoint" to endpoint.normalizedHost,
                     ))
                     openedTransport.setReadTimeout(MTPROTO_HANDSHAKE_TIMEOUT_MS)
+                    val handshakeStartedAt = android.os.SystemClock.elapsedRealtime()
+                    record("mtproto_obfuscated2_client_init_sent", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "bytes" to openedProxySession.proxyInit.size.toString(),
+                        "stage" to "mtproxy_obfuscated2_client_init",
+                    ))
                     openedTransport.send(openedProxySession.proxyInit)
-                    serverHandshake = openedProxySession.decryptFromProxy(
-                        openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE),
-                    )
+                    val encryptedServerHandshake = try {
+                        openedTransport.receiveExactly(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+                    } catch (error: Exception) {
+                        record("mtproto_obfuscated2_server_handshake_failed", "WARN", mapOf(
+                            "transport" to candidate.name.lowercase(),
+                            "dc" to route.dcId.toString(),
+                            "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
+                            "received_bytes" to "unknown",
+                            "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - handshakeStartedAt).toString(),
+                            "reason" to error.javaClass.simpleName,
+                        ))
+                        throw error
+                    }
+                    record("mtproto_obfuscated2_server_handshake_received", details = mapOf(
+                        "transport" to candidate.name.lowercase(),
+                        "dc" to route.dcId.toString(),
+                        "bytes" to encryptedServerHandshake.size.toString(),
+                        "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - handshakeStartedAt).toString(),
+                    ))
+                    serverHandshake = openedProxySession.decryptFromProxy(encryptedServerHandshake)
                 }
             }
             if (serverHandshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
@@ -577,8 +657,25 @@ class MtProtoProxyServer(
         }
         override fun receiveExactly(count: Int): ByteArray {
             val result = ByteArray(count)
-            DataInputStream(socket.getInputStream()).readFully(result)
-            if (firstByteReported.compareAndSet(false, true)) onFirstByte("received")
+            val input = socket.getInputStream()
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            var offset = 0
+            try {
+                while (offset < count) {
+                    val read = input.read(result, offset, count - offset)
+                    if (read < 0) throw IOException("MTPROTO_RELAY_EOF")
+                    if (read == 0) continue
+                    offset += read
+                    if (firstByteReported.compareAndSet(false, true)) {
+                        onFirstByte("first_byte_received_${offset}_of_${count}")
+                    }
+                }
+            } catch (error: java.net.SocketTimeoutException) {
+                if (firstByteReported.compareAndSet(false, true)) {
+                    onFirstByte("timeout_${offset}_of_${count}_after_${android.os.SystemClock.elapsedRealtime() - startedAt}ms")
+                }
+                throw error
+            }
             return result
         }
         override fun receive(): ByteArray? {
