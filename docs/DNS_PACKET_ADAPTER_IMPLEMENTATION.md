@@ -36,7 +36,7 @@ The parser is now used by a bounded UDP adapter in the existing AWG TUN reader. 
 5. **TCP DNS:** TCP/53 is not intercepted by the UDP adapter. It remains on the existing AWG TCP packet path and is routed to the peer by AllowedIPs; normal TCP state, segmentation, retransmission, and response delivery remain owned by Android's network stack and the remote resolver. This is transparent TCP forwarding, not a local TCP DNS proxy.
 6. **IPv4/IPv6 and fragments:** support both address families. Fragment reassembly must be bounded by memory, fragment count, per-flow lifetime, and global limits; until then fragmented DNS is unsupported and must not be misclassified as a complete query.
 7. **Lifecycle:** stop accepting work before TUN teardown; cancel resolver requests; drain or reject pending work; close loopback sockets; ensure no goroutine can inject into a closed TUN.
-8. **Health and leak policy:** publish route evidence only after the actual DoH socket is bound to the active AWG Network and successful request/response validation. Unknown, starting, stopping, and unverified states fail closed.
+8. **Health and leak policy:** publish route evidence only after the actual unprotected UDP socket is observed traversing the active AWG peer and a matching response is injected; until device capture confirms this, the state remains unverified. Unknown, starting, stopping, and unverified states fail closed.
 
 ## Acceptance gates
 
