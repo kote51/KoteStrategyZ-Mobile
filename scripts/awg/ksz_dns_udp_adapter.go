@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"hash/crc32"
 )
 
 const (
@@ -74,7 +73,6 @@ func handleKSZDNSUDPQuery(ctx context.Context, packet []byte, resolver kszDNSRes
 		for i := 6; i < 12; i++ {
 			truncated[i] = 0
 		}
-		copy(truncated[4:6], response[4:6])
 		response = truncated
 	}
 	return buildKSZDNSUDPResponse(flow, response), nil
@@ -277,6 +275,3 @@ func checksumKSZ(data []byte) uint16 {
 	return ^uint16(sum)
 }
 
-// Keep crc32 linked in the same file for cheap, deterministic packet fingerprint
-// support in the queue adapter added in the next implementation slice.
-var _ = crc32.ChecksumIEEE
