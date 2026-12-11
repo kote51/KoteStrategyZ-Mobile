@@ -53,7 +53,7 @@ receive_replacement = (
     '\t\t\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
     '\t\t\t\t\t}\n'
     '\t\t\t\t}\n'
-    '\t\t\t}'
+    '\t\t\t}\n'
     '\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)'
 )
 if 'KSZ TUN DNS packet observed' not in receive_source:
