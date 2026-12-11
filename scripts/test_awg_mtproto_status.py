@@ -40,8 +40,8 @@ if missing:
 if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
-    raise SystemExit("MTProto end-to-end candidate probes must be serialized with a dedicated lock")
- if "openedTransport.send(session.relayInit)" not in server:
+    raise SystemExit("MTProto transport candidate selection must be serialized with a dedicated lock")
+if "openedTransport.send(session.relayInit)" not in server:
     raise SystemExit("Direct relay must send the 64-byte Obfuscated2 init upstream")
 if "openedProxySession.proxyInit" not in server:
     raise SystemExit("Configured MTProxy candidate must send its Obfuscated2 init upstream")
