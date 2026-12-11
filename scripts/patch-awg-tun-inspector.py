@@ -26,7 +26,14 @@ if "inspectKSZDNSPacket(elem.packet)" not in source:
     source = source.replace(needle, replacement, 1)
     send.write_text(source, encoding="utf-8")
 
-repo_root = Path(__file__).resolve().parents[1]
+
+consumer_go_mod = module.parent / "go.mod"
+mod_text = consumer_go_mod.read_text(encoding="utf-8")
+replace_line = "replace github.com/amnezia-vpn/amneziawg-go/v3 => ./amneziawg-go"
+if replace_line not in mod_text:
+    mod_text = mod_text.rstrip() + "\\n\\n" + replace_line + "\\n"
+    consumer_go_mod.write_text(mod_text, encoding="utf-8")
+\nrepo_root = Path(__file__).resolve().parents[1]
 for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go"):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
