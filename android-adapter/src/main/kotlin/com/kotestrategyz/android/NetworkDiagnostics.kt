@@ -30,6 +30,8 @@ data class NetworkHostDiagnostic(
     val cipherSuite: String? = null,
     /** Number of destination addresses actually attempted during the TCP stage. */
     val tcpAttempts: Int = 0,
+    /** DNS answers that existed but did not match the requested address family. */
+    val otherFamilyAddresses: List<String> = emptyList(),
 ) {
     val success: Boolean get() = dns.success && tcp.success && tls.success
 
@@ -83,9 +85,10 @@ object NetworkDiagnostics {
             val recordType = if (family == AddressFamily.IPV4) "A" else "AAAA"
             val dns = DiagnosticStep(true, dnsElapsed, "RESOLVED_" + allResolved.size + "_NO_" + recordType + "_RECORD")
             return failed(
-                host, family, allResolved.mapNotNull { it.hostAddress }, dns,
+                host, family, emptyList(), dns,
                 "NO_ADDRESS_FOR_FAMILY",
                 tcp = DiagnosticStep(false, 0L, "NO_ADDRESS_FOR_FAMILY"),
+                otherFamilyAddresses = allResolved.mapNotNull { it.hostAddress },
             )
         }
         val addresses = resolved.mapNotNull { it.hostAddress }
@@ -174,6 +177,7 @@ object NetworkDiagnostics {
         detail: String,
         tcp: DiagnosticStep = DiagnosticStep(false, null, detail),
         tcpAttempts: Int = 0,
+        otherFamilyAddresses: List<String> = emptyList(),
     ) = NetworkHostDiagnostic(
         host = host,
         family = family,
@@ -182,5 +186,6 @@ object NetworkDiagnostics {
         tcp = tcp,
         tls = DiagnosticStep(false, null, "NOT_REACHED"),
         tcpAttempts = tcpAttempts,
+        otherFamilyAddresses = otherFamilyAddresses,
     )
 }
