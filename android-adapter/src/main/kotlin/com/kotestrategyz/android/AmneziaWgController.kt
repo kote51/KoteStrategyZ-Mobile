@@ -15,6 +15,7 @@ import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
 import java.io.BufferedReader
 import java.io.StringReader
+import java.net.InetAddress
 
 /**
  * Adapter over the official AmneziaWG Android userspace backend.
@@ -120,6 +121,22 @@ object AmneziaWgController {
 
         // The official parser understands the full AWG 3.1 configuration grammar.
         val config = Config.parse(BufferedReader(StringReader(configText)))
+        try {
+            validateDnsRoutes(config)
+            KszEventLog.record(
+                context,
+                "awg_dns_route_validated",
+                details = mapOf("dns_server_count" to config.getInterface().getDnsServers().size.toString())
+            )
+        } catch (error: IllegalStateException) {
+            KszEventLog.record(
+                context,
+                "awg_dns_route_rejected",
+                "ERROR",
+                mapOf("reason" to (error.message ?: "DNS_ROUTE_POLICY_FAILED"))
+            )
+            throw error
+        }
         KszEventLog.record(context, "awg_config_validated")
         // Keep only the public peer endpoint for diagnostics; never retain private keys.
         configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)").find(configText)?.groupValues?.get(1)
@@ -162,6 +179,50 @@ object AmneziaWgController {
             state = Tunnel.State.DOWN
             throw error
         }
+    }
+
+    /**
+     * Android installs Interface.DNS as the VPN's DNS servers, but DNS packets
+     * only reach the AWG peer when a peer AllowedIPs route covers each server.
+     * Fail closed instead of advertising a DNS server that would escape via the
+     * physical underlay or become unreachable through this tunnel.
+     */
+    private fun validateDnsRoutes(config: Config) {
+        val dnsServers = config.getInterface().getDnsServers()
+        check(dnsServers.isNotEmpty()) { "AWG_DNS_SERVER_REQUIRED" }
+
+        val allowedNetworks = config.getPeers().flatMap { it.getAllowedIps() }
+        val unrouted = dnsServers.filterNot { dns ->
+            allowedNetworks.any { network ->
+                isAddressInNetwork(dns, network.getAddress(), network.getMask())
+            }
+        }
+        check(unrouted.isEmpty()) {
+            "AWG_DNS_SERVER_NOT_ROUTED_THROUGH_TUNNEL"
+        }
+    }
+
+    private fun isAddressInNetwork(
+        address: InetAddress,
+        networkAddress: InetAddress,
+        prefixLength: Int
+    ): Boolean {
+        val addressBytes = address.address
+        val networkBytes = networkAddress.address
+        if (addressBytes.size != networkBytes.size || prefixLength !in 0..(addressBytes.size * 8)) {
+            return false
+        }
+
+        val fullBytes = prefixLength / 8
+        val remainingBits = prefixLength % 8
+        for (index in 0 until fullBytes) {
+            if (addressBytes[index] != networkBytes[index]) return false
+        }
+        if (remainingBits == 0) return true
+
+        val mask = (0xff shl (8 - remainingBits)) and 0xff
+        return (addressBytes[fullBytes].toInt() and 0xff and mask) ==
+            (networkBytes[fullBytes].toInt() and 0xff and mask)
     }
 
     private fun routesAllIpv4ThroughAwg(configText: String): Boolean {
