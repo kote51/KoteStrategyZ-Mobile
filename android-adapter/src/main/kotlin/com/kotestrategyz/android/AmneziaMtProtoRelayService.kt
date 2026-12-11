@@ -20,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -35,6 +36,9 @@ class AmneziaMtProtoRelayService : Service() {
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
+    // One startup/watchdog coroutine owns the relay for this Service instance.
+    @Volatile private var startupJob: Job? = null
+    @Volatile private var latestStartId: Int = 0
     private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
@@ -92,10 +96,15 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        scope.launch {
+        latestStartId = startId
+        if (startupJob?.isActive == true) {
+            KszEventLog.record(this, "mtproto_awg_relay_start_ignored", "INFO", mapOf("reason" to "already_starting_or_running"))
+            return START_NOT_STICKY
+        }
+        startupJob = scope.launch {
             if (!AmneziaWgController.isRunning()) {
                 KszEventLog.record(this@AmneziaMtProtoRelayService, "mtproto_awg_relay_rejected", "WARN", mapOf("reason" to "AWG_NOT_RUNNING"))
-                stopSelf()
+                stopSelfResult(latestStartId)
                 return@launch
             }
             awgRouteReadyAtMs = SystemClock.elapsedRealtime()
@@ -177,12 +186,14 @@ class AmneziaMtProtoRelayService : Service() {
                     .apply()
                 KszEventLog.record(applicationContext, "mtproto_awg_relay_failed", "ERROR", mapOf("reason" to reason.take(120)))
             }
-            stopSelf()
+            stopSelfResult(latestStartId)
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        startupJob?.cancel()
+        startupJob = null
         runCatching { relay?.close() }
         relay = null
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager

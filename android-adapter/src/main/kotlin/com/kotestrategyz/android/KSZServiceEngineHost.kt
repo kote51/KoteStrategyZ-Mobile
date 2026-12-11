@@ -21,6 +21,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -46,6 +48,8 @@ abstract class KSZServiceEngineHost : Service() {
     private var recoveryState = RecoveryState()
     private var recoveryJob: Job? = null
     private var manualStopRequested = false
+    // Serializes lifecycle commands so START/STOP/REPLACE cannot race resource cleanup.
+    private val lifecycleMutex = Mutex()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -58,35 +62,51 @@ abstract class KSZServiceEngineHost : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                manualStopRequested = false
-                recoveryJob?.cancel()
-                recoveryState = RecoveryState()
-                KszEventLog.record(this, "engine_start_requested", details = mapOf("service" to serviceId.name))
-                startEngine(intent, startId)
+                scope.launch(Dispatchers.IO) {
+                    lifecycleMutex.withLock {
+                        withContext(Dispatchers.Main) {
+                            manualStopRequested = false
+                            recoveryJob?.cancel()
+                            recoveryState = RecoveryState()
+                            KszEventLog.record(this@KSZServiceEngineHost, "engine_start_requested", details = mapOf("service" to serviceId.name))
+                            startEngine(intent, startId)
+                        }
+                    }
+                }
             }
             ACTION_REPLACE -> {
-                KszEventLog.record(this, "engine_replace_requested", details = mapOf("service" to serviceId.name))
-                manualStopRequested = true
-                recoveryJob?.cancel()
-                val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
-                startForeground(notificationId(), notification(profileId))
-                scope.launch {
-                    stopEngine()
-                    withContext(Dispatchers.Main) {
-                        manualStopRequested = false
-                        recoveryState = RecoveryState()
-                        startEngine(intent, startId)
+                scope.launch(Dispatchers.IO) {
+                    lifecycleMutex.withLock {
+                        withContext(Dispatchers.Main) {
+                            KszEventLog.record(this@KSZServiceEngineHost, "engine_replace_requested", details = mapOf("service" to serviceId.name))
+                            manualStopRequested = true
+                            recoveryJob?.cancel()
+                            val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+                            startForeground(notificationId(), notification(profileId))
+                        }
+                        stopEngine()
+                        withContext(Dispatchers.Main) {
+                            manualStopRequested = false
+                            recoveryState = RecoveryState()
+                            startEngine(intent, startId)
+                        }
                     }
                 }
             }
             ACTION_STOP -> {
-                manualStopRequested = true
-                recoveryJob?.cancel()
-                scope.launch {
-                    KszEventLog.record(this@KSZServiceEngineHost, "engine_stop_requested", details = mapOf("service" to serviceId.name))
-                    stopEngine()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelfResult(startId)
+                scope.launch(Dispatchers.IO) {
+                    lifecycleMutex.withLock {
+                        withContext(Dispatchers.Main) {
+                            manualStopRequested = true
+                            recoveryJob?.cancel()
+                        }
+                        KszEventLog.record(this@KSZServiceEngineHost, "engine_stop_requested", details = mapOf("service" to serviceId.name))
+                        stopEngine()
+                        withContext(Dispatchers.Main) {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelfResult(startId)
+                        }
+                    }
                 }
             }
             else -> stopSelfResult(startId)
@@ -104,9 +124,15 @@ abstract class KSZServiceEngineHost : Service() {
                     }
                 }
             } else {
-                scope.launch {
-                    stopEngine()
-                    withContext(Dispatchers.Main) { startEngine(intent, startId) }
+                // A profile replacement is a lifecycle command too; queue it behind
+                // any pending START/STOP/REPLACE so cleanup cannot race another owner.
+                scope.launch(Dispatchers.IO) {
+                    lifecycleMutex.withLock {
+                        stopEngine()
+                        withContext(Dispatchers.Main) {
+                            if (!manualStopRequested) startEngine(intent, startId)
+                        }
+                    }
                 }
             }
             return
@@ -224,17 +250,19 @@ abstract class KSZServiceEngineHost : Service() {
                         recoveryJob?.cancel()
                         recoveryJob = scope.launch {
                             delay(decision.delayMs)
-                            withContext(Dispatchers.Main) {
-                                if (!manualStopRequested && activeProfileId == profileId) {
-                                    KszEventLog.record(
-                                        this@KSZServiceEngineHost,
-                                        "engine_recovery_attempt",
-                                        details = mapOf(
-                                            "service" to serviceId.name,
-                                            "attempt" to recoveryState.consecutiveFailures.toString(),
-                                        ),
-                                    )
-                                    startEngine(retryIntent, startId)
+                            lifecycleMutex.withLock {
+                                withContext(Dispatchers.Main) {
+                                    if (!manualStopRequested && activeProfileId == profileId) {
+                                        KszEventLog.record(
+                                            this@KSZServiceEngineHost,
+                                            "engine_recovery_attempt",
+                                            details = mapOf(
+                                                "service" to serviceId.name,
+                                                "attempt" to recoveryState.consecutiveFailures.toString(),
+                                            ),
+                                        )
+                                        startEngine(retryIntent, startId)
+                                    }
                                 }
                             }
                         }
