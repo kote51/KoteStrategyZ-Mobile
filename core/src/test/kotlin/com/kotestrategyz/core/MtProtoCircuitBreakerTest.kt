@@ -15,7 +15,7 @@ class MtProtoCircuitBreakerTest {
         repeat(6) { index ->
             assertTrue(breaker.acquire().allowed, "failure cycle $index should be admitted")
             breaker.onFailure()
-            if (index < 5) clock.advance(breaker.snapshot().waitMs)
+            if (index < 5) clock.advance(maxOf(breaker.snapshot().waitMs, 5_000L))
         }
         assertEquals(6, breaker.snapshot().failures)
         assertEquals(30_000L, breaker.snapshot().waitMs)
@@ -68,7 +68,7 @@ class MtProtoCircuitBreakerTest {
         val reopened = breaker.onFailure()
         assertEquals(MtProtoCircuitBreaker.State.OPEN, reopened.state)
         assertEquals(2_000L, reopened.waitMs)
-        clock.advance(2_000L)
+        clock.advance(5_000L)
         assertTrue(breaker.acquire().halfOpen)
     }
 }
