@@ -59,6 +59,9 @@ if 'joinToString(" ")' in candidate or "ByeDpiProxyCmdPreferences(command)" in c
     raise SystemExit("Candidate strategy path reparses arguments through a command string")
 if "token.replace(\"{sni}\"" not in candidate:
     raise SystemExit("Candidate strategy must resolve the service SNI placeholder per token")
+for token in ["CompletableDeferred<Int>()", "-1001 -> \"NATIVE_ARGS_REJECTED\"", "-1002 -> \"NATIVE_LISTENER_FAILED\"", '"strategy_candidate_native_exit"', '"strategy_candidate_failed"']:
+    if token not in candidate:
+        raise SystemExit(f"Candidate native failure stage is not observable: {token}")
 
 # Keep the entire bounded source catalog available; only actually tested profiles are eligible to commit.
 if "DEFAULT_MAX_PROFILES_PER_SERVICE = 64" not in catalog:
