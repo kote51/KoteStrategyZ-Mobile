@@ -62,3 +62,17 @@ Scope: repository-owned Kotlin sources and GitHub Actions workflows that were di
 5. Only then mark corresponding roadmap sub-items `[~]` or `[x]`, with CI and device evidence as required.
 
 No roadmap checkbox is marked complete by this audit.
+
+
+## Implementation progress on `feature/roadmap-13-20`
+
+The following mitigations have now been committed after the baseline review:
+
+- SEC-01: `SavedAmneziaConfigStore.load()` no longer deletes the encrypted AWG profile or display name when decryption fails. The error is surfaced and the stored ciphertext is preserved.
+- SEC-02: `MtProtoSecretStore.loadOrCreate()` no longer deletes the encrypted secret/key or silently generates a replacement after decryption failure. Recovery/rotation must be explicit.
+- SEC-04 (partial): the Android APK workflow skips release signing on `pull_request` events, so PR jobs do not receive the repository signing secrets.
+- Added `scripts/test_keystore_failure_preservation.py` as a source-level CI regression guard for the two preservation rules.
+
+Commits: `1549ba1`, `5243e1e`, `6cb625b`, `7de1ac1`, `ec2bf63`.
+
+These are mitigations, not full completion of the findings. Runtime Android Keystore tests, CI action SHA pinning, SBOM/dependency scanning, full manifest/component audit, and diagnostic export redaction remain open. The current CI runs must pass before this slice is considered validated.
