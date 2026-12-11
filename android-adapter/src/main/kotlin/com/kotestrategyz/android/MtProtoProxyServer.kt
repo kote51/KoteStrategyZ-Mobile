@@ -352,8 +352,10 @@ class MtProtoProxyServer(
                         val passed = result.getOrDefault(false)
                         diagnostics += "native_tcp@${target.address}:${if (passed) "OK" else "FAIL"}"
                         if (!passed) {
-                            MtProtoWsFailureCache.markFailed(eventContext, target.address)
                             lastError = result.exceptionOrNull() ?: IOException("MTPROTO_RESPPQ_NOT_MATCHED")
+                            if (!isRouteBindingFailure(lastError)) {
+                                MtProtoWsFailureCache.markFailed(eventContext, target.address)
+                            }
                         }
                         passed
                     }
@@ -411,6 +413,15 @@ class MtProtoProxyServer(
                 }
             }
 
+            if (isRouteBindingFailure(lastError)) {
+                record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "tried" to diagnostics.joinToString(",").ifBlank { "route_bind_failed" }.take(900),
+                    "result" to "tunnel_down",
+                    "stage" to "L1",
+                ))
+                throw IOException("MTPROTO_TUNNEL_DOWN", lastError)
+            }
             record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
                 "dc" to route.dcId.toString(),
                 "tried" to diagnostics.joinToString(",").ifBlank { "no_candidates" }.take(900),
@@ -551,13 +562,18 @@ class MtProtoProxyServer(
                     futures.forEach { it.cancel(true) }
                     return outcome.target
                 }
-                MtProtoWsFailureCache.markFailed(eventContext, outcome.target.address)
+                if (!isRouteBindingFailure(outcome.error)) {
+                    MtProtoWsFailureCache.markFailed(eventContext, outcome.target.address)
+                } else {
+                    throw IOException("MTPROTO_ROUTE_BIND_FAILED", outcome.error)
+                }
             }
         } catch (error: Exception) {
             record("mtproto_ws_candidate_race_failed", "WARN", mapOf(
                 "dc" to route.dcId.toString(),
                 "reason" to error.javaClass.simpleName,
             ))
+            if (isRouteBindingFailure(error)) throw IOException("MTPROTO_ROUTE_BIND_FAILED", error)
         } finally {
             executor.shutdownNow()
         }
@@ -795,6 +811,18 @@ class MtProtoProxyServer(
             return if (count < 0) null else buffer.copyOf(count)
         }
         override fun close() = socket.close()
+    }
+
+    private fun isRouteBindingFailure(error: Throwable?): Boolean {
+        var current = error
+        while (current != null) {
+            val message = current.message.orEmpty()
+            if (message.contains("VPN_SOCKET_ROUTE_BIND_FAILED") ||
+                message.contains("AWG_VPN_NETWORK_UNAVAILABLE") ||
+                message.contains("AWG_ROUTE_NOT_READY")) return true
+            current = current.cause
+        }
+        return false
     }
 
     private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {
