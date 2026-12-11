@@ -2,6 +2,10 @@ package com.kotestrategyz.android
 
 import android.content.Context
 import android.net.VpnService
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.SystemClock
 import com.kotestrategyz.core.VpnConfigParser
 import io.github.dovecoteescapee.byedpi.services.ServiceManager
 import io.github.dovecoteescapee.byedpi.services.appStatus
@@ -21,9 +25,23 @@ import java.io.StringReader
  */
 object AmneziaWgController {
     private const val MAX_CONFIG_CHARS = 256 * 1024
+    private const val BYEDPI_STOP_TIMEOUT_MS = 15_000L
+    private const val STOP_POLL_INTERVAL_MS = 100L
     private val lock = Any()
     @Volatile private var backend: GoBackend? = null
     @Volatile private var state: Tunnel.State = Tunnel.State.DOWN
+    @Volatile private var configuredEndpoint: String? = null
+
+    data class Diagnostics(
+        val running: Boolean,
+        val handshakeEpochSeconds: Long,
+        val rxBytes: Long,
+        val txBytes: Long,
+        val endpoint: String?,
+        val network: String,
+        val validatedInternet: Boolean,
+        val backendVersion: String
+    )
 
     private val tunnel = object : Tunnel {
         override fun getName(): String = "kszawg"
@@ -34,9 +52,56 @@ object AmneziaWgController {
 
     fun authorizationIntent(context: Context) = VpnService.prepare(context)
 
+    /** Lock-free callback-backed state snapshot; never waits for connect(). */
+    fun isTunnelUp(): Boolean = state == Tunnel.State.UP
+
     fun isRunning(): Boolean = synchronized(lock) {
         val current = backend ?: return@synchronized false
         runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
+    }
+
+    /** Snapshot of native peer counters plus the active Android network. Call off the main thread. */
+    @Suppress("DEPRECATION")
+    fun diagnostics(context: Context): Diagnostics = synchronized(lock) {
+        val current = backend
+        val running = current != null && runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
+        val handshake = if (running && current != null) runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L) else -3L
+        val stats = if (running && current != null) runCatching { current.getStatistics(tunnel) }.getOrNull() else null
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        // Inspect the physical underlay, not the VPN network created by this backend.
+        val capabilities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            connectivity?.allNetworks?.asSequence()
+                ?.mapNotNull { connectivity.getNetworkCapabilities(it) }
+                ?.filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+                ?.sortedByDescending { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+                ?.firstOrNull()
+        } else null
+        val transports = buildList {
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) add("Wi-Fi")
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) add("мобильная сеть")
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true) add("Ethernet")
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) add("VPN")
+        }.ifEmpty { listOf("не определена") }.joinToString(" + ")
+        Diagnostics(
+            running = running,
+            handshakeEpochSeconds = handshake,
+            rxBytes = stats?.totalRx() ?: 0L,
+            txBytes = stats?.totalTx() ?: 0L,
+            endpoint = configuredEndpoint,
+            network = transports,
+            validatedInternet = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+            backendVersion = if (running && current != null) runCatching { current.getVersion() }.getOrDefault("недоступна") else "—"
+        )
+    }
+
+    /**
+     * Returns the backend's last-handshake Unix timestamp in seconds.
+     * Values -1/-2/-3 retain the upstream backend's parse/error/inactive meanings;
+     * zero means the peer has not completed a handshake yet.
+     */
+    fun lastHandshakeEpochSeconds(): Long = synchronized(lock) {
+        val current = backend ?: return@synchronized -3L
+        runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L)
     }
 
     /** Must be called off the main thread after VpnService authorization. */
@@ -55,24 +120,96 @@ object AmneziaWgController {
 
         // The official parser understands the full AWG 3.1 configuration grammar.
         val config = Config.parse(BufferedReader(StringReader(configText)))
+        KszEventLog.record(context, "awg_config_validated")
+        // Keep only the public peer endpoint for diagnostics; never retain private keys.
+        configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)").find(configText)?.groupValues?.get(1)
 
-        // A single app-owned VPN TUN is allowed. Stop KSZ's DPI TUN before AWG starts.
-        if (appStatus.first == AppStatus.Running) {
-            ServiceManager.stop(context.applicationContext)
-            Thread.sleep(1200)
-        }
+        // Android permits one active VpnService TUN per app/user. Stop either
+        // KSZ mode and wait for its own service status to confirm teardown.
+        KszEventLog.record(context, "awg_connect_requested")
+        stopByeDpiAndAwait(context.applicationContext)
 
         val activeBackend = backend ?: GoBackend(context.applicationContext).also { backend = it }
-        activeBackend.setState(tunnel, Tunnel.State.UP, config)
-        check(activeBackend.getState(tunnel) == Tunnel.State.UP) { "AMNEZIAWG_DID_NOT_START" }
+        check(activeBackend.getState(tunnel) != Tunnel.State.UP) {
+            "AMNEZIAWG_ALREADY_RUNNING"
+        }
+        try {
+            activeBackend.setState(tunnel, Tunnel.State.UP, config)
+            check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
+                "AMNEZIAWG_DID_NOT_START"
+            }
+            KszEventLog.record(context, "awg_connected")
+            // The local relay can use AWG only when the profile routes Telegram's
+            // IPv4 endpoints through the tunnel. Refuse to claim AWG fallback for split
+            // profiles that do not cover those destinations.
+            if (routesAllIpv4ThroughAwg(configText)) {
+                runCatching { AmneziaMtProtoRelayService.start(context.applicationContext) }
+                    .onFailure { KszEventLog.record(context, "mtproto_awg_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
+            } else {
+                KszEventLog.record(context, "mtproto_awg_relay_skipped", "WARN", mapOf("reason" to "AWG_PROFILE_DOES_NOT_ROUTE_ALL_IPV4"))
+            }
+        } catch (error: Exception) {
+            KszEventLog.record(context, "awg_connect_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
+            // A backend exception can occur after VPN establishment (for
+            // example while protecting sockets). Never leave a half-started TUN.
+            runCatching {
+                if (activeBackend.getState(tunnel) == Tunnel.State.UP) {
+                    activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+                }
+            }.onFailure { cleanupError ->
+                error.addSuppressed(cleanupError)
+            }
+            state = Tunnel.State.DOWN
+            throw error
+        }
+    }
+
+    private fun routesAllIpv4ThroughAwg(configText: String): Boolean {
+        val allowed = Regex("(?im)^\\s*AllowedIPs\\s*=\\s*([^\\r\\n#]+)")
+            .findAll(configText)
+            .flatMap { it.groupValues[1].split(',').asSequence() }
+            .map { it.trim() }
+            .toSet()
+        return "0.0.0.0/0" in allowed ||
+            ("0.0.0.0/1" in allowed && "128.0.0.0/1" in allowed)
+    }
+
+    /**
+     * ServiceManager.stop() is asynchronous: it only dispatches STOP_ACTION.
+     * Do not start a second VPN until ByeDPI has released its TUN descriptor.
+     */
+    private fun stopByeDpiAndAwait(context: Context) {
+        if (appStatus.first != AppStatus.Running) return
+
+        KszEventLog.record(context, "byedpi_stop_for_awg")
+        ServiceManager.stop(context)
+        val deadline = SystemClock.elapsedRealtime() + BYEDPI_STOP_TIMEOUT_MS
+        while (appStatus.first == AppStatus.Running &&
+            SystemClock.elapsedRealtime() < deadline
+        ) {
+            SystemClock.sleep(STOP_POLL_INTERVAL_MS)
+        }
+        check(appStatus.first != AppStatus.Running) {
+            KszEventLog.record(context, "byedpi_stop_timeout", "ERROR")
+            "BYEDPI_STOP_TIMEOUT"
+        }
     }
 
     /** Must be called off the main thread. */
-    fun disconnect() = synchronized(lock) {
-        val activeBackend = backend ?: return@synchronized
+    fun disconnect(context: Context? = null) = synchronized(lock) {
+        val activeBackend = backend ?: run {
+            context?.let { KszEventLog.record(it, "awg_disconnect_requested_but_inactive", "WARN") }
+            return@synchronized
+        }
+        context?.let {
+            KszEventLog.record(it, "awg_disconnect_requested")
+            AmneziaMtProtoRelayService.stop(it.applicationContext)
+        }
         if (runCatching { activeBackend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)) {
             activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
         }
         state = Tunnel.State.DOWN
-    }
+        configuredEndpoint = null
+        context?.let { KszEventLog.record(it, "awg_disconnected") }
+}
 }

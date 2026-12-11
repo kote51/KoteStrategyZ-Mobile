@@ -1,11 +1,16 @@
 package com.kotestrategyz.android
 
+import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import android.util.Base64
 import com.kotestrategyz.core.WebSocketFrameCodec
+import com.kotestrategyz.core.WebSocketUpgradeRequest
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
@@ -15,16 +20,74 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * TLS WebSocket connector for the Telegram MTProto relay.
- * The caller supplies VpnService.protect(socket) so relay sockets do not
- * re-enter KSZ's own TUN interface.
+ * The caller supplies a socket-preparation policy. In ByeDPI mode it bypasses
+ * KSZ's TUN; in AmneziaWG mode it deliberately leaves sockets unprotected so
+ * Android routes them through the active AWG tunnel.
  */
+internal object MtProtoWsFailureCache {
+    private const val TTL_MS = 60_000L
+    private val failedUntil = ConcurrentHashMap<String, Long>()
+
+    fun isFailed(context: Context?, address: String): Boolean {
+        val key = "${networkKey(context)}|$address|443"
+        val until = failedUntil[key] ?: return false
+        if (until <= android.os.SystemClock.elapsedRealtime()) {
+            failedUntil.remove(key, until)
+            return false
+        }
+        return true
+    }
+
+    fun markFailed(context: Context?, address: String) {
+        if (address.isBlank()) return
+        failedUntil["${networkKey(context)}|$address|443"] =
+            android.os.SystemClock.elapsedRealtime() + TTL_MS
+    }
+
+    fun clearAll() {
+        failedUntil.clear()
+    }
+
+    fun remainingMillis(context: Context?, address: String): Long {
+        val until = failedUntil["${networkKey(context)}|$address|443"] ?: return 0L
+        val remaining = until - android.os.SystemClock.elapsedRealtime()
+        if (remaining <= 0L) failedUntil.remove("${networkKey(context)}|$address|443", until)
+        return remaining.coerceAtLeast(0L)
+    }
+
+    private fun networkKey(context: Context?): String {
+        val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val active = runCatching { manager?.activeNetwork }.getOrNull()
+            ?: return "network-unknown"
+        val capabilities = runCatching { manager?.getNetworkCapabilities(active) }.getOrNull()
+        if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) {
+            val physical = runCatching {
+                manager?.allNetworks.orEmpty().filter { network ->
+                    val caps = manager?.getNetworkCapabilities(network)
+                    caps != null &&
+                        !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }.map { it.networkHandle }.sorted()
+            }.getOrDefault(emptyList())
+            if (physical.isNotEmpty()) return "underlay-${physical.joinToString("-")}"
+        }
+        return "network-${active.networkHandle}"
+    }
+}
+
 class MtProtoTlsWebSocketConnector(
-    private val protectSocket: (Socket) -> Boolean,
+    private val prepareSocket: (Socket) -> Boolean,
     private val connectTimeoutMillis: Int = 10_000,
     private val maxHandshakeHeaderBytes: Int = 16 * 1024,
+    private val eventContext: Context? = null,
+    private val verifyConnected: ((Socket) -> Boolean)? = null,
+    private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
+    private val tlsHandshakeTimeoutMillis: Int = 3_000,
+    private val useNegativeCache: Boolean = true,
 ) {
     fun connect(
         host: String,
@@ -33,60 +96,162 @@ class MtProtoTlsWebSocketConnector(
     ): MtProtoWebSocketConnection {
         require(host.isNotBlank() && !host.contains('/') && !host.contains(':'))
         require(connectAddress.isNotBlank() && !connectAddress.contains('/') && !connectAddress.contains(':'))
-        require(path.startsWith("/") && !path.contains("\r") && !path.contains("\n"))
-        val raw = Socket()
-        try {
-            if (!protectSocket(raw)) throw IOException("VPN_SOCKET_PROTECT_FAILED")
-            raw.tcpNoDelay = true
-            raw.connect(InetSocketAddress(connectAddress, 443), connectTimeoutMillis)
-            raw.soTimeout = connectTimeoutMillis
+        require(path.startsWith("/") && path.none { it == '\r' || it == '\n' })
+        record("mtproto_ws_connect_started", details = mapOf("endpoint" to host))
 
-            val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(raw, host, 443, true) as SSLSocket
-            configureSni(tls, host)
-            tls.startHandshake()
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
-                throw SSLException("WebSocket TLS hostname verification failed")
-            }
-
-            val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
-            val key = Base64.encodeToString(nonce, Base64.NO_WRAP)
-            val request = buildString {
-                append("GET ").append(path).append(" HTTP/1.1\r\n")
-                append("Host: ").append(host).append("\r\n")
-                append("Upgrade: websocket\r\n")
-                append("Connection: Upgrade\r\n")
-                append("Sec-WebSocket-Key: ").append(key).append("\r\n")
-                append("Sec-WebSocket-Version: 13\r\n")
-                append("Sec-WebSocket-Protocol: binary\r\n")
-                append("\r\n")
-            }
-            tls.outputStream.write(request.toByteArray(Charsets.US_ASCII))
-            tls.outputStream.flush()
-
-            val headers = readUpgradeHeaders(tls, maxHandshakeHeaderBytes)
-            val accept = headers["sec-websocket-accept"]
-            val expected = Base64.encodeToString(
-                MessageDigest.getInstance("SHA-1")
-                    .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII)),
-                Base64.NO_WRAP,
-            )
-            if (headers["__status"] != "101" ||
-                !headers["upgrade"].equals("websocket", ignoreCase = true) ||
-                headers["connection"].orEmpty().split(',').none { it.trim().equals("upgrade", ignoreCase = true) } ||
-                accept != expected
-            ) {
-                throw IOException("Invalid WebSocket upgrade response: ${headers["__status"]}")
-            }
-            val protocol = headers["sec-websocket-protocol"]
-            if (protocol != null && protocol != "binary") throw IOException("Unexpected WebSocket subprotocol")
-            if (headers.containsKey("sec-websocket-extensions")) throw IOException("Unexpected WebSocket extension")
-            tls.soTimeout = 0
-            return MtProtoWebSocketConnection(tls)
+        // Resolve once, but run the complete TCP -> TLS -> HTTP Upgrade chain
+        // independently for every IPv4 address. A TCP-connected socket is not
+        // reusable after a TLS abort (notably during Android network handover).
+        val ipv4 = try {
+            resolveHost(connectAddress).filterIsInstance<Inet4Address>()
         } catch (error: Exception) {
-            runCatching { raw.close() }
-            throw error
+            record("mtproto_ws_dns_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName))
+            throw IOException("MTPROTO_WS_IPV4_DNS_FAILED", error)
         }
+        if (ipv4.isEmpty()) throw IOException("MTPROTO_WS_NO_IPV4_ADDRESS")
+        record("mtproto_ws_dns_resolved", details = mapOf(
+            "endpoint" to host,
+            "ipv4_count" to ipv4.size.toString(),
+            "ipv6_ignored" to "true",
+        ))
+
+        var lastError: Exception? = null
+        for (address in ipv4.distinctBy { it.hostAddress }) {
+            val addressText = address.hostAddress.orEmpty()
+            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, addressText)) {
+                record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
+                    "endpoint" to host, "address" to addressText,
+                    "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, addressText).toString(),
+                ))
+                continue
+            }
+            val candidate = Socket()
+            val attemptStarted = android.os.SystemClock.elapsedRealtime()
+            var failureStage = "socket_prepare"
+            try {
+                // Re-run this for every address: in AWG mode the callback must
+                // bind to the currently active VPN Network, not a stale socket.
+                if (!prepareSocket(candidate)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
+                candidate.tcpNoDelay = true
+                record("mtproto_ws_ipv4_attempt", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                ))
+
+                failureStage = "tcp_connect"
+                candidate.connect(InetSocketAddress(address, 443), connectTimeoutMillis)
+                if (verifyConnected != null && !verifyConnected.invoke(candidate)) {
+                    throw IOException("VPN_SOCKET_LEAK_BLOCKED")
+                }
+                candidate.soTimeout = connectTimeoutMillis
+                record("mtproto_ws_tcp_connected", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "stage" to "tcp_connected",
+                ))
+
+                failureStage = "tls_handshake"
+                val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(candidate, host, 443, true) as SSLSocket
+                tls.soTimeout = tlsHandshakeTimeoutMillis
+                configureSni(tls, host)
+                record("mtproto_ws_tls_client_hello_started", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "sni" to host,
+                    "timeout_ms" to tlsHandshakeTimeoutMillis.toString(),
+                ))
+                try {
+                    tls.startHandshake()
+                } catch (error: Exception) {
+                    record("mtproto_ws_tls_handshake_failed", "WARN", mapOf(
+                        "endpoint" to host,
+                        "address" to address.hostAddress.orEmpty(),
+                        "sni" to host,
+                        "stage" to "tls_handshake",
+                        "reason" to error.javaClass.simpleName,
+                        "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
+                    ))
+                    throw error
+                }
+                if (verifyConnected != null && !verifyConnected.invoke(tls)) {
+                    throw IOException("VPN_SOCKET_ROUTE_CHANGED_DURING_TLS")
+                }
+                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
+                    throw SSLException("WebSocket TLS hostname verification failed")
+                }
+                record("mtproto_ws_tls_ready", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "stage" to "tls_handshake",
+                    "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
+                    "tls_protocol" to tls.session.protocol,
+                    "sni" to host,
+                ))
+
+                failureStage = "websocket_upgrade"
+                val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                val key = Base64.encodeToString(nonce, Base64.NO_WRAP)
+                val request = WebSocketUpgradeRequest.buildUpgradeRequest(path, host, key)
+                tls.outputStream.write(request.toByteArray(Charsets.US_ASCII))
+                tls.outputStream.flush()
+
+                val headers = readUpgradeHeaders(tls, maxHandshakeHeaderBytes)
+                record("mtproto_ws_upgrade_response_received", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "http_status" to (headers["__status"] ?: "missing"),
+                    "stage" to "websocket_upgrade",
+                ))
+                val accept = headers["sec-websocket-accept"]
+                val expected = Base64.encodeToString(
+                    MessageDigest.getInstance("SHA-1")
+                        .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII)),
+                    Base64.NO_WRAP,
+                )
+                if (headers["__status"] != "101" ||
+                    !headers["upgrade"].equals("websocket", ignoreCase = true) ||
+                    headers["connection"].orEmpty().split(',').none { it.trim().equals("upgrade", ignoreCase = true) } ||
+                    accept != expected
+                ) {
+                    throw IOException("Invalid WebSocket upgrade response: ${headers["__status"]}")
+                }
+                val protocol = headers["sec-websocket-protocol"]
+                if (protocol != null && protocol != "binary") throw IOException("Unexpected WebSocket subprotocol")
+                if (headers.containsKey("sec-websocket-extensions")) throw IOException("Unexpected WebSocket extension")
+                tls.soTimeout = 0
+                record("mtproto_ws_upgrade_succeeded", details = mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "stage" to "websocket_upgrade",
+                    "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
+                ))
+                return MtProtoWebSocketConnection(tls) { close ->
+                    record("mtproto_ws_close_received", "WARN", mapOf(
+                        "code" to (close.code?.toString() ?: "none"),
+                        "reason" to close.reason,
+                        "after_bytes" to close.afterBytes.toString(),
+                    ))
+                }
+            } catch (error: Exception) {
+                lastError = error
+                if (useNegativeCache) MtProtoWsFailureCache.markFailed(eventContext, addressText)
+                record("mtproto_ws_connect_failed", "WARN", mapOf(
+                    "endpoint" to host,
+                    "address" to address.hostAddress.orEmpty(),
+                    "stage" to failureStage,
+                    "reason" to error.javaClass.simpleName,
+                    "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
+                    "detail" to (error.message ?: "no_message").take(120),
+                ))
+                runCatching { candidate.close() }
+            }
+        }
+        throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED", lastError)
+    }
+
+    private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {
+        eventContext?.let { KszEventLog.record(it, event, level, details) }
     }
 
     private fun configureSni(socket: SSLSocket, host: String) {
@@ -137,6 +302,7 @@ class MtProtoTlsWebSocketConnector(
 
 class MtProtoWebSocketConnection internal constructor(
     private val socket: SSLSocket,
+    private val onClose: ((com.kotestrategyz.core.WebSocketCloseFrame) -> Unit)? = null,
 ) : AutoCloseable {
     private val codec = WebSocketFrameCodec()
     private val writeLock = Any()
@@ -154,7 +320,16 @@ class MtProtoWebSocketConnection internal constructor(
         }
     }
 
-    fun receiveMessage(): ByteArray? = codec.readMessage(socket.inputStream, output)
+    fun setReadTimeout(timeoutMillis: Int) {
+        require(timeoutMillis >= 0)
+        socket.soTimeout = timeoutMillis
+    }
+
+    fun receiveMessage(): ByteArray? {
+        val message = codec.readMessage(socket.inputStream, output)
+        if (message == null) codec.lastCloseFrame?.let { close -> onClose?.invoke(close) }
+        return message
+    }
 
     override fun close() {
         runCatching {

@@ -4,27 +4,38 @@ package com.kotestrategyz.core
  * Short-lived DNS observation cache. A caller records addresses learned from
  * a DNS answer; later IP-only flows can reuse the hostname/service decision.
  *
- * This class is transport-agnostic: it does not read packets, perform DNS
- * interception, or infer ownership for unobserved IP addresses.
+ * Entries are scoped to a network generation and bounded to avoid stale
+ * attribution after network changes or unbounded growth on long sessions.
+ * This class does not read packets or perform DNS interception itself.
  */
 class DnsAddressRegistry(
     private val classifier: ServiceDomainClassifier = ServiceDomainClassifier(),
-    private val maxTtlSeconds: Long = 86_400L
+    private val maxTtlSeconds: Long = 86_400L,
+    private val maxEntries: Int = 4096,
 ) {
     data class Entry(
         val hostname: String,
         val service: ServiceId?,
-        val expiresAtMillis: Long
+        val expiresAtMillis: Long,
+        val networkGeneration: Long,
     )
 
     private val entries = LinkedHashMap<String, Entry>()
 
     init {
         require(maxTtlSeconds > 0) { "maxTtlSeconds must be positive" }
+        require(maxEntries > 0) { "maxEntries must be positive" }
     }
 
     @Synchronized
-    fun remember(address: String, hostname: String, ttlSeconds: Long, nowMillis: Long): Entry? {
+    fun remember(
+        address: String,
+        hostname: String,
+        ttlSeconds: Long,
+        nowMillis: Long,
+        networkGeneration: Long = 0,
+    ): Entry? {
+        if (networkGeneration < 0) return null
         val key = normalizeAddress(address) ?: return null
         val host = normalizeHostname(hostname) ?: return null
         if (ttlSeconds <= 0) return null
@@ -35,16 +46,24 @@ class DnsAddressRegistry(
         } else {
             nowMillis + ttlMillis
         }
-        val entry = Entry(host, classifier.classify(host), expiry)
+        val entry = Entry(host, classifier.classify(host), expiry, networkGeneration)
         entries[key] = entry
+        while (entries.size > maxEntries) {
+            val oldest = entries.entries.iterator()
+            if (oldest.hasNext()) {
+                oldest.next()
+                oldest.remove()
+            } else break
+        }
         return entry
     }
 
     @Synchronized
-    fun resolve(address: String, nowMillis: Long): Entry? {
+    fun resolve(address: String, nowMillis: Long, networkGeneration: Long = 0): Entry? {
+        if (networkGeneration < 0) return null
         val key = normalizeAddress(address) ?: return null
         val entry = entries[key] ?: return null
-        if (nowMillis >= entry.expiresAtMillis) {
+        if (nowMillis >= entry.expiresAtMillis || entry.networkGeneration != networkGeneration) {
             entries.remove(key)
             return null
         }

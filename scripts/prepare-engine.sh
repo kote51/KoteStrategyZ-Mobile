@@ -30,6 +30,17 @@ fi
 rm -rf "$ENGINE_DIR/awg-tunnel"
 cp -R "$AWG_SOURCE/tunnel" "$ENGINE_DIR/awg-tunnel"
 
+# Build against a pinned local copy of amneziawg-go so the packet-boundary
+# observer is compiled into the existing AWG TUN loop, not a second VPN.
+AWG_GO_SOURCE="$ENGINE_DIR/awg-tunnel/tools/libwg-go/amneziawg-go"
+if [[ ! -d "$AWG_GO_SOURCE/.git" ]]; then
+  git clone --depth 1 --branch "$AWG_REF" https://github.com/amnezia-vpn/amneziawg-go.git "$AWG_GO_SOURCE"
+else
+  git -C "$AWG_GO_SOURCE" fetch --tags --depth 1 origin "$AWG_REF"
+  git -C "$AWG_GO_SOURCE" checkout --detach "$AWG_REF"
+fi
+python3 scripts/patch-awg-tun-inspector.py "$AWG_GO_SOURCE"
+
 # AGP's per-library D8 transform cannot emit the global synthetic required
 # to desugar Java records. AWG uses one record only for an internal stats DTO;
 # replace it with an equivalent immutable class before compiling the library.
@@ -104,6 +115,7 @@ ANDROID_ADAPTER_DST="$ENGINE_DIR/app/src/main/java/com/kotestrategyz/android"
 test -d "$ANDROID_ADAPTER_SRC" || { echo "Android adapter source not found: $ANDROID_ADAPTER_SRC" >&2; exit 1; }
 mkdir -p "$ANDROID_ADAPTER_DST"
 cp "$ANDROID_ADAPTER_SRC"/*.kt "$ANDROID_ADAPTER_DST/"
+python3 scripts/prepare-native-routing.py "$ENGINE_DIR"
 CATALOG_DST="$ENGINE_DIR/app/src/main/assets/ksz-bye-bye-dpi-strategies.list"
 test -s "$CATALOG_SRC" || { echo "Strategy catalog missing: $CATALOG_SRC" >&2; exit 1; }
 mkdir -p "$(dirname "$CATALOG_DST")"
@@ -142,6 +154,18 @@ if 'signingConfigs {' not in s:
 release_marker = '        release {\n            buildConfigField'
 if release_marker not in s: raise SystemExit("release block not found")
 s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            buildConfigField', 1)
+# Allow CI to generate universal or per-ABI APKs without editing generated files.
+abi_lines = [
+    '            abiFilters.add("armeabi-v7a")',
+    '            abiFilters.add("arm64-v8a")',
+    '            abiFilters.add("x86")',
+    '            abiFilters.add("x86_64")',
+]
+if any(s.count(line) != 1 for line in abi_lines):
+    raise SystemExit("Expected upstream ABI filter set changed; refusing unsafe patch")
+s = s.replace(abi_lines[0], '            abiFilters.addAll((System.getenv("KSZ_ABI_FILTERS") ?: "armeabi-v7a,arm64-v8a,x86,x86_64").split(",").map { it.trim() }.filter { it.isNotEmpty() })', 1)
+for line in abi_lines[1:]:
+    s = s.replace(line + "\n", "", 1)
 gradle.write_text(s, encoding='utf-8')
 
 root_build = root / 'build.gradle.kts'
@@ -235,6 +259,32 @@ patch_once('app/src/main/cpp/native-lib.c', [
     ('    params.tfo = tfo;\n', '    params.tfo = tfo;\n    params.ip_family = ip_family;\n', 'JNI IP family assignment'),
 ])
 
+# Preserve distinct native creation failures across JNI. The Kotlin wrapper
+# must not collapse parse and listen failures into the same generic -1.
+patch_once('app/src/main/cpp/native-lib.c', [
+    ('#include <string.h>', '#include <string.h>\n#include <errno.h>', 'native errno diagnostics include'),
+    ('    int argc = (*env)->GetArrayLength(env, args);',
+     '    int argc = (*env)->GetArrayLength(env, args);\n    LOG(LOG_S, "KSZ native create begin argc=%d", argc);',
+     'native command argument count diagnostic'),
+    ('    int res = parse_args(argc, argv);\n    if (res < 0) {\n        uniperror("parse_args");',
+     '    int res = parse_args(argc, argv);\n    if (res < 0) {\n        LOG(LOG_E, "KSZ native parse_args failed result=%d errno=%d", res, errno);\n        uniperror("parse_args");',
+     'native argument parser diagnostic'),
+    ('    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        uniperror("listen_socket");',
+     '    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        LOG(LOG_E, "KSZ native listen_socket failed errno=%d", errno);\n        uniperror("listen_socket");',
+     'native listener diagnostic'),
+    ('    LOG(LOG_S, "listen_socket, fd: %d", fd);',
+     '    LOG(LOG_S, "KSZ native listener ready fd=%d", fd);',
+     'native listener ready diagnostic'),
+    ('    if (event_loop(fd) < 0) {\n        uniperror("event_loop");\n        return get_e();\n    }',
+     '    int loop_result = event_loop(fd);\n    if (loop_result < 0) {\n        int native_error = get_e();\n        LOG(LOG_E, "KSZ native event_loop failed result=%d error=%d errno=%d", loop_result, native_error, errno);\n        uniperror("event_loop");\n        return native_error;\n    }\n    LOG(LOG_S, "KSZ native event_loop exited normally");',
+     'native event loop diagnostic'),
+])
+patch_once('app/src/main/cpp/native-lib.c', [
+    ('    int res = parse_args(argc, argv);\n    if (res < 0) {\n        LOG(LOG_E, "KSZ native parse_args failed result=%d errno=%d", res, errno);\n        uniperror("parse_args");\n        return -1;\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        LOG(LOG_E, "KSZ native listen_socket failed errno=%d", errno);\n        uniperror("listen_socket");\n        return -1;\n    }',
+     '    int res = parse_args(argc, argv);\n    if (res < 0) {\n        LOG(LOG_E, "KSZ native parse_args failed result=%d errno=%d", res, errno);\n        uniperror("parse_args");\n        return -1001; /* KSZ: command-line parsing failed */\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        LOG(LOG_E, "KSZ native listen_socket failed errno=%d", errno);\n        uniperror("listen_socket");\n        return -1002; /* KSZ: listener creation/bind failed */\n    }',
+     'distinct JNI command-line parse and listener errors'),
+])
+
 # Carry the selected family through both the UI-preferences and custom-command paths.
 proxy_preferences = 'app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxyPreferences.kt'
 patch_once(proxy_preferences, [
@@ -248,6 +298,12 @@ patch_once(proxy_preferences, [
 patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
     ('                fakeOffset = preferences.fakeOffset,\n', '                fakeOffset = preferences.fakeOffset,\n                ipFamily = preferences.ipFamily,\n', 'JNI call IP family argument'),
     ('        fakeOffset: Int,\n    ): Int', '        fakeOffset: Int,\n        ipFamily: Int,\n    ): Int', 'JNI declaration IP family argument'),
+])
+
+patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
+    ('        if (fd < 0) {\n            return -1 // TODO: should be error code\n        }',
+     '        if (fd < 0) {\n            return fd // Preserve native parse/listener failure codes for diagnostics.\n        }',
+     'preserve native socket creation failure code'),
 ])
 
 strings = root / 'app/src/main/res/values/strings.xml'
@@ -558,6 +614,47 @@ m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIco
 m = m.replace('android:label="@string/app_name"', 'android:label="@string/app_name" android:description="@string/app_description"')
 if 'KSZStrategyTestService' not in m:
     m = m.replace('    </application>', '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:process=":ksz_strategy_test" android:exported="false" />\n    </application>')
+# Keep each ByeDPI native engine in its own process because the upstream C
+# parameters and event loop are process-global, not per Java object.
+isolated_engines = [
+    ('KSZYoutubeEngineService', ':ksz_youtube_engine'),
+    ('KSZDiscordEngineService', ':ksz_discord_engine'),
+    ('KSZTelegramEngineService', ':ksz_telegram_engine'),
+    ('KSZInstagramEngineService', ':ksz_instagram_engine'),
+    ('KSZTiktokEngineService', ':ksz_tiktok_engine'),
+    ('KSZXEngineService', ':ksz_x_engine'),
+    ('KSZFacebookEngineService', ':ksz_facebook_engine'),
+    ('KSZWhatsappEngineService', ':ksz_whatsapp_engine'),
+    ('KSZTwitchEngineService', ':ksz_twitch_engine'),
+    ('KSZSpotifyEngineService', ':ksz_spotify_engine'),
+    ('KSZRobloxEngineService', ':ksz_roblox_engine'),
+    ('KSZOpenaiEngineService', ':ksz_openai_engine'),
+    ('KSZGeminiEngineService', ':ksz_gemini_engine'),
+    ('KSZClaudeEngineService', ':ksz_claude_engine'),
+    ('KSZPerplexityEngineService', ':ksz_perplexity_engine'),
+    ('KSZGrokEngineService', ':ksz_grok_engine'),
+    ('KSZDeepseekEngineService', ':ksz_deepseek_engine'),
+    ('KSZThreadsEngineService', ':ksz_threads_engine'),
+    ('KSZLinkedinEngineService', ':ksz_linkedin_engine'),
+    ('KSZRedditEngineService', ':ksz_reddit_engine'),
+    ('KSZSnapchatEngineService', ':ksz_snapchat_engine'),
+    ('KSZPinterestEngineService', ':ksz_pinterest_engine'),
+    ('KSZSignalEngineService', ':ksz_signal_engine'),
+    ('KSZViberEngineService', ':ksz_viber_engine'),
+    ('KSZVimeoEngineService', ':ksz_vimeo_engine'),
+]
+for class_name, process_name in isolated_engines:
+    if class_name not in m:
+        service = (
+            f'        <service android:name="com.kotestrategyz.android.{class_name}" '
+            f'android:process="{process_name}" android:exported="false" '
+            f'android:foregroundServiceType="specialUse">\\n'
+            f'            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" '
+            f'android:value="KSZ isolated service proxy engine" />\\n'
+            f'        </service>\\n'
+        )
+        m = m.replace('    </application>', service + '    </application>', 1)
+
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in m:
     m = m.replace('    </application>', '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n    </application>')
 manifest.write_text(m, encoding='utf-8')
@@ -580,7 +677,7 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
-    'import com.kotestrategyz.android.MtProtoProxySettings' + NL +
+    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoProxyHealthProbe' + NL + 'import com.kotestrategyz.android.MtProtoRelayProbeResult' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.KszEventLog' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
     'import com.kotestrategyz.core.SafeStrategyController' + NL +
@@ -602,14 +699,14 @@ v = v.replace(
 )
 v = v.replace(
     '    private val byeDpiProxy = ByeDpiProxy()' + NL,
-    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL + '    private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL
+    '    private val byeDpiProxy = ByeDpiProxy()' + NL + '    private var networkMonitor: KoteNetworkMonitor? = null' + NL + '    @Volatile private var mtProtoProxyServer: MtProtoProxyServer? = null' + NL + '    @Volatile private var mtProtoRecoveryJob: Job? = null' + NL
 )
 v = v.replace(
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL,
     '    private var networkMonitor: KoteNetworkMonitor? = null' + NL +
     '    private var serviceProbeJob: Job? = null' + NL +
     '    private val serviceHealthPolicy = ServiceHealthPolicy()' + NL +
-    '    private var autoStrategyJob: Job? = null' + NL + '    private var lastAutoAttemptAt = 0L' + NL + '    private val serviceHealthStates = ConcurrentHashMap<ServiceId, ServiceHealthState>()' + NL + '    private lateinit var safeStrategyController: SafeStrategyController' + NL
+    '    private var autoStrategyJob: Job? = null' + NL + '    private val lastAutoAttemptAt = ConcurrentHashMap<ServiceId, Long>()' + NL + '    private val lastRouteRestoreAt = ConcurrentHashMap<ServiceId, Long>()' + NL + '    private val serviceHealthStates = ConcurrentHashMap<ServiceId, ServiceHealthState>()' + NL + '    private lateinit var safeStrategyController: SafeStrategyController' + NL
 )
 old_create = '''    override fun onCreate() {
         super.onCreate()
@@ -623,19 +720,105 @@ method = '''    private fun startServiceProbes() {
             val proxyHost = proxyPreferences.getStringNotNull("byedpi_proxy_ip", "127.0.0.1")
             val proxyPort = proxyPreferences.getStringNotNull("byedpi_proxy_port", "1080")
                 .toIntOrNull() ?: 1080
+            var mtProtoRelayFailures = 0
             while (true) {
+                if (status == ServiceStatus.Connected) {
+                    val listenerRunning = mtProtoProxyServer?.isRunning() == true
+                    val relayProbe = if (listenerRunning) runCatching { probeMtProtoProxy() }.getOrNull() else null
+                    if (!listenerRunning) {
+                        mtProtoRelayFailures = 0
+                        restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")
+                    } else if (relayProbe?.passed != true) {
+                        mtProtoRelayFailures++
+                        KszEventLog.record(
+                            this@ByeDpiVpnService,
+                            "mtproto_watchdog_probe_failed",
+                            "WARN",
+                            mapOf("attempt" to mtProtoRelayFailures.toString(), "reason" to (relayProbe?.detail?.substringBefore(':') ?: "NO_RESULT"), "network" to mtProtoNetworkLabel()),
+                        )
+                        Log.w(TAG, "KSZ MTProto relay probe failed ($mtProtoRelayFailures/3): ${relayProbe?.detail ?: "NO_RESULT"}")
+                        if (mtProtoRelayFailures >= 3) {
+                            // The loopback listener is still alive. An upstream Telegram
+                            // outage is not repaired by restarting that local listener.
+                            mtProtoRelayFailures = 0
+                            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+                            KszEventLog.record(this@ByeDpiVpnService, "mtproto_upstream_unreachable", "ERROR", mapOf("detail" to (relayProbe?.detail ?: "NO_RESULT").take(120), "network" to mtProtoNetworkLabel()))
+                            Log.w(TAG, "Telegram upstream remains unreachable; keeping the local MTProto listener alive")
+                        }
+                    } else {
+                        mtProtoRelayFailures = 0
+                        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", true) }
+                        KszEventLog.record(this@ByeDpiVpnService, "mtproto_watchdog_probe_ok", details = mapOf("duration_ms" to relayProbe.latencyMs.toString(), "network" to mtProtoNetworkLabel()))
+                        Log.i(TAG, "KSZ MTProto relay health OK: ${relayProbe.latencyMs}ms")
+                    }
+                }
                 for (service in ServiceId.values()) {
-                    val profileId = proxyPreferences.getString("ksz_auto_active_profile", "manual") ?: "manual"
+                    // Measure the path that actually carries this service. A shared
+                    // proxy probe cannot detect a dead/degraded isolated worker.
+                    val isolatedPort = readyServicePorts[service]
+                    val profileId = if (isolatedPort != null) {
+                        safeStrategyController.activeProfile(service)?.id ?: "isolated"
+                    } else {
+                        proxyPreferences.getString("ksz_auto_active_profile", "manual") ?: "manual"
+                    }
                     val result = Socks5ServiceProbe.probe(
-                        service, profileId = profileId, proxyHost = proxyHost, proxyPort = proxyPort
+                        service,
+                        profileId = profileId,
+                        proxyHost = if (isolatedPort == null) proxyHost else "127.0.0.1",
+                        proxyPort = isolatedPort ?: proxyPort,
                     )
                     val previous = serviceHealthStates[service] ?: ServiceHealthState(service)
                     val decision = serviceHealthPolicy.apply(previous, result)
                     serviceHealthStates[service] = decision.state
+                    if (decision.state.health == ServiceHealth.HEALTHY &&
+                        service in configuredServicePorts && service !in readyServicePorts
+                    ) {
+                        maybeRestoreServiceRoute(service)
+                    }
                     Log.i(TAG, "Service health ${service.name}: ${decision.state.health}, ${result.detail}, ${result.latencyMs}ms")
-                    if (decision.state.health == ServiceHealth.DEGRADED) {\n                        if (service == ServiceId.TELEGRAM) {\n                            Log.i(TAG, "KSZ Telegram auto-trial paused: MTProto-specific probe is not integrated yet")\n                        } else {\n                            maybeRunAutoStrategyTrial(service)\n                        }\n                    }
+                    if (decision.state.health == ServiceHealth.DEGRADED) {
+                        if (service in configuredServicePorts) {
+                            // Fail closed: stop sending new flows to a degraded worker
+                            // before trying alternative profiles. Existing TCP sessions
+                            // may close; new sessions use the shared SOCKS route.
+                            if (service in readyServicePorts) {
+                                KszEventLog.record(this@ByeDpiVpnService, "service_route_fallback", "WARN", mapOf("service" to service.name, "reason" to "SERVICE_PROBE_DEGRADED"))
+                                fallbackServiceRoute(service, "SERVICE_PROBE_DEGRADED")
+                            }
+                            maybeRunAutoStrategyTrial(service)
+                        } else {
+                            Log.i(TAG, "KSZ auto trial skipped for ${service.name}: no isolated TUN route is configured")
+                        }
+                    }
                 }
                 delay(60_000)
+            }
+        }
+    }
+
+    private fun maybeRestoreServiceRoute(service: ServiceId) {
+        if (autoStrategyJob?.isActive == true) return
+        val port = configuredServicePorts[service] ?: return
+        val now = System.currentTimeMillis()
+        val previousAttempt = lastRouteRestoreAt[service] ?: 0L
+        if (now - previousAttempt < 60_000L) return
+        lastRouteRestoreAt[service] = now
+        val profile = safeStrategyController.activeProfile(service) ?: return
+        autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
+            KszEventLog.record(this@ByeDpiVpnService, "service_route_restore_started", details = mapOf("service" to service.name))
+            val restored = runCatching {
+                KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, profile)
+            }.getOrDefault(false)
+            if (restored) {
+                readyServicePorts = readyServicePorts + (service to port)
+                runCatching { TProxyService.TProxySetKszWorkerAvailable(port, true) }
+                KszEventLog.record(this@ByeDpiVpnService, "service_route_restored", details = mapOf("service" to service.name, "port" to port.toString()))
+                Log.i(TAG, "KSZ restored isolated ${service.name} route after stable shared-route health")
+            } else {
+                runCatching { TProxyService.TProxySetKszWorkerAvailable(port, false) }
+                KSZServiceEngineManager.stop(this@ByeDpiVpnService, service)
+                KszEventLog.record(this@ByeDpiVpnService, "service_route_restore_failed", "ERROR", mapOf("service" to service.name, "reason" to "worker_verification_failed"))
+                Log.w(TAG, "KSZ kept ${service.name} on shared route; isolated worker did not recover")
             }
         }
     }
@@ -643,21 +826,30 @@ method = '''    private fun startServiceProbes() {
     private fun maybeRunAutoStrategyTrial(service: ServiceId) {
         if (autoStrategyJob?.isActive == true) return
         val now = System.currentTimeMillis()
-        if (now - lastAutoAttemptAt < 300_000L) return
-        lastAutoAttemptAt = now
+        val previousAttempt = lastAutoAttemptAt[service] ?: 0L
+        if (now - previousAttempt < 300_000L) return
+        lastAutoAttemptAt[service] = now
         autoStrategyJob = lifecycleScope.launch(Dispatchers.IO) {
+            KszEventLog.record(this@ByeDpiVpnService, "strategy_auto_trial_started", details = mapOf("service" to service.name))
             val health = serviceHealthStates[service]?.health ?: ServiceHealth.UNKNOWN
-            val protected = ServiceId.values().filter { it != service }.toSet()
+            // Each candidate replaces only this service's isolated worker.
+            // Other service workers remain untouched and do not need to be tested
+            // against this candidate profile.
+            val protected = emptySet<ServiceId>()
             repeat(3) {
                 val start = safeStrategyController.beginTrial(service, health, protected, System.currentTimeMillis())
                 val candidate = start.candidateProfile
                 if (start.action != StrategyTrialAction.TEST_CANDIDATE || candidate == null) {
                     Log.i(TAG, "KSZ auto strategy: no candidate for ${service.name}: ${start.reason}")
+                    if (start.reason == "NO_ELIGIBLE_CANDIDATE") {
+                        fallbackServiceRoute(service, start.reason)
+                    }
                     return@launch
                 }
+                KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_testing", details = mapOf("service" to service.name))
                 Log.i(TAG, "KSZ isolated test: ${service.name} -> ${candidate.id}")
                 val firstEvidence = try {
-                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate)
+                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate, service)
                 } catch (error: Exception) {
                     Log.w(TAG, "KSZ candidate test unavailable", error)
                     ServiceId.values().associateWith { false }
@@ -666,6 +858,7 @@ method = '''    private fun startServiceProbes() {
                     service, candidate.id, firstEvidence, System.currentTimeMillis()
                 )
                 if (firstDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_rejected", "WARN", mapOf("service" to service.name, "reason" to firstDecision.reason))
                     Log.i(TAG, "KSZ rejected ${candidate.id}: ${firstDecision.reason}")
                     return@repeat
                 }
@@ -674,7 +867,7 @@ method = '''    private fun startServiceProbes() {
                     return@repeat
                 }
                 val secondEvidence = try {
-                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate)
+                    KSZStrategyTestClient.testCandidate(this@ByeDpiVpnService, candidate, service)
                 } catch (error: Exception) {
                     Log.w(TAG, "KSZ confirmation test unavailable", error)
                     ServiceId.values().associateWith { false }
@@ -683,21 +876,55 @@ method = '''    private fun startServiceProbes() {
                     service, candidate.id, secondEvidence, System.currentTimeMillis()
                 )
                 if (secondDecision.action == StrategyTrialAction.COMMIT_CANDIDATE) {
-                    // Candidate passed isolated tests, but ByeDPI still has one global native context.
-                    // Never promote a service-specific candidate into the shared live engine.
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_passed_trials", details = mapOf("service" to service.name))
+                    val routePort = configuredServicePorts[service]
+                    if (routePort == null) {
+                        safeStrategyController.rollbackAfterLiveFailure(service, System.currentTimeMillis())
+                        Log.w(TAG, "KSZ candidate not applied: ${service.name} has no configured TUN route")
+                        return@launch
+                    }
+                    val applied = runCatching {
+                        KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, candidate, stopOnFailure = false)
+                    }.getOrDefault(false)
+                    if (applied) {
+                        readyServicePorts = readyServicePorts + (service to routePort)
+                        TProxyService.TProxySetKszWorkerAvailable(routePort, true)
+                        safeStrategyController.confirmLiveApply(service)
+                        Log.i(TAG, "KSZ applied verified strategy ${candidate.id} to isolated ${service.name} engine")
+                        return@launch
+                    }
+
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_live_apply_failed_rollback_started", "ERROR", mapOf("service" to service.name, "reason" to "live_verification_failed"))
                     val rollback = safeStrategyController.rollbackAfterLiveFailure(
                         service, System.currentTimeMillis()
                     )
-                    Log.i(TAG, "KSZ candidate validated but not applied: per-service native context is not wired yet; restored ${service.name} to ${rollback.activeProfile?.id}")
-                    return@launch
+                    val restored = rollback.activeProfile?.let { previous ->
+                        runCatching {
+                            KSZServiceEngineManager.applyAndVerify(this@ByeDpiVpnService, previous, stopOnFailure = false)
+                        }.getOrDefault(false)
+                    } ?: false
+                    if (!restored) {
+                        KszEventLog.record(this@ByeDpiVpnService, "strategy_rollback_failed", "ERROR", mapOf("service" to service.name, "reason" to "last_known_good_unavailable"))
+                        fallbackServiceRoute(service, "LAST_KNOWN_GOOD_RESTORE_FAILED")
+                        Log.w(TAG, "KSZ could not restore ${service.name}; native route will use shared SOCKS fallback")
+                        return@launch
+                    } else {
+                        readyServicePorts = readyServicePorts + (service to routePort)
+                        TProxyService.TProxySetKszWorkerAvailable(routePort, true)
+                        KszEventLog.record(this@ByeDpiVpnService, "strategy_rollback_restored", "WARN", mapOf("service" to service.name))
+                        Log.i(TAG, "KSZ restored last-known-good ${rollback.activeProfile?.id} for ${service.name}")
+                        return@repeat
+                    }
                 }
                 if (secondDecision.action == StrategyTrialAction.REJECT_CANDIDATE) {
+                    KszEventLog.record(this@ByeDpiVpnService, "strategy_candidate_rejected", "WARN", mapOf("service" to service.name, "reason" to secondDecision.reason))
                     Log.i(TAG, "KSZ rejected ${candidate.id}: ${secondDecision.reason}")
                     return@repeat
                 }
                 safeStrategyController.cancelTrial(service, System.currentTimeMillis(), "NO_CONFIRMATION")
                 return@repeat
             }
+            fallbackServiceRoute(service, "NO_HEALTHY_CANDIDATE_AFTER_3_TRIALS")
         }
     }
 
@@ -776,23 +1003,138 @@ method = '''    private fun startServiceProbes() {
     }
 '''
 
-mtproto_methods = '''    private fun startMtProtoProxy() {
+mtproto_methods = '''    @Synchronized
+    private fun startMtProtoProxy() {
         if (mtProtoProxyServer?.isRunning() == true) return
+        // Dispose a stale listener before binding the fixed loopback port again.
+        runCatching { mtProtoProxyServer?.close() }
+        mtProtoProxyServer = null
         val preferences = getPreferences()
-        val secret = preferences.getString("ksz_mtproto_secret", null)
-            ?: MtProtoProxySettings.generate().secretHex.also { generated ->
-                preferences.edit(commit = true) { putString("ksz_mtproto_secret", generated) }
-            }
+        val secret = MtProtoSecretStore(preferences).loadOrCreate()
         val settings = MtProtoProxySettings(secretHex = secret)
-        val server = MtProtoProxyServer(settings, protectSocket = { socket -> protect(socket) })
+        val server = MtProtoProxyServer(settings, prepareSocket = { socket -> protectMtProtoSocket(socket) }, connectTimeoutMillis = 4_000, eventContext = this)
         server.start()
+        KszEventLog.record(this, "mtproto_listener_started", details = mapOf("port" to settings.port.toString(), "network" to mtProtoNetworkLabel()))
         mtProtoProxyServer = server
-        Log.i(TAG, "KSZ local Telegram MTProto proxy ready: ${settings.telegramDeepLink()}")
+        preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true); putBoolean("ksz_mtproto_proxy_healthy", false) }
+        Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
     }
 
+    /**
+     * Relay sockets must bypass this VpnService's TUN. Prefer the platform
+     * VpnService.protect() API; if Android rejects the socket, bind it to a
+     * validated physical underlay before connect instead of retrying a socket
+     * that would loop back into our own TUN.
+     */
+    private fun protectMtProtoSocket(socket: java.net.Socket): Boolean {
+        if (protect(socket)) {
+            KszEventLog.record(this, "mtproto_socket_protected")
+            return true
+        }
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val underlay = manager.allNetworks.firstOrNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@firstOrNull false
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+        } ?: return false
+        return runCatching {
+            underlay.bindSocket(socket)
+            KszEventLog.record(this, "mtproto_socket_bound_underlay", "WARN", mapOf("network" to mtProtoNetworkLabel()))
+            true
+        }.onFailure {
+            KszEventLog.record(this, "mtproto_socket_bypass_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName))
+        }.getOrDefault(false)
+    }
+
+    @Synchronized
     private fun stopMtProtoProxy() {
+        if (mtProtoProxyServer != null) KszEventLog.record(this, "mtproto_listener_stop_requested")
         mtProtoProxyServer?.close()
         mtProtoProxyServer = null
+        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
+    }
+
+    @Synchronized
+    private fun probeMtProtoProxy(): MtProtoRelayProbeResult {
+        KszEventLog.record(this, "mtproto_probe_network", details = mapOf("network" to mtProtoNetworkLabel()))
+        val secret = MtProtoSecretStore(getPreferences()).loadOrCreate()
+        return MtProtoProxyHealthProbe.probe(
+            MtProtoProxySettings(secretHex = secret),
+            timeoutMillis = 10_000,
+            context = this,
+        )
+    }
+
+    private fun mtProtoNetworkLabel(): String {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return "unknown"
+        return manager.allNetworks.asSequence().mapNotNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ||
+                !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) return@mapNotNull null
+            when {
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> null
+            }
+        }.firstOrNull() ?: "unknown"
+    }
+
+    @Synchronized
+    private fun scheduleMtProtoRecovery(reason: String) {
+        if (status != ServiceStatus.Connected) return
+        mtProtoRecoveryJob?.cancel()
+        mtProtoRecoveryJob = lifecycleScope.launch(Dispatchers.IO) {
+            // Coalesce ConnectivityManager callbacks during Wi-Fi/cellular handover.
+            // A network change does not invalidate the loopback listener: outbound
+            // relay sockets are opened on demand and follow the current protected route.
+            // Restart only if the local accept loop is actually down; restarting a
+            // healthy listener here destroys Telegram clients and causes a reconnect storm.
+            delay(2_500)
+            if (status == ServiceStatus.Connected) {
+                if (mtProtoProxyServer?.isRunning() != true) {
+                    restartMtProtoProxy("NETWORK_CHANGED_LISTENER_DOWN")
+                } else {
+                    KszEventLog.record(
+                        this@ByeDpiVpnService,
+                        "mtproto_network_changed_listener_kept",
+                        "INFO",
+                        mapOf("network" to mtProtoNetworkLabel(), "reason" to reason),
+                    )
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun restartMtProtoProxy(reason: String) {
+        if (status != ServiceStatus.Connected) return
+        KszEventLog.record(this, "mtproto_recovery_started", "WARN", mapOf("reason" to reason, "network" to mtProtoNetworkLabel()))
+        val previous = mtProtoProxyServer
+        mtProtoProxyServer = null
+        runCatching { previous?.close() }
+        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
+        runCatching {
+            startMtProtoProxy()
+            val probe = probeMtProtoProxy()
+            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
+            if (probe.passed) {
+                KszEventLog.record(this, "mtproto_recovery_verified", details = mapOf("result" to "success", "network" to mtProtoNetworkLabel()))
+                Log.i(TAG, "KSZ MTProto relay recovered and verified: $reason; ${probe.latencyMs}ms")
+            } else {
+                KszEventLog.record(this, "mtproto_recovery_listener_ready_upstream_failed", "WARN", mapOf("detail" to probe.detail.take(120), "network" to mtProtoNetworkLabel()))
+                Log.w(TAG, "KSZ MTProto listener restarted but Telegram upstream is unreachable: ${probe.detail}")
+            }
+        }.onFailure {
+            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+            KszEventLog.record(this, "mtproto_recovery_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName, "network" to mtProtoNetworkLabel()))
+            Log.w(TAG, "KSZ MTProto relay recovery failed: $reason", it)
+        }
     }
 
 '''
@@ -802,8 +1144,8 @@ v = v.replace(
     1
 )
 v = v.replace(
-    '            startForeground()' + NL,
-    '            startForeground()' + NL + '            startServiceProbes()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL,
+    '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL,
+    '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            startServiceProbes()' + NL,
     1
 )
 v = v.replace(
@@ -847,11 +1189,14 @@ for line in v.splitlines():
         seen_imports.add(line)
     deduplicated.append(line)
 v = NL.join(deduplicated) + NL
-new_create = '''    override fun onCreate() {
+new_create = '''    @Suppress("DEPRECATION")
+    override fun onCreate() {
         super.onCreate()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val lastDiagnosticsAt = ConcurrentHashMap<Int, Long>()
         val familyControllers = ConcurrentHashMap<Int, IpFamilyAutoController>()
+        val networkFingerprintLock = Any()
+        var previousNetworkFingerprint: String? = null
         networkMonitor = KoteNetworkMonitor(connectivity, onNetworkObserved = { network ->
             val networkId = network.hashCode()
             val now = System.currentTimeMillis()
@@ -861,14 +1206,34 @@ new_create = '''    override fun onCreate() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val targets = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                     val controller = familyControllers.computeIfAbsent(networkId) { IpFamilyAutoController() }
-                    val result = NetworkFamilyAutoProbe.probeServices(network, targets, controller)
+                    val familyMode = when (getSharedPreferences("ksz_network_settings", Context.MODE_PRIVATE).getString("ksz_ip_family_mode", "auto_failover")) {
+                        "auto" -> com.kotestrategyz.core.IpFamilyMode.AUTO
+                        "ipv4" -> com.kotestrategyz.core.IpFamilyMode.IPV4_ONLY
+                        "ipv6" -> com.kotestrategyz.core.IpFamilyMode.IPV6_ONLY
+                        else -> com.kotestrategyz.core.IpFamilyMode.AUTO_FAILOVER
+                    }
+                    val result = NetworkFamilyAutoProbe.probeServices(
+                        network, targets, controller, mode = familyMode, minimumSuccessfulHosts = 2
+                    )
                     var routeApplied = false
                     val selectedFamily = when (result.decision.selected) {
                         com.kotestrategyz.core.IpFamily.IPV4 -> "ipv4"
                         com.kotestrategyz.core.IpFamily.IPV6 -> "ipv6"
                         null -> null
                     }
-                    if (connectivity.activeNetwork == network && selectedFamily != null && result.decision.changed) {
+                    // If Wi-Fi and cellular are both validated, the Android app
+                    // cannot safely infer which physical network the active VPN
+                    // is actually using. Diagnose both, but never switch routes
+                    // based on an ambiguous underlying-network choice.
+                    val validatedPhysical = connectivity.allNetworks.filter { candidate ->
+                        val caps = connectivity.getNetworkCapabilities(candidate)
+                        caps != null &&
+                            !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    }
+                    val isSolePhysicalNetwork = validatedPhysical.size == 1 && validatedPhysical[0] == network
+                    if (isSolePhysicalNetwork && selectedFamily != null && result.decision.changed) {
                         val preferences = getPreferences()
                         val previousFamily = preferences.getString("ksz_auto_ip_family", "auto") ?: "auto"
                         if (previousFamily != selectedFamily) {
@@ -890,18 +1255,52 @@ new_create = '''    override fun onCreate() {
                 }
             }
         }) { networks ->
+            val liveNetworkIds = networks.map { it.networkId }.toSet()
+            lastDiagnosticsAt.keys.filter { it !in liveNetworkIds }.forEach(lastDiagnosticsAt::remove)
+            familyControllers.keys.filter { it !in liveNetworkIds }.forEach(familyControllers::remove)
+            val fingerprint = networks.sortedBy { it.networkId }.joinToString("|") { network ->
+                "${network.networkId}:${network.kind}:${network.hasIpv4}:${network.hasIpv6}:${network.validated}:${network.linkFingerprint}"
+            }
+            val networkSetChanged = synchronized(networkFingerprintLock) {
+                val previous = previousNetworkFingerprint
+                previousNetworkFingerprint = fingerprint
+                previous != null && previous != fingerprint
+            }
+            if (networkSetChanged) {
+                if (status == ServiceStatus.Connected) {
+                    KszEventLog.record(this, "mtproto_network_changed", "WARN", mapOf("network" to mtProtoNetworkLabel()))
+                    scheduleMtProtoRecovery("NETWORK_CHANGED")
+                }
+                runCatching { TProxyService.TProxyClearKszRoutes() }
+                    .onFailure { Log.w(TAG, "Could not clear native DNS routes after network change", it) }
+                serviceHealthStates.entries.forEach { entry ->
+                    serviceHealthStates[entry.key] = entry.value.copy(
+                        health = ServiceHealth.UNKNOWN,
+                        consecutiveFailures = 0,
+                        consecutiveSuccesses = 0,
+                        lastLatencyMs = null,
+                        baselineLatencyMs = null,
+                    )
+                }
+                Log.i(TAG, "KSZ native DNS routes cleared and service latency baselines reset after network change")
+            }
             val summary = networks.joinToString { network ->
                 "${network.kind}(IPv4=${network.hasIpv4}, IPv6=${network.hasIpv6}, validated=${network.validated})"
             }
             Log.i(TAG, "Observed networks: $summary")
         }.also { it.start() }
+        lifecycleScope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(60_000)
+                networkMonitor?.refreshAll()
+            }
+        }
         val strategyLines = assets.open("ksz-bye-bye-dpi-strategies.list")
             .bufferedReader().use { it.readLines() }
         val candidateProfiles = StrategyCatalog.parseByeByeDpi(strategyLines)
-        val baselineProfiles = ServiceId.values().map { service ->
-            StrategyProfile("manual-${service.name.lowercase()}", service, listOf("ciadpi"), "Current saved profile")
-        }
-        safeStrategyController = SafeStrategyController(baselineProfiles + candidateProfiles)
+        // The first catalog profile is also the profile used to start each isolated worker.
+        // Keep the controller's baseline aligned with the actual per-service engine state.
+        safeStrategyController = SafeStrategyController(candidateProfiles)
         registerNotificationChannel(
 '''
 if old_create not in v:
@@ -910,6 +1309,12 @@ v = v.replace(old_create, new_create, 1)
 old_start = '    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {'
 new_start = '''    override fun onDestroy() {
         stopMtProtoProxy()
+        configuredServicePorts.values.forEach { port ->
+            runCatching { TProxyService.TProxySetKszWorkerAvailable(port, false) }
+        }
+        runCatching { KSZServiceEngineManager.stopAll(this) }
+        unregisterKszEngineStateReceiver()
+        runCatching { TProxyService.TProxyClearKszRoutes() }
         networkMonitor?.close()
         networkMonitor = null
         super.onDestroy()
@@ -923,21 +1328,71 @@ vpn_service.write_text(v, encoding='utf-8')
 
 # Register KSZ-owned Android components. The strategy test service runs in a
 # separate process so its ByeDPI native globals cannot overwrite the live VPN.
+layout = root / 'app/src/main/res/layout/activity_main.xml'
+layout.write_text("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ScrollView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    xmlns:app=\"http://schemas.android.com/apk/res-auto\"\n    xmlns:tools=\"http://schemas.android.com/tools\"\n    android:layout_width=\"match_parent\"\n    android:layout_height=\"match_parent\"\n    android:background=\"#07111F\"\n    android:fillViewport=\"true\"\n    tools:context=\".activities.MainActivity\">\n    <LinearLayout\n        android:layout_width=\"match_parent\"\n        android:layout_height=\"wrap_content\"\n        android:orientation=\"vertical\"\n        android:paddingStart=\"20dp\"\n        android:paddingTop=\"28dp\"\n        android:paddingEnd=\"20dp\"\n        android:paddingBottom=\"28dp\">\n        <TextView\n            android:layout_width=\"wrap_content\"\n            android:layout_height=\"wrap_content\"\n            android:text=\"KOTESTRATEGYZ  /  NETWORK CONTROL\"\n            android:textColor=\"#42D9F5\"\n            android:textSize=\"11sp\"\n            android:textStyle=\"bold\"\n            android:letterSpacing=\"0.08\" />\n        <TextView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"8dp\"\n            android:text=\"KSZ\"\n            android:textColor=\"#F4F8FC\"\n            android:textSize=\"32sp\"\n            android:textStyle=\"bold\" />\n        <TextView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"2dp\"\n            android:text=\"Управление подключением и сетевыми движками\"\n            android:textColor=\"#9FB2C8\"\n            android:textSize=\"14sp\" />\n        <com.google.android.material.card.MaterialCardView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"24dp\"\n            app:cardBackgroundColor=\"#102238\"\n            app:cardCornerRadius=\"22dp\"\n            app:cardElevation=\"0dp\"\n            app:strokeColor=\"#24435D\"\n            app:strokeWidth=\"1dp\">\n            <LinearLayout\n                android:layout_width=\"match_parent\"\n                android:layout_height=\"wrap_content\"\n                android:orientation=\"vertical\"\n                android:padding=\"20dp\">\n                <TextView\n                    android:layout_width=\"wrap_content\"\n                    android:layout_height=\"wrap_content\"\n                    android:text=\"СОСТОЯНИЕ СИСТЕМЫ\"\n                    android:textColor=\"#8CA8C2\"\n                    android:textSize=\"11sp\"\n                    android:textStyle=\"bold\" />\n                <com.google.android.material.textview.MaterialTextView\n                    android:id=\"@+id/status_text\"\n                    android:layout_width=\"match_parent\"\n                    android:layout_height=\"wrap_content\"\n                    android:layout_marginTop=\"10dp\"\n                    android:textColor=\"#F4F8FC\"\n                    android:textSize=\"18sp\"\n                    android:textStyle=\"bold\"\n                    tools:text=\"Защита отключена\" />\n                <com.google.android.material.button.MaterialButton\n                    android:id=\"@+id/status_button\"\n                    android:layout_width=\"match_parent\"\n                    android:layout_height=\"58dp\"\n                    android:layout_marginTop=\"18dp\"\n                    android:textAllCaps=\"false\"\n                    android:textSize=\"16sp\"\n                    android:textStyle=\"bold\"\n                    android:textColor=\"#07111F\"\n                    app:backgroundTint=\"#42D9F5\"\n                    app:cornerRadius=\"16dp\"\n                    tools:text=\"Включить защиту\" />\n                <TextView\n                    android:id=\"@+id/proxy_address\"\n                    android:layout_width=\"match_parent\"\n                    android:layout_height=\"wrap_content\"\n                    android:layout_marginTop=\"14dp\"\n                    android:gravity=\"center\"\n                    android:textColor=\"#9FB2C8\"\n                    android:textSize=\"13sp\"\n                    tools:text=\"Локальный адрес: 127.0.0.1:1080\" />\n            </LinearLayout>\n        </com.google.android.material.card.MaterialCardView>\n        <TextView\n            android:layout_width=\"wrap_content\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"26dp\"\n            android:text=\"ИНСТРУМЕНТЫ\"\n            android:textColor=\"#8CA8C2\"\n            android:textSize=\"11sp\"\n            android:textStyle=\"bold\" />\n        <com.google.android.material.button.MaterialButton\n            android:id=\"@+id/awg_button\"\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"54dp\"\n            android:layout_marginTop=\"12dp\"\n            android:text=\"AmneziaWG  ·  импорт конфигурации\"\n            android:textAllCaps=\"false\"\n            android:textColor=\"#F4F8FC\"\n            android:textSize=\"14sp\"\n            app:backgroundTint=\"#183149\"\n            app:cornerRadius=\"15dp\"\n            app:strokeColor=\"#31516B\"\n            app:strokeWidth=\"1dp\" />\n        <com.google.android.material.button.MaterialButton\n            android:id=\"@+id/diagnostics_button\"\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"54dp\"\n            android:layout_marginTop=\"10dp\"\n            android:text=\"Сеть и диагностика  ·  Network Lab\"\n            android:textAllCaps=\"false\"\n            android:textColor=\"#F4F8FC\"\n            android:textSize=\"14sp\"\n            app:backgroundTint=\"#183149\"\n            app:cornerRadius=\"15dp\"\n            app:strokeColor=\"#31516B\"\n            app:strokeWidth=\"1dp\" />\n        <com.google.android.material.button.MaterialButton\n            android:id=\"@+id/support_author_button\"\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"50dp\"\n            android:layout_marginTop=\"18dp\"\n            android:text=\"Отблагодарить автора  ⭐\"\n            android:textAllCaps=\"false\"\n            android:textColor=\"#07111F\"\n            android:textSize=\"14sp\"\n            android:textStyle=\"bold\"\n            app:backgroundTint=\"#42D9F5\"\n            app:cornerRadius=\"15dp\" />\n        <TextView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"24dp\"\n            android:gravity=\"center\"\n            android:text=\"Независимые сетевые движки · автоматическое восстановление · диагностика\"\n            android:textColor=\"#66839D\"\n            android:textSize=\"12sp\" />\n    </LinearLayout>\n</ScrollView>", encoding='utf-8')
+
 manifest = root / 'app/src/main/AndroidManifest.xml'
 manifest_text = manifest.read_text(encoding='utf-8')
+if 'android.permission.ACCESS_NETWORK_STATE' not in manifest_text:
+    manifest_text = manifest_text.replace(
+        '<application',
+        '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <application',
+        1
+    )
+if 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE' not in manifest_text:
+    manifest_text = manifest_text.replace(
+        '<application',
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />\n'
+        '    <application',
+        1
+    )
 if 'com.kotestrategyz.android.AmneziaWgActivity' not in manifest_text:
     activity = '        <activity android:name="com.kotestrategyz.android.AmneziaWgActivity" android:exported="false" />\n'
     manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
+if 'com.kotestrategyz.android.NetworkDiagnosticsActivity' not in manifest_text:
+    activity = '        <activity android:name="com.kotestrategyz.android.NetworkDiagnosticsActivity" android:exported="false" />\n'
+    manifest_text = manifest_text.replace('</application>', activity + '    </application>', 1)
+if 'com.kotestrategyz.android.AmneziaMtProtoRelayService' not in manifest_text:
+    service = """        <service
+            android:name="com.kotestrategyz.android.AmneziaMtProtoRelayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local Telegram MTProto relay routed through the active AmneziaWG tunnel" />
+        </service>
+"""
+    manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
 if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
     service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\n'
     manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
+if 'androidx.core.content.FileProvider' not in manifest_text:
+    provider = """        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ksz_file_paths" />
+        </provider>
+"""
+    manifest_text = manifest_text.replace('</application>', provider + '    </application>', 1)
+paths_file = root / 'app/src/main/res/xml/ksz_file_paths.xml'
+paths_file.parent.mkdir(parents=True, exist_ok=True)
+paths_file.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="shared_logs" path="." />
+</paths>
+""", encoding='utf-8')
 manifest.write_text(manifest_text, encoding='utf-8')
 
 main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
 m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
-m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.edit' + NL)
-m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
+m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.FileProvider' + NL + 'import androidx.core.content.edit' + NL)
+m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.AmneziaWgController' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
 click_anchor = '        binding.statusButton.setOnClickListener {'
 click_patch = '''        binding.awgButton.setOnClickListener {
             if (appStatus.first == AppStatus.Running) {
@@ -947,26 +1402,15 @@ click_patch = '''        binding.awgButton.setOnClickListener {
             }
         }
 
-        binding.mtprotoProxyButton.setOnClickListener {
-            val (currentStatus, currentMode) = appStatus
-            if (currentStatus != AppStatus.Running || currentMode != Mode.VPN) {
-                Toast.makeText(this, "Сначала включи KSZ", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val preferences = getPreferences()
-            val secret = preferences.getString("ksz_mtproto_secret", null)
-                ?: MtProtoProxySettings.generate().secretHex.also { generated ->
-                    preferences.edit(commit = true) { putString("ksz_mtproto_secret", generated) }
-                }
-            val link = MtProtoProxySettings(secretHex = secret).telegramDeepLink()
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-            } catch (_: Exception) {
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, link)
-                }
-                startActivity(Intent.createChooser(share, getString(R.string.mtproto_proxy_button)))
+        binding.diagnosticsButton.setOnClickListener {
+            startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
+        }
+
+        binding.supportAuthorButton.setOnClickListener {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/kote51mur")))
+            }.onFailure {
+                Toast.makeText(this, "Не удалось открыть Telegram-канал", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -982,7 +1426,6 @@ if tail not in m:
     raise SystemExit('Could not safely locate MainActivity updateStatus end')
 m = m.replace(tail, '''            }
         }
-        binding.mtprotoProxyButton.isEnabled = status == AppStatus.Running && mode == Mode.VPN
     }
 }''', 1)
 main_activity.write_text(m, encoding='utf-8')
@@ -1007,11 +1450,18 @@ The app includes KSZ's own Android UI, icon, service health checks and strategy 
 The official AmneziaWG Android tunnel module is pinned to amnezia-vpn/amneziawg-android
 v3.1.20260814 (Apache-2.0), with its upstream source and submodules in awg-upstream.
 AWG and ByeDPI use mutually exclusive Android VpnService tunnels; simultaneous
-DPI+AWG operation is not enabled. Per-service DPI native contexts remain a separate
-engineering milestone and must not be represented as active independent engines.
+DPI+AWG TUN operation is not enabled. When AWG owns the VPN slot, a separate
+foreground MTProto relay may run without protecting its upstream sockets, allowing
+Android to route them through the active AWG TUN according to the profile AllowedIPs.
+Telegram-through-AWG therefore requires the profile to route the Telegram endpoints.
+KSZ includes three isolated ByeDPI worker processes and a DNS-derived TCP dispatcher
+for YouTube, Discord and Telegram. UDP/QUIC, unknown, expired and ambiguous flows
+retain the shared SOCKS fallback. The routing implementation is experimental until
+physical-device validation is complete.
 Flowseal/zapret-discord-youtube and Flowseal/tg-ws-proxy were reviewed but their
 Windows runtime / Python implementation are not bundled. See THIRD_PARTY_NOTICES.md
 and LICENSES/ for component attribution and license texts.
 Corresponding source and all required upstream submodules must accompany
 binary distribution under the applicable licenses, including GPL-3.0.
 NOTICE
+python3 scripts/patch-native-health-monitor.py "$ENGINE_DIR"

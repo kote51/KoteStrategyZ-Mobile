@@ -10,11 +10,13 @@ data class ServiceHealthState(
     val lastCheckedAtEpochMs: Long? = null,
     val lastLatencyMs: Long? = null,
     val lastDetail: String? = null,
+    val baselineLatencyMs: Long? = null,
 ) {
     init {
         require(consecutiveFailures >= 0)
         require(consecutiveSuccesses >= 0)
         require(lastLatencyMs == null || lastLatencyMs >= 0)
+        require(baselineLatencyMs == null || baselineLatencyMs >= 0)
     }
 }
 
@@ -27,15 +29,21 @@ data class ServiceHealthDecision(
 
 /**
  * Hysteresis-based health tracking. Each service has its own state; a failing
- * Telegram probe cannot mark YouTube or Discord unhealthy.
+ * Telegram probe cannot mark YouTube or Discord unhealthy. Successful probes
+ * also maintain a latency baseline; sustained latency regression counts as a
+ * failed health sample even when the endpoint eventually responds.
  */
 class ServiceHealthPolicy(
     private val failuresToDegrade: Int = 2,
     private val successesToRecover: Int = 2,
+    private val maxLatencyMs: Long = 3500,
+    private val latencyRegressionRatio: Double = 2.0,
 ) {
     init {
         require(failuresToDegrade > 0)
         require(successesToRecover > 0)
+        require(maxLatencyMs > 0)
+        require(latencyRegressionRatio > 1.0)
     }
 
     fun apply(previous: ServiceHealthState, result: ProbeResult): ServiceHealthDecision {
@@ -46,17 +54,37 @@ class ServiceHealthPolicy(
             return ServiceHealthDecision(previous, HealthTransition.IGNORED_STALE_RESULT)
         }
 
-        val next = if (result.passed) {
+        val latency = result.latencyMs
+        val latencyDegraded = result.passed && latency != null && (
+            latency > maxLatencyMs ||
+                (previous.baselineLatencyMs?.let { baseline ->
+                    baseline > 0 && latency.toDouble() > baseline.toDouble() * latencyRegressionRatio
+                } == true)
+            )
+        val passed = result.passed && !latencyDegraded
+        val detail = if (latencyDegraded) {
+            "LATENCY_DEGRADED:${result.detail.orEmpty()}"
+        } else {
+            result.detail
+        }
+
+        val next = if (passed) {
             val successes = previous.consecutiveSuccesses + 1
             val recovered = previous.health != ServiceHealth.HEALTHY &&
                 successes >= successesToRecover
+            val nextBaseline = when {
+                latency == null -> previous.baselineLatencyMs
+                previous.baselineLatencyMs == null -> latency
+                else -> ((previous.baselineLatencyMs * 3) + latency) / 4
+            }
             previous.copy(
                 health = if (recovered) ServiceHealth.HEALTHY else previous.health,
                 consecutiveFailures = 0,
                 consecutiveSuccesses = successes,
                 lastCheckedAtEpochMs = result.checkedAtEpochMs,
-                lastLatencyMs = result.latencyMs,
-                lastDetail = result.detail,
+                lastLatencyMs = latency,
+                lastDetail = detail,
+                baselineLatencyMs = nextBaseline,
             )
         } else {
             val failures = previous.consecutiveFailures + 1
@@ -67,8 +95,8 @@ class ServiceHealthPolicy(
                 consecutiveFailures = failures,
                 consecutiveSuccesses = 0,
                 lastCheckedAtEpochMs = result.checkedAtEpochMs,
-                lastLatencyMs = result.latencyMs,
-                lastDetail = result.detail,
+                lastLatencyMs = latency,
+                lastDetail = detail,
             )
         }
 

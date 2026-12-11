@@ -5,6 +5,8 @@ import java.net.InetAddress
 /** Transport protocol understood by the bounded TUN packet inspector. */
 enum class TransportProtocol(val ipNumber: Int) { TCP(6), UDP(17) }
 
+enum class PacketTrafficKind { UNKNOWN, TCP, UDP, DNS, QUIC_INITIAL }
+
 /** One endpoint of an inspected IP packet. */
 data class PacketEndpoint(val address: String, val port: Int)
 
@@ -21,6 +23,7 @@ data class InspectedIpPacket(
     val tcpSyn: Boolean = false,
     val tcpFin: Boolean = false,
     val tcpRst: Boolean = false,
+    val trafficKind: PacketTrafficKind = if (protocol == TransportProtocol.TCP) PacketTrafficKind.TCP else PacketTrafficKind.UDP,
 )
 
 /**
@@ -37,6 +40,8 @@ object IpPacketInspector {
     private const val IPV6 = 6
     private const val TCP_HEADER_MIN = 20
     private const val UDP_HEADER_SIZE = 8
+    private const val DNS_PORT = 53
+    private const val QUIC_PORT = 443
 
     fun inspect(packet: ByteArray): InspectedIpPacket? {
         if (packet.isEmpty()) return null
@@ -137,11 +142,18 @@ object IpPacketInspector {
         val destinationPort = u16(packet, offset + 2) ?: return null
         val udpLength = u16(packet, offset + 4) ?: return null
         if (udpLength < UDP_HEADER_SIZE || offset + udpLength > totalLength) return null
+        val payload = packet.copyOfRange(offset + UDP_HEADER_SIZE, offset + udpLength)
+        val kind = when {
+            sourcePort == DNS_PORT || destinationPort == DNS_PORT -> PacketTrafficKind.DNS
+            destinationPort == QUIC_PORT && QuicPacketInspector.isInitial(payload) -> PacketTrafficKind.QUIC_INITIAL
+            else -> PacketTrafficKind.UDP
+        }
         return InspectedIpPacket(
             protocol,
             PacketEndpoint(sourceAddress, sourcePort),
             PacketEndpoint(destinationAddress, destinationPort),
-            packet.copyOfRange(offset + UDP_HEADER_SIZE, offset + udpLength),
+            payload,
+            trafficKind = kind,
         )
     }
 

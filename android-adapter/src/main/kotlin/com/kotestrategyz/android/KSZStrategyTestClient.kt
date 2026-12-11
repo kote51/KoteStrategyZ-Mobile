@@ -15,6 +15,7 @@ object KSZStrategyTestClient {
     suspend fun testCandidate(
         context: Context,
         profile: StrategyProfile,
+        targetService: ServiceId,
     ): Map<ServiceId, Boolean> = withTimeout(30_000) {
         suspendCancellableCoroutine { continuation ->
             val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
@@ -27,6 +28,7 @@ object KSZStrategyTestClient {
                         val service = runCatching { ServiceId.valueOf(names[index]) }.getOrNull()
                         if (service != null && index < passed.size) values[service] = passed[index]
                     }
+                    if (targetService !in values) values[targetService] = false
                     continuation.resume(values)
                 }
             }
@@ -35,13 +37,14 @@ object KSZStrategyTestClient {
             val intent = Intent(context, KSZStrategyTestService::class.java).apply {
                 action = KSZStrategyTestService.ACTION_TEST
                 putExtra(KSZStrategyTestService.EXTRA_PROFILE_ID, profile.id)
+                putExtra(KSZStrategyTestService.EXTRA_TARGET_SERVICE, targetService.name)
                 putExtra(KSZStrategyTestService.EXTRA_ARGS, args)
                 putExtra(KSZStrategyTestService.EXTRA_RECEIVER, receiver)
             }
             try {
                 context.startService(intent)
             } catch (_: Exception) {
-                if (continuation.isActive) continuation.resume(emptyMap())
+                if (continuation.isActive) continuation.resume(mapOf(targetService to false))
             }
             continuation.invokeOnCancellation {
                 runCatching { context.stopService(intent) }

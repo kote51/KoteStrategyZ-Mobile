@@ -43,4 +43,25 @@ class DnsAddressRegistryTest {
         assertTrue(registry.remove("8.8.8.8"))
         assertNull(registry.resolve("8.8.8.8", 1))
     }
+
+    @Test
+    fun entriesAreIsolatedByNetworkGeneration() {
+        val registry = DnsAddressRegistry()
+        registry.remember("1.1.1.1", "youtube.com", 60, 100, networkGeneration = 7)
+        assertEquals(ServiceId.YOUTUBE, registry.resolve("1.1.1.1", 200, networkGeneration = 7)?.service)
+        assertNull(registry.resolve("1.1.1.1", 200, networkGeneration = 8))
+        assertEquals(0, registry.size())
+    }
+
+    @Test
+    fun cacheEvictsOldestEntryWhenCapacityIsReached() {
+        val registry = DnsAddressRegistry(maxEntries = 2)
+        registry.remember("1.1.1.1", "youtube.com", 60, 0)
+        registry.remember("8.8.8.8", "discord.com", 60, 0)
+        registry.remember("9.9.9.9", "telegram.org", 60, 0)
+        assertEquals(2, registry.size())
+        assertNull(registry.resolve("1.1.1.1", 1))
+        assertEquals(ServiceId.DISCORD, registry.resolve("8.8.8.8", 1)?.service)
+        assertEquals(ServiceId.TELEGRAM, registry.resolve("9.9.9.9", 1)?.service)
+    }
 }

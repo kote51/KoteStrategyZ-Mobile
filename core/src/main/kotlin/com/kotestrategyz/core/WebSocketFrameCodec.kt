@@ -5,7 +5,11 @@ import java.io.DataInputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.SecureRandom
+
+data class WebSocketCloseFrame(val code: Int?, val reason: String, val afterBytes: Long)
 
 /**
  * Small bounded RFC 6455 binary-frame codec for the MTProto WebSocket relay.
@@ -17,6 +21,10 @@ class WebSocketFrameCodec(
 ) {
     private val fragments = ByteArrayOutputStream()
     private var fragmentedMessage = false
+    var lastCloseFrame: WebSocketCloseFrame? = null
+        private set
+    var receivedDataBytes: Long = 0L
+        private set
 
     init {
         require(maxMessageBytes > 0)
@@ -58,6 +66,13 @@ class WebSocketFrameCodec(
 
             when (opcode) {
                 OP_CLOSE -> {
+                    val code = if (payload.size >= 2) {
+                        ByteBuffer.wrap(payload, 0, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xffff
+                    } else null
+                    val reason = if (payload.size > 2) {
+                        String(payload, 2, payload.size - 2, Charsets.UTF_8).take(120)
+                    } else ""
+                    lastCloseFrame = WebSocketCloseFrame(code, reason, receivedDataBytes)
                     runCatching {
                         output.write(encodeClientFrame(OP_CLOSE, payload.copyOfRange(0, minOf(2, payload.size))))
                         output.flush()
@@ -72,6 +87,7 @@ class WebSocketFrameCodec(
                 }
                 OP_PONG -> Unit
                 OP_BINARY, OP_TEXT -> {
+                    receivedDataBytes += payload.size
                     if (fragmentedMessage) throw IllegalArgumentException("New WebSocket message before continuation completed")
                     if (fin) return payload
                     fragmentedMessage = true
@@ -79,6 +95,7 @@ class WebSocketFrameCodec(
                     ensureFragmentLimit()
                 }
                 OP_CONTINUATION -> {
+                    receivedDataBytes += payload.size
                     if (!fragmentedMessage) throw IllegalArgumentException("Unexpected WebSocket continuation")
                     fragments.write(payload)
                     ensureFragmentLimit()

@@ -8,12 +8,20 @@ class MtProtoDcRouteCatalogTest {
     @Test
     fun mapsPrimaryAndMediaWebSocketHosts() {
         assertEquals(
-            listOf("kws4.web.telegram.org"),
+            listOf("kws4.web.telegram.org", "kws4-1.web.telegram.org"),
             MtProtoDcRouteCatalog.route(4, false)?.websocketHosts,
         )
         assertEquals(
             listOf("kws4-1.web.telegram.org", "kws4.web.telegram.org"),
             MtProtoDcRouteCatalog.route(4, true)?.websocketHosts,
+        )
+    }
+
+    @Test
+    fun exposesDc2FrontendIpCrossTestMatrix() {
+        assertEquals(
+            listOf("149.154.174.100", "149.154.170.100", "149.154.167.99"),
+            MtProtoDcRouteCatalog.route(2, false)?.websocketIpv4Candidates,
         )
     }
 

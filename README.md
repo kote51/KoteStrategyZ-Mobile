@@ -1,197 +1,121 @@
-# KSZ — KoteStrategyZ Mobile 0.7.0-ksz-alpha
+# KoteStrategyZ Mobile (KSZ)
 
-**KSZ (KoteStrategyZ) — самостоятельный форк на базе ByeDPIAndroid.** Это не переименованная копия интерфейса: проект получает собственный дизайн, имя, значок, пакет Android и отдельное ядро политик.
+**KSZ** — экспериментальное Android-приложение для локальной DPI-обработки трафика на базе ByeDPIAndroid, управления сетевыми профилями и диагностики. Дополнительно в проект включены AmneziaWG и экспериментальный локальный Telegram MTProto relay.
 
-## Происхождение и благодарности
+> **Статус: alpha / активная разработка.** Успешная сборка и автоматические тесты подтверждают отдельные части кода, но не гарантируют работу YouTube, Discord или Telegram на конкретном операторе и устройстве. Для этого нужны реальные end-to-end испытания.
 
-За основу Android-транспорта взят [ByeDPIAndroid](https://github.com/dovecoteescapee/ByeDPIAndroid) (upstream tag `v1.2.0`, автор и сопровождающий — dovecoteescapee). В составе upstream используются ByeDPI и `hev-socks5-tunnel` как Git submodules.
+## Что представляет собой приложение
 
-KSZ сохраняет авторство и лицензии исходных компонентов. Это независимый проект; он не является официальным приложением ByeDPIAndroid и не связан с его авторами. Сведения об upstream, изменениях и лицензировании также записываются в `KOTESTRATEGYZ-ENGINE-NOTICE.txt` и `THIRD_PARTY_NOTICES.md` внутри сборки.
+KSZ использует Android `VpnService` для локальной обработки трафика. Сам по себе режим ByeDPI **не является удалённым VPN**: он не скрывает публичный IP-адрес и не шифрует весь трафик до удалённого сервера.
 
-- Upstream Android-проект: GPL-3.0 — https://github.com/dovecoteescapee/ByeDPIAndroid
-- Исходный код KoteStrategyZ: https://github.com/kote51/KoteStrategyZ-Mobile
-- При распространении бинарных сборок нужно предоставлять соответствующий исходный код и соблюдать GPL-3.0 и лицензии вложенных зависимостей.
+- Application ID: `com.kotestrategyz.mobile`.
+- Минимальная версия: Android 7.0 / API 24.
+- Ветка текущей разработки: `fix/ksz-network-routing-foundation`.
+- Интерфейс: русский язык, тёмная navy/cyan тема.
+- Поддерживаемые ABI сборки: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`.
 
-## Облик KSZ
+## Реализовано в коде
 
-- Тёмная navy-палитра с циановыми и янтарными акцентами.
-- Собственный главный экран на русском языке: состояние, основное действие и локальный узел.
-- Авторский значок с мордочкой кота.
-- Короткое имя приложения KSZ, собственные уведомления и Android applicationId: `com.kotestrategyz.mobile`.
-- Исходные идентификаторы элементов управления, необходимые сервисной логике, сохранены.
+### 1. ByeDPI и маршрутизация
 
-## Транспорт и принцип работы
+- Используются ByeDPI SOCKS5 и `hev-socks5-tunnel` из закреплённого upstream ByeDPIAndroid.
+- Для YouTube, Discord и Telegram предусмотрены отдельные экземпляры ByeDPI workers с раздельным native state.
+- Нативный TCP-диспетчер использует DNS-наблюдения (A/AAAA/CNAME и TTL), чтобы сопоставлять назначения с сервисами.
+- Worker допускается к маршрутизации после проверки готовности; при недоступности отдельного worker новые соединения могут перейти на общий SOCKS-маршрут.
+- Неизвестные и неоднозначные назначения не классифицируются наугад.
+- В portable Kotlin core есть отдельные состояния сервисов, проверки кандидатов стратегий, cooldown/hysteresis и механизм возврата к last-known-good при неудачном применении.
 
-Используется реальный локальный Android `VpnService` + ByeDPI SOCKS5 + `hev-socks5-tunnel`. Это не удалённый VPN: трафик обрабатывается на устройстве, дополнительным туннелем не шифруется и публичный IP не скрывает.
+**Ограничения:** нативная диспетчеризация к отдельным worker SOCKS-портам пока реализована только для TCP. В переносимом классификаторе добавлено распознавание QUIC Initial (QUIC v1/v2) и привязка UDP/QUIC назначения к сервису по свежей однозначной DNS A/AAAA записи; `ServiceEngineRouteTable` умеет выбрать соответствующий service endpoint для такой классификации. Однако текущий нативный UDP data plane использует одну общую SOCKS5 UDP association и ещё не переключает отдельные UDP/QUIC потоки на эти endpoint. Поэтому фактический UDP/QUIC трафик пока остаётся на общем маршруте. QUIC SNI не извлекается: Initial payload зашифрован и для этого нужна отдельная реализация QUIC Initial decryption. DoH/DoT, DNS-over-TCP, IP-literal и назначения без надёжной DNS-привязки также остаются на общем маршруте. Наличие домена в каталоге классификации не означает, что для приложения уже есть отдельная проверенная стратегия или полноценный worker.
 
-## Текущая стадия
+### 2. AmneziaWG
 
-Уже есть:
-- upstream Android-транспорт, собираемый из закреплённого исходного кода;
-- portable Kotlin-модуль `:core` с выбором стратегий, классификатором доменов, реестром привязки потоков, ограниченными парсерами DNS question / TLS ClientHello SNI и TTL-кэшем DNS-наблюдений IP → hostname → service;
-- unit-тесты ядра и CI workflow;
-- отдельный оригинальный UI и кото-иконка, накладываемые при сборке.
+- В сборку включён Android userspace backend AmneziaWG.
+- Экран AmneziaWG поддерживает импорт `.conf`, запрос системного VPN-разрешения, подключение и отключение туннеля, повторное подключение сохранённой конфигурации и отображение состояния.
+- KSZ ByeDPI и AmneziaWG используют один системный VPN slot Android и не могут работать как два независимых активных TUN одновременно. Перед запуском AmneziaWG локальный режим KSZ останавливается.
+- В коде предусмотрен отдельный foreground service для MTProto relay при активном AmneziaWG. Перед соединением relay пытается привязать сокет к Android VPN Network; если туннель или сеть не найдены, операция завершается с диагностическим событием.
+- В текущей реализации выбирается первая найденная VPN-сеть с INTERNET capability. Отдельная проверка идентичности этой сети именно как сети AmneziaWG ещё не реализована; сценарии с несколькими VPN-сетями требуют дополнительной проверки.
 
-Пока не готово и не должно считаться работающим:
-- сборка полного TCP-потока для SNI и подключение DNS/SNI-извлечения и TTL-кэша IP → hostname к живому TUN-потоку;
-- независимые реальные транспортные экземпляры для YouTube / Discord / Telegram;
-- безопасная изоляция нативного ByeDPI-состояния между профилями;
-- полноценная обработка Telegram MTProto, Discord UDP/QUIC, DoH/DoT и ECH;
-- проверка APK на Android 5.0/API 21 и на реальных устройствах.
+Наличие backend и экрана импорта не является доказательством, что любой пользовательский конфиг подключится или маршрутизирует Telegram: это зависит от AllowedIPs, маршрутов и доступности peer.
 
-Целевой минимум — Android 5.0 (API 21), но это пока целевой параметр сборки, а не подтверждённая совместимость на каждом устройстве. Нужны отдельные тесты на старых API, ABI и прошивках.
+### 3. Telegram MTProto relay — экспериментально
 
-## Сборка
+- Есть локальный MTProto listener на `127.0.0.1`.
+- Реализованы обработка obfuscated2 handshake, AES-CTR контекст, DC route catalog, abridged/intermediate framing и WebSocket binary framing.
+- Реализованы WebSocket TLS relay с проверкой hostname и TCP fallback.
+- В режиме ByeDPI исходящие relay-сокеты выводятся из собственного TUN, чтобы избежать петли.
+- Для режима AmneziaWG relay пытается привязать исходящие сокеты к VPN Network; при ошибке не должен молча переходить на обычный маршрут.
+- Секрет прокси создаётся локально и хранится через Android Keystore.
+- Listener запускается автоматически в соответствующем режиме; Telegram не переключается на него сам — пользователь должен импортировать локальную proxy-ссылку в Telegram.
+- Есть проверки listener/relay, watchdog и восстановление после части отказов.
 
-GitHub Actions автоматически:
-1. загружает закреплённый upstream tag и его submodules;
-2. применяет собственный пакет, русские строки, тему, экран и значок KSZ;
-3. добавляет portable Kotlin core;
-4. собирает APK и архив соответствующего исходного кода.
+**Что пока не готово / не доказано:** нет полноценной панели состояния relay и счётчика клиентов, нет отдельного переключателя relay. Не завершены реальные проверки импорта прокси, авторизации Telegram, сообщений, медиа, reconnect и перехода Wi-Fi ↔ мобильная сеть. Автоматические тесты handshake/recovery не доказывают работу аккаунта, звонков или доставки медиа. Реализация экспериментальная и не является полной копией tg-ws-proxy.
 
-Последняя успешная сборка должна быть подтверждена в разделе [GitHub Actions](https://github.com/kote51/KoteStrategyZ-Mobile/actions). Не считайте queued или in-progress workflow готовым APK.
+**Навигация MTProto:** отдельной кнопки Telegram/MTProto на главном экране нет. Управление связкой находится только внутри раздела AmneziaWG: сначала пользователь открывает AmneziaWG, подключает туннель, затем использует действие Telegram · MTProto на этом же экране. Оно открывает/передаёт локальную proxy-ссылку в Telegram, если relay запущен. Это не включает прокси в Telegram автоматически.
 
-## Обновление приложения
+### 4. Network Lab и журнал событий
 
-KSZ готовится к установке обновлений поверх предыдущей версии: для этого закреплён Android package ID, добавлена постоянная release-подпись через GitHub Actions Secrets и отдельная сборка GitHub Releases с контрольной суммой APK. Первый переход с прежней debug-Alpha на постоянную подпись может потребовать однократной переустановки; после него релизы с тем же ключом устанавливаются поверх и сохраняют данные. Инструкция по созданию ключа и настройке секретов: [docs/ANDROID_UPDATES.md](docs/ANDROID_UPDATES.md).
+- Диагностика проверяет физические Android-сети, стараясь исключать VPN transport.
+- Есть DNS/TCP/TLS проверки IPv4 и IPv6 и режимы AUTO, AUTO_FAILOVER, IPv4-only и IPv6-only.
+- Результаты диагностики можно скопировать или сохранить в `.txt`.
+- Есть просмотр истории событий приложения и копирование журнала.
+- Журнал использует фиксированные имена событий и разрешённые поля; конфигурации, ключи и пароли не должны записываться в него.
 
-## Лицензия
+Network Lab проверяет сетевую доступность выбранных endpoint-ов. Это не полноценный тест протокола Telegram и не гарантия, что конкретное приложение работает.
 
-Код KSZ и производные изменения распространяются с учётом GPL-3.0-обязательств upstream ByeDPIAndroid. Сохраняйте upstream LICENSE, авторские уведомления, исходники и лицензии submodules при сборке и распространении.
+### 5. Восстановление и диагностика ошибок
 
-## Новый слой: инспекция TUN-пакетов
+- Для отдельных workers предусмотрены проверки готовности и переход на общий маршрут при отказе.
+- Для MTProto listener/relay предусмотрены watchdog и восстановление listener/session после ряда сбоев.
+- Ошибки запуска native engine записываются с этапом и кодом причины, без записи секретных аргументов стратегии.
+- Полная автономная смена всех профилей и восстановление во всех сетевых сценариях пока не подтверждены на устройствах.
 
-Добавлен тестируемый `IpPacketInspector`: он извлекает TCP/UDP payload и адреса/порты из корректных IPv4/IPv6 пакетов, учитывает стандартные IPv6 extension headers и отбрасывает фрагментированные/неполные пакеты, которые нельзя безопасно классифицировать без reassembly. Это подготовка к подключению DNS/SNI-классификации к TUN-адаптеру; сам инспектор пока не встроен в запущенный VPN data plane и не переключает стратегии трафика.
+## Автоматические проверки и сборка
 
+Workflow [android-engine-apk.yml](.github/workflows/android-engine-apk.yml) выполняет portable Kotlin core tests, нативный тест классификатора маршрутов, проверки wiring/failover и MTProto recovery, затем собирает APK.
 
-## Инкрементальная TCP/TLS-инспекция
+- Основной APK собирается как universal APK.
+- Дополнительно собираются отдельные APK для `armeabi-v7a`, `arm64-v8a`, `x86` и `x86_64`.
+- Если release secrets настроены, CI использует release-подпись; если нет — собирает debug APK. Debug APK нельзя считать постоянной release-подписью.
+- Workflow подготавливает SHA-256 checksums и архив соответствующего исходного кода с лицензиями.
+- Артефакты появляются только после завершения workflow и шага Upload artifact. Статус `queued` или `in_progress` не означает, что APK уже доступен.
 
-Инспектор теперь отдаёт TCP sequence number и SYN/FIN/RST; ограниченный аккумулятор собирает последовательные сегменты и позволяет извлечь SNI, если ClientHello разделён на несколько TCP-пакетов. Поддерживаются последовательные сегменты и простые повторные перекрытия; пропуски сбрасывают поток. Полноценная TCP-реассемблировка, IP-фрагменты и подключение к нативному TUN-циклу ещё не реализованы.
+Смотри [GitHub Actions](https://github.com/kote51/KoteStrategyZ-Mobile/actions).
 
+### Совместимость
 
-## Изоляция нативных экземпляров — выбранная архитектура
+Минимальный API 24 означает, что приложение рассчитано на Android 7.0 и новее. Но это не гарантирует совместимость с каждым устройством: имеют значение ABI процессора, доступность системных VPN API, прошивка и ограничения фоновой работы. Успешная CI-сборка не заменяет тест на реальном телефоне.
 
-Для ByeDPI выбрана модель opaque native context на каждый экземпляр: собственные параметры, desync-массивы, mempool, изменяемые fake-TLS-данные, listener и флаг остановки. Текущий глобальный `params` и `NOT_EXIT` нельзя безопасно разделять между тремя экземплярами. План JNI-жизненного цикла разделяет создание, запуск, остановку, ожидание завершения потока и освобождение памяти. Это архитектурное решение, не готовая реализация; см. [NATIVE_ENGINE_ISOLATION_DESIGN.md](docs/NATIVE_ENGINE_ISOLATION_DESIGN.md).
+## Что ещё необходимо проверить на устройствах
 
+- Установку и запуск на разных ABI и версиях Android.
+- Реальную работу YouTube, Discord и Telegram отдельно на Wi-Fi и мобильной сети.
+- Импорт и подключение AmneziaWG, handshake peer и корректность маршрутов AllowedIPs.
+- MTProto: импорт ссылки в Telegram, авторизацию, сообщения, медиа, reconnect и смену сети.
+- Длительную работу, восстановление после потери сети и ограничения фоновой работы производителя.
 
-## Независимое состояние движков по сервисам
+Известный прежний baseline на Xiaomi 15T / Android 16: по Wi-Fi пользователь сообщал о работе YouTube и Discord при неработающем Telegram; на мобильной сети МегаФон при включённом IPv6 в приложении работал YouTube, Discord и Telegram не работали. Это результаты прежнего теста, а не подтверждение текущей версии.
 
-Добавлен `ServiceEngineRegistry`: отдельные состояния запуска/работы/остановки для YouTube, Discord и Telegram, с generation ID для игнорирования запоздавших callback от старого экземпляра. Это проверяемая модель control plane; она пока не создаёт JNI-экземпляры и не переключает живой трафик. Подробности: [SERVICE_ENGINE_LIFECYCLE_MILESTONE.md](docs/SERVICE_ENGINE_LIFECYCLE_MILESTONE.md).
+## Сборка и постоянная подпись
 
+Для подписанных релизов используется workflow [android-release.yml](.github/workflows/android-release.yml), запускаемый тегом вида `v0.7.1`. Он требует постоянный keystore через GitHub Actions Secrets:
 
-## Автоматический выбор IPv4 / IPv6
+- `KSZ_SIGNING_KEYSTORE_BASE64`
+- `KSZ_STORE_PASSWORD`
+- `KSZ_KEY_ALIAS`
+- `KSZ_KEY_PASSWORD`
 
-В portable core добавлена тестируемая политика выбора IP-семейства:
-- **Авто** — выбирает доступное семейство по результатам реальной проверки и задержке;
-- **Автопереключение** — сохраняет текущее семейство, пока оно работает, и переключается при отказе;
-- **Только IPv4 / Только IPv6** — принудительные режимы без незаметного fallback.
+Keystore и пароли нельзя хранить в репозитории или отправлять в чат. Для обновления установленного приложения должны совпадать Application ID и сертификат подписи, а новый `versionCode` должен быть выше. Инструкция: [docs/ANDROID_UPDATES.md](docs/ANDROID_UPDATES.md).
 
-Это пока модель политики с unit-тестами, а не готовый переключатель в Android-интерфейсе. Для реальной работы ещё нужно подключить проверки через IPv4/IPv6, привязку сокетов к нужной сети и безопасное переподключение VPN. Приложение не сможет использовать семейство адресов, которое не предоставляет оператор или текущая сеть. Подробности: [IP_FAMILY_POLICY_MILESTONE.md](docs/IP_FAMILY_POLICY_MILESTONE.md).
+## Upstream и лицензии
 
+- ByeDPIAndroid: [dovecoteescapee/ByeDPIAndroid](https://github.com/dovecoteescapee/ByeDPIAndroid), tag `v1.2.0`.
+- AmneziaWG Android backend: [amnezia-vpn/amneziawg-android](https://github.com/amnezia-vpn/amneziawg-android), tag `v3.1.20260814`.
+- KSZ — самостоятельный проект, не официальный клиент ByeDPIAndroid или Amnezia.
+- Проект распространяется с учётом GPL-3.0 и лицензий включённых компонентов. См. [LICENSE](LICENSE), [LICENSES](LICENSES/) и [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Автовосстановление соединения
+## Ссылки
 
-Добавлена тестируемая политика восстановления:
-- экспоненциальная задержка между попытками переподключения с верхним пределом;
-- ограничение числа повторов и переход в безопасный режим вместо бесконечного цикла;
-- сброс счётчика ошибок только после устойчивого успешного соединения;
-- явный срок, когда следующая попытка уже разрешена.
-
-Это пока модель решений в portable core. Android VpnService, системные callbacks, реальные проверки доступности и UI ещё должны подключить эту политику. Подробности: [CONNECTION_RECOVERY_MILESTONE.md](docs/CONNECTION_RECOVERY_MILESTONE.md).
-
-
-## Профили для разных типов сети
-
-Добавлена тестируемая политика выбора локального профиля для Wi-Fi, мобильной сети, Ethernet и неизвестного типа сети. Для каждого типа можно задать отдельный идентификатор стратегии и режим IPv4/IPv6; отсутствующая настройка использует профиль по умолчанию. Политика требует переподключения только при смене активной сети или выбранного профиля. Это portable core, а не уже подключённая Android-настройка: наблюдение ConnectivityManager, локальное хранение и безопасный rebind VPN ещё предстоит интегрировать. Подробности: [NETWORK_PROFILE_POLICY_MILESTONE.md](docs/NETWORK_PROFILE_POLICY_MILESTONE.md).
-
-
-## Независимая диагностика сервисов
-
-Добавлена отдельная политика здоровья YouTube, Discord и Telegram: два последовательных отказа переводят конкретный сервис в DEGRADED, два успешных результата возвращают HEALTHY; устаревшие результаты игнорируются. Это защищает от одиночных ложных сбоев и не смешивает состояния сервисов. Пока это тестируемая модель: реальные service-specific проверки, реакции движков и экран статуса ещё не подключены. Подробности: [SERVICE_HEALTH_POLICY_MILESTONE.md](docs/SERVICE_HEALTH_POLICY_MILESTONE.md).
-
-
-## Android network observation and IPv4/IPv6 probes
-
-Added an Android API 21+ adapter that observes available Wi-Fi / cellular /
-Ethernet networks, reports whether each has IPv4 and/or IPv6 addresses, and
-performs network-bound DNS + TCP reachability probes independently for IPv4
-and IPv6. The adapter is included in the generated Android source tree and
-requires `ACCESS_NETWORK_STATE`. It does not yet trigger VPN reconnection or
-prove that a full app service works; those actions require the next integration
-step and end-to-end TLS/HTTP checks. See
-[`ANDROID_NETWORK_ADAPTER_MILESTONE.md`](docs/ANDROID_NETWORK_ADAPTER_MILESTONE.md).
-
-
-### End-to-end service checks
-
-The Android adapter now includes a local-SOCKS5 probe for YouTube, Discord,
-and Telegram. It tests a real hostname-based SOCKS5 CONNECT, verified TLS
-handshake, and a small HTTP endpoint through the local ByeDPI engine, returning
-the shared `ProbeResult` model for independent service-health tracking.
-The VPN service now runs these probes after startup and every 60 seconds while active, feeding the independent service-health policy and logging each service separately. Automatic strategy rollback and UI display remain to be integrated.
-
-
-## Интеграция технологий ByeByeDPI и Flowseal
-
-В KSZ добавлен каталог проверенных сообществом параметров ByeByeDPI из
-`romanvht/ByeByeDPI` (GPL-3.0). Это именно список стратегий как данных,
-а не копия интерфейса или тестового сервиса. Парсер формирует отдельные
-кандидаты для YouTube, Discord и Telegram и отбрасывает известные Linux-only
-флаги MD5SIG / DROP-SACK. Каждый профиль всё равно должен пройти реальные
-проверки на Android перед применением.
-
-Из `Flowseal/zapret-discord-youtube` изучены service-specific подходы,
-включая YouTube WS и Discord Voice. Windows nfqws/WinDivert и Lua runtime
-не включаются: они не совместимы напрямую с Android VpnService и текущим
-ByeDPI SOCKS transport. Из `Flowseal/tg-ws-proxy` изучен MTProto-over-WebSocket
-подход; Python-код не встраивается в APK. Для Telegram нужен отдельный
-нативный Android transport и корректная маршрутизация DC-потоков.
-
-Подробности и авторство: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-## Безопасный подбор стратегий
-
-В portable core добавлен `SafeStrategyController`: тест кандидата выполняется
-вне активного профиля; пока он тестируется, live-профиль не меняется. Кандидат
-может быть принят только после двух успешных раундов проверки целевого сервиса
-и всех сервисов, которые были здоровы при старте испытания. Неудачный кандидат
-уходит на cooldown; после неудачной проверки уже применённого профиля контроллер
-возвращает last-known-good. Android runner запускает кандидатов в отдельном процессе, а применение и проверка результата выполняются через живой VPN-сервис; детали и ограничения описаны в [SAFE_AUTO_STRATEGY_MILESTONE.md](docs/SAFE_AUTO_STRATEGY_MILESTONE.md).
-
-
-## Автоматический подбор KSZ
-
-При двух последовательных неудачных проверках отдельного сервиса KSZ запускает
-до трёх кандидатов в отдельном Android-процессе. Рабочий туннель при этом не
-меняется. Кандидат допускается к применению только после двух успешных раундов
-проверки целевого сервиса и остальных сервисов, которые не были помечены как
-DEGRADED. После применения все три сервиса повторно проверяются уже через
-рабочий туннель; при сбое восстанавливаются прежние настройки и профиль.
-
-У текущего ByeDPI один общий live-профиль: поэтому переключение, вызванное
-одним сервисом, применяется ко всему туннелю. Проверки остальных сервисов
-служат защитой от регрессии. Полностью независимые стратегии одновременно для
-YouTube / Discord / Telegram потребуют отдельной нативной изоляции и маршрутизации.
-
-
-См. также: [обзор исходных технологий и авторства](docs/STRATEGY_SOURCE_REVIEW.md),
-[уведомления третьих сторон](THIRD_PARTY_NOTICES.md).
-
-
-**Ограничение Telegram:** текущая HTTPS-проверка проверяет только Telegram Bot
-API, а не MTProto-соединения Android-клиента. Поэтому KSZ не запускает
-автоматический подбор стратегии по одному лишь Telegram-сбою. Для испытаний
-профилей YouTube и Discord Telegram API остаётся обязательной защитной
-проверкой. MTProto-проверка и отдельный WebSocket-транспорт — следующий этап.
-
-
-## Telegram: MTProto handshake inspection
-
-В portable core добавлен Android/JVM-совместимый инспектор начального
-64-байтового obfuscated MTProto handshake. Он проверяет секрет, расшифровывает
-заголовок AES-CTR, определяет тип транспорта, DC и media DC. Это первый
-протокольный слой для будущего отдельного Telegram WebSocket relay.
-
-**Это ещё не MTProto-прокси:** локальный listener, relay через TLS WebSocket,
-перенаправление Telegram DC-потоков и пользовательское подключение прокси в
-Telegram пока не готовы. См. [этап MTProto](docs/TELEGRAM_MTPROTO_INSPECTION_MILESTONE.md).
+- Репозиторий: https://github.com/kote51/KoteStrategyZ-Mobile
+- Рабочая ветка: `fix/ksz-network-routing-foundation`
+- Pull Request: https://github.com/kote51/KoteStrategyZ-Mobile/pull/2
+- Канал автора: https://t.me/kote51mur

@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.SystemClock
 import java.net.Inet4Address
 import java.net.Inet6Address
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.ssl.HttpsURLConnection
@@ -29,8 +28,19 @@ data class NetworkHostDiagnostic(
     val tls: DiagnosticStep,
     val tlsVersion: String? = null,
     val cipherSuite: String? = null,
+    /** Number of destination addresses actually attempted during the TCP stage. */
+    val tcpAttempts: Int = 0,
 ) {
     val success: Boolean get() = dns.success && tcp.success && tls.success
+
+    /** First failed layer; later stages are not used to relabel an earlier failure. */
+    val failedStage: DiagnosticStage?
+        get() = when {
+            !dns.success -> DiagnosticStage.DNS
+            !tcp.success -> DiagnosticStage.TCP
+            !tls.success -> DiagnosticStage.TLS
+            else -> null
+        }
 }
 
 /**
@@ -67,19 +77,28 @@ object NetworkDiagnostics {
             val dns = DiagnosticStep(false, dnsElapsed, "NO_ADDRESS_FOR_FAMILY")
             return failed(host, family, emptyList(), dns, "DNS_EMPTY")
         }
-        val addresses = resolved.map(InetAddress::getHostAddress)
+        val addresses = resolved.mapNotNull { it.hostAddress }
+        if (addresses.isEmpty()) {
+            val dns = DiagnosticStep(false, dnsElapsed, "NO_ADDRESS_TEXT")
+            return failed(host, family, emptyList(), dns, "DNS_EMPTY")
+        }
         val dns = DiagnosticStep(true, dnsElapsed, "RESOLVED_${resolved.size}")
 
         var lastTcpError = "CONNECT_FAILED"
+        var tcpElapsedTotal = 0L
+        var tcpAttempts = 0
         for (address in resolved) {
             val raw = network.socketFactory.createSocket()
             val tcpStart = SystemClock.elapsedRealtime()
+            tcpAttempts++
             try {
                 raw.connect(InetSocketAddress(address, port), timeoutMillis)
                 val tcpElapsed = SystemClock.elapsedRealtime() - tcpStart
-                val tcp = DiagnosticStep(true, tcpElapsed, "CONNECTED")
-                return runTls(network, raw, host, port, family, addresses, dns, tcp, timeoutMillis)
+                tcpElapsedTotal += tcpElapsed
+                val tcp = DiagnosticStep(true, tcpElapsedTotal, "CONNECTED")
+                return runTls(raw, host, port, family, addresses, dns, tcp, tcpAttempts, timeoutMillis)
             } catch (error: Exception) {
+                tcpElapsedTotal += SystemClock.elapsedRealtime() - tcpStart
                 lastTcpError = error.javaClass.simpleName
             } finally {
                 if (!raw.isClosed) runCatching { raw.close() }
@@ -88,12 +107,12 @@ object NetworkDiagnostics {
         return failed(
             host, family, addresses, dns,
             "TCP_$lastTcpError",
-            tcp = DiagnosticStep(false, null, lastTcpError),
+            tcp = DiagnosticStep(false, tcpElapsedTotal, lastTcpError),
+            tcpAttempts = tcpAttempts,
         )
     }
 
     private fun runTls(
-        network: Network,
         raw: Socket,
         host: String,
         port: Int,
@@ -101,6 +120,7 @@ object NetworkDiagnostics {
         addresses: List<String>,
         dns: DiagnosticStep,
         tcp: DiagnosticStep,
+        tcpAttempts: Int,
         timeoutMillis: Int,
     ): NetworkHostDiagnostic {
         val start = SystemClock.elapsedRealtime()
@@ -124,11 +144,11 @@ object NetworkDiagnostics {
             val tls = DiagnosticStep(true, elapsed, "CERTIFICATE_AND_HOSTNAME_VALID")
             return NetworkHostDiagnostic(
                 host, family, addresses, dns, tcp, tls,
-                tlsSocket.session.protocol, tlsSocket.session.cipherSuite,
+                tlsSocket.session.protocol, tlsSocket.session.cipherSuite, tcpAttempts,
             )
         } catch (error: Exception) {
             val tls = DiagnosticStep(false, SystemClock.elapsedRealtime() - start, error.javaClass.simpleName)
-            return NetworkHostDiagnostic(host, family, addresses, dns, tcp, tls)
+            return NetworkHostDiagnostic(host, family, addresses, dns, tcp, tls, tcpAttempts = tcpAttempts)
         } finally {
             runCatching { tlsSocket?.close() }
             if (tlsSocket == null) runCatching { raw.close() }
@@ -142,6 +162,7 @@ object NetworkDiagnostics {
         dns: DiagnosticStep,
         detail: String,
         tcp: DiagnosticStep = DiagnosticStep(false, null, detail),
+        tcpAttempts: Int = 0,
     ) = NetworkHostDiagnostic(
         host = host,
         family = family,
@@ -149,5 +170,6 @@ object NetworkDiagnostics {
         dns = dns,
         tcp = tcp,
         tls = DiagnosticStep(false, null, "NOT_REACHED"),
+        tcpAttempts = tcpAttempts,
     )
 }

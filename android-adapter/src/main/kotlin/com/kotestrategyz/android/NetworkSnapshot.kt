@@ -16,15 +16,29 @@ data class NetworkSnapshot(
     val hasIpv4: Boolean,
     val hasIpv6: Boolean,
     val hasInternetCapability: Boolean,
-    val validated: Boolean
+    val validated: Boolean,
+    val linkFingerprint: String = ""
 ) {
     companion object {
+        /**
+         * VPN transports are deliberately excluded. Probing a VpnService's
+         * Network would measure the tunnel itself and can create a feedback loop
+         * in the IPv4/IPv6 selector.
+         */
         internal fun from(
             network: Network,
             capabilities: NetworkCapabilities,
             links: LinkProperties?
-        ): NetworkSnapshot {
+        ): NetworkSnapshot? {
+            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return null
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return null
+
             val addresses = links?.linkAddresses?.map { it.address }.orEmpty()
+            val linkFingerprint = buildString {
+                append(addresses.map { it.hostAddress }.sorted().joinToString(","))
+                append("|dns:")
+                append(links?.dnsServers?.map { it.hostAddress }?.sorted()?.joinToString(",").orEmpty())
+            }
             val kind = when {
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> AndroidNetworkKind.WIFI
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> AndroidNetworkKind.CELLULAR
@@ -36,17 +50,19 @@ data class NetworkSnapshot(
                 kind = kind,
                 hasIpv4 = addresses.any { it is Inet4Address && !it.isLinkLocalAddress },
                 hasIpv6 = addresses.any { it is Inet6Address && !it.isLinkLocalAddress },
-                hasInternetCapability = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                hasInternetCapability = true,
                 validated = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                linkFingerprint = linkFingerprint
             )
         }
     }
 }
 
 /**
- * Observes networks that advertise Internet capability. It does not change VPN routes,
- * force an IP family, or reconnect the VPN; callers decide what action is safe.
+ * Observes physical Internet-capable networks only. A network is sent to the
+ * probe callback only after Android marks it VALIDATED, preventing DNS/TCP/TLS
+ * checks during DHCP, captive-portal and handover transitions.
  */
 class KoteNetworkMonitor(
     private val connectivity: ConnectivityManager,
@@ -84,15 +100,40 @@ class KoteNetworkMonitor(
         }
     }
 
+    /** Re-evaluate known networks periodically so saved mode changes take effect without a handover. */
+    @Suppress("DEPRECATION")
+    fun refreshAll() {
+        connectivity.allNetworks.forEach(::refresh)
+    }
+
     private fun refresh(network: Network) {
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return
-        val links = connectivity.getLinkProperties(network)
-        val snapshot = NetworkSnapshot.from(network, capabilities, links)
+        val capabilities = connectivity.getNetworkCapabilities(network)
+        if (capabilities == null) {
+            remove(network)
+            return
+        }
+        val snapshot = NetworkSnapshot.from(network, capabilities, connectivity.getLinkProperties(network))
+        if (snapshot == null) {
+            // Remove stale physical entries if this Network has transitioned
+            // into a VPN transport or lost its Internet capability.
+            remove(network)
+            return
+        }
         val all = synchronized(lock) {
             current[snapshot.networkId] = snapshot
             current.values.toList()
         }
-        onNetworkObserved(network)
+        onChanged(all)
+        if (snapshot.validated && (snapshot.hasIpv4 || snapshot.hasIpv6)) {
+            onNetworkObserved(network)
+        }
+    }
+
+    private fun remove(network: Network) {
+        val all = synchronized(lock) {
+            current.remove(network.hashCode())
+            current.values.toList()
+        }
         onChanged(all)
     }
 

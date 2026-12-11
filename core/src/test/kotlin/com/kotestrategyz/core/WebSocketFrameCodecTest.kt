@@ -6,6 +6,7 @@ import java.security.SecureRandom
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertNull
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
@@ -68,6 +69,19 @@ class WebSocketFrameCodecTest {
         val close = serverFrame(0x8, byteArrayOf(0x03, 0xe8.toByte()))
         assertNull(WebSocketFrameCodec().readMessage(ByteArrayInputStream(close), output))
         assertTrue(output.toByteArray().isNotEmpty())
+    }
+
+    @Test
+    fun capturesCloseCodeReasonAndBytesReceived() {
+        val codec = WebSocketFrameCodec()
+        val output = ByteArrayOutputStream()
+        val data = serverFrame(0x2, "reply".toByteArray())
+        val closePayload = byteArrayOf(0x03, 0xe8.toByte()) + "normal".toByteArray()
+        assertContentEquals("reply".toByteArray(), codec.readMessage(ByteArrayInputStream(data), output))
+        assertNull(codec.readMessage(ByteArrayInputStream(serverFrame(0x8, closePayload)), output))
+        assertEquals(1000, codec.lastCloseFrame?.code)
+        assertEquals("normal", codec.lastCloseFrame?.reason)
+        assertEquals(5L, codec.lastCloseFrame?.afterBytes)
     }
 
     @Test

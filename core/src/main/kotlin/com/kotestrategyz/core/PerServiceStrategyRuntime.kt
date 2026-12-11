@@ -4,6 +4,26 @@ package com.kotestrategyz.core
 interface PerServiceEngine : AutoCloseable {
     fun start(profile: StrategyProfile): Boolean
     fun probe(service: ServiceId): Boolean
+
+    /**
+     * Override in the Android adapter with a real service-specific request
+     * through this engine's local SOCKS endpoint. The fallback is only an
+     * engine liveness probe and must not be presented as end-to-end traffic.
+     */
+    fun probeResult(service: ServiceId, profile: StrategyProfile): ProbeResult {
+        val startedAt = System.nanoTime()
+        val passed = probe(service)
+        val elapsedMs = (System.nanoTime() - startedAt).coerceAtLeast(0L) / 1_000_000L
+        return ProbeResult(
+            service = service,
+            profileId = profile.id,
+            passed = passed,
+            latencyMs = elapsedMs,
+            checkedAtEpochMs = System.currentTimeMillis(),
+            detail = if (passed) "ENGINE_LIVENESS_ONLY" else "ENGINE_LIVENESS_FAILED",
+        )
+    }
+
     fun stop()
     override fun close() = stop()
 }
@@ -101,8 +121,12 @@ class PerServiceStrategyRuntime(
         }
 
         repeat(confirmationsToCommit) {
-            val passed = runCatching { candidateEngine.probe(service) }.getOrDefault(false)
-            if (!passed) {
+            val measured = runCatching { candidateEngine.probeResult(service, candidate) }.getOrNull()
+            if (measured == null ||
+                measured.service != service ||
+                measured.profileId != candidate.id ||
+                !measured.passed
+            ) {
                 runCatching { candidateEngine.close() }
                 return StrategyApplyResult(false, service, slot.active, "CANDIDATE_PROBE_FAILED")
             }
@@ -152,6 +176,26 @@ class PerServiceStrategyRuntime(
         slot.lastError = "ROLLED_BACK_AFTER_LIVE_FAILURE"
         runCatching { failedEngine?.close() }
         return StrategyApplyResult(true, service, fallback, "ROLLED_BACK")
+    }
+
+    /**
+     * Feeds measured service traffic health into the rollback controller.
+     * Snapshots for a stale profile are ignored so a late probe cannot roll
+     * back a newer strategy selection.
+     */
+    @Synchronized
+    fun recordTrafficHealth(health: TrafficHealthSnapshot): StrategyApplyResult {
+        val slot = slots.getValue(health.service)
+        if (slot.active?.id != health.profileId) {
+            return StrategyApplyResult(false, health.service, slot.active, "STALE_PROFILE_HEALTH")
+        }
+        return when (health.health) {
+            TrafficHealth.WARMING_UP ->
+                StrategyApplyResult(false, health.service, slot.active, "WAITING_FOR_HEALTH_SAMPLES")
+            TrafficHealth.HEALTHY -> recordLiveProbe(health.service, passed = true)
+            TrafficHealth.DEGRADED, TrafficHealth.UNAVAILABLE ->
+                recordLiveProbe(health.service, passed = false)
+        }
     }
 
     @Synchronized

@@ -3,6 +3,7 @@ package com.kotestrategyz.android
 import android.app.Activity
 import android.app.Service
 import android.content.Intent
+import android.os.Build
 import android.os.IBinder
 import android.os.ResultReceiver
 import android.util.Log
@@ -29,6 +30,7 @@ class KSZStrategyTestService : Service() {
     companion object {
         const val ACTION_TEST = "com.kotestrategyz.mobile.action.TEST_STRATEGY"
         const val EXTRA_PROFILE_ID = "profile_id"
+        const val EXTRA_TARGET_SERVICE = "target_service"
         const val EXTRA_ARGS = "strategy_args"
         const val EXTRA_RECEIVER = "result_receiver"
         const val EXTRA_SERVICE_NAMES = "service_names"
@@ -48,21 +50,27 @@ class KSZStrategyTestService : Service() {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        if (testJob?.isActive == true) {
-            sendResult(intent.getParcelableExtra(EXTRA_RECEIVER), emptyMap(), "TEST_ALREADY_RUNNING")
-            return START_NOT_STICKY
-        }
-
         val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
         val args = intent.getStringArrayExtra(EXTRA_ARGS)?.toList().orEmpty()
-        val receiver = intent.getParcelableExtra<ResultReceiver>(EXTRA_RECEIVER)
+        val receiver = intent.resultReceiverExtra()
+        val targetService = intent.getStringExtra(EXTRA_TARGET_SERVICE)
+            ?.let { runCatching { ServiceId.valueOf(it) }.getOrNull() }
+        if (targetService == null || !Socks5ServiceProbe.supports(targetService)) {
+            sendResult(receiver, emptyMap(), "INVALID_TARGET_SERVICE", ServiceId.YOUTUBE)
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        if (testJob?.isActive == true) {
+            sendResult(receiver, emptyMap(), "TEST_ALREADY_RUNNING", targetService)
+            return START_NOT_STICKY
+        }
         testJob = scope.launch {
             try {
-                val results = runCandidate(profileId, args)
-                sendResult(receiver, results, null)
+                val results = runCandidate(profileId, args, targetService)
+                sendResult(receiver, results, null, targetService)
             } catch (error: Exception) {
                 Log.w(TAG, "Candidate test failed: $profileId", error)
-                sendResult(receiver, emptyMap(), error.javaClass.simpleName)
+                sendResult(receiver, mapOf(targetService to (false to error.javaClass.simpleName)), error.javaClass.simpleName, targetService)
             } finally {
                 stopSelfResult(startId)
             }
@@ -70,20 +78,32 @@ class KSZStrategyTestService : Service() {
         return START_NOT_STICKY
     }
 
-    private suspend fun runCandidate(profileId: String, strategyArgs: List<String>): Map<ServiceId, Pair<Boolean, String>> {
+    @Suppress("DEPRECATION")
+    private fun Intent.resultReceiverExtra(): ResultReceiver? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(EXTRA_RECEIVER, ResultReceiver::class.java)
+        } else {
+            getParcelableExtra(EXTRA_RECEIVER)
+        }
+
+    private suspend fun runCandidate(
+        profileId: String,
+        strategyArgs: List<String>,
+        targetService: ServiceId,
+    ): Map<ServiceId, Pair<Boolean, String>> {
         require(profileId.isNotBlank())
         require(strategyArgs.isNotEmpty())
         val proxy = ByeDpiProxy()
         val command = (listOf("-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
             .joinToString(" ")
-            .replace("{sni}", "google.com")
+            .replace("{sni}", serviceSni(targetService))
         val proxyPreferences = ByeDpiProxyCmdPreferences(command)
         val proxyJob = scope.launch { proxy.startProxy(proxyPreferences) }
 
         try {
             waitForSocksProxy(proxyJob)
             val results = LinkedHashMap<ServiceId, Pair<Boolean, String>>()
-            for (service in ServiceId.values()) {
+            for (service in listOf(targetService)) {
                 val result = Socks5ServiceProbe.probe(
                     service = service,
                     profileId = profileId,
@@ -98,6 +118,13 @@ class KSZStrategyTestService : Service() {
             runCatching { proxy.stopProxy() }
             runCatching { proxyJob.cancelAndJoin() }
         }
+    }
+
+    private fun serviceSni(service: ServiceId): String = when (service) {
+        ServiceId.YOUTUBE -> "www.youtube.com"
+        ServiceId.DISCORD -> "discord.com"
+        ServiceId.TELEGRAM -> "telegram.org"
+        else -> "www.google.com"
     }
 
     private suspend fun waitForSocksProxy(proxyJob: Job) {
@@ -126,10 +153,11 @@ class KSZStrategyTestService : Service() {
         receiver: ResultReceiver?,
         results: Map<ServiceId, Pair<Boolean, String>>,
         error: String?,
+        targetService: ServiceId,
     ) {
-        val names = ServiceId.values().map { it.name }.toTypedArray()
-        val passed = ServiceId.values().map { results[it]?.first == true }.toBooleanArray()
-        val details = ServiceId.values().map { results[it]?.second ?: error ?: "NO_RESULT" }.toTypedArray()
+        val names = arrayOf(targetService.name)
+        val passed = booleanArrayOf(results[targetService]?.first == true)
+        val details = arrayOf(results[targetService]?.second ?: error ?: "NO_RESULT")
         val bundle = android.os.Bundle().apply {
             putStringArray(EXTRA_SERVICE_NAMES, names)
             putBooleanArray(EXTRA_SERVICE_RESULTS, passed)

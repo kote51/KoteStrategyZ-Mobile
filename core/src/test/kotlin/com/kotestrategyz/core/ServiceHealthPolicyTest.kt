@@ -6,8 +6,8 @@ import kotlin.test.assertEquals
 class ServiceHealthPolicyTest {
     private val policy = ServiceHealthPolicy(failuresToDegrade = 2, successesToRecover = 2)
 
-    private fun probe(service: ServiceId, passed: Boolean, at: Long) =
-        ProbeResult(service, "default", passed, if (passed) 42 else null, at)
+    private fun probe(service: ServiceId, passed: Boolean, at: Long, latencyMs: Long? = if (passed) 42 else null) =
+        ProbeResult(service, "default", passed, latencyMs, at)
 
     @Test
     fun `requires consecutive failures before degrading service`() {
@@ -52,5 +52,28 @@ class ServiceHealthPolicyTest {
         val youtube = ServiceHealthState(ServiceId.YOUTUBE, ServiceHealth.HEALTHY)
         assertEquals(ServiceHealth.UNKNOWN, telegram.health)
         assertEquals(ServiceHealth.HEALTHY, youtube.health)
+    }
+
+    @Test
+    fun `sustained latency regression degrades and then recovers service`() {
+        val latencyPolicy = ServiceHealthPolicy(
+            failuresToDegrade = 2,
+            successesToRecover = 2,
+            maxLatencyMs = 5000,
+            latencyRegressionRatio = 2.0,
+        )
+        var state = ServiceHealthState(ServiceId.YOUTUBE)
+        state = latencyPolicy.apply(state, probe(ServiceId.YOUTUBE, true, 1, 1000)).state
+        assertEquals(1000L, state.baselineLatencyMs)
+
+        state = latencyPolicy.apply(state, probe(ServiceId.YOUTUBE, true, 2, 2501)).state
+        assertEquals(1, state.consecutiveFailures)
+        state = latencyPolicy.apply(state, probe(ServiceId.YOUTUBE, true, 3, 2501)).state
+        assertEquals(ServiceHealth.DEGRADED, state.health)
+        assertEquals("LATENCY_DEGRADED:", state.lastDetail)
+
+        state = latencyPolicy.apply(state, probe(ServiceId.YOUTUBE, true, 4, 1000)).state
+        state = latencyPolicy.apply(state, probe(ServiceId.YOUTUBE, true, 5, 1000)).state
+        assertEquals(ServiceHealth.HEALTHY, state.health)
     }
 }

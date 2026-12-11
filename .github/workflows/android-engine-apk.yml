@@ -1,11 +1,11 @@
-﻿name: KSZ Android - engine APK
+name: KSZ Android - engine APK
 
 on:
   workflow_dispatch:
   pull_request:
     branches: [ main ]
   push:
-    branches: [ main ]
+    branches: [ main, 'fix/**', 'feature/**' ]
     paths:
       - 'scripts/**'
       - 'core/**'
@@ -60,6 +60,28 @@ jobs:
       - name: Verify strategy and MTProto core
         run: gradle --no-daemon clean :core:test
 
+      - name: Test native per-service route classifier
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pthread scripts/native-routing/ksz-route.c scripts/native-routing/test_ksz_route.c -o /tmp/ksz-route-test
+          /tmp/ksz-route-test
+
+      - name: Test QUIC service classification
+        run: python3 scripts/test_quic_classification.py
+
+      - name: Test generated Android service failover wiring
+        run: python3 scripts/test_health_fallback.py
+
+      - name: Test MTProto listener and TUN route recovery wiring
+        run: python3 scripts/test_mtproto_recovery.py
+      - name: Test agreed Android UI navigation
+        run: python3 scripts/test_ui_navigation.py
+      - name: Test AmneziaWG MTProto routing and recovery
+        run: python3 scripts/test_awg_mtproto_status.py
+      - name: Test DNS health, leak policy, and IPv4/IPv6 diagnostics
+        run: python3 scripts/test_dns_network_foundation.py
+      - name: Test diagnostics, MTProto end-to-end probe, and engine lifecycle
+        run: python3 scripts/test_diagnostics_mtproto_lifecycle.py
+
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
@@ -68,21 +90,99 @@ jobs:
         with:
           go-version: '1.25.0'
 
+      - name: Test AmneziaWG TUN DNS packet observer
+        working-directory: engine/ByeDPIAndroid/awg-tunnel/tools/libwg-go/amneziawg-go
+        # The upstream TestAWGDevicePing sends ICMP to public 1.0.0.2; hosted runners
+        # do not guarantee external ICMP transit. Keep all deterministic device tests.
+        run: go test ./device -skip '^TestAWGDevicePing'
+
+      - name: Prepare release signing
+        id: signing
+        env:
+          KSZ_KEYSTORE_BASE64: ${{ secrets.KSZ_KEYSTORE_BASE64 }}
+          KSZ_KEYSTORE_PASSWORD: ${{ secrets.KSZ_KEYSTORE_PASSWORD }}
+          KSZ_KEY_ALIAS: ${{ secrets.KSZ_KEY_ALIAS }}
+          KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KSZ_KEYSTORE_BASE64" ] || [ -z "$KSZ_KEYSTORE_PASSWORD" ] || [ -z "$KSZ_KEY_ALIAS" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Required release secrets are missing; building a debug APK."
+            exit 0
+          fi
+          # keytool uses the keystore password when the key password prompt was left empty.
+          KSZ_EFFECTIVE_KEY_PASSWORD="${KSZ_KEY_PASSWORD:-$KSZ_KEYSTORE_PASSWORD}"
+          # Accept a raw PowerShell Base64 string or certutil-style wrapped output.
+          KSZ_KEYSTORE_B64_CLEAN="$(printf '%s\n' "$KSZ_KEYSTORE_BASE64" | sed -E '/^-----BEGIN /d; /^-----END /d' | tr -d '[:space:]"')"
+          if ! printf '%s' "$KSZ_KEYSTORE_B64_CLEAN" | grep -Eq '^[A-Za-z0-9+/]+={0,2}$'; then
+            echo "::error::KSZ_KEYSTORE_BASE64 contains characters outside standard Base64. Re-copy the raw Base64 text from PowerShell."
+            exit 1
+          fi
+          printf '%s' "$KSZ_KEYSTORE_B64_CLEAN" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
+          test -s "$RUNNER_TEMP/ksz-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/ksz-release.jks" -storepass "$KSZ_KEYSTORE_PASSWORD" -alias "$KSZ_KEY_ALIAS" >/dev/null
+          echo "Release keystore and alias validated."
+          echo "KSZ_STORE_FILE=$RUNNER_TEMP/ksz-release.jks" >> "$GITHUB_ENV"
+          echo "KSZ_STORE_PASSWORD=$KSZ_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KSZ_KEY_ALIAS=$KSZ_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KSZ_KEY_PASSWORD=$KSZ_EFFECTIVE_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
       - name: Build APK
         working-directory: engine/ByeDPIAndroid
-        run: chmod +x gradlew && ./gradlew --no-daemon clean assembleDebug
+        run: |
+          chmod +x gradlew
+          mkdir -p ../../dist
+          if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
+            ./gradlew --no-daemon clean assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ../../dist/KSZ-Android-0.7.1-ksz-alpha.apk
+          else
+            ./gradlew --no-daemon clean assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../../dist/KSZ-Android-0.7.1-ksz-alpha.apk
+          fi
+
+
+      - name: Build per-ABI APKs
+        working-directory: engine/ByeDPIAndroid
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
+            BUILD_TASK=assembleRelease
+            APK_DIR=app/build/outputs/apk/release
+            APK_NAME=app-release.apk
+          else
+            BUILD_TASK=assembleDebug
+            APK_DIR=app/build/outputs/apk/debug
+            APK_NAME=app-debug.apk
+          fi
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            echo "Building ABI: $abi"
+            KSZ_ABI_FILTERS="$abi" ./gradlew --no-daemon clean "$BUILD_TASK"
+            OUT="../../dist/KSZ-Android-0.7.1-ksz-alpha-$abi.apk"
+            cp "$APK_DIR/$APK_NAME" "$OUT"
+            python3 - "$OUT" "$abi" <<'PY_CHECK'
+          import sys, zipfile
+          apk_path, expected = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(apk_path) as apk:
+              abis = {name.split("/")[1] for name in apk.namelist()
+                      if name.startswith("lib/") and name.endswith(".so")}
+          if abis != {expected}:
+              raise SystemExit(f"{apk_path}: expected only {expected}, found {sorted(abis)}")
+          print(f"Verified {apk_path}: {expected} only")
+          PY_CHECK
+          done
 
       - name: Stage APK and source
         run: |
           mkdir -p dist
-          cp engine/ByeDPIAndroid/app/build/outputs/apk/debug/app-debug.apk dist/KSZ-Android-0.7.1-ksz-alpha.apk
           cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
           cp engine/ByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
           cp engine/ByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
           cp -R engine/ByeDPIAndroid/LICENSES dist/
           git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
+          python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/APK_SIZE_REPORT.txt
+          for apk in dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do python3 scripts/report-apk-size.py "$apk" "$apk.size.txt"; done
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/awg scripts/report-apk-size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

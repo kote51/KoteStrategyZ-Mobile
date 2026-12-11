@@ -12,13 +12,22 @@ Status: experimental transport implementation, wired into the generated Android 
 - TLS WebSocket connector with SNI/hostname verification, bounded handshake headers and DC-IP pinning.
 - Loopback MTProto proxy server bound only to 127.0.0.1. Outbound relay sockets are passed through the VpnService protect callback to prevent a TUN loop.
 - Build script wires server start/stop into ByeDpiVpnService. It starts with VPN activation and stops on VPN stop/revoke/service destruction; a failed proxy start is logged without failing the VPN.
-- A random 16-byte secret is persisted in app preferences. The MainActivity button is enabled only while KSZ VPN is running and opens the generated tg://proxy setup link in Telegram (or offers to share it).
+- A random 16-byte secret is encrypted with AES-GCM using an Android Keystore key; legacy plaintext preference values are migrated and removed. The MainActivity button is enabled only while KSZ VPN and the local MTProto listener are both running; it opens the generated tg://proxy setup link in Telegram (or offers to share it).
+
+## Recovery hardening added in the current branch
+
+- Listener health now checks the bound loopback socket and live accept thread, not only an in-memory running flag.
+- A service watchdog checks both listener liveness and an end-to-end local relay probe: it sends an obfuscated2 init through 127.0.0.1 and requires a decrypted 64-byte Telegram server handshake. A failed upstream probe or dead listener triggers listener/session restart while the KSZ VPN is connected.
+- A detected underlay/network change closes stale relay sessions and rebinds the local listener so Telegram can establish fresh MTProto sessions.
+- This is listener/session recovery, not transparent continuation of an interrupted MTProto session. Existing client connections are closed; Telegram must reconnect and begin a new obfuscated handshake.
+- The TUN dispatcher now keeps all three service ports in its native configuration while marking unverified workers unavailable. A worker that failed initial startup can therefore be verified and re-enabled later without rebuilding the TUN configuration.
+- The Telegram service probe generates an ephemeral obfuscated2 init, routes it through the selected SOCKS worker to Telegram DCs, and requires a 64-byte encrypted server handshake response. The separate local-relay probe exercises the configured WebSocket/TCP relay path. These confirm transport-level MTProto reachability, not account authorization, messaging or media delivery.
 
 ## Explicitly not complete
 
 - The UI currently exposes only a one-tap Telegram proxy import action; it does not yet show relay health, active client count, or a dedicated on/off switch.
 - The proxy listener starts automatically with the KSZ VPN service. Traffic uses it only after the user imports/activates the local proxy in Telegram.
-- No live end-to-end Telegram handshake, login, messaging, media transfer, reconnect or network-switch test has been completed.
+- The new live MTProto probe has not yet been executed on the Xiaomi 15T. No on-device login, messaging, media transfer, reconnect or Wi-Fi/cellular handover test has been completed.
 - The WebSocket/TCP fallback behavior is a minimal implementation, not a feature-complete port of tg-ws-proxy (no worker pools, Cloudflare fronting, fake TLS camouflage or H2 fallback).
 - Android API 21 TLS/SNI behavior and real carrier behavior still require device testing.
 
@@ -28,7 +37,7 @@ Status: experimental transport implementation, wired into the generated Android 
 2. Do not change the existing working ByeDPI profile or VPN routing as part of this milestone.
 3. Before wider rollout: test wrong-secret rejection, malformed frames, connection limits, stop/restart, VPN revoke, Wi-Fi/cellular switching and no-TUN-loop behavior.
 4. Test a real Telegram proxy import and verify login, messages and media on the Xiaomi 15T / Android 16 baseline.
-5. Keep automatic strategy selection separate from Telegram relay health. A failed Telegram proxy must not change YouTube/Discord profiles.
+5. Keep Telegram's optional local MTProto relay health separate from the Telegram DPI worker's HTTPS/DC reachability probes. A failed local relay must not change YouTube/Discord profiles.
 
 ## Attribution
 
