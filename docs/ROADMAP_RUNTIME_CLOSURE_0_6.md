@@ -29,12 +29,16 @@ Acceptance: DNS queries succeed through AWG; AWG loss in FAIL_CLOSED blocks rath
 
 ### B. DNS leak protection
 
-1. Invoke DnsLeakProtectionPolicy at the actual packet forwarding boundary, not only in portable policy code. Current code still has no enforcement hook for this policy.
-2. Obtain route evidence from the socket/network actually used for each resolver request.
-3. Default to FAIL_CLOSED for unknown, starting, stopping, and unverified route states.
-4. Cover startup, disconnect, handover, shutdown, IPv4, IPv6, UDP, and TCP.
+The native AWG TUN ingress now applies a fail-closed DNS/UDP decision: a query is intercepted only when its destination is covered by an active peer AllowedIPs route; the original packet is withheld from the peer queue; the adapter's unprotected upstream UDP socket is routed back through the same VPN TUN; queue saturation, resolver failure, invalid response, or adapter shutdown drops the query rather than using a physical fallback. TCP/53 remains on the ordinary AWG peer path and is dropped by that path when no AllowedIPs peer matches. Android connect also rejects profiles that exclude KSZ itself from the VPN, which would otherwise let adapter-created sockets bypass the TUN.
 
-Acceptance: automated packet-level leak tests and device captures demonstrate block/forward decisions. UI must report degraded state when evidence is unavailable.
+The portable DnsLeakProtectionPolicy class is still not called directly by the native Go boundary; native enforcement currently implements the required fail-closed behavior independently. This is source-level enforcement evidence, not proof of physical-underlay absence.
+
+1. Add a native-to-Kotlin route-state/evidence bridge only if it can be done without creating a second VPN/TUN or blocking the TUN reader.
+2. Default to FAIL_CLOSED for unknown, starting, stopping, unverified, queue-full, and resolver-failure states.
+3. Cover startup, disconnect, handover, shutdown, IPv4, IPv6, UDP, and TCP.
+4. Capture both VPN TUN and physical underlay on device; verify no port-53 DNS leaves the underlay during steady state, resolver timeout, AWG loss, and network handover.
+
+Acceptance: automated packet-level tests and Xiaomi/second-device captures demonstrate that DNS queries either traverse the AWG peer or are blocked, with no port-53 packets on the physical underlay. Do not mark complete before captures exist.
 
 ### C. Live service routing
 
