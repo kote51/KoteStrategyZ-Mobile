@@ -6,7 +6,7 @@ source = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Network
 required = {
     "Security Center navigation": 'text = "Security Center"',
     "VPN authorization check": "VpnService.prepare(this)",
-    "AWG state check": "AmneziaWgController.isRunning()",
+    "AWG state check": "AmneziaWgController.isTunnelUp()",
     "device lock posture": "keyguard?.isDeviceSecure == true",
     "debuggable build check": "ApplicationInfo.FLAG_DEBUGGABLE",
     "bounded event log posture": "logBytes <= 128L * 1024L",
