@@ -25,6 +25,9 @@ expected_shrink = "isShrinkResources = true" if r8_enabled else "isShrinkResourc
 if expected_minify not in prepare or expected_shrink not in prepare:
     raise SystemExit(f"R8 mode mismatch: expected {expected_minify} and {expected_shrink}")
 
+if 'KSZ_ENABLE_R8: "false"' not in workflow:
+    raise SystemExit("Unified integration workflow must keep R8 explicitly disabled")
+
 required_workflow = (
     "Build universal and per-ABI APKs",
     'UNIVERSAL="$APK_DIR/app-universal-$APK_VARIANT.apk"',
