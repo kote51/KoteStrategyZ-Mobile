@@ -506,9 +506,14 @@ class MtProtoProxyServer(
             resolveHost = resolveHost,
             useNegativeCache = !settings.simpleUpstreamMode,
         )
+        val preferredHost = lastKnownGoodWebSocketByDc[route.dcId]
+        val orderedHosts = buildList {
+            if (preferredHost != null && preferredHost in route.websocketHosts) add(preferredHost)
+            route.websocketHosts.filterNot { it == preferredHost }.forEach(::add)
+        }
         var lastError: Exception? = null
-        for (host in route.websocketHosts) {
-            try { return WebSocketRelayTransport(connector.connect(host, route.websocketPath, connectAddress.ifBlank { host })) }
+        for (host in orderedHosts) {
+            try { return WebSocketRelayTransport(connector.connect(host, route.websocketPath, if (host == route.websocketHosts.firstOrNull()) connectAddress.ifBlank { host } else host)) }
             catch (error: Exception) { lastError = error; android.util.Log.i(TAG, "Telegram WS endpoint failed: $host", error) }
         }
         throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED", lastError)
