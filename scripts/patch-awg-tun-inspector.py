@@ -48,10 +48,12 @@ receive_anchor = "\t\tif len(bufs) > 0 {\n\t\t\t_, err := device.tun.device.Writ
 receive_replacement = (
     '\t\tif len(bufs) > 0 {\n'
     '\t\t\tfor _, packet := range bufs {\n'
-    '\t\t\t\tif info, ok := inspectKSZDNSPacket(packet[MessageTransportOffsetContent:]); ok {\n'
-    '\t\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
+    '\t\t\t\tif len(packet) >= MessageTransportOffsetContent {\n'
+    '\t\t\t\t\tif info, ok := inspectKSZDNSPacket(packet[MessageTransportOffsetContent:]); ok {\n'
+    '\t\t\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
+    '\t\t\t\t\t}\n'
     '\t\t\t\t}\n'
-    '\t\t\t}\n'
+    '\t\t\t}'
     '\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)'
 )
 if 'KSZ TUN DNS packet observed' not in receive_source:
