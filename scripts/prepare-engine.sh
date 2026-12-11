@@ -202,7 +202,7 @@ rules = """
 """
 existing_rules = proguard.read_text(encoding='utf-8') if proguard.exists() else ''
 if '# KSZ: keep Android adapter entry points' not in existing_rules:
-    proguard.write_text(existing_rules.rstrip() + '\\n' + rules.lstrip(), encoding='utf-8')
+    proguard.write_text(existing_rules.rstrip() + '\n' + rules.lstrip(), encoding='utf-8')
 
 root_build = root / 'build.gradle.kts'
 rb = root_build.read_text(encoding='utf-8')
