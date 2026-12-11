@@ -41,17 +41,11 @@ object DnsProviderCatalog {
             dohUrl = "https://dns.adguard-dns.com/dns-query",
             bootstrapAddresses = listOf("94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"),
         ),
-        DnsProvider(
-            id = "mullvad",
-            displayName = "Mullvad DNS",
-            dohUrl = "https://dns.mullvad.net/dns-query",
-            bootstrapAddresses = listOf("194.242.2.2", "2a07:e340::2"),
-        ),
     )
 
     /** Providers requiring profile IDs or special policy are intentionally not guessed. */
     val pendingProviderIds: Set<String> = setOf(
-        "comss-one", "zapret-dns", "control-d", "nextdns", "dns4eu",
+        "comss-one", "zapret-dns", "control-d", "nextdns", "dns4eu", "mullvad",
     )
 
     private val byId = providers.associateBy { it.id }
