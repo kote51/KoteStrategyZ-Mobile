@@ -6,7 +6,6 @@ import com.kotestrategyz.core.MtProtoDcRouteCatalog
 import com.kotestrategyz.core.MtProtoHandshakeInspector
 import com.kotestrategyz.core.MtProtoPacketSplitter
 import com.kotestrategyz.core.MtProtoPlainProbe
-import com.kotestrategyz.core.MtProtoProbeClient
 import com.kotestrategyz.core.MtProtoProbeHandshake
 import com.kotestrategyz.core.MtProtoTransport
 import com.kotestrategyz.core.MtProxyCryptoSession
@@ -567,20 +566,25 @@ class MtProtoProxyServer(
         }
         try {
             val secret = settings.secretBytes()
-            val init = MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)
-            val client = MtProtoProbeClient(init, secret)
+            // The local client init is secret-based only for Telegram -> KSZ.
+            // Rebuild a separate no-secret obfuscated2 session for the real DC.
+            val clientInit = MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)
+            val session = MtProtoCryptoSession.create(clientInit, secret)
+                ?: throw IOException("MTPROTO_CANDIDATE_SESSION_INIT_FAILED")
             val nonce = MtProtoPlainProbe.newNonce()
             val plainReqPq = MtProtoPlainProbe.buildReqPq(transport, nonce)
-            val reqPq = client.encrypt(plainReqPq)
+            val reqPq = session.encryptToTelegram(plainReqPq)
             upstream.setReadTimeout(7_000)
-            if (candidate == TelegramTransportId.WSS) {
-                upstream.send(init)
-                MtProtoPacketSplitter(transport).split(reqPq, plainReqPq).forEach(upstream::send)
-            } else {
-                upstream.send(init + reqPq)
-            }
+            com.kotestrategyz.core.MtProtoCandidateProbe.writeUpstream(
+                session = session,
+                transport = transport,
+                encryptedReqPq = reqPq,
+                plainReqPq = plainReqPq,
+                websocket = candidate == TelegramTransportId.WSS,
+                send = upstream::send,
+            )
             val encryptedReply = upstream.receiveExactly(MtProtoPlainProbe.minReplySize(transport))
-            val decoded = client.decrypt(encryptedReply)
+            val decoded = session.decryptFromTelegram(encryptedReply)
             if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
                 throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
             }
