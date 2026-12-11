@@ -1,0 +1,95 @@
+# Runtime closure workstream: roadmap gaps 0–6
+
+Branch: `feature/runtime-closure-0-6`
+Base: `integration/roadmap-0-12-r8-off`
+Status: implementation in progress. This document does not mark any runtime acceptance gate complete.
+
+## Non-negotiable boundaries
+
+- Preserve the existing AmneziaWG backend as the only Android VPN/TUN owner.
+- Preserve the known-good MTProto relay path; changes must be isolated and regression-tested.
+- Keep R8/minification/resource shrinking disabled in this workstream.
+- Never route DNS or service traffic to the physical underlay as an implicit fallback.
+- A policy unit test, source guard, CI build, or APK installation is not proof of packet-level routing or end-to-end service connectivity.
+- Do not mark device-only acceptance complete without device logs and repeatable test evidence.
+
+## Work items and acceptance gates
+
+### A. DNS through the existing AWG TUN
+
+1. Extend the pinned AWG packet hook from read-only observation to a bounded DNS packet adapter only after proving packet ownership, read/write semantics, MTU, concurrency, cancellation, and backpressure.
+2. Support UDP and TCP DNS separately; preserve IPv4 and IPv6, checksums, fragmentation behavior, transaction IDs, and bounded response sizes.
+3. Route resolver sockets through the exact active AWG Network. Bootstrap must use pinned IP endpoints with TLS hostname verification; it must not use ambient DNS or recurse into the intercepted resolver.
+4. Feed real probe outcomes into DnsResolverHealthController and implement deterministic provider failover.
+5. Tests: Go packet tests, UDP/TCP integration tests, IPv4/IPv6 tests, timeout/cancellation tests, no-recursion tests, and packet capture proving requests and responses remain inside AWG.
+
+Acceptance: DNS queries succeed through AWG; AWG loss in FAIL_CLOSED blocks rather than leaks; captures show no DNS on the physical underlay.
+
+### B. DNS leak protection
+
+1. Invoke DnsLeakProtectionPolicy at the actual packet forwarding boundary, not only in portable policy code.
+2. Obtain route evidence from the socket/network actually used for each resolver request.
+3. Default to FAIL_CLOSED for unknown, starting, stopping, and unverified route states.
+4. Cover startup, disconnect, handover, shutdown, IPv4, IPv6, UDP, and TCP.
+
+Acceptance: automated packet-level leak tests and device captures demonstrate block/forward decisions. UI must report degraded state when evidence is unavailable.
+
+### C. Live service routing
+
+1. Connect PacketClassificationPipeline to the one existing packet path without introducing a second VpnService/TUN.
+2. Bind stable flow keys to service decisions and publish only verified loopback engine endpoints.
+3. Require engine RUNNING + successful local socket probe before publishing a route.
+4. Handle unknown traffic through the verified safe default; unavailable or conflicting routes must never bypass AWG.
+5. Add route revocation on engine stop, generation change, network handover, and app shutdown.
+
+Acceptance: packet captures and per-flow logs show YouTube/Discord/Telegram/Instagram reach only their selected engine; unknown flows use safe default; no physical bypass.
+
+### D. Split routing
+
+1. Keep disabled until A–C pass.
+2. Implement per-app selection using Android VpnService.Builder.addAllowedApplication/disallowed application only if compatible with the existing AWG ownership model; do not create a second VPN service.
+3. For per-destination split, use verified packet-level route publication inside the existing TUN owner.
+4. Persist user choice and expose explicit Auto/manual state.
+5. Test overlap, DNS bootstrap, IPv4/IPv6, QUIC/UDP, unknown traffic, and route teardown.
+
+Acceptance: device-level packet capture proves each selected app/flow follows the configured route and no unselected traffic is accidentally captured or leaked.
+
+### E. MTProto end-to-end
+
+1. Preserve existing local listener, upstream transport order, socket binding, and circuit-breaker behavior unless a regression test justifies a change.
+2. Report listener alive, client handshake accepted, upstream transport connected, Telegram resPQ verified, and sustained session health as distinct states.
+3. Test Wi-Fi and cellular independently, then handover, IPv4/IPv6, server rotation, retry/circuit half-open, and 3-minute sustained traffic.
+4. Record sent/received byte counters at 30/60/120/180 seconds and verify no reconnect loop.
+
+Acceptance: successful Telegram client handshake and sustained bidirectional traffic through AWG on the target device and a second Android device. CI alone cannot satisfy this gate.
+
+### F. Automatic recovery and Android lifecycle
+
+1. Exercise process death, service recreation, task removal, screen-off/doze, reboot, VPN revocation, network loss/handover, and native worker crash.
+2. Ensure one recovery owner per component, bounded retries, one half-open attempt, cancellation on manual stop, and no duplicate workers.
+3. Ensure native sockets, callbacks, foreground notifications, coroutines, and TUN resources are closed exactly once.
+4. Persist only non-secret recovery state needed to resume; never persist transient "connected" claims as truth.
+5. Add deterministic tests for each lifecycle transition and device scenarios for OEM background restrictions.
+
+Acceptance: repeated lifecycle test matrix passes without orphan processes, duplicate TUN owners, stale green status, or unbounded retry loops.
+
+## Current source baseline (known gaps, not completed features)
+
+- AWG TUN read-loop has a read-only DNS observer. It does not intercept, rewrite, forward, or block DNS.
+- AwgBoundDohTransport binds to an explicit Android Network but is intentionally not called by a DNS interceptor.
+- DnsLeakProtectionPolicy is portable policy and is not enforced by the live packet path.
+- PacketClassificationPipeline and ServiceEngineRouteTable are portable components; the running TUN packet loop does not yet invoke them.
+- ServiceRoutingPolicy has deterministic precedence tests; that is not live split routing.
+- MTProto relay has a local health probe/watchdog and underlay callback; target-device sustained end-to-end validation remains outstanding.
+- Service engine recovery is bounded in source; full Android lifecycle/OEM acceptance remains outstanding.
+
+## Execution order
+
+1. Complete and test the single-owner AWG packet adapter and DNS forwarding boundary.
+2. Enforce leak policy at that boundary and prove no physical DNS escape.
+3. Wire classification and verified service endpoint publication.
+4. Enable split routing only after the previous gates pass.
+5. Run MTProto sustained tests without destabilizing the known-good path.
+6. Run the full Android lifecycle matrix and then build the next R8-off candidate.
+
+No item is complete until its stated acceptance evidence is attached to the PR.
