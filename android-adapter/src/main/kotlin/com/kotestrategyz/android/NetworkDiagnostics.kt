@@ -30,6 +30,15 @@ data class NetworkHostDiagnostic(
     val cipherSuite: String? = null,
 ) {
     val success: Boolean get() = dns.success && tcp.success && tls.success
+
+    /** First failed layer; later stages are not used to relabel an earlier failure. */
+    val failedStage: DiagnosticStage?
+        get() = when {
+            !dns.success -> DiagnosticStage.DNS
+            !tcp.success -> DiagnosticStage.TCP
+            !tls.success -> DiagnosticStage.TLS
+            else -> null
+        }
 }
 
 /**
