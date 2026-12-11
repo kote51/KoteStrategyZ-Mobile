@@ -119,6 +119,22 @@ object AmneziaWgController {
         }
 
         // The official parser understands the full AWG 3.1 configuration grammar.
+        val summary = checkNotNull(portable.summary)
+        val dnsRoute = com.kotestrategyz.core.AwgDnsRoutePolicy.assess(
+            dnsServers = summary.dnsServers,
+            allowedIps = summary.allowedIps,
+        )
+        check(dnsRoute.ready) { "AWG_DNS_ROUTE_REQUIRED:${dnsRoute.status.name}" }
+        KszEventLog.record(
+            context,
+            "awg_dns_route_ready",
+            details = mapOf(
+                "dns_servers" to dnsRoute.dnsServerCount.toString(),
+                "ipv4_servers" to dnsRoute.ipv4DnsServerCount.toString(),
+                "ipv6_servers" to dnsRoute.ipv6DnsServerCount.toString(),
+                "route_evidence" to "CONFIG_ALLOWEDIPS_COVERS_DNS",
+            ),
+        )
         val config = Config.parse(BufferedReader(StringReader(configText)))
         KszEventLog.record(context, "awg_config_validated")
         // Keep only the public peer endpoint for diagnostics; never retain private keys.
