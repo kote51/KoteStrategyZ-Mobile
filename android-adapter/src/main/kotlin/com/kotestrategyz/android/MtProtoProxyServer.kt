@@ -248,7 +248,6 @@ class MtProtoProxyServer(
     private fun connectRelay(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
-        connectAddress: String = "",
     ): SelectedRelayTransport {
         relaySelectionLock.lock()
         try {
@@ -285,7 +284,14 @@ class MtProtoProxyServer(
                 }
                 val targets = if (candidate == TelegramTransportId.WSS) {
                     buildList {
-                        for (host in route.websocketHosts) {
+                        val knownHost = lastKnownGoodWebSocketByDc[route.dcId]
+                        val orderedHosts = route.websocketHosts.toMutableList().apply {
+                            if (knownHost != null && knownHost in this) {
+                                remove(knownHost)
+                                add(0, knownHost)
+                            }
+                        }
+                        for (host in orderedHosts) {
                             val ips = route.websocketIpv4Candidates.ifEmpty {
                                 runCatching {
                                     resolveHost(host).filterIsInstance<java.net.Inet4Address>()
