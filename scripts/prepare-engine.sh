@@ -151,13 +151,15 @@ signing = """
 if 'signingConfigs {' not in s:
     s = s.replace('android {', 'android {', 1)
     s = s.replace('    buildTypes {', signing + '\n    buildTypes {', 1)
+r8_enabled = __import__("os").environ.get("KSZ_ENABLE_R8", "true").lower() in ("1", "true", "yes")
 release_marker = '        release {\n            buildConfigField'
 if release_marker not in s: raise SystemExit("release block not found")
-s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            isShrinkResources = true\n            buildConfigField', 1)
+shrink_line = '            isShrinkResources = true\\n' if r8_enabled else '            isShrinkResources = false\\n'
+s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n' + shrink_line + '            buildConfigField', 1)
 minify_marker = '            isMinifyEnabled = false'
 if s.count(minify_marker) != 1:
     raise SystemExit("Expected one upstream disabled R8 setting; refusing ambiguous patch")
-s = s.replace(minify_marker, '            isMinifyEnabled = true', 1)
+s = s.replace(minify_marker, '            isMinifyEnabled = ' + ('true' if r8_enabled else 'false'), 1)
 # Allow CI to generate universal or per-ABI APKs without editing generated files.
 abi_lines = [
     '            abiFilters.add("armeabi-v7a")',
