@@ -5,8 +5,8 @@ enum class RecoveryAction { RETRY_CONNECTION, ENTER_SAFE_MODE, KEEP_CONNECTION }
 
 data class RecoveryState(
     val consecutiveFailures: Int = 0,
-    val nextAttemptAtEpochMs: Long? = null,
-    val healthySinceEpochMs: Long? = null,
+    val nextAttemptAtMs: Long? = null,
+    val healthySinceMs: Long? = null,
     val safeMode: Boolean = false,
 ) {
     init {
@@ -38,7 +38,7 @@ class ConnectionRecoveryPolicy(
         require(stableResetAfterMs > 0)
     }
 
-    fun onFailure(previous: RecoveryState, nowEpochMs: Long): RecoveryDecision {
+    fun onFailure(previous: RecoveryState, nowMs: Long): RecoveryDecision {
         if (previous.safeMode || previous.consecutiveFailures >= maxRetries) {
             val safe = previous.copy(safeMode = true, nextAttemptAtEpochMs = null)
             return RecoveryDecision(safe, RecoveryAction.ENTER_SAFE_MODE, 0,
