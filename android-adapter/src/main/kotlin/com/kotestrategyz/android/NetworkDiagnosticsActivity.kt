@@ -296,6 +296,14 @@ class NetworkDiagnosticsActivity : Activity() {
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(applicationContext)
         val mtState = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
         val mtRunning = prefs.getBoolean("ksz_mtproto_proxy_running", false)
+        val appSplitPolicy = AwgAppSplitRouting.load(this)
+        val appSplitStatus = appSplitPolicy?.let { policy ->
+            when (policy.mode) {
+                AwgAppSplitRouting.Mode.INCLUDE_ONLY -> "include-only: ${policy.packages.size} apps configured (not device-verified)"
+                AwgAppSplitRouting.Mode.EXCLUDE_SELECTED -> "exclude-selected: ${policy.packages.size} apps configured (not device-verified)"
+            }
+        } ?: "not configured"
+        val dnsProviderStatus = AwgDnsProviderPolicy.selectedProviderId(this) ?: "profile default"
         val lines = listOf(
             "VPN permission: " + if (vpnAuthorized) "granted" else "not granted",
             "AmneziaWG tunnel: " + if (awgRunning) "running" else "stopped",
@@ -304,8 +312,10 @@ class NetworkDiagnosticsActivity : Activity() {
             "Persistent event log: ${logBytes} / 131072 bytes " + if (logBounded) "(within limit)" else "(OVER LIMIT)",
             "MTProto relay: ${mtState}" + if (mtRunning) " (running flag set)" else " (not running)",
             "",
+            "DNS provider: ${dnsProviderStatus} (reachability not verified)",
             "DNS leak protection: NOT VERIFIED — packet-path enforcement and packet-capture proof are still required.",
-            "AWG split routing: NOT VERIFIED — per-service ByeDPI routing is not proof of split routing inside AWG TUN.",
+            "AWG app split routing: ${appSplitStatus}",
+            "AWG domain/service split routing: NOT VERIFIED — per-domain routing inside AWG TUN is still separate work.",
         )
         AlertDialog.Builder(this)
             .setTitle("KSZ · Security Center")

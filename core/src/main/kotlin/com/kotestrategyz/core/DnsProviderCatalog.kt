@@ -11,6 +11,8 @@ data class DnsProvider(
     val displayName: String,
     val dohUrl: String,
     val bootstrapAddresses: List<String>,
+    /** Plain UDP/TCP DNS endpoints offered by the provider (IPv4 subset for current Android UI). */
+    val dnsServerAddresses: List<String> = bootstrapAddresses.filterNot { ':' in it },
     val profile: String = "standard",
     val requiresUserConfiguration: Boolean = false,
 )

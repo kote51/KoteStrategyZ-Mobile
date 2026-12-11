@@ -29,6 +29,8 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var importAction: Button
     private lateinit var telegramAction: Button
     private lateinit var tlsMatrixAction: Button
+    private lateinit var appSplitAction: Button
+    private lateinit var dnsProviderAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -173,6 +175,34 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
+        appSplitAction = Button(this).apply {
+            text = "Раздельная маршрутизация приложений"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { showAppSplitRoutingDialog() }
+        }
+        root.addView(appSplitAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+        dnsProviderAction = Button(this).apply {
+            text = "DNS-провайдер для AmneziaWG"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { showDnsProviderDialog() }
+        }
+        root.addView(dnsProviderAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
         tlsMatrixAction = Button(this).apply {
             text = "TLS-диагностика Telegram + контроль"
@@ -191,10 +221,104 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(tlsMatrixAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         setContentView(root)
         refreshSavedLabel()
+        refreshRoutingPolicyLabels()
     }
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
     private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+
+    private fun showDnsProviderDialog() {
+        val providers = com.kotestrategyz.core.DnsProviderCatalog.providers
+        val selected = AwgDnsProviderPolicy.selectedProviderId(applicationContext)
+        val labels = arrayOf("DNS из исходного конфига") + providers.map { it.displayName + " (IPv4)" }
+        val checked = when {
+            selected == null -> 0
+            else -> providers.indexOfFirst { it.id == selected }.let { if (it >= 0) it + 1 else 0 }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("DNS-провайдер")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                if (which == 0) {
+                    AwgDnsProviderPolicy.clear(applicationContext)
+                    refreshRoutingPolicyLabels()
+                    showStatus("Выбор DNS сброшен. При следующем подключении будут использованы DNS из исходного конфига.")
+                } else {
+                    val provider = providers[which - 1]
+                    runCatching { AwgDnsProviderPolicy.select(applicationContext, provider.id) }
+                        .onSuccess {
+                            refreshRoutingPolicyLabels()
+                            showStatus(
+                                "${provider.displayName} выбран. При следующем подключении будут применены его IPv4 DNS-адреса. Они должны входить в AllowedIPs; иначе туннель безопасно отклонит конфиг."
+                            )
+                        }
+                        .onFailure { showStatus("Не удалось сохранить DNS-провайдер: ${it.message ?: it.javaClass.simpleName}") }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showAppSplitRoutingDialog() {
+        val saved = AwgAppSplitRouting.load(applicationContext)
+        val choices = arrayOf(
+            "Только выбранные приложения через AmneziaWG",
+            "Все приложения через AmneziaWG, кроме выбранных",
+            "Сбросить правило (использовать конфиг как есть)",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Раздельная маршрутизация")
+            .setSingleChoiceItems(choices, -1) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> showInstalledAppsForSplit(AwgAppSplitRouting.Mode.INCLUDE_ONLY, saved)
+                    1 -> showInstalledAppsForSplit(AwgAppSplitRouting.Mode.EXCLUDE_SELECTED, saved)
+                    2 -> {
+                        AwgAppSplitRouting.clear(applicationContext)
+                        refreshRoutingPolicyLabels()
+                        showStatus("Правило разделения сброшено. При следующем подключении будет использована исходная маршрутизация конфига.")
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showInstalledAppsForSplit(
+        mode: AwgAppSplitRouting.Mode,
+        previous: AwgAppSplitRouting.Policy?,
+    ) {
+        val apps = AwgAppSplitRouting.installedLaunchableApps(this)
+        if (apps.isEmpty()) {
+            showStatus("Не удалось получить список приложений с иконкой запуска.")
+            return
+        }
+        val selected = if (previous?.mode == mode) previous.packages else emptySet()
+        val checked = BooleanArray(apps.size) { apps[it].packageName in selected }
+        val labels = apps.map { "${it.label}  ·  ${it.packageName}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(if (mode == AwgAppSplitRouting.Mode.INCLUDE_ONLY) "Какие приложения пускать через AWG?" else "Какие приложения исключить из AWG?")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("Применить") { _, _ ->
+                val packages = apps.indices.filter { checked[it] }.map { apps[it].packageName }.toSet()
+                if (packages.isEmpty()) {
+                    showStatus("Нужно выбрать хотя бы одно приложение. Пустое правило не сохранено.")
+                    return@setPositiveButton
+                }
+                runCatching {
+                    AwgAppSplitRouting.save(applicationContext, AwgAppSplitRouting.Policy(mode, packages))
+                }.onSuccess {
+                    refreshRoutingPolicyLabels()
+                    showStatus(
+                        "Правило сохранено для ${packages.size} приложений. Оно применяется при следующем подключении; переподключи AmneziaWG."
+                    )
+                }.onFailure {
+                    showStatus("Не удалось сохранить правило: ${it.message ?: it.javaClass.simpleName}")
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
 
     private fun runTlsMatrix() {
         if (!AmneziaWgController.isRunning()) {
@@ -410,8 +534,16 @@ class AmneziaWgActivity : AppCompatActivity() {
         setBusy(true, "Запускаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
+                val appRoutedConfig = AwgAppSplitRouting.apply(
+                    config,
+                    AwgAppSplitRouting.load(applicationContext),
+                )
+                val effectiveConfig = AwgDnsProviderPolicy.apply(
+                    appRoutedConfig,
+                    AwgDnsProviderPolicy.selectedProviderId(applicationContext),
+                )
                 val connectStartedAt = System.currentTimeMillis() / 1000L
-                AmneziaWgController.connect(this@AmneziaWgActivity, config)
+                AmneziaWgController.connect(this@AmneziaWgActivity, effectiveConfig)
                 val peerConfirmed = waitForPeerHandshake(connectStartedAt)
                 var saved = false
                 if (peerConfirmed) {
@@ -478,6 +610,7 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshRoutingPolicyLabels()
         statusRefreshJob?.cancel()
         statusRefreshJob = lifecycleScope.launch {
             while (isActive) {
@@ -555,6 +688,22 @@ class AmneziaWgActivity : AppCompatActivity() {
             appendLine("Клиенты Telegram: ${mtClients}")
             if (mtError.isNotBlank()) appendLine("Причина: ${mtError}")
             append(diagnosis)
+        }
+    }
+
+    private fun refreshRoutingPolicyLabels() {
+        if (::appSplitAction.isInitialized) {
+            appSplitAction.text = when (AwgAppSplitRouting.load(applicationContext)?.mode) {
+                AwgAppSplitRouting.Mode.INCLUDE_ONLY -> "Раздельная маршрутизация · только выбранные"
+                AwgAppSplitRouting.Mode.EXCLUDE_SELECTED -> "Раздельная маршрутизация · исключения"
+                null -> "Раздельная маршрутизация приложений"
+            }
+        }
+        if (::dnsProviderAction.isInitialized) {
+            val providerName = AwgDnsProviderPolicy.selectedProviderId(applicationContext)
+                ?.let { id -> com.kotestrategyz.core.DnsProviderCatalog.get(id)?.displayName }
+                ?: "из конфига"
+            dnsProviderAction.text = "DNS-провайдер · $providerName"
         }
     }
 
