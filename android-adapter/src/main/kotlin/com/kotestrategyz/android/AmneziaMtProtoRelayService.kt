@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Keeps the local MTProto relay alive while AmneziaWG owns Android's VPN slot.
@@ -39,7 +40,7 @@ class AmneziaMtProtoRelayService : Service() {
     )
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, UnderlaySnapshot>()
     private val awgVpnNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, UnderlaySnapshot>()
-    @Volatile private var awgRouteChangePending = false
+    private val awgRouteChangePending = AtomicBoolean(false)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
     // One startup/watchdog coroutine owns the relay for this Service instance.
@@ -186,8 +187,7 @@ class AmneziaMtProtoRelayService : Service() {
                 var awgWasReady = probe.passed && hasUsableAwgNetwork()
                 var lastProbeAt = SystemClock.elapsedRealtime()
                 while (isActive) {
-                    val routeChanged = awgRouteChangePending
-                    awgRouteChangePending = false
+                    val routeChanged = awgRouteChangePending.getAndSet(false)
                     val awgReady = AmneziaWgController.isRunning() && hasUsableAwgNetwork()
                     if (routeChanged) {
                         relayRestartMutex.withLock {
@@ -420,7 +420,7 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     private fun onAwgVpnNetworkChanged(event: String, network: Network, details: UnderlaySnapshot) {
-        awgRouteChangePending = true
+        awgRouteChangePending.set(true)
         KszEventLog.record(this, "mtproto_awg_vpn_network_changed", "WARN", mapOf(
             "event" to event,
             "network" to network.toString(),
