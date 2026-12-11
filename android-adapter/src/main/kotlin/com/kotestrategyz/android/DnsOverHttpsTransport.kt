@@ -42,6 +42,7 @@ class DnsOverHttpsTransport(
         dnsMessage: ByteArray,
     ): DnsOverHttpsResult {
         require(dnsMessage.size in DNS_HEADER_SIZE..MAX_QUERY_BYTES) { "DNS_QUERY_SIZE_INVALID" }
+        require(dnsMessage[2].toInt() and 0x80 == 0) { "DNS_QUERY_EXPECTED" }
         val endpoint = URL(provider.dohUrl)
         require(endpoint.protocol.equals("https", ignoreCase = true)) { "DOH_HTTPS_REQUIRED" }
         require(endpoint.host.isNotBlank() && endpoint.userInfo == null) { "DOH_ENDPOINT_INVALID" }
@@ -130,6 +131,11 @@ class DnsOverHttpsTransport(
             if (body.size !in DNS_HEADER_SIZE..MAX_RESPONSE_BYTES) {
                 throw IOException("DOH_RESPONSE_SIZE_INVALID")
             }
+            if (body[0] != dnsMessage[0] || body[1] != dnsMessage[1] ||
+                body[2].toInt() and 0x80 == 0
+            ) {
+                throw IOException("DOH_DNS_RESPONSE_MISMATCH")
+            }
             return body
         } finally {
             runCatching { tls?.close() }
@@ -203,9 +209,12 @@ class DnsOverHttpsTransport(
                 throw IOException("DOH_RESPONSE_SIZE_INVALID")
             }
             if (size == 0L) {
+                var trailerBytes = 0
                 while (true) {
                     val trailer = readAsciiLine(input, MAX_HTTP_LINE_BYTES)
                         ?: throw EOFException("DOH_CHUNK_TRAILER_TRUNCATED")
+                    trailerBytes += trailer.length
+                    if (trailerBytes > MAX_HTTP_HEADERS_BYTES) throw IOException("DOH_CHUNK_TRAILERS_TOO_LARGE")
                     if (trailer.isEmpty()) return output.toByteArray()
                 }
             }
