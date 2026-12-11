@@ -287,7 +287,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun showSecurityCenter() {
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val vpnAuthorized = VpnService.prepare(this) == null
-        val awgRunning = AmneziaWgController.isRunning()
+        val awgRunning = AmneziaWgController.isTunnelUp()
         val deviceLock = keyguard?.isDeviceSecure == true
         val releaseBuild = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
         val eventLog = File(filesDir, "ksz-events.log")
