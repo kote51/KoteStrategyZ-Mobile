@@ -88,7 +88,7 @@ for item in [
     "probeWebSocketTargetsStaggered", "Thread.sleep(index * 300L)",
     "MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)",
     "connectRelay(route, handshake, parsed.transport, parsed.isMedia)",
-    "connectRelay(route, handshake, parsed.transport)",
+    "connectRelay(route, handshake, parsed.transport, parsed.isMedia)",
     "MtProtoPacketSplitter(transport)",
     "MtProtoPlainProbe.isResPq(decoded, transport, nonce)",
     '"stage" to "resPQ_nonce_matched"',
