@@ -51,7 +51,7 @@ for item in ["AddressFamily.IPV4", "AddressFamily.IPV6", "ipv4.count { it.tcp.su
 
 # Network Lab deliberately probes the physical underlay. Do not silently relabel
 # this evidence as proof of the active AWG route.
-if "physical Android Network" not in diagnostics:
+if "physical network path" not in diagnostics:
     raise SystemExit("Network diagnostics must preserve the physical-underlay boundary")
 
 print("KSZ DNS health, leak policy, and IPv4/IPv6 diagnostics foundation: OK")
