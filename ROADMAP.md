@@ -26,6 +26,7 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 
 - [x] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code. Audit recorded in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`: the pinned AWG Go loop reads outbound packets in `device/send.go:RoutineReadFromTUN()` and writes decrypted inbound packets in `device/receive.go`; the Android TUN FD is passed through `awgTurnOn()`. ByeDPI/hev owns a separate, mutually exclusive `VpnService`; it is not the AWG packet loop.
 - [ ] Wire the existing `PacketClassificationPipeline` into real TUN packet processing; classification alone is not packet interception or forwarding.
+- [~] Add and harden a read-only DNS observer at the existing AWG TUN packet boundary; it is an observation/test foundation only and does not intercept, reroute, or block DNS.
 - [ ] Implement packet handling with clear ownership, bounded queues/buffers, cancellation, backpressure, and safe shutdown/restart behavior.
 - [ ] Intercept DNS traffic (UDP and TCP port 53) at the packet boundary and pass it to the internal DNS manager.
 - [ ] Preserve the existing VPN ownership and traffic path. Do not create a second independent Android `VpnService` or TUN interface.
