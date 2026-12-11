@@ -382,3 +382,104 @@ UX acceptance criteria:
 - [ ] **Later/opt-in:** Developer and Experimental Lab and additional transport/routing experiments.
 - [ ] The order is dependency-aware, not a promise that every feature ships in one release. Each feature must pass unit, integration, real-device, network-handover, privacy, and regression checks appropriate to its risk.
 - [ ] No visual indicator, score, automatic decision, or repair action may claim success without a verifiable underlying result.
+
+
+## 25. Engineering guarantees and system-wide quality
+
+This section defines cross-cutting guarantees for the entire application. It complements the feature sections above and must be applied to new code as well as existing components. These are engineering requirements, not optional UI features.
+
+### 25.1. Architecture contracts and single ownership
+
+- [ ] Document the canonical KSZ architecture and data flow: Android service lifecycle, existing AmneziaWG tunnel, TUN/native packet path, routing, DNS manager, MTProto relay, and UI/state reporting.
+- [ ] Define explicit interfaces and lifecycle contracts for each component: owner, inputs/outputs, startup prerequisites, shutdown responsibilities, error propagation, and recovery behavior.
+- [ ] Assign a single authoritative owner to shared resources such as listeners, sockets, routes, TUN descriptors, workers, and persistent state; prevent competing components from controlling the same resource.
+- [ ] Define a unified, typed application/component state model, including at minimum STOPPED, STARTING, CONNECTED, DEGRADED, RECOVERING, and FAILED where applicable.
+- [ ] Reconcile UI status with observed engine and network state; never let stale cached state present a failed or stopped component as connected.
+- [ ] Protect state transitions against races during simultaneous start/stop, network handover, tunnel restart, permission changes, and process recreation.
+- [ ] Add architecture decision records for changes that affect VPN ownership, packet flow, routing, security boundaries, or persistent data.
+- [ ] Enforce the existing constraint: one Android VPN/TUN ownership path through AmneziaWG; no parallel independent VPN service.
+
+### 25.2. Verified routing and packet-path evidence
+
+- [ ] Distinguish configured routes from observed packet routes in code, diagnostics, and UI.
+- [ ] Add a route-verification mechanism that can establish whether DNS, resolver bootstrap, MTProto, and other protected flows actually traverse the intended AWG path.
+- [ ] Record verifiable route/interface evidence and the method used to obtain it; mark unavailable evidence explicitly instead of inferring success.
+- [ ] Detect unintended physical-network bypass and DNS leakage, including during startup, reconnect, tunnel loss, handover, and shutdown.
+- [ ] Test IPv4 and IPv6 independently, including partial-family availability and IPv6 routes that could bypass IPv4-only protections.
+- [ ] Verify route behavior across Wi-Fi/mobile transitions and changing Android Network instances.
+- [ ] Keep route verification bounded and privacy-safe; do not capture payload contents or expose credentials to prove routing.
+- [ ] Add packet-level tests for expected path, blocked path, loop prevention, and fail-safe behavior.
+
+### 25.3. Fault-injection and resilience laboratory
+
+- [ ] Build a repeatable test harness for controlled DNS, UDP, TCP, TLS, WSS, MTProto, AWG, and TUN failures.
+- [ ] Simulate packet loss, latency, jitter, timeouts, partial responses, connection resets, unreachable endpoints, and intermittent connectivity.
+- [ ] Simulate Wi-Fi/mobile handover, network capability changes, airplane mode, sleep/wake, process death, and permission revocation.
+- [ ] Test simultaneous and cascading failures across multiple components, including recovery while traffic is active.
+- [ ] Verify bounded retries, circuit breakers, cooldowns, backoff, cancellation, and absence of restart storms.
+- [ ] Preserve a redacted event trace and test configuration for each failure scenario so results are reproducible.
+- [ ] Separate deterministic automated fault tests from real-device/network acceptance tests; record both where required.
+- [ ] Add regression scenarios for every confirmed production failure.
+
+### 25.4. Protocol conformance and interoperability
+
+- [ ] Maintain protocol-level test vectors for DNS parsing, EDNS, TCP fallback, and supported resolver transports.
+- [ ] Validate WebSocket handshake, negotiated headers, frame handling, and bidirectional data exchange independently of TCP/TLS connection success.
+- [ ] Validate MTProto transport using correct protocol responses and nonce/session checks; do not treat a connected socket as a healthy proxy.
+- [ ] Test malformed, truncated, oversized, unexpected, and out-of-order responses with safe rejection and bounded resource use.
+- [ ] Verify protocol behavior against authoritative specifications and supported implementation versions; document deliberate deviations.
+- [ ] Add interoperability tests for supported Android versions, ABIs, native engine versions, and relevant network types.
+- [ ] Track upstream protocol/library changes and assess compatibility before dependency upgrades.
+- [ ] Keep service-specific success claims tied to an actual end-to-end check appropriate to that service.
+
+### 25.5. Safe Mode and recoverability
+
+- [ ] Provide a Safe Mode that starts the app with experimental features and nonessential extensions disabled while retaining access to diagnostics and recovery controls.
+- [ ] Isolate a repeatedly failing optional component without disabling unrelated core protections.
+- [ ] Preserve and validate a last-known-good configuration before risky updates, migrations, or automatic repair actions.
+- [ ] Provide a controlled rollback path for configuration and compatible component versions, subject to Android signing and package-installation rules.
+- [ ] Add a recovery path for a failed native engine or unavailable main dashboard so users can still inspect errors and export redacted diagnostics.
+- [ ] Provide a clearly confirmed reset of KSZ network settings that does not silently delete unrelated user data, credentials, or the database.
+- [ ] Prevent recovery loops with retry limits, cooldowns, and a visible explanation of what was disabled or rolled back.
+- [ ] Test recovery after interrupted updates, process death, corrupted configuration, and partial component failure.
+
+### 25.6. Reproducible and verifiable release engineering
+
+- [ ] Make release builds reproducible where the toolchain and dependencies permit; document unavoidable sources of nondeterminism.
+- [ ] Attach each release artifact to its exact source commit, workflow run, build environment, signing identity, and dependency/SBOM records.
+- [ ] Verify APK signing certificate identity and signature validity for every release artifact.
+- [ ] Publish and verify SHA-256 checksums for universal and ABI-specific APKs.
+- [ ] Confirm that every expected APK exists, is downloadable, installs, launches, and matches the intended commit before announcing a release.
+- [ ] Gate releases on required unit, integration, security, compatibility, and regression checks; do not bypass a failed critical gate to obtain a green release.
+- [ ] Keep signing secrets out of untrusted pull-request workflows and repository contents; document key backup, rotation, and incident response.
+- [ ] Retain release evidence and artifact metadata so a future build can be compared with the exact shipped version.
+
+### 25.7. Unified event timeline and diagnostic evidence
+
+- [ ] Create a shared event model with monotonic timestamps, component identity, severity, operation/correlation ID, network generation, and structured reason codes.
+- [ ] Correlate related events across AWG, TUN, DNS, MTProto, network handover, and recovery without conflating independent operations.
+- [ ] Record the reason and evidence behind automatic decisions such as resolver changes, transport selection, session invalidation, and component restart.
+- [ ] Preserve a bounded crash-safe recent event buffer so useful diagnostics survive unexpected process termination where platform constraints allow.
+- [ ] Support filtering and comparison of two redacted diagnostic reports, such as before/after a code change or network transition.
+- [ ] Redact secrets and minimize personal/network identifiers before persistence or export; document what cannot be safely redacted.
+- [ ] Distinguish observed facts, inferred hypotheses, unavailable measurements, and user-reported symptoms in diagnostic output.
+- [ ] Include timestamps, build/commit identity, test conditions, and relevant environment details in exported reports without exposing sensitive values.
+
+### 25.8. Regression prevention and completion evidence
+
+- [ ] For every confirmed bug fix, add a focused automated regression test where technically possible.
+- [ ] Maintain a known-issues register with severity, affected versions/devices/networks, workaround, and verification status.
+- [ ] Run the relevant existing test suite before and after changes that touch shared components or interfaces.
+- [ ] Add compatibility tests for database/settings migrations and verify rollback or recovery before release.
+- [ ] Require acceptance criteria for each substantial roadmap item before implementation begins.
+- [ ] Record completion evidence for each checked item: commit/PR, CI run, test names/results, and real-device/network results where applicable.
+- [ ] Keep partially implemented or partially verified work at [~]; mark sub-items separately rather than closing an entire section prematurely.
+- [ ] Reopen completed items if a later change causes a regression or invalidates their supporting evidence.
+
+### 25.9. System-wide acceptance principle
+
+- [ ] Apply the following rule to every KSZ component: startup is not proof of health; a successful socket connection is not proof of protocol functionality; a configured route is not proof of packet routing; a green build is not proof of real-world operation.
+- [ ] Require each component to expose an observable result, a failure reason, and a testable acceptance condition.
+- [ ] Ensure the app reports UNKNOWN or DEGRADED when evidence is insufficient instead of manufacturing a positive status.
+- [ ] Verify component behavior both independently and in the complete KSZ system before declaring the corresponding roadmap work complete.
+
