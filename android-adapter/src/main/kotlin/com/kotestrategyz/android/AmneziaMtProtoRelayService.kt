@@ -22,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Keeps the local MTProto relay alive while AmneziaWG owns Android's VPN slot.
@@ -36,6 +37,8 @@ class AmneziaMtProtoRelayService : Service() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
     private val healthProbeMutex = Mutex()
+    private val startInProgress = AtomicBoolean(false)
+    @Volatile private var shuttingDown = false
     @Volatile private var lastUnderlayRecoveryAt = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
 
@@ -92,7 +95,13 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (shuttingDown) return START_NOT_STICKY
+        if (!startInProgress.compareAndSet(false, true)) {
+            KszEventLog.record(this, "mtproto_awg_relay_start_ignored", details = mapOf("reason" to "START_ALREADY_IN_PROGRESS"))
+            return START_NOT_STICKY
+        }
         scope.launch {
+            try {
             if (!AmneziaWgController.isRunning()) {
                 KszEventLog.record(this@AmneziaMtProtoRelayService, "mtproto_awg_relay_rejected", "WARN", mapOf("reason" to "AWG_NOT_RUNNING"))
                 stopSelf()
@@ -178,11 +187,16 @@ class AmneziaMtProtoRelayService : Service() {
                 KszEventLog.record(applicationContext, "mtproto_awg_relay_failed", "ERROR", mapOf("reason" to reason.take(120)))
             }
             stopSelf()
+            } finally {
+                startInProgress.set(false)
+            }
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        shuttingDown = true
+        startInProgress.set(false)
         runCatching { relay?.close() }
         relay = null
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
