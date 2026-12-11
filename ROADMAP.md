@@ -62,13 +62,13 @@ Provider support must be based on verified endpoints, protocols, profile require
 
 ## 3. Resolver health and automatic failover
 
-- [ ] Maintain a configurable resolver pool and health state per provider/endpoint.
-- [ ] Measure latency, success rate, timeout rate, and availability using appropriate probes.
-- [ ] Automatically switch to a healthy resolver, apply exponential or bounded backoff to failed endpoints, and periodically retry recovery.
+- [~] Maintain a configurable resolver pool and health state per provider/endpoint. Portable per-provider health state is implemented; Android endpoint probing is not wired yet.
+- [~] Accept measured latency, success/failure, and probe timestamps into the health controller; actual AWG-bound probe execution and timeout sampling remain pending.
+- [~] Implement policy-level healthy-provider selection, failover, bounded exponential cooldown, and retry admission; live resolver switching and periodic network probes remain pending.
 - [ ] Respect DNS TTL/cache semantics; distinguish positive and negative caching and invalidate stale state safely.
-- [ ] Avoid rapid resolver flapping with thresholds, hysteresis, and cooldowns.
+- [~] Add failure/recovery sample thresholds and cooldowns to the portable policy; active-traffic hysteresis validation remains pending.
 - [ ] Record active resolver, transport, latency, failure reason, switch reason, and failover/recovery events without logging secrets.
-- [ ] Support manual pinning, automatic selection, and a safe fallback profile.
+- [~] Add manual pinning without silent fallback and automatic selection; the safe fallback profile and UI controls remain pending.
 - [ ] Test provider failover during active traffic, network handover, and resolver recovery.
 
 ## 4. DNS/IP leak protection and fail-safe behavior
@@ -76,19 +76,22 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [ ] Verify actual packet routes for DNS and resolver transport; a successful DNS answer alone does not prove it went through AWG.
 - [ ] Prevent DNS leakage to the physical network during startup, reconnect, tunnel loss, network handover, and shutdown.
 - [ ] Audit IPv4 and IPv6 routing separately, including AAAA queries, IPv6 default routes, and cases where only one IP family is available.
-- [ ] Define explicit fail-closed/fail-open behavior for each mode. Do not silently bypass AWG or change the user's network route.
-- [ ] When secure routing cannot be guaranteed, show a truthful degraded/error state and follow the configured safe policy.
+- [~] Add a pure fail-closed/fail-open DNS route policy that blocks unknown/unverified routes by default; packet-boundary enforcement and user mode integration remain pending.
+- [~] The route policy now returns explicit degraded reasons/actions; UI reporting and enforcement in the live TUN path remain pending.
 - [ ] Add automated leak/route tests and packet-level verification on real devices.
 
 ## 5. IPv4/IPv6 and layered diagnostics
 
-- [ ] Test DNS resolution separately over IPv4 and IPv6, and report A/AAAA outcomes independently.
-- [ ] Keep DNS, TCP connect, TLS handshake/certificate, WSS upgrade/data exchange, and MTProto end-to-end results as distinct diagnostic stages.
+- [~] Existing Network Lab probes DNS separately on IPv4 and IPv6; explicit record-level A/AAAA reporting and real-device acceptance remain pending.
+- [~] Existing Network Lab records DNS, TCP, and TLS/certificate stages independently and now tags the first failed stage; WSS/MTProto stage integration and real-device acceptance remain pending.
 - [ ] Do not label a failure as DNS when DNS succeeded and a later TCP/TLS/WSS/MTProto stage failed.
 - [ ] Add controlled IPv4/IPv6 fallback and network-change recovery, with clear logs explaining each decision.
 - [ ] Verify that DNS tests and resolver sockets actually use the intended AWG route.
 - [ ] Measure latency, time-to-first-byte/response, timeouts, and packet loss where measurable.
 - [ ] Provide a privacy-safe diagnostic report that redacts keys, tokens, credentials, and personal data.
+
+
+Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProtectionPolicy` provide portable policy foundations only. They do not perform DNS network I/O, bind resolver sockets to AWG, intercept/rewrite DNS packets, or enforce leak blocking yet. `NetworkDiagnostics` currently probes the selected physical Android Network, not the AWG tunnel; that distinction must remain explicit until route evidence is available.
 
 ## 6. MTProto transport manager and recovery
 
