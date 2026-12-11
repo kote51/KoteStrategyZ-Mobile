@@ -66,7 +66,8 @@ func TestKSZDNSUDPAdapterIPv4BuildsValidResponse(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if packet[0]>>4 != 4 || packet[9] != 17 || binary.BigEndian.Uint16(packet[20:22]) != 53 ||
 		binary.BigEndian.Uint16(packet[22:24]) != 53000 { t.Fatalf("invalid IPv4 UDP response header: %v", packet[:28]) }
-	if binary.BigEndian.Uint16(packet[10:12]) != 0 { t.Fatal("IPv4 header checksum invalid") }
+	if checksumKSZ(packet[:20]) != 0 { t.Fatal("IPv4 header checksum invalid") }
+	if !validKSZTestUDPChecksum(packet, 20, 4) { t.Fatal("IPv4 UDP checksum invalid") }
 	if packet[28] != 0x12 || packet[29] != 0x34 || packet[30]&0x80 == 0 { t.Fatal("DNS response ID/QR mismatch") }
 }
 
@@ -79,6 +80,7 @@ func TestKSZDNSUDPAdapterIPv6BuildsResponse(t *testing.T) {
 	if packet[0]>>4 != 6 || packet[6] != 17 || binary.BigEndian.Uint16(packet[40:42]) != 53 ||
 		binary.BigEndian.Uint16(packet[42:44]) != 53001 { t.Fatalf("invalid IPv6 UDP response header: %v", packet[:48]) }
 	if binary.BigEndian.Uint16(packet[46:48]) == 0 { t.Fatal("IPv6 UDP checksum must not be zero") }
+	if !validKSZTestUDPChecksum(packet, 40, 6) { t.Fatal("IPv6 UDP checksum invalid") }
 }
 
 func TestKSZDNSUDPAdapterRejectsMismatchedTransaction(t *testing.T) {
@@ -105,4 +107,24 @@ func TestKSZDNSUDPAdapterRejectsOversizedMalformedResponse(t *testing.T) {
 			return []byte{1, 2, 3}, nil
 		}))
 	if !errors.Is(err, errKSZDNSMalformed) { t.Fatalf("expected malformed response rejection, got %v", err) }
+}
+
+func validKSZTestUDPChecksum(packet []byte, offset int, version uint8) bool {
+	udpLength := int(binary.BigEndian.Uint16(packet[offset+4 : offset+6]))
+	pseudo := make([]byte, 0, 40+udpLength)
+	if version == 4 {
+		pseudo = append(pseudo, packet[12:20]...)
+		pseudo = append(pseudo, 0, 17)
+		var length [2]byte
+		binary.BigEndian.PutUint16(length[:], uint16(udpLength))
+		pseudo = append(pseudo, length[:]...)
+	} else {
+		pseudo = append(pseudo, packet[8:40]...)
+		var length [4]byte
+		binary.BigEndian.PutUint32(length[:], uint32(udpLength))
+		pseudo = append(pseudo, length[:]...)
+		pseudo = append(pseudo, 0, 0, 0, 17)
+	}
+	pseudo = append(pseudo, packet[offset:offset+udpLength]...)
+	return checksumKSZ(pseudo) == 0
 }
