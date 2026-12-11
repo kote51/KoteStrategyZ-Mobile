@@ -94,6 +94,15 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [~] Preserve cumulative TCP connection time and address-attempt count when IPv4/IPv6 probes fail; expose both in Network Lab output and event records. This improves failure evidence but does not change physical-underlay routing.
 
 
+### Network diagnostics, retry, and ByeDPI strategy implementation notes (2026-12-12)
+
+- [~] Network Lab now distinguishes a resolver failure from a successful DNS lookup with no A/AAAA record for the requested family; the latter is reported as `ADDRESS_FAMILY`, not a DNS outage.
+- [~] Network Lab reports the resolved addresses for each family and the first failed stage; physical-underlay evidence remains explicitly separate from AWG/VPN route verification.
+- [~] Service-engine retry policy now uses Android monotonic elapsed time for retry deadlines; bounded exponential backoff and safe-mode limits remain in place. CI verification is pending.
+- [~] ByeDPI candidate testing now passes an argv array directly to the native preferences constructor, matching the live engine path and avoiding shell-style argument reparsing.
+- [~] The default ByeDPI strategy catalog limit is raised from 24 to 64 profiles per service so the bundled catalog is not silently truncated; each candidate still requires isolated native testing and guarded confirmation before live promotion.
+- [ ] Verify native argument acceptance across the full catalog, CI on the final branch head, and real-device IPv4/IPv6 plus ByeDPI strategy trials on Xiaomi 15T and a second device. Source guards do not prove successful native startup or traffic routing.
+
 Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProtectionPolicy` provide portable policy foundations only. They do not perform DNS network I/O, bind resolver sockets to AWG, intercept/rewrite DNS packets, or enforce leak blocking yet. `NetworkDiagnostics` currently probes the selected physical Android Network, not the AWG tunnel; that distinction must remain explicit until route evidence is available.
 
 ## 6. MTProto transport manager and recovery
