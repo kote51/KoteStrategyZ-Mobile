@@ -76,7 +76,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [ ] Verify actual packet routes for DNS and resolver transport; a successful DNS answer alone does not prove it went through AWG.
 - [ ] Prevent DNS leakage to the physical network during startup, reconnect, tunnel loss, network handover, and shutdown.
 - [ ] Audit IPv4 and IPv6 routing separately, including AAAA queries, IPv6 default routes, and cases where only one IP family is available.
-- [~] Add a pure fail-closed/fail-open DNS route policy that blocks unknown/unverified routes by default; packet-boundary enforcement and user mode integration remain pending.
+- [~] Add a pure fail-closed/fail-open DNS route policy that blocks unknown/unverified routes when FAIL_CLOSED is selected; packet-boundary enforcement and user mode integration remain pending.
 - [~] The route policy now returns explicit degraded reasons/actions; UI reporting and enforcement in the live TUN path remain pending.
 - [ ] Add automated leak/route tests and packet-level verification on real devices.
 
