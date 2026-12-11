@@ -38,6 +38,8 @@ for name in (
     "ksz_packet_inspector_test.go",
     "ksz_dns_udp_adapter.go",
     "ksz_dns_udp_adapter_test.go",
+    "ksz_dns_udp_dispatcher.go",
+    "ksz_dns_udp_dispatcher_test.go",
 ):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
