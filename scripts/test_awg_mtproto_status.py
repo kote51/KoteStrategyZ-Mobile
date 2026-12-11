@@ -114,7 +114,9 @@ if "while (isActive && AmneziaWgController.isRunning())" in service:
 # Intentional user disconnect must still stop the relay before tearing down AWG.
 controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 disconnect_start = controller.index("fun disconnect(context: Context? = null)")
-disconnect_end = controller.index("\n    }", disconnect_start)
+# disconnect() is an expression-bodied synchronized block whose closing brace
+# is currently at column zero; do not assume a four-space function brace.
+disconnect_end = controller.index("\n}", disconnect_start)
 disconnect_body = controller[disconnect_start:disconnect_end]
 if disconnect_body.index("AmneziaMtProtoRelayService.stop") > disconnect_body.index("activeBackend.setState(tunnel, Tunnel.State.DOWN, null)"):
     raise SystemExit("Intentional AWG disconnect must stop the MTProto relay before taking down the VPN")
