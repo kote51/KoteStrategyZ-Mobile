@@ -30,6 +30,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var telegramAction: Button
     private lateinit var tlsMatrixAction: Button
     private lateinit var appSplitAction: Button
+    private lateinit var dnsProviderAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -188,6 +189,20 @@ class AmneziaWgActivity : AppCompatActivity() {
             setOnClickListener { showAppSplitRoutingDialog() }
         }
         root.addView(appSplitAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+        dnsProviderAction = Button(this).apply {
+            text = "DNS-провайдер для AmneziaWG"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { showDnsProviderDialog() }
+        }
+        root.addView(dnsProviderAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
         tlsMatrixAction = Button(this).apply {
             text = "TLS-диагностика Telegram + контроль"
@@ -210,6 +225,36 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
     private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+
+    private fun showDnsProviderDialog() {
+        val providers = com.kotestrategyz.core.DnsProviderCatalog.providers
+        val selected = AwgDnsProviderPolicy.selectedProviderId(applicationContext)
+        val labels = arrayOf("DNS из исходного конфига") + providers.map { it.displayName + " (IPv4)" }
+        val checked = when {
+            selected == null -> 0
+            else -> providers.indexOfFirst { it.id == selected }.let { if (it >= 0) it + 1 else 0 }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("DNS-провайдер")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                if (which == 0) {
+                    AwgDnsProviderPolicy.clear(applicationContext)
+                    showStatus("Выбор DNS сброшен. При следующем подключении будут использованы DNS из исходного конфига.")
+                } else {
+                    val provider = providers[which - 1]
+                    runCatching { AwgDnsProviderPolicy.select(applicationContext, provider.id) }
+                        .onSuccess {
+                            showStatus(
+                                "${provider.displayName} выбран. При следующем подключении будут применены его IPv4 DNS-адреса. Они должны входить в AllowedIPs; иначе туннель безопасно отклонит конфиг."
+                            )
+                        }
+                        .onFailure { showStatus("Не удалось сохранить DNS-провайдер: ${it.message ?: it.javaClass.simpleName}") }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
 
     private fun showAppSplitRoutingDialog() {
         val saved = AwgAppSplitRouting.load(applicationContext)
@@ -484,9 +529,13 @@ class AmneziaWgActivity : AppCompatActivity() {
         setBusy(true, "Запускаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val effectiveConfig = AwgAppSplitRouting.apply(
+                val appRoutedConfig = AwgAppSplitRouting.apply(
                     config,
                     AwgAppSplitRouting.load(applicationContext),
+                )
+                val effectiveConfig = AwgDnsProviderPolicy.apply(
+                    appRoutedConfig,
+                    AwgDnsProviderPolicy.selectedProviderId(applicationContext),
                 )
                 val connectStartedAt = System.currentTimeMillis() / 1000L
                 AmneziaWgController.connect(this@AmneziaWgActivity, effectiveConfig)
