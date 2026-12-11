@@ -91,6 +91,8 @@ jobs:
         run: python3 scripts/test_security_center.py
       - name: Test AWG DNS route policy wiring
         run: python3 scripts/test_awg_dns_route_policy.py
+      - name: Test AWG per-application split routing
+        run: python3 scripts/test_awg_app_split_routing.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
