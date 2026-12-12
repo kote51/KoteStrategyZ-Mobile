@@ -91,6 +91,8 @@ jobs:
         run: python3 scripts/test_security_center.py
       - name: Test AWG DNS route policy wiring
         run: python3 scripts/test_awg_dns_route_policy.py
+      - name: Test fail-closed IPv4 and IPv6 route enforcement
+        run: python3 scripts/test_awg_ip_leak_route_gate.py
       - name: Test AWG per-application split routing
         run: python3 scripts/test_awg_app_split_routing.py
       - name: Test bidirectional AWG DNS packet-path observation
