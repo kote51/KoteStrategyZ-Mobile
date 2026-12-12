@@ -87,6 +87,8 @@ jobs:
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
+      - name: Verify ByeDPI proxy lifecycle contract
+        run: python3 scripts/test_bydpi_lifecycle.py engine/ByeDPIAndroid
 
       - name: Apply KSZ premium dashboard and motion
         run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid
