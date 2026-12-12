@@ -1422,8 +1422,29 @@ click_patch = '''        binding.awgButton.setOnClickListener {
             ))
             try {
                 when (currentStatus) {
-                    AppStatus.Halted -> start()
-                    AppStatus.Running -> stop()
+                    AppStatus.Halted -> {
+                        val selectedMode = getPreferences().mode()
+                        if (AmneziaWgController.isRunning() && selectedMode == Mode.VPN) {
+                            KszEventLog.record(this, "dpi_action_blocked", "WARN", mapOf(
+                                "mode" to "vpn",
+                                "reason" to "awg_owns_android_vpn_slot",
+                            ))
+                            Toast.makeText(
+                                this,
+                                "AmneziaWG уже занимает VPN. Отключи AWG перед запуском DPI в VPN-режиме.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            return@setOnClickListener
+                        }
+                        binding.statusText.text = "Запускаю DPI…"
+                        Toast.makeText(this, "Запускаю DPI", Toast.LENGTH_SHORT).show()
+                        start()
+                    }
+                    AppStatus.Running -> {
+                        binding.statusText.text = "Останавливаю DPI…"
+                        Toast.makeText(this, "Останавливаю DPI", Toast.LENGTH_SHORT).show()
+                        stop()
+                    }
                 }
             } catch (error: Exception) {
                 KszEventLog.record(this, "dpi_action_failed", "ERROR", mapOf(
