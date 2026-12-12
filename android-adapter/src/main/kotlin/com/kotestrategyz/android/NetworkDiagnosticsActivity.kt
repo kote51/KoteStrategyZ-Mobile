@@ -140,6 +140,13 @@ class NetworkDiagnosticsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::output.isInitialized) {
+            val savedReport = KszEventLog.readLatestReport(this)
+            if (savedReport.isNotBlank()) {
+                latestReport = savedReport
+                output.text = "Последний общий отчёт (время формирования указано внутри):\n\n" + latestReport
+            }
+        }
         if (::modeGroup.isInitialized) {
             val current = settings.getString("ksz_ip_family_mode", "auto_failover")
             for (index in 0 until modeGroup.childCount) {
@@ -252,7 +259,7 @@ class NetworkDiagnosticsActivity : Activity() {
         }
         KszEventLog.writeLatestReport(this, latestReport)
         runOnUiThread {
-            output.text = value
+            output.text = latestReport
             runButton.isEnabled = true
             runButton.text = "Повторить диагностику"
         }
@@ -286,7 +293,7 @@ class NetworkDiagnosticsActivity : Activity() {
         append(KszEventLog.read(this@NetworkDiagnosticsActivity).ifBlank { "Журнал пока пуст.\n" })
         append("\nПОСЛЕДНИЙ ОТЧЁТ ДИАГНОСТИКИ\n")
         append("========================================\n")
-        append(latestReport.ifBlank { "Диагностика ещё не запускалась.\n" })
+        append(KszEventLog.readLatestReport(this@NetworkDiagnosticsActivity).ifBlank { latestReport }.ifBlank { "Диагностика ещё не запускалась.\n" })
         append("\nСекреты и содержимое VPN-конфигов не сохраняются в журнал.\n")
     }
 
