@@ -1393,31 +1393,6 @@ m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.FileProvider' + NL + 'import androidx.core.content.edit' + NL)
 m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.AmneziaWgController' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
-click_anchor = '        binding.statusButton.setOnClickListener {'
-click_patch = '''        binding.awgButton.setOnClickListener {
-            if (appStatus.first == AppStatus.Running) {
-                Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
-            } else {
-                startActivity(Intent(this, AmneziaWgActivity::class.java))
-            }
-        }
-
-        binding.diagnosticsButton.setOnClickListener {
-            startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
-        }
-
-        binding.supportAuthorButton.setOnClickListener {
-            runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/kote51mur")))
-            }.onFailure {
-                Toast.makeText(this, "Не удалось открыть Telegram-канал", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        binding.statusButton.setOnClickListener {'''
-if click_anchor not in m:
-    raise SystemExit('Could not safely locate MainActivity status button')
-m = m.replace(click_anchor, click_patch, 1)
 old_status_listener = '''        binding.statusButton.setOnClickListener {
             val (status, _) = appStatus
             when (status) {
@@ -1473,16 +1448,6 @@ new_status_listener = '''        binding.statusButton.setOnClickListener {
 if old_status_listener not in m:
     raise SystemExit('Could not locate original DPI status handler')
 m = m.replace(old_status_listener, new_status_listener, 1)
-tail = '''            }
-        }
-    }
-}'''
-if tail not in m:
-    raise SystemExit('Could not safely locate MainActivity updateStatus end')
-m = m.replace(tail, '''            }
-        }
-    }
-}''', 1)
 main_activity.write_text(m, encoding='utf-8')
 
 if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
