@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -31,6 +32,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var modeGroup: RadioGroup
     private lateinit var runButton: Button
+    private lateinit var autoApplyToggle: CheckBox
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
     private val settings by lazy {
@@ -88,6 +90,23 @@ class NetworkDiagnosticsActivity : Activity() {
         }
         root.addView(modeGroup)
 
+        autoApplyToggle = CheckBox(this).apply {
+            text = "Автоприменение только к DPI (AmneziaWG не меняется)"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(50, 216, 244))
+            isChecked = settings.getBoolean("ksz_ip_family_apply_automatically", false)
+            setOnCheckedChangeListener { _, checked ->
+                settings.edit().putBoolean("ksz_ip_family_apply_automatically", checked).apply()
+                KszEventLog.record(
+                    this@NetworkDiagnosticsActivity,
+                    "ip_family_auto_apply_changed",
+                    details = mapOf("enabled" to checked.toString(), "scope" to "KSZ_DPI_ONLY"),
+                )
+            }
+        }
+        root.addView(autoApplyToggle)
+
         runButton = Button(this).apply {
             text = "Запустить диагностику"
             isAllCaps = false
@@ -142,6 +161,7 @@ class NetworkDiagnosticsActivity : Activity() {
         super.onResume()
         if (::modeGroup.isInitialized) {
             val current = settings.getString("ksz_ip_family_mode", "auto_failover")
+            autoApplyToggle.isChecked = settings.getBoolean("ksz_ip_family_apply_automatically", false)
             for (index in 0 until modeGroup.childCount) {
                 val button = modeGroup.getChildAt(index) as? RadioButton ?: continue
                 button.isChecked = button.tag == current
