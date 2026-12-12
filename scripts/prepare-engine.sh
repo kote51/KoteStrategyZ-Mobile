@@ -1414,7 +1414,30 @@ click_patch = '''        binding.awgButton.setOnClickListener {
             }
         }
 
-        binding.statusButton.setOnClickListener {'''
+        binding.statusButton.setOnClickListener {
+            val (currentStatus, currentMode) = appStatus
+            KszEventLog.record(this, "dpi_action_clicked", details = mapOf(
+                "mode" to currentMode.name.lowercase(),
+                "state" to currentStatus.name.lowercase(),
+            ))
+            try {
+                when (currentStatus) {
+                    AppStatus.Halted -> start()
+                    AppStatus.Running -> stop()
+                }
+            } catch (error: Exception) {
+                KszEventLog.record(this, "dpi_action_failed", "ERROR", mapOf(
+                    "mode" to currentMode.name.lowercase(),
+                    "reason" to error.javaClass.simpleName,
+                ))
+                Toast.makeText(
+                    this,
+                    "Не удалось выполнить действие DPI: ${error.javaClass.simpleName}",
+                    Toast.LENGTH_LONG,
+                ).show()
+                updateStatus()
+            }
+        }'''
 if click_anchor not in m:
     raise SystemExit('Could not safely locate MainActivity status button')
 m = m.replace(click_anchor, click_patch, 1)
