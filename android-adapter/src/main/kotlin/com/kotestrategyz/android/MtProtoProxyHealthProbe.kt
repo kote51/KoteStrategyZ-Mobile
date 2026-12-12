@@ -7,9 +7,34 @@ import com.kotestrategyz.core.MtProtoProbeClient
 import com.kotestrategyz.core.MtProtoProbeHandshake
 import com.kotestrategyz.core.MtProtoTransport
 import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+
+/**
+ * Marks loopback sockets created by the service's own health probe so their
+ * intentionally short lifetime is not confused with a Telegram client session.
+ */
+internal object MtProtoInternalProbeRegistry {
+    private val sourcePorts = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private const val TTL_MS = 30_000L
+
+    fun register(port: Int) {
+        val now = SystemClock.elapsedRealtime()
+        sourcePorts.entries.removeIf { it.value <= now }
+        sourcePorts[port] = now + TTL_MS
+    }
+
+    fun consume(port: Int): Boolean {
+        val expiry = sourcePorts.remove(port) ?: return false
+        return expiry > SystemClock.elapsedRealtime()
+    }
+
+    fun unregister(port: Int) {
+        sourcePorts.remove(port)
+    }
+}
 
 data class MtProtoRelayProbeResult(
     val passed: Boolean,
@@ -30,9 +55,13 @@ object MtProtoProxyHealthProbe {
         val nonce = MtProtoPlainProbe.newNonce()
         val firstPacket = client.encrypt(MtProtoPlainProbe.buildReqPq(transport, nonce))
         var socket: Socket? = null
+        var registeredSourcePort: Int? = null
         return try {
             val connected = Socket()
             socket = connected
+            connected.bind(InetSocketAddress(InetAddress.getByName(settings.host), 0))
+            registeredSourcePort = connected.localPort
+            MtProtoInternalProbeRegistry.register(connected.localPort)
             connected.connect(InetSocketAddress(settings.host, settings.port), timeoutMillis)
             val deadline = started + timeoutMillis
             connected.soTimeout = remainingTimeout(deadline)
@@ -58,6 +87,7 @@ object MtProtoProxyHealthProbe {
                 error.javaClass.simpleName + (error.message?.let { ":$it" } ?: ""),
             )
         } finally {
+            registeredSourcePort?.let(MtProtoInternalProbeRegistry::unregister)
             runCatching { socket?.close() }
         }
     }
