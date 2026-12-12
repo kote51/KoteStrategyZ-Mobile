@@ -7,13 +7,13 @@ import xml.etree.ElementTree as ET
 root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("engine/ByeDPIAndroid")
 activity = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt").read_text()
 motion = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt").read_text()
-settings = ET.parse(root / "app/src/main/res/xml/main_settings.xml").getroot()
+settings_xml = (root / "app/src/main/res/xml/main_settings.xml").read_text(encoding="utf-8")
 strings = ET.parse(root / "app/src/main/res/values/strings.xml").getroot()
 arrays = ET.parse(root / "app/src/main/res/values/arrays.xml").getroot()
 
 assert 'androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).getString("ksz_animation_mode", "light")' in activity
-assert 'android:key="ksz_animation_mode"' in (root / "app/src/main/res/xml/main_settings.xml").read_text()
-assert "android:defaultValue=\"light\"" in (root / "app/src/main/res/xml/main_settings.xml").read_text()
+assert 'android:key="ksz_animation_mode"' in settings_xml
+assert 'android:defaultValue="light"' in settings_xml
 assert "ValueAnimator.areAnimatorsEnabled()" in motion
 assert "Settings.Global.ANIMATOR_DURATION_SCALE" in motion
 assert 'mode == "off"' in motion
