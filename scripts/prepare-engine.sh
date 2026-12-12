@@ -1333,6 +1333,12 @@ layout.write_text("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ScrollView xmlns
 
 manifest = root / 'app/src/main/AndroidManifest.xml'
 manifest_text = manifest.read_text(encoding='utf-8')
+if 'android.permission.QUERY_ALL_PACKAGES' not in manifest_text:
+    manifest_text = manifest_text.replace(
+        '<application',
+        '    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />\n    <application',
+        1
+    )
 if 'android.permission.ACCESS_NETWORK_STATE' not in manifest_text:
     manifest_text = manifest_text.replace(
         '<application',
