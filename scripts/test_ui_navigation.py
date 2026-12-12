@@ -19,8 +19,10 @@ if '@+id/diagnostics_button' not in generator:
 # duplicate "open Telegram" and TLS-diagnostics buttons; diagnostics live in Network Lab.
 if 'telegramCard' not in awg_screen or 'telegramState' not in awg_screen:
     raise SystemExit("AmneziaWG must retain the Telegram/MTProto status card")
-if 'setOnClickListener { showMtProxyDialog() }' not in awg_screen:
-    raise SystemExit("MTProxy configuration must remain accessible from the status card")
+if 'setOnClickListener { openLocalMtProtoInTelegram() }' not in awg_screen:
+    raise SystemExit("Local MTProto card must open Telegram with a prefilled tg://proxy link")
+if 'MtProtoSecretStore(prefs).loadOrCreate()' not in awg_screen or 'settings.telegramDeepLink()' not in awg_screen:
+    raise SystemExit("Telegram proxy link must reuse the encrypted local relay secret")
 if 'private fun showTelegramInfo()' not in awg_screen or '.setPositiveButton("ОК", null)' not in awg_screen:
     raise SystemExit("AmneziaWG information dialog must remain available with a single OK action")
 for obsolete in ('telegramAction = Button(this)', 'tlsMatrixAction', 'openTlsDiagnostics()'):
@@ -30,5 +32,7 @@ for obsolete in ('telegramAction = Button(this)', 'tlsMatrixAction', 'openTlsDia
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 if "MtProtoProxyServer(" not in relay_service or "server.start()" not in relay_service:
     raise SystemExit("MTProto relay must remain wired to the active AmneziaWG service")
+if "startJob?.isActive == true" not in relay_service:
+    raise SystemExit("Amnezia MTProto service must ignore duplicate START intents")
 
 print("UI navigation contract OK: MTProto is only inside AmneziaWG.")
