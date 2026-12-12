@@ -56,6 +56,13 @@ missing = [f"MTProto recovery: {item}" for item in required_prepare if item not 
 if missing:
     raise SystemExit("Missing MTProto recovery wiring: " + "; ".join(missing))
 
+if "listenerLifecycleLock" not in server or "listenerOwners" not in server:
+    raise SystemExit("MTProto listener start/stop must have process-wide port ownership")
+for item in ['closeInternal("replaced_by_new_owner")', "running.getAndSet(false)", "workerPool.awaitTermination(2, TimeUnit.SECONDS)", "mtproto_listener_start_failed"]:
+    if item not in server:
+        raise SystemExit(f"MTProto listener lifecycle is missing: {item}")
+if "if (!running.compareAndSet(true, false)) return" in server:
+    raise SystemExit("MTProto close must release the socket even after running was cleared")
 if "server.isBound && !server.isClosed && thread.isAlive" not in server:
     raise SystemExit("MTProto listener health does not validate the bound socket and accept thread")
 
