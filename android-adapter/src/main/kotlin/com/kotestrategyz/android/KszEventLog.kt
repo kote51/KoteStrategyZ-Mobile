@@ -111,17 +111,17 @@ object KszEventLog {
                 atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText().take(256 * 1024) }
             }.getOrDefault("")
             val safeHeading = heading.replace(Regex("[^A-Za-z0-9 _-]"), "_").take(64)
-            val marker = "\\n\\n===== $safeHeading =====\\n"
-            val replacement = marker + section.take(64 * 1024).trimEnd() + "\\n"
+            val marker = "\n\n===== $safeHeading =====\n"
+            val replacement = marker + section.take(64 * 1024).trimEnd() + "\n"
             val start = current.indexOf(marker)
             val updated = if (start >= 0) {
-                val next = current.indexOf("\\n\\n===== ", start + marker.length)
+                val next = current.indexOf("\n\n===== ", start + marker.length)
                 if (next >= 0) current.substring(0, start) + replacement + current.substring(next)
                 else current.substring(0, start) + replacement
             } else {
                 val base = if (current.isBlank()) {
-                    "KOTESTRATEGYZ — NETWORK LAB\\nВремя формирования: " +
-                        SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date()) + "\\n"
+                    "KOTESTRATEGYZ — NETWORK LAB\nВремя формирования: " +
+                        SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date()) + "\n"
                 } else current.trimEnd()
                 base + replacement
             }
