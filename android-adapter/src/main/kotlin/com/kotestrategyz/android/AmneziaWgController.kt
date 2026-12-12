@@ -123,17 +123,24 @@ object AmneziaWgController {
         val config = Config.parse(BufferedReader(StringReader(configText)))
         try {
             validateDnsRoutes(config)
+            validateFullIpRoutes(config)
             KszEventLog.record(
                 context,
                 "awg_dns_route_validated",
                 details = mapOf("dns_server_count" to config.getInterface().getDnsServers().size.toString())
             )
+            KszEventLog.record(context, "awg_ip_routes_validated")
         } catch (error: IllegalStateException) {
+            val event = if (error.message?.startsWith("AWG_IP_") == true) {
+                "awg_ip_route_rejected"
+            } else {
+                "awg_dns_route_rejected"
+            }
             KszEventLog.record(
                 context,
-                "awg_dns_route_rejected",
+                event,
                 "ERROR",
-                mapOf("reason" to (error.message ?: "DNS_ROUTE_POLICY_FAILED"))
+                mapOf("reason" to (error.message ?: "ROUTE_POLICY_FAILED"))
             )
             throw error
         }
@@ -200,6 +207,37 @@ object AmneziaWgController {
         check(unrouted.isEmpty()) {
             "AWG_DNS_SERVER_NOT_ROUTED_THROUGH_TUNNEL"
         }
+    }
+
+    /**
+     * Point 4 fail-closed gate: do not establish an AWG tunnel if either IP
+     * family can still use an unprotected physical default route. Android
+     * app-level include/exclude rules remain a separate, explicit user policy.
+     *
+     * This validates configured peer routes before activation; it does NOT
+     * replace Android Always-on VPN + lockdown, which the user must enable in
+     * system settings to keep traffic blocked after the VPN process/service dies.
+     */
+    private fun validateFullIpRoutes(config: Config) {
+        val networks = config.getPeers().flatMap { it.getAllowedIps() }
+        check(hasFullFamilyRoute(networks, 4)) { "AWG_IPv4_DEFAULT_ROUTE_REQUIRED" }
+        check(hasFullFamilyRoute(networks, 16)) { "AWG_IPv6_DEFAULT_ROUTE_REQUIRED" }
+    }
+
+    private fun hasFullFamilyRoute(networks: List<org.amnezia.awg.config.InetNetwork>, addressBytes: Int): Boolean {
+        val family = networks.filter { it.getAddress().address.size == addressBytes }
+        if (family.any { it.getMask() == 0 && it.getAddress().address.all { byte -> byte.toInt() == 0 } }) {
+            return true
+        }
+        // Also accept the canonical pair of /1 routes covering the full family.
+        val halves = family.filter { it.getMask() == 1 }
+        val hasLower = halves.any { it.getAddress().address.all { byte -> byte.toInt() == 0 } }
+        val hasUpper = halves.any { route ->
+            val bytes = route.getAddress().address
+            bytes.isNotEmpty() && (bytes[0].toInt() and 0xff) == 0x80 &&
+                bytes.drop(1).all { it.toInt() == 0 }
+        }
+        return hasLower && hasUpper
     }
 
     private fun isAddressInNetwork(
