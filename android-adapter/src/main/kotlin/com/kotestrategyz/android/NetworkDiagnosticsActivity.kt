@@ -484,6 +484,7 @@ class NetworkDiagnosticsActivity : Activity() {
                     }
                 }
                 val newer = isVersionNewer(tag, current)
+                val releaseApkUrl = apkUrl
                 KszEventLog.record(this, "app_update_check_completed", details = mapOf(
                     "current" to current,
                     "latest" to tag,
@@ -495,8 +496,8 @@ class NetworkDiagnosticsActivity : Activity() {
                         output.text = "Доступна новая версия: $tag (установлена $current)."
                         AlertDialog.Builder(this)
                             .setTitle("Доступно обновление KSZ")
-                            .setMessage(if (apkUrl != null) "Новая версия $tag. APK опубликован в GitHub Releases." else "Новая версия $tag найдена, но APK в релизе не приложен.")
-                            .setPositiveButton(if (apkUrl != null) "Скачать APK" else "Открыть релиз") { _, _ -> openExternalUrl(apkUrl ?: page) }
+                            .setMessage(if (releaseApkUrl != null) "Новая версия $tag. APK опубликован в GitHub Releases." else "Новая версия $tag найдена, но APK в релизе не приложен.")
+                            .setPositiveButton(if (releaseApkUrl != null) "Скачать APK" else "Открыть релиз") { _, _ -> openExternalUrl(releaseApkUrl ?: page) }
                             .setNeutralButton("Страница релиза") { _, _ -> openExternalUrl(page) }
                             .setNegativeButton("Позже", null)
                             .show()
@@ -508,7 +509,7 @@ class NetworkDiagnosticsActivity : Activity() {
             } catch (error: Exception) {
                 KszEventLog.record(this, "app_update_check_failed", "WARN", mapOf("reason" to error.javaClass.simpleName))
                 runOnUiThread {
-                    output.text = "Не удалось проверить обновление: \${error.javaClass.simpleName}. Можно открыть GitHub Releases вручную."
+                    output.text = "Не удалось проверить обновление: ${error.javaClass.simpleName}. Можно открыть GitHub Releases вручную."
                     AlertDialog.Builder(this)
                         .setTitle("Проверка обновлений не удалась")
                         .setMessage("GitHub сейчас недоступен или нет соединения. Открой страницу релизов и проверь наличие новой версии.")
@@ -560,7 +561,8 @@ class NetworkDiagnosticsActivity : Activity() {
 
     private fun isSensitivePreference(key: String, value: Any? = null): Boolean {
         val normalized = key.lowercase()
-        if (listOf("secret", "private", "token", "password", "mtproxy", "awg_config", "vpn_config", "credential", "identity").any(normalized::contains)) {
+        if (normalized == "byedpi_cmd_args") return true
+        if (listOf("secret", "private", "token", "password", "mtproxy", "mtproto", "awg_config", "vpn_config", "credential", "identity").any(normalized::contains)) {
             return true
         }
         val text = value as? String ?: return false
