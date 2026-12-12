@@ -1414,7 +1414,7 @@ click_patch = '''        binding.awgButton.setOnClickListener {
             }
         }
 
-        binding.statusButton.setOnClickListener {
+        binding.statusButton.setOnClickListener {'''
 if click_anchor not in m:
     raise SystemExit('Could not safely locate MainActivity status button')
 m = m.replace(click_anchor, click_patch, 1)
