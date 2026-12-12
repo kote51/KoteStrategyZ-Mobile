@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Validate the generated premium dashboard against the real Android activity."""
+from pathlib import Path
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+repo = Path(__file__).resolve().parents[1]
+engine = Path(sys.argv[1]) if len(sys.argv) > 1 else repo / "engine/ByeDPIAndroid"
+layout = engine / "app/src/main/res/layout/activity_main.xml"
+activity = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt"
+motion = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt"
+
+for path in (layout, activity, motion):
+    if not path.is_file():
+        raise SystemExit(f"Required generated Android file missing: {path}")
+
+try:
+    root = ET.parse(layout).getroot()
+except ET.ParseError as exc:
+    raise SystemExit(f"Premium dashboard XML is invalid: {exc}")
+
+android_id = "{http://schemas.android.com/apk/res/android}id"
+layout_ids = {
+    value.rsplit("/", 1)[-1]
+    for node in root.iter()
+    if (value := node.attrib.get(android_id))
+}
+source = activity.read_text(encoding="utf-8")
+motion_source = motion.read_text(encoding="utf-8")
+
+# Every ViewBinding reference in MainActivity must have a matching view in XML.
+binding_refs = {name for name in re.findall(r"binding\.([A-Za-z_][A-Za-z0-9_]*)", source) if not name.startswith("_") and not name.lower().endswith("binding")}
+binding_refs.discard("root")  # Binding.root is the root view, not an XML child ID.
+binding_ids = {
+    re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), name)
+    for name in binding_refs
+}
+missing = sorted(binding_ids - layout_ids)
+if missing:
+    raise SystemExit("ViewBinding references missing from activity_main.xml: " + ", ".join(missing))
+
+# These controls must remain real wired buttons, not decorative layout elements.
+required_handlers = {
+    "statusButton": "status_button",
+    "awgButton": "awg_button",
+    "diagnosticsButton": "diagnostics_button",
+    "supportAuthorButton": "support_author_button",
+}
+for binding_name, view_id in required_handlers.items():
+    if view_id not in layout_ids:
+        raise SystemExit(f"Required dashboard control missing: {view_id}")
+    if not re.search(
+        rf"binding\.{binding_name}\.setOnClickListener\s*\{{",
+        source
+    ):
+        raise SystemExit(f"Click handler missing for binding.{binding_name}")
+
+if "KszPremiumMotion.apply(binding.root)" not in source:
+    raise SystemExit("Entrance motion is not invoked from MainActivity")
+if "DecelerateInterpolator" not in motion_source or "setStartDelay" not in motion_source:
+    raise SystemExit("Staggered entrance motion implementation is incomplete")
+
+# Ensure the activity's options-menu lifecycle remains present (settings/log actions).
+for token in ("onCreateOptionsMenu", "onOptionsItemSelected"):
+    if token not in source:
+        raise SystemExit(f"Existing Android menu lifecycle missing: {token}")
+
+print(
+    "KSZ premium UI contract OK: "
+    f"{len(layout_ids)} XML IDs, {len(binding_refs)} ViewBinding references, "
+    f"{len(required_handlers)} click handlers, menu lifecycle and motion verified"
+)
