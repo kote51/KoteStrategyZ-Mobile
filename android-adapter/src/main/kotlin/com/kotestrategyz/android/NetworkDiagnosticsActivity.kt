@@ -128,7 +128,7 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
 
         output = label(
-            "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
+            "DNS · TCP · TLS по физической сети. Проверка Telegram через MTProto/WebSocket внутри AWG выводится отдельным разделом этого же отчёта.",
             13, Color.WHITE, false
         ).apply { setPadding(0, dp(20), 0, 0) }
         root.addView(output)
@@ -161,11 +161,6 @@ class NetworkDiagnosticsActivity : Activity() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
         KszEventLog.record(this, "network_diagnostics_started")
-        latestReport = ""
-        val startedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-            .format(java.util.Date())
-        KszEventLog.writeLatestReport(this,
-            "KOTESTRATEGYZ — NETWORK LAB\nВремя формирования: $startedAt\nСтатус: сбор нового отчёта выполняется. Предыдущий отчёт заменён.\n")
         output.text = "Ищу подтверждённые физические сети…"
         executor.execute {
             try {
@@ -245,19 +240,16 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun publish(value: String) {
         val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
             .format(java.util.Date())
-        latestReport = buildString {
-            append("KOTESTRATEGYZ — NETWORK LAB\n")
-            append("Время формирования: ").append(timestamp).append("\n")
+        val physicalReport = buildString {
+            append("Время проверки: ").append(timestamp).append("\n")
             append("Устройство: ").append(android.os.Build.MANUFACTURER).append(" ")
                 .append(android.os.Build.MODEL).append("\n")
             append("Android: ").append(android.os.Build.VERSION.RELEASE)
                 .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
-            append("========================================\n")
             append(value)
-            append("\n========================================\n")
-            append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
         }
-        KszEventLog.writeLatestReport(this, latestReport)
+        KszEventLog.appendLatestReportSection(this, "PHYSICAL NETWORK DIAGNOSTICS", physicalReport)
+        latestReport = KszEventLog.readLatestReport(this)
         runOnUiThread {
             output.text = latestReport
             runButton.isEnabled = true
