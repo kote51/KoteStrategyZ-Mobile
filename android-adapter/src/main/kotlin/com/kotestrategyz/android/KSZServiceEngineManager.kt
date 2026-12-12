@@ -71,14 +71,24 @@ object KSZServiceEngineManager {
                         profileId = profile.id,
                         proxyHost = "127.0.0.1",
                         proxyPort = state.port,
-                        timeoutMillis = 4_000,
+                        timeoutMillis = 8_000,
                     )
                 }
                 if (probe.passed) {
                     verified[service] = state.port
                     KszEventLog.record(context, "engine_route_verified", details = mapOf("service" to service.name, "port" to state.port.toString()))
                 } else {
-                    KszEventLog.record(context, "engine_route_probe_failed", "ERROR", mapOf("service" to service.name, "reason" to "service_probe_failed"))
+                    KszEventLog.record(
+                        context,
+                        "engine_route_probe_failed",
+                        "ERROR",
+                        mapOf(
+                            "service" to service.name,
+                            "reason" to "service_probe_failed",
+                            "probe_detail" to (probe.detail ?: "NO_DETAIL").take(160),
+                            "latency_ms" to probe.latencyMs.toString(),
+                        ),
+                    )
                     stop(context, service)
                 }
             }
@@ -134,11 +144,21 @@ object KSZServiceEngineManager {
                     profileId = profile.id,
                     proxyHost = "127.0.0.1",
                     proxyPort = state.port,
-                    timeoutMillis = 4_000,
+                    timeoutMillis = 8_000,
                 )
             }
             if (!probe.passed) {
-                KszEventLog.record(context, "strategy_apply_probe_failed", "ERROR", mapOf("service" to profile.service.name, "reason" to "service_probe_failed"))
+                KszEventLog.record(
+                    context,
+                    "strategy_apply_probe_failed",
+                    "ERROR",
+                    mapOf(
+                        "service" to profile.service.name,
+                        "reason" to "service_probe_failed",
+                        "probe_detail" to (probe.detail ?: "NO_DETAIL").take(160),
+                        "latency_ms" to probe.latencyMs.toString(),
+                    ),
+                )
                 if (stopOnFailure) stop(context, profile.service)
                 return false
             }
