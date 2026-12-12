@@ -86,7 +86,13 @@ jobs:
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
-      - name: Apply KSZ premium dashboard and motion\n        run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid\n\n      - name: Verify premium dashboard contract\n        run: python3 scripts/test_premium_ui.py\n\n      - name: Set up Go for AmneziaWG userspace engine
+      - name: Apply KSZ premium dashboard and motion
+        run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid
+
+      - name: Verify premium dashboard contract
+        run: python3 scripts/test_premium_ui.py
+
+      - name: Set up Go for AmneziaWG userspace engine
         uses: actions/setup-go@v5
         with:
           go-version: '1.25.0'
