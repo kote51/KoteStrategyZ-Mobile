@@ -1,3 +1,4 @@
+<img width="772" height="1362" alt="19467" src="https://github.com/user-attachments/assets/bf94eee6-0c63-48d5-a74f-4eb849f08718" />
 # KoteStrategyZ Mobile (KSZ)
 
 **KSZ** — экспериментальное Android-приложение для локальной DPI-обработки трафика на базе ByeDPIAndroid, управления сетевыми профилями и диагностики. Дополнительно в проект включены AmneziaWG и экспериментальный локальный Telegram MTProto relay.
