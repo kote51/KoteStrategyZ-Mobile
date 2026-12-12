@@ -21,10 +21,8 @@ if 'telegramState = TextView(this)' not in awg_screen:
 for forbidden in ("telegramAction", "tlsMatrixAction", "openTelegramProxy", "runTlsMatrix"):
     if forbidden in awg_screen:
         raise SystemExit(f"AmneziaWG screen must not contain {forbidden}")
-if 'text = "TLS Telegram через AmneziaWG"' not in diagnostics:
-    raise SystemExit("TLS diagnostics must live in Network Diagnostics")
-if "setOnClickListener { runTelegramTlsMatrix() }" not in diagnostics:
-    raise SystemExit("TLS diagnostics button is not wired to its handler")
+if 'actionButton("TLS Telegram через AmneziaWG") { runTelegramTlsMatrix() }' not in diagnostics:
+    raise SystemExit("TLS diagnostics must live in Network Diagnostics and be wired to its runner")
 if "dpi_action_clicked" not in generator or "AppStatus.Halted -> {" not in generator or "AppStatus.Running -> {" not in generator:
     raise SystemExit("DPI main action must start/stop the engine and log each click")
 if "                        start()" not in generator or "                        stop()" not in generator:
