@@ -1650,10 +1650,19 @@ if '# KSZ adapter entry points' not in proguard_text:
 
 main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
 m = main_activity.read_text(encoding='utf-8')
-m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import android.net.VpnService' + NL, 'import android.animation.ObjectAnimator' + NL + 'import android.animation.ValueAnimator' + NL + 'import android.graphics.Color' + NL + 'import android.net.VpnService' + NL)
-m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.FileProvider' + NL + 'import androidx.core.content.edit' + NL)
 m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.AmneziaWgController' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
+# The old overflow log exporter has moved to Network Diagnostics.
+m, removed_collect = re.subn(r'\\n        private fun collectLogs\\(\\): String\\? =.*?(?=\\n    }\\n\\n    private val vpnRegister)', '', m, count=1, flags=re.S)
+if removed_collect != 1:
+    raise SystemExit("Could not remove obsolete MainActivity log collector")
+m, removed_logs_register = re.subn(r'\\n    private val logsRegister =.*?(?=\\n    private val receiver)', '', m, count=1, flags=re.S)
+if removed_logs_register != 1:
+    raise SystemExit("Could not remove obsolete MainActivity log file picker")
+m, removed_logs_menu = re.subn(r'\\n            R.id.action_' + 'save_logs -> \\{.*?(?=\\n            else -> super.onOptionsItemSelected\\(item\\))', '', m, count=1, flags=re.S)
+if removed_logs_menu != 1:
+    raise SystemExit("Could not remove obsolete save-log overflow action")
+m = m.replace('import java.io.IOException' + NL, '')
 navigation_patch = '''        binding.awgButton.setOnClickListener {
             if (appStatus.first == AppStatus.Running) {
                 Toast.makeText(this, "Сначала останови локальный режим KSZ", Toast.LENGTH_SHORT).show()
