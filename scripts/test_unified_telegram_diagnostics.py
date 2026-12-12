@@ -11,12 +11,15 @@ assert "fun appendLatestReportSection(" in event_log
 assert "atomicFile.startWrite()" in event_log
 assert "current.indexOf(marker)" in event_log
 assert "section.take(64 * 1024)" in event_log
-assert 'appendLatestReportSection(' in awg_screen
+assert 'run_telegram_tls_matrix' in awg_screen
 assert '"TELEGRAM TLS / WEBSOCKET MATRIX"' in awg_screen
 assert '"mtproto_tls_matrix_result"' in awg_screen
 assert '"mtproto_tls_matrix_completed"' in awg_screen
 assert "startActivity(Intent(this@AmneziaWgActivity, NetworkDiagnosticsActivity::class.java))" in awg_screen
 assert '.setMessage(result.joinToString' not in awg_screen
+assert 'text = "Telegram TLS / WebSocket через AWG"' in network_screen
+assert 'fun runTelegramTlsMatrix()' in network_screen
+assert 'appendLatestReportSection(applicationContext, "TELEGRAM TLS / WEBSOCKET MATRIX"' in network_screen
 assert "val savedReport = KszEventLog.readLatestReport(this)" in network_screen
 assert "output.text = latestReport" in network_screen
 assert "private fun copyLog()" in network_screen and "private fun saveLog()" in network_screen
