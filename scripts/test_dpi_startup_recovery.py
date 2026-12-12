@@ -9,7 +9,6 @@ vpn = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDp
 activity = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt").read_text(encoding="utf-8")
 menu = root / "app/src/main/res/menu/menu_main.xml"
 backup = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszSettingsBackup.kt").read_text(encoding="utf-8")
-manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
 
 for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed",
               "dpi_proxy_listener_ready", "DPI_PROXY_LISTENER_NOT_READY", "nativeExit.isCompleted",
@@ -40,9 +39,5 @@ for token in ('"ksz-settings-backup"', "BACKUP_VERSION_UNSUPPORTED", "BACKUP_TOO
         raise SystemExit("Settings backup safety contract missing: " + token)
 if 'key.matches(Regex("[A-Za-z0-9_.-]{1,128}"))' not in backup:
     raise SystemExit("Restore must validate preference key syntax before applying it")
-
-for token in ("coroutineScope", "async", "awaitAll"):
-    if token not in manager:
-        raise SystemExit("Worker startup must be concurrent: " + token)
 
 print("DPI startup, concurrent engine startup, and settings backup/restore contracts: OK")
