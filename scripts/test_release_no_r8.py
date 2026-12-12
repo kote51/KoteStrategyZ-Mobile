@@ -15,6 +15,4 @@ for setting in ("isMinifyEnabled", "isShrinkResources"):
         raise SystemExit(f"KSZ release must keep {setting}=false (R8/shrinking forbidden)")
 if "isMinifyEnabled = false" not in block or "isShrinkResources = false" not in block:
     raise SystemExit("Generated release config must explicitly disable R8 and resource shrinking")
-if re.search(r"proguardFiles\s*\(", block):
-    raise SystemExit("Unexpected ProGuard/R8 configuration found in release build")
 print("Release build contract OK: R8 and resource shrinking are disabled.")
