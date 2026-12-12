@@ -38,7 +38,7 @@ missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
 
-if "connectRelay(route, handshake, parsed.transport, parsed.isMedia)" not in server:
+if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if ("private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server and "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)" not in server) or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
     raise SystemExit("MTProto transport candidate selection must be serialized with a dedicated lock")
@@ -56,7 +56,7 @@ for item in [
     "for (host in orderedHosts)",
     "route.copy(websocketHosts = listOf(target.host))",
     "lastKnownGoodWebSocketByDc",
-    '"candidate_host" to winner.host',
+    '"candidate_host" to winner.target.host',
     "mtproto_obfuscated2_client_init_sent",
      "mtproto_relay_circuit_opened",
     "mtproto_relay_circuit_recovered",
@@ -85,11 +85,11 @@ if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
 
 for item in [
-    "MtProtoWsFailureCache", "60_000L", "tlsHandshakeTimeoutMillis",
+    "MtProtoWsFailureCache", "10 * 60 * 1000L", "tlsHandshakeTimeoutMillis",
     "probeWebSocketTargetsStaggered", "Thread.sleep(index * 300L)",
     "MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)",
-    "connectRelay(route, handshake, parsed.transport, parsed.isMedia)",
-    "connectRelay(route, handshake, parsed.transport, parsed.isMedia)",
+    "connectRelay(route, handshake)",
+    "connectRelay(route, handshake)",
     "MtProtoPacketSplitter(transport)",
     "MtProtoPlainProbe.isResPq(decoded, transport, nonce)",
     '"stage" to "resPQ_nonce_matched"',
@@ -187,7 +187,7 @@ event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/K
 for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
     if item not in service:
         raise SystemExit(f"MTProto probe serialization / underlay diagnostics missing: {item}")
-for item in ["for (candidate in candidates)", "mtproto_transport_attempt_started", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
+for item in ["raceWebSocketCandidates(route, targets)", "mtproto_transport_attempt_started", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
     if item not in server:
         raise SystemExit(f"MTProto sequential fallback / TCP stage diagnostics missing: {item}")
 for item in ['failureStage = "tcp_connect"', 'failureStage = "tls_handshake"', 'failureStage = "websocket_upgrade"', 'mtproto_ws_tls_ready', 'mtproto_ws_upgrade_succeeded']:
