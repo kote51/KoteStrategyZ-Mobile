@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -43,7 +44,7 @@ class MtProtoProxyServer(
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
-    private val handlers: ExecutorService = Executors.newCachedThreadPool()
+    @Volatile private var handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()
     // Exactly one transport-selection chain may be in flight.
     private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
@@ -59,52 +60,82 @@ class MtProtoProxyServer(
     private var lastSessionFailureLogAtMs = 0L
     private var suppressedSessionFailures = 0L
 
-    @Synchronized
     fun start() {
-        check(running.compareAndSet(false, true)) { "MTProto proxy already started" }
-        try {
-            val server = ServerSocket()
-            server.reuseAddress = true
-            server.bind(InetSocketAddress(InetAddress.getByName(settings.host), settings.port))
-            listener = server
-            record("mtproto_listener_bound", details = mapOf("port" to settings.port.toString()))
-            acceptThread = Thread({
-                while (running.get()) {
-                    try {
-                        val client = server.accept()
-                        if (!clientSlots.tryAcquire()) {
-                            runCatching { client.close() }
-                            continue
-                        }
-                        clients[client] = true
-                        try {
-                            handlers.execute {
-                                try {
-                                    handleClient(client)
-                                } finally {
-                                    clients.remove(client)
-                                    clientSlots.release()
-                                    runCatching { client.close() }
-                                }
-                            }
-                        } catch (rejected: RejectedExecutionException) {
-                            clients.remove(client)
-                            clientSlots.release()
-                            runCatching { client.close() }
-                        }
-                    } catch (error: IOException) {
-                        if (running.get()) android.util.Log.w(TAG, "MTProto accept failed", error)
-                    }
-                }
-            }, "KSZ-MTProto-Accept").apply {
-                isDaemon = true
-                start()
+        synchronized(listenerLifecycleLock) {
+            check(!running.get()) { "MTProto proxy already started" }
+
+            // A previous service instance may still own the fixed loopback port.
+            // Close it fully before binding a replacement listener.
+            val previousOwner = listenerOwners[settings.port]
+            if (previousOwner != null && previousOwner !== this) {
+                record("mtproto_listener_owner_replaced", details = mapOf(
+                    "port" to settings.port.toString(),
+                ))
+                previousOwner.closeInternal("replaced_by_new_owner")
             }
-        } catch (error: Exception) {
-            running.set(false)
-            runCatching { listener?.close() }
-            listener = null
-            throw error
+            if (listener != null || acceptThread != null) {
+                closeInternal("stale_listener_before_restart")
+            }
+            if (handlers.isShutdown) handlers = Executors.newCachedThreadPool()
+
+            check(running.compareAndSet(false, true)) { "MTProto proxy already started" }
+            var server: ServerSocket? = null
+            try {
+                val boundServer = ServerSocket()
+                server = boundServer
+                boundServer.reuseAddress = true
+                boundServer.bind(InetSocketAddress(InetAddress.getByName(settings.host), settings.port))
+                listener = boundServer
+                val workerPool = handlers
+                listenerOwners[settings.port] = this
+                record("mtproto_listener_bound", details = mapOf("port" to settings.port.toString()))
+                val thread = Thread({
+                    while (running.get()) {
+                        try {
+                            val client = boundServer.accept()
+                            if (!clientSlots.tryAcquire()) {
+                                runCatching { client.close() }
+                                continue
+                            }
+                            clients[client] = true
+                            try {
+                                workerPool.execute {
+                                    try {
+                                        handleClient(client)
+                                    } finally {
+                                        clients.remove(client)
+                                        clientSlots.release()
+                                        runCatching { client.close() }
+                                    }
+                                }
+                            } catch (rejected: RejectedExecutionException) {
+                                clients.remove(client)
+                                clientSlots.release()
+                                runCatching { client.close() }
+                            }
+                        } catch (error: IOException) {
+                            if (running.get()) android.util.Log.w(TAG, "MTProto accept failed", error)
+                            if (boundServer.isClosed) break
+                        }
+                    }
+                }, "KSZ-MTProto-Accept").apply {
+                    isDaemon = true
+                }
+                acceptThread = thread
+                thread.start()
+            } catch (error: Exception) {
+                running.set(false)
+                runCatching { server?.close() }
+                listener = null
+                if (listenerOwners[settings.port] === this) listenerOwners.remove(settings.port)
+                acceptThread = null
+                record("mtproto_listener_start_failed", "ERROR", mapOf(
+                    "port" to settings.port.toString(),
+                    "reason" to error.javaClass.simpleName,
+                    "detail" to (error.message ?: "no_message").take(120),
+                ))
+                throw error
+            }
         }
     }
 
@@ -913,15 +944,43 @@ class MtProtoProxyServer(
     }
 
     override fun close() {
-        if (!running.compareAndSet(true, false)) return
-        runCatching { listener?.close() }
+        synchronized(listenerLifecycleLock) {
+            closeInternal("requested")
+        }
+    }
+
+    /**
+     * Must be called under listenerLifecycleLock. Always closes the socket even
+     * when running was already cleared by an earlier failure.
+     */
+    private fun closeInternal(reason: String) {
+        val wasRunning = running.getAndSet(false)
+        val server = listener
         listener = null
-        record("mtproto_listener_stopped")
-        clients.keys.forEach { runCatching { it.close() } }
+        runCatching { server?.close() }
+
+        clients.keys.toList().forEach { client -> runCatching { client.close() } }
         clients.clear()
-        handlers.shutdownNow()
-        runCatching { acceptThread?.join(1500) }
+
+        val workerPool = handlers
+        workerPool.shutdownNow()
+        runCatching { workerPool.awaitTermination(2, TimeUnit.SECONDS) }
+
+        val thread = acceptThread
         acceptThread = null
+        if (thread != null && thread !== Thread.currentThread()) {
+            runCatching { thread.join(2_000) }
+        }
+
+        if (listenerOwners[settings.port] === this) {
+            listenerOwners.remove(settings.port)
+        }
+        if (wasRunning || server != null || thread != null) {
+            record("mtproto_listener_stopped", details = mapOf(
+                "port" to settings.port.toString(),
+                "reason" to reason,
+            ))
+        }
     }
 
     private data class SelectedRelayTransport(
@@ -1032,5 +1091,7 @@ class MtProtoProxyServer(
     companion object {
         private const val TAG = "KSZ-MTProto"
         private const val TCP_FALLBACK_DELAY_MS = 2_000L
+        private val listenerLifecycleLock = Any()
+        private val listenerOwners = mutableMapOf<Int, MtProtoProxyServer>()
     }
 }
