@@ -38,8 +38,8 @@ for token in ('"ksz-settings-backup"', "BACKUP_VERSION_UNSUPPORTED", "BACKUP_TOO
               "private.?key", "preshared.?key", "KszEventLog.record"):
     if token not in backup:
         raise SystemExit("Settings backup safety contract missing: " + token)
-if "prefs.contains(key)" not in backup:
-    raise SystemExit("Restore must only apply keys already known to this app version")
+if 'key.matches(Regex("[A-Za-z0-9_.-]{1,128}"))' not in backup:
+    raise SystemExit("Restore must validate preference key syntax before applying it")
 
 for token in ("coroutineScope", "async", "awaitAll"):
     if token not in manager:
