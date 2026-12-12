@@ -266,9 +266,9 @@ activity_text = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/andro
 diagnostics_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
 if "telegramAction" in activity_text or "tlsMatrixAction" in activity_text:
     raise SystemExit("AmneziaWG screen must not contain Telegram-open or TLS-diagnostics buttons")
-if 'text = "TLS Telegram через AmneziaWG"' not in diagnostics_activity:
-    raise SystemExit("Network Diagnostics must expose the Telegram TLS matrix")
-if "setOnClickListener { runTelegramTlsMatrix() }" not in diagnostics_activity or "TelegramTlsMatrixProbe.run(applicationContext)" not in diagnostics_activity:
+if 'actionButton("TLS Telegram через AmneziaWG") { runTelegramTlsMatrix() }' not in diagnostics_activity:
+    raise SystemExit("Network Diagnostics must expose the Telegram TLS matrix and wire its runner")
+if "TelegramTlsMatrixProbe.run(applicationContext)" not in diagnostics_activity:
     raise SystemExit("Telegram TLS diagnostics action is not connected to its runner")
 if "KszEventLog.writeLatestReport(this, updatedReport)" not in diagnostics_activity:
     raise SystemExit("Telegram TLS results must be added to the shared diagnostics report")
