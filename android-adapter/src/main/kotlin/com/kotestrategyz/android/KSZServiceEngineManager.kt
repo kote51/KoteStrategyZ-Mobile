@@ -11,9 +11,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 
 /**
  * Starts/stops the three native ByeDPI workers. Each component is declared
@@ -53,18 +50,6 @@ object KSZServiceEngineManager {
             val launched = profiles.mapValues { (_, profile) -> start(context, profile) }
             launched.forEach { (service, ok) -> KszEventLog.record(context, "engine_launch_dispatched", if (ok) "INFO" else "ERROR", mapOf("service" to service.name, "result" to ok.toString())) }
 
-            // Wait for all isolated workers concurrently. Sequential 45-second
-            // waits made one dead worker delay the entire DPI/VPN startup.
-            val states = coroutineScope {
-                profiles.keys.map { service ->
-                    async(Dispatchers.IO) {
-                        service to runCatching {
-                            withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
-                        }.getOrNull()
-                    }
-                }.awaitAll().toMap()
-            }
-
             val verified = LinkedHashMap<ServiceId, Int>()
             for ((service, profile) in profiles) {
                 if (launched[service] != true) {
@@ -72,7 +57,9 @@ object KSZServiceEngineManager {
                     stop(context, service)
                     continue
                 }
-                val state = states[service]
+                val state = runCatching {
+                    withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
+                }.getOrNull()
                 if (state == null) {
                     KszEventLog.record(context, "engine_ready_timeout", "ERROR", mapOf("service" to service.name, "reason" to "timeout_or_worker_exit"))
                     stop(context, service)
