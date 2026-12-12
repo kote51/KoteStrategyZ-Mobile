@@ -183,7 +183,7 @@ for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_sett
         tag = node.tag.rsplit("}", 1)[-1]
         if tag == "PreferenceScreen":
             continue
-        if tag == "PreferenceCategory":
+        if tag.endswith("PreferenceCategory"):
             node.set(app_layout, "@layout/ksz_preference_category")
             continue
         if tag.endswith("Preference"):
