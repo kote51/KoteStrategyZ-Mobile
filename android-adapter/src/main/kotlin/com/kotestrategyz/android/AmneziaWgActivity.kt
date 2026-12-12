@@ -197,52 +197,11 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
 
     private fun runTlsMatrix() {
-        if (!AmneziaWgController.isRunning()) {
-            showStatus("Сначала подключи AmneziaWG. TLS-пробы выполняются только внутри активного туннеля.")
-            return
-        }
-        if (tlsMatrixRunning) return
-        tlsMatrixRunning = true
-        tlsMatrixAction.isEnabled = false
-        statusPinned = true
-        status.text = "Проверяю Telegram, альтернативные хосты и Cloudflare: до 5 секунд на пробу…"
-        lifecycleScope.launch(Dispatchers.IO) {
-            val result = runCatching { TelegramTlsMatrixProbe.run(applicationContext) }
-                .getOrElse { listOf("Ошибка матрицы: " + it.javaClass.simpleName + ": " + (it.message ?: "без подробностей")) }
-            val completedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-                .format(java.util.Date())
-            val matrixReport = buildString {
-                appendLine("Время проверки: $completedAt")
-                appendLine("Транспорт: TLS и WebSocket Upgrade через активный AmneziaWG")
-                appendLine("Проверка источника сокета: только адрес VPN-интерфейса")
-                append(result.joinToString("\n"))
-            }
-            KszEventLog.appendLatestReportSection(
-                applicationContext,
-                "TELEGRAM TLS / WEBSOCKET MATRIX",
-                matrixReport,
-            )
-            result.forEachIndexed { index, line ->
-                KszEventLog.record(
-                    applicationContext,
-                    "mtproto_tls_matrix_result",
-                    if (line.contains("успеш", ignoreCase = true) || line.contains("connected", ignoreCase = true)) "INFO" else "WARN",
-                    details = mapOf("attempt" to (index + 1).toString(), "detail" to line.take(80)),
-                )
-            }
-            KszEventLog.record(
-                applicationContext,
-                "mtproto_tls_matrix_completed",
-                details = mapOf("result" to "saved_to_shared_diagnostics", "attempt" to result.size.toString()),
-            )
-            withContext(Dispatchers.Main) {
-                tlsMatrixRunning = false
-                statusPinned = false
-                tlsMatrixAction.isEnabled = AmneziaWgController.isRunning() && !busy && !tlsMatrixRunning
-                status.text = "TLS-матрица завершена. Результаты добавлены в общую диагностику."
-                startActivity(Intent(this@AmneziaWgActivity, NetworkDiagnosticsActivity::class.java))
-            }
-        }
+        // Diagnostics live in one place. Keep this AWG-page action as a
+        // shortcut, but execute and persist the matrix from the diagnostics hub.
+        startActivity(Intent(this, NetworkDiagnosticsActivity::class.java).apply {
+            putExtra("run_telegram_tls_matrix", true)
+        })
     }
 
     private fun openTelegramProxy() {
