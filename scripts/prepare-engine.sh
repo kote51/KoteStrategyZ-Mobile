@@ -1619,6 +1619,7 @@ manifest.write_text(manifest_text, encoding='utf-8')
 main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
 m = main_activity.read_text(encoding='utf-8')
 m = m.replace('import android.net.VpnService' + NL, 'import android.net.Uri' + NL + 'import android.net.VpnService' + NL)
+m = m.replace('import android.net.VpnService' + NL, 'import android.animation.ObjectAnimator' + NL + 'import android.animation.ValueAnimator' + NL + 'import android.graphics.Color' + NL + 'import android.net.VpnService' + NL)
 m = m.replace('import androidx.core.content.ContextCompat' + NL, 'import androidx.core.content.ContextCompat' + NL + 'import androidx.core.content.FileProvider' + NL + 'import androidx.core.content.edit' + NL)
 m = m.replace('import io.github.dovecoteescapee.byedpi.R' + NL, 'import com.kotestrategyz.android.KszEventLog' + NL + 'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.AmneziaWgActivity' + NL + 'import com.kotestrategyz.android.AmneziaWgController' + NL + 'import com.kotestrategyz.android.NetworkDiagnosticsActivity' + NL + 'import io.github.dovecoteescapee.byedpi.R' + NL)
 navigation_patch = '''        binding.awgButton.setOnClickListener {
@@ -1700,6 +1701,67 @@ new_status_listener = '''        binding.statusButton.setOnClickListener {
 if old_status_listener not in m:
     raise SystemExit('Could not locate original DPI status handler')
 m = m.replace(old_status_listener, new_status_listener, 1)
+# Main-screen status lamps: green and gently pulsing while an engine is active.
+m = m.replace('MainSettingsFragment.setTheme(theme ?: "system")',
+              'MainSettingsFragment.setTheme(theme ?: "dark")')
+tail_index = m.rfind("\\n    }\\n}")
+if tail_index < 0:
+    raise SystemExit("Could not locate end of MainActivity.updateStatus")
+indicator_code = '''
+        updateEngineIndicators(status)
+    }
+
+    private var dpiIndicatorPulse: ObjectAnimator? = null
+    private var awgIndicatorPulse: ObjectAnimator? = null
+
+    private fun updateEngineIndicators(status: AppStatus) {
+        dpiIndicatorPulse = updateIndicator(
+            binding.dpiIndicator,
+            status == AppStatus.Running,
+            dpiIndicatorPulse,
+        )
+        awgIndicatorPulse = updateIndicator(
+            binding.awgIndicator,
+            AmneziaWgController.isRunning(),
+            awgIndicatorPulse,
+        )
+        binding.dpiActivityBar.visibility =
+            if (status == AppStatus.Running) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    private fun updateIndicator(
+        indicator: android.widget.TextView,
+        active: Boolean,
+        previous: ObjectAnimator?,
+    ): ObjectAnimator? {
+        previous?.cancel()
+        indicator.alpha = 1f
+        indicator.setTextColor(
+            if (active) Color.rgb(55, 220, 128) else Color.rgb(255, 83, 100)
+        )
+        if (!active) return null
+        return ObjectAnimator.ofFloat(indicator, "alpha", 0.35f, 1f).apply {
+            duration = 850L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+    }
+'''
+m = m.substring(0, tail_index) + indicator_code + "\\n}"
+
+settings_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/SettingsActivity.kt'
+sa = settings_activity.read_text(encoding='utf-8')
+old_settings_content = '        setContentView(R.layout.activity_settings)'
+new_settings_content = '''        setContentView(R.layout.activity_settings)
+        title = "Настройки DPI"
+        window.statusBarColor = android.graphics.Color.rgb(5, 10, 20)
+        window.navigationBarColor = android.graphics.Color.rgb(5, 10, 20)'''
+if old_settings_content not in sa:
+    raise SystemExit('Could not locate DPI settings activity content setup')
+sa = sa.replace(old_settings_content, new_settings_content, 1)
+settings_activity.write_text(sa, encoding='utf-8')
+
 main_activity.write_text(m, encoding='utf-8')
 
 if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
