@@ -82,19 +82,16 @@ object KszPremiumMotion {
 """, encoding="utf-8")
 
 xml = settings.read_text(encoding="utf-8")
-# The upstream settings root normally declares android:, but generated/forked
-# variants may omit it. Ensure the namespace exists on the document root
-# before injecting any android:* attributes.
-if "xmlns:android=" not in xml.split(">", 1)[0]:
-    import re
-    xml, root_count = re.subn(
-        r"(<[A-Za-z_][A-Za-z0-9_.:-]*\b)",
-        r'\1 xmlns:android="http://schemas.android.com/apk/res/android"',
-        xml,
-        count=1,
-    )
-    if root_count != 1:
-        raise SystemExit("Could not safely declare android namespace in main_settings.xml")
+# Skip the XML declaration and inspect the actual document root. Checking
+# split(">", 1)[0] only sees <?xml ...?> and falsely adds a duplicate
+# xmlns:android attribute to roots that already declare it.
+import re
+root_match = re.search(r"<(?![?!])([A-Za-z_][A-Za-z0-9_.:-]*)\\b([^<>]*)>", xml)
+if root_match is None:
+    raise SystemExit("Could not find document root in main_settings.xml")
+if not re.search(r"""\\bxmlns:android\\s*=""", root_match.group(2)):
+    insert_at = root_match.start(2)
+    xml = xml[:insert_at] + ' xmlns:android="http://schemas.android.com/apk/res/android"' + xml[insert_at:]
 key = 'android:key="ksz_animation_mode"'
 if key not in xml:
     category = """    <androidx.preference.PreferenceCategory
