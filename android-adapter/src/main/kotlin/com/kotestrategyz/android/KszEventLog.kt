@@ -24,7 +24,7 @@ object KszEventLog {
     private val allowedKeys = setOf(
         "service", "result", "reason", "port", "mode", "component", "attempt",
         "endpoint", "transport", "network", "duration_ms", "dc", "phase",
-        "detail", "wait_ms", "waited_ms", "remaining_ms", "failures", "retry_in_ms", "suppressed",
+        "detail", "wait_ms", "remaining_ms", "failures", "retry_in_ms", "suppressed",
         "address", "family", "ipv4_count", "ipv6_ignored", "argument_count", "bind_vpn", "tls_profile", "host",
         "handshake_age_s", "uptime_ms", "cause", "stage",
         "event", "kind", "validated", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count", "bytes", "expected_bytes", "received_bytes", "elapsed_ms", "timeout_ms", "candidate_host", "candidate_ip", "tls_protocol", "sni", "http_status", "code", "reason", "after_bytes"
@@ -90,6 +90,47 @@ object KszEventLog {
             try {
                 stream = atomicFile.startWrite()
                 stream.write(report.take(256 * 1024).toByteArray(Charsets.UTF_8))
+                atomicFile.finishWrite(stream)
+                stream = null
+            } catch (_: Exception) {
+                if (stream != null) atomicFile.failWrite(stream)
+            }
+        }
+    }
+
+
+    /**
+     * Adds or replaces one named section in the shared diagnostics snapshot.
+     * Re-running a probe replaces its previous section instead of growing the
+     * report indefinitely. The whole update is atomic and bounded.
+     */
+    fun appendLatestReportSection(context: Context, heading: String, section: String) {
+        synchronized(lock) {
+            val atomicFile = AtomicFile(File(context.applicationContext.filesDir, LATEST_REPORT_FILE))
+            val current = runCatching {
+                atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText().take(256 * 1024) }
+            }.getOrDefault("")
+            val safeHeading = heading.replace(Regex("[^A-Za-z0-9 _-]"), "_").take(64)
+            val marker = "\n\n===== $safeHeading =====\n"
+            val replacement = marker + section.take(64 * 1024).trimEnd() + "\n"
+            val start = current.indexOf(marker)
+            val updated = if (start >= 0) {
+                val next = current.indexOf("\n\n===== ", start + marker.length)
+                if (next >= 0) current.substring(0, start) + replacement + current.substring(next)
+                else current.substring(0, start) + replacement
+            } else {
+                val base = if (current.isBlank()) {
+                    "KOTESTRATEGYZ — NETWORK LAB\nВремя формирования: " +
+                        SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date()) + "\n"
+                } else current.trimEnd()
+                base + replacement
+            }
+            val bounded = if (updated.length <= 256 * 1024) updated
+                else updated.take(192 * 1024) + updated.takeLast(64 * 1024)
+            var stream: java.io.FileOutputStream? = null
+            try {
+                stream = atomicFile.startWrite()
+                stream.write(bounded.toByteArray(Charsets.UTF_8))
                 atomicFile.finishWrite(stream)
                 stream = null
             } catch (_: Exception) {
