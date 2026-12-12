@@ -322,6 +322,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 "AmneziaWG создаёт VPN-туннель, а локальный MTProto-прокси KSZ направляет через него Telegram. " +
                     "Для работы выбери прокси KSZ в настройках Telegram. Доступность зависит от сети и маршрутов конфига."
             )
+            .setNeutralButton("Настроить внешний MTProxy") { _, _ -> showMtProxyDialog() }
             .setPositiveButton("ОК", null)
             .show()
     }
