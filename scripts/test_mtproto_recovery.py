@@ -68,8 +68,10 @@ for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed
         raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
 if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
     raise SystemExit("MTProto session failure logging is not rate-limited")
-if 'if (transport != null) record("mtproto_client_session_closed")' not in server:
-    raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
+if "if (transport != null) {" not in server or "mtproto_client_session_closed" not in server:
+    raise SystemExit("Only sessions that reached a relay may emit a session-closed event")
+if "mtproto_health_probe_session_closed" not in server or "MtProtoInternalProbeRegistry.consume(client.port)" not in server:
+    raise SystemExit("Internal health-probe sessions must be distinguished from Telegram client sessions")
 
 required_backoff = [
     "private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()",
