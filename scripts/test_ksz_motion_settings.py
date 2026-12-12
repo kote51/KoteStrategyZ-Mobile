@@ -18,7 +18,7 @@ assert "ValueAnimator.areAnimatorsEnabled()" in motion
 assert "Settings.Global.ANIMATOR_DURATION_SCALE" in motion
 assert 'mode == "off"' in motion
 assert 'mode == "full"' in motion
-assert 'mode == "full" else 180L' in motion
+assert "if (full) 360L else 180L" in motion
 assert "while" not in motion and "postDelayed" not in motion
 assert any(x.attrib.get("name") == "ksz_animation_title" for x in strings)
 assert any(x.attrib.get("name") == "ksz_animation_entries" for x in arrays)
