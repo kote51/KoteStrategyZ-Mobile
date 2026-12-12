@@ -31,6 +31,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var modeGroup: RadioGroup
     private lateinit var runButton: Button
+    private lateinit var telegramMatrixButton: Button
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
     private val settings by lazy {
@@ -99,6 +100,15 @@ class NetworkDiagnosticsActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
         ).apply { topMargin = dp(18) })
 
+        telegramMatrixButton = Button(this).apply {
+            text = "Telegram TLS / WebSocket через AWG"
+            isAllCaps = false
+            setOnClickListener { runTelegramTlsMatrix() }
+        }
+        root.addView(telegramMatrixButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        ).apply { topMargin = dp(8) })
+
         val logActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, 0)
@@ -128,7 +138,7 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
 
         output = label(
-            "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
+            "DNS · TCP · TLS по физической сети. Проверка Telegram через MTProto/WebSocket внутри AWG выводится отдельным разделом этого же отчёта.",
             13, Color.WHITE, false
         ).apply { setPadding(0, dp(20), 0, 0) }
         root.addView(output)
@@ -140,6 +150,17 @@ class NetworkDiagnosticsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::output.isInitialized) {
+            val savedReport = KszEventLog.readLatestReport(this)
+            if (savedReport.isNotBlank()) {
+                latestReport = savedReport
+                output.text = "Последний общий отчёт (время формирования указано внутри):\n\n" + latestReport
+            }
+        }
+        if (intent.getBooleanExtra("run_telegram_tls_matrix", false)) {
+            intent.removeExtra("run_telegram_tls_matrix")
+            runTelegramTlsMatrix()
+        }
         if (::modeGroup.isInitialized) {
             val current = settings.getString("ksz_ip_family_mode", "auto_failover")
             for (index in 0 until modeGroup.childCount) {
@@ -149,16 +170,50 @@ class NetworkDiagnosticsActivity : Activity() {
         }
     }
 
+    private fun runTelegramTlsMatrix() {
+        if (!AmneziaWgController.isRunning()) {
+            Toast.makeText(this, "Сначала подключи AmneziaWG", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!telegramMatrixButton.isEnabled) return
+        telegramMatrixButton.isEnabled = false
+        telegramMatrixButton.text = "Проверяю Telegram через AWG…"
+        output.text = "Выполняется TLS и WebSocket-матрица Telegram внутри AWG…"
+        executor.execute {
+            val lines = runCatching { TelegramTlsMatrixProbe.run(applicationContext) }
+                .getOrElse { listOf("Ошибка матрицы: ${it.javaClass.simpleName}: ${it.message ?: "без подробностей"}") }
+            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+                .format(java.util.Date())
+            val section = buildString {
+                appendLine("Время проверки: $stamp")
+                appendLine("Транспорт: TLS и WebSocket Upgrade через активный AmneziaWG")
+                append(lines.joinToString("\n"))
+            }
+            KszEventLog.appendLatestReportSection(applicationContext, "TELEGRAM TLS / WEBSOCKET MATRIX", section)
+            lines.forEachIndexed { index, line ->
+                KszEventLog.record(
+                    applicationContext,
+                    "mtproto_tls_matrix_result",
+                    if (line.contains("OK", ignoreCase = true)) "INFO" else "WARN",
+                    mapOf("attempt" to (index + 1).toString(), "detail" to line.take(80)),
+                )
+            }
+            KszEventLog.record(applicationContext, "mtproto_tls_matrix_completed",
+                details = mapOf("result" to "saved_to_shared_diagnostics", "attempt" to lines.size.toString()))
+            runOnUiThread {
+                telegramMatrixButton.isEnabled = true
+                telegramMatrixButton.text = "Telegram TLS / WebSocket через AWG"
+                latestReport = KszEventLog.readLatestReport(this)
+                output.text = latestReport.ifBlank { section }
+            }
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun runDiagnostics() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
         KszEventLog.record(this, "network_diagnostics_started")
-        latestReport = ""
-        val startedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-            .format(java.util.Date())
-        KszEventLog.writeLatestReport(this,
-            "KOTESTRATEGYZ — NETWORK LAB\nВремя формирования: $startedAt\nСтатус: сбор нового отчёта выполняется. Предыдущий отчёт заменён.\n")
         output.text = "Ищу подтверждённые физические сети…"
         executor.execute {
             try {
@@ -238,21 +293,18 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun publish(value: String) {
         val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
             .format(java.util.Date())
-        latestReport = buildString {
-            append("KOTESTRATEGYZ — NETWORK LAB\n")
-            append("Время формирования: ").append(timestamp).append("\n")
+        val physicalReport = buildString {
+            append("Время проверки: ").append(timestamp).append("\n")
             append("Устройство: ").append(android.os.Build.MANUFACTURER).append(" ")
                 .append(android.os.Build.MODEL).append("\n")
             append("Android: ").append(android.os.Build.VERSION.RELEASE)
                 .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
-            append("========================================\n")
             append(value)
-            append("\n========================================\n")
-            append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
         }
-        KszEventLog.writeLatestReport(this, latestReport)
+        KszEventLog.appendLatestReportSection(this, "PHYSICAL NETWORK DIAGNOSTICS", physicalReport)
+        latestReport = KszEventLog.readLatestReport(this)
         runOnUiThread {
-            output.text = value
+            output.text = latestReport
             runButton.isEnabled = true
             runButton.text = "Повторить диагностику"
         }
@@ -286,7 +338,7 @@ class NetworkDiagnosticsActivity : Activity() {
         append(KszEventLog.read(this@NetworkDiagnosticsActivity).ifBlank { "Журнал пока пуст.\n" })
         append("\nПОСЛЕДНИЙ ОТЧЁТ ДИАГНОСТИКИ\n")
         append("========================================\n")
-        append(latestReport.ifBlank { "Диагностика ещё не запускалась.\n" })
+        append(KszEventLog.readLatestReport(this@NetworkDiagnosticsActivity).ifBlank { latestReport }.ifBlank { "Диагностика ещё не запускалась.\n" })
         append("\nСекреты и содержимое VPN-конфигов не сохраняются в журнал.\n")
     }
 

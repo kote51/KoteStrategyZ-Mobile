@@ -116,6 +116,7 @@ test -d "$ANDROID_ADAPTER_SRC" || { echo "Android adapter source not found: $AND
 mkdir -p "$ANDROID_ADAPTER_DST"
 cp "$ANDROID_ADAPTER_SRC"/*.kt "$ANDROID_ADAPTER_DST/"
 python3 scripts/prepare-native-routing.py "$ENGINE_DIR"
+python3 scripts/patch-bydpi-lifecycle.py "$ENGINE_DIR"
 CATALOG_DST="$ENGINE_DIR/app/src/main/assets/ksz-bye-bye-dpi-strategies.list"
 test -s "$CATALOG_SRC" || { echo "Strategy catalog missing: $CATALOG_SRC" >&2; exit 1; }
 mkdir -p "$(dirname "$CATALOG_DST")"
@@ -129,7 +130,7 @@ gradle = root / 'app/build.gradle.kts'
 s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
-    (r'minSdk\s*=\s*\d+', 'minSdk = 24', 'minSdk'),
+    (r'minSdk\s*=\s*\d+', 'minSdk = 28', 'minSdk'),
     (r'versionCode\s*=\s*\d+', f'versionCode = {int(__import__("os").environ.get("KSZ_VERSION_CODE", "53"))}', 'versionCode'),
     (r'versionName\s*=\s*"[^"]+"', f'versionName = "{__import__("os").environ.get("KSZ_VERSION_NAME", "0.7.1-ksz-alpha")}"', 'versionName'),
 ]
@@ -301,8 +302,8 @@ patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.
 ])
 
 patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
-    ('        if (fd < 0) {\n            return -1 // TODO: should be error code\n        }',
-     '        if (fd < 0) {\n            return fd // Preserve native parse/listener failure codes for diagnostics.\n        }',
+    ('            val fd = createSocketFromPreferences(preferences)\n            if (fd < 0) {\n                return -1\n            }',
+     '            val fd = createSocketFromPreferences(preferences)\n            if (fd < 0) {\n                return fd // Preserve native parse/listener failure codes for diagnostics.\n            }',
      'preserve native socket creation failure code'),
 ])
 
@@ -1430,8 +1431,8 @@ m = m.replace(tail, '''            }
 }''', 1)
 main_activity.write_text(m, encoding='utf-8')
 
-if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
-    raise SystemExit('Android minSdk is not API 24 (required by the official AWG backend)')
+if not re.search(r'minSdk\s*=\s*28', gradle.read_text(encoding='utf-8')):
+    raise SystemExit('Android minSdk is not API 28 (Android 9)')
 PY
 
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
