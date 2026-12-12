@@ -86,10 +86,10 @@ xml = settings.read_text(encoding="utf-8")
 # split(">", 1)[0] only sees <?xml ...?> and falsely adds a duplicate
 # xmlns:android attribute to roots that already declare it.
 import re
-root_match = re.search(r"<(?![?!])([A-Za-z_][A-Za-z0-9_.:-]*)\\b([^<>]*)>", xml)
+root_match = re.search(r"<(?![?!])([A-Za-z_][A-Za-z0-9_.:-]*)\b([^<>]*)>", xml)
 if root_match is None:
     raise SystemExit("Could not find document root in main_settings.xml")
-if not re.search(r"""\\bxmlns:android\\s*=""", root_match.group(2)):
+if not re.search(r"""\bxmlns:android\s*=""", root_match.group(2)):
     insert_at = root_match.start(2)
     xml = xml[:insert_at] + ' xmlns:android="http://schemas.android.com/apk/res/android"' + xml[insert_at:]
 key = 'android:key="ksz_animation_mode"'
