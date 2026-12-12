@@ -134,7 +134,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         metricsTop.addView(metricCard("Handshake", handshakeValue), LinearLayout.LayoutParams(0, dp(70), 1f).apply {
             topMargin = dp(8); marginEnd = dp(5)
         })
-        metricsTop.addView(metricCard("Сеть", networkValue), LinearLayout.LayoutParams(0, dp(82), 1f).apply {
+        metricsTop.addView(metricCard("Сеть", networkValue), LinearLayout.LayoutParams(0, dp(70), 1f).apply {
             topMargin = dp(8); marginStart = dp(5)
         })
         content.addView(metricsTop)
@@ -160,7 +160,7 @@ class AmneziaWgActivity : AppCompatActivity() {
 
         val telegramCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(10), dp(13), dp(10))
+            setPadding(dp(11), dp(8), dp(11), dp(8))
             background = roundedBackground(Color.rgb(13, 29, 49), dp(15), Color.rgb(35, 65, 91), dp(1))
             isClickable = true
             isFocusable = true
@@ -201,7 +201,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 } else connectSaved()
             }
         }
-        content.addView(savedAction, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+        content.addView(savedAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
 
         importAction = Button(this).apply {
             text = "＋  Добавить конфиг (.conf)"
@@ -224,7 +224,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 }
             }
         }
-        content.addView(importAction, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+        content.addView(importAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
         setContentView(scroll)
         refreshSavedLabel()
