@@ -1470,3 +1470,6 @@ Corresponding source and all required upstream submodules must accompany
 binary distribution under the applicable licenses, including GPL-3.0.
 NOTICE
 python3 scripts/patch-native-health-monitor.py "$ENGINE_DIR"
+
+# Gate DPI startup on a live loopback listener and make failed-start cleanup deterministic.
+python3 scripts/patch-dpi-startup-recovery.py "$ENGINE_DIR"
