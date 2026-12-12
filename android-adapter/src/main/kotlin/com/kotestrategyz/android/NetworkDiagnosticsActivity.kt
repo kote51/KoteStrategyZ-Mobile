@@ -10,6 +10,10 @@ import android.widget.Toast
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
+import android.app.KeyguardManager
+import android.content.pm.ApplicationInfo
+import java.io.File
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
@@ -127,6 +131,15 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(logActions)
         root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
 
+        val securityCenterButton = Button(this).apply {
+            text = "Security Center"
+            isAllCaps = false
+            setOnClickListener { showSecurityCenter() }
+        }
+        root.addView(securityCenterButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        ))
+
         output = label(
             "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
             13, Color.WHITE, false
@@ -212,16 +225,17 @@ class NetworkDiagnosticsActivity : Activity() {
                                         "result" to if (step.success) "success" else "failed",
                                         "duration_ms" to (step.elapsedMillis?.toString() ?: "unknown"),
                                         "reason" to step.detail,
+                                        "tcp_attempts" to item.tcpAttempts.toString(),
                                     ))
                             }
                     }
                     report.append("\nIPv4 — TCP ${result.ipv4.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv4.count { it.success }}/${hosts.size} узла")
                     result.ipv4.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms; TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
+                        report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms (${item.tcpAttempts} попыток); TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
                     }
                     report.append("\nIPv6 — TCP ${result.ipv6.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv6.count { it.success }}/${hosts.size} узла")
                     result.ipv6.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail}; TLS ${item.tls.detail}")
+                        report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms (${item.tcpAttempts} попыток); TLS ${item.tls.detail}")
                     }
                     report.append("\nРекомендация: ${result.decision.selected ?: "нет доступного семейства"}")
                         .append(" · критерий доступности: TCP · ${result.decision.reason}\n")
@@ -256,6 +270,40 @@ class NetworkDiagnosticsActivity : Activity() {
             runButton.isEnabled = true
             runButton.text = "Повторить диагностику"
         }
+    }
+
+    /**
+     * Shows observable local security posture only. Local checks do not prove
+     * packet-level DNS leak protection or split-routing enforcement.
+     */
+    private fun showSecurityCenter() {
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val vpnAuthorized = VpnService.prepare(this) == null
+        val awgRunning = AmneziaWgController.isTunnelUp()
+        val deviceLock = keyguard?.isDeviceSecure == true
+        val releaseBuild = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+        val eventLog = File(filesDir, "ksz-events.log")
+        val logBytes = eventLog.takeIf { it.isFile }?.length() ?: 0L
+        val logBounded = logBytes <= 128L * 1024L
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        val mtState = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
+        val mtRunning = prefs.getBoolean("ksz_mtproto_proxy_running", false)
+        val lines = listOf(
+            "VPN permission: " + if (vpnAuthorized) "granted" else "not granted",
+            "AmneziaWG tunnel: " + if (awgRunning) "running" else "stopped",
+            "Device screen lock: " + if (deviceLock) "configured" else "not configured",
+            "Application build: " + if (releaseBuild) "non-debuggable" else "DEBUGGABLE",
+            "Persistent event log: ${logBytes} / 131072 bytes " + if (logBounded) "(within limit)" else "(OVER LIMIT)",
+            "MTProto relay: ${mtState}" + if (mtRunning) " (running flag set)" else " (not running)",
+            "",
+            "DNS leak protection: NOT VERIFIED — packet-path enforcement and packet-capture proof are still required.",
+            "AWG split routing: NOT VERIFIED — per-service ByeDPI routing is not proof of split routing inside AWG TUN."
+        )
+        AlertDialog.Builder(this)
+            .setTitle("KSZ · Security Center")
+            .setMessage(lines.joinToString("\n"))
+            .setPositiveButton("Закрыть", null)
+            .show()
     }
 
     private fun copyLog() {
