@@ -3,9 +3,9 @@ name: KSZ Android - engine APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'baseline/good-awg-mtproto' ]
   push:
-    branches: [ main, 'fix/**', 'feature/telegram-multi-transport-engine' ]
+    branches: [ main, 'fix/**', 'feature/telegram-multi-transport-engine', 'feature/mtproto-fast-upstream' ]
     paths:
       - 'scripts/**'
       - 'core/**'
@@ -73,6 +73,9 @@ jobs:
 
       - name: Test MTProto listener and TUN route recovery wiring
         run: python3 scripts/test_mtproto_recovery.py
+      - name: Test MTProto fast upstream cache and race
+        run: python3 scripts/test_mtproto_fast_upstream.py
+
       - name: Test agreed Android UI navigation
         run: python3 scripts/test_ui_navigation.py
       - name: Test AmneziaWG MTProto routing and recovery

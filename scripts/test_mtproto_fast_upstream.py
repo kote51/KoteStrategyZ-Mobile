@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Contract tests for the MTProto low-latency upstream path."""
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+server = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt").read_text(encoding="utf-8")
+connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
+store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoLastGoodRouteStore.kt").read_text(encoding="utf-8")
+service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
+health = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
+
+start = server.index("private fun connectRelay(")
+end = server.index("private fun openCandidateSession(", start)
+client_path = server[start:end]
+
+for forbidden in ("probeCandidate(", "probeWebSocketTargetsSequential(", "probeWebSocketTargetsStaggered("):
+    if forbidden in client_path:
+        raise SystemExit(f"Per-client MTProto probe remains in the upstream path: {forbidden}")
+for required in (
+    "MtProtoLastGoodRouteStore.load(eventContext, route.dcId)",
+    "openLastGood(cached)",
+    "raceWebSocketCandidates(route, targets)",
+    "preconnectedTransport = winner.transport",
+    "MtProtoLastGoodRouteStore.save(",
+    '"stage" to "last_good_cache"',
+    '"stage" to "websocket_upgrade"',
+):
+    if required not in client_path:
+        raise SystemExit(f"Fast upstream path missing: {required}")
+
+race_start = server.index("private fun raceWebSocketCandidates(")
+race_end = server.index("private fun openCandidateSession(", race_start)
+race = server[race_start:race_end]
+for required in ("take(3)", "index * 250L", "connector.connect(host = target.host", "claimed.compareAndSet(false, true)"):
+    if required not in race:
+        raise SystemExit(f"Candidate race contract missing: {required}")
+
+if "const val TTL_MS = 10 * 60 * 1000L" not in store or "System.currentTimeMillis()" not in store:
+    raise SystemExit("lastGood must persist per DC with a ten-minute wall-clock TTL")
+for key in ('"host"', '"ip"', '"transport"', '"time"'):
+    if key not in store:
+        raise SystemExit(f"lastGood persistence omits {key}")
+
+for required in (
+    "failureStage == \"tcp_connect\" && error is SocketTimeoutException",
+    'failureStage == "tls_handshake"',
+    "hostname verification",
+    "MtProtoWsFailureCache.isFailed(eventContext, host, addressText)",
+    "remainingTimeout(deadline)",
+    "MTPROTO_WS_TOTAL_DEADLINE_EXCEEDED",
+):
+    if required not in connector:
+        raise SystemExit(f"WSS timeout/negative-cache contract missing: {required}")
+if "10 * 60 * 1000L" not in connector or 'host.lowercase(java.util.Locale.US)' not in connector:
+    raise SystemExit("Negative cache must key host+IP and expire after ten minutes")
+
+for required in (
+    'record("mtproto_client_connected"',
+    'record("mtproto_client_upstream_ready"',
+    'record("mtproto_client_closed_before_upstream"',
+    'record("mtproto_client_session_closed", details = mapOf(',
+    '"duration_ms" to (android.os.SystemClock.elapsedRealtime() - sessionStartedAtMs)',
+    '"wait_ms" to upstreamWaitMs.toString()',
+    '"waited_ms" to waited.toString()',
+    "client.soTimeout = 0",
+):
+    if required not in server:
+        raise SystemExit(f"Client hold-open / timing log missing: {required}")
+if '"waited_ms"' not in event_log or '"wait_ms"' not in event_log:
+    raise SystemExit("Event log allow-list must include wait_ms and waited_ms")
+if ">= 30_000L" not in service:
+    raise SystemExit("Background health probe interval must be 30 seconds")
+if "MtProtoProxyHealthProbe.probe(settings" not in service:
+    raise SystemExit("Background MTProto resPQ health probe is not wired")
+if "write(init + firstPacket)" not in health or "MtProtoPlainProbe.isResPq(decoded, transport, nonce)" not in health:
+    raise SystemExit("Background health probe must send init+req_pq and verify nonce-matched resPQ")
+
+print("MTProto fast upstream, lastGood cache, candidate race and background probe: OK")

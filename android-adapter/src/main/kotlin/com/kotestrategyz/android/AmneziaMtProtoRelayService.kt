@@ -157,7 +157,7 @@ class AmneziaMtProtoRelayService : Service() {
                         }
                     }
                     prefs.edit().putInt("ksz_mtproto_proxy_clients", relay?.activeClientCount() ?: 0).apply()
-                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 20_000L) {
+                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 30_000L) {
                         lastProbeAt = SystemClock.elapsedRealtime()
                         val health = runHealthProbe(settings)
                         prefs.edit()
@@ -411,6 +411,11 @@ class AmneziaMtProtoRelayService : Service() {
         timeoutMillis: Int = 25_000,
     ): MtProtoRelayProbeResult =
         healthProbeMutex.withLock {
+            // Route readiness is awaited by the background verifier, never by
+            // an individual Telegram client connection.
+            if (!awaitAwgReadyForCandidateProbe()) {
+                return@withLock MtProtoRelayProbeResult(false, 0L, "AWG_ROUTE_NOT_READY")
+            }
             MtProtoProxyHealthProbe.probe(settings, timeoutMillis = timeoutMillis, context = applicationContext)
         }
 

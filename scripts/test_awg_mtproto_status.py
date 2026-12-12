@@ -85,7 +85,7 @@ if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
 
 for item in [
-    "MtProtoWsFailureCache", "60_000L", "tlsHandshakeTimeoutMillis",
+    "MtProtoWsFailureCache", "10 * 60 * 1000L", "tlsHandshakeTimeoutMillis",
     "probeWebSocketTargetsStaggered", "Thread.sleep(index * 300L)",
     "MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)",
     "connectRelay(route, handshake, parsed.transport, parsed.isMedia)",
