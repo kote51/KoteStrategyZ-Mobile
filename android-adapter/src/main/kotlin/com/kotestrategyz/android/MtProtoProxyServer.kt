@@ -208,7 +208,8 @@ class MtProtoProxyServer(
                 try {
                     val output = client.getOutputStream()
                     while (running.get() && !client.isClosed) {
-                        val encrypted = relayTransport.receive() ?: run {
+                        val encrypted = relayTransport.receive()
+                        if (encrypted == null) {
                             closeReason.compareAndSet("active", "upstream_eof")
                             break
                         }
