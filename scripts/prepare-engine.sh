@@ -1415,6 +1415,17 @@ click_patch = '''        binding.awgButton.setOnClickListener {
         }
 
         binding.statusButton.setOnClickListener {
+if click_anchor not in m:
+    raise SystemExit('Could not safely locate MainActivity status button')
+m = m.replace(click_anchor, click_patch, 1)
+old_status_listener = '''        binding.statusButton.setOnClickListener {
+            val (status, _) = appStatus
+            when (status) {
+                AppStatus.Halted -> start()
+                AppStatus.Running -> stop()
+            }
+        }'''
+new_status_listener = '''        binding.statusButton.setOnClickListener {
             val (currentStatus, currentMode) = appStatus
             KszEventLog.record(this, "dpi_action_clicked", details = mapOf(
                 "mode" to currentMode.name.lowercase(),
@@ -1459,9 +1470,9 @@ click_patch = '''        binding.awgButton.setOnClickListener {
                 updateStatus()
             }
         }'''
-if click_anchor not in m:
-    raise SystemExit('Could not safely locate MainActivity status button')
-m = m.replace(click_anchor, click_patch, 1)
+if old_status_listener not in m:
+    raise SystemExit('Could not locate original DPI status handler')
+m = m.replace(old_status_listener, new_status_listener, 1)
 tail = '''            }
         }
     }
