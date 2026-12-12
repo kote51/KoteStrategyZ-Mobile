@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the redesigned DPI/settings shell preserves the navigation contract."""
+"""Validate the DPI settings shell keeps the upstream AndroidX preference implementation."""
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -15,31 +15,28 @@ texts = [node.attrib.get(android_text, "") for node in tree.iter()]
 assert "Настройки DPI" in texts
 assert any("обхода блокировок" in value for value in texts)
 assert tree.tag == "LinearLayout"
-assert any(node.tag == "androidx.fragment.app.FragmentContainerView" for node in tree.iter()), "SettingsActivity must retain the upstream FragmentContainerView host"
+assert any(node.tag == "androidx.fragment.app.FragmentContainerView" for node in tree.iter()), (
+    "SettingsActivity must retain the upstream FragmentContainerView host"
+)
 
-# The settings list must use a real MaterialCardView layout with the IDs
-# AndroidX Preference expects for title, summary, icon and switch widgets.
-card = root / "app/src/main/res/layout/ksz_preference_card.xml"
-card_tree = ET.parse(card).getroot()
-card_ids = [node.attrib.get(android_id, "") for node in card_tree.iter()]
-for required in ("title", "summary", "icon_frame", "icon", "widget_frame"):
-    assert any(value.endswith("/" + required) for value in card_ids), f"Preference card missing {required}"
-assert card_tree.tag.endswith("MaterialCardView")
-
+# AndroidX Preference owns its row/category view holders. Do not inject a
+# MaterialCardView layout into Preference: the custom holder has caused runtime
+# crashes on devices with differing AndroidX/Material widget implementations.
 app_layout = "{http://schemas.android.com/apk/res-auto}layout"
 for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_settings.xml"):
-    screen = ET.parse(root / "app/src/main/res/xml" / filename).getroot()
-    rows = [node for node in screen.iter() if node.tag.rsplit("}", 1)[-1].endswith("Preference") and node.tag.rsplit("}", 1)[-1] not in ("PreferenceScreen", "PreferenceCategory")]
-    assert rows, f"No preference rows in {filename}"
-    assert all(node.attrib.get(app_layout) == "@layout/ksz_preference_card" for node in rows), f"Unstyled preference row in {filename}"
+    screen_path = root / "app/src/main/res/xml" / filename
+    screen = ET.parse(screen_path).getroot()
+    assert not any(app_layout in node.attrib for node in screen.iter()), (
+        f"{filename} must use upstream AndroidX Preference row layouts"
+    )
+    keys = [node.attrib.get(android_id.replace("id", "key"), "") for node in screen.iter()]
+    assert len(list(screen)) > 0, f"{filename} must not be empty"
 
-category = ET.parse(root / "app/src/main/res/layout/ksz_preference_category.xml").getroot()
-category_ids = [node.attrib.get(android_id, "") for node in category.iter()]
-assert any(value.endswith("/title") for value in category_ids)
-assert any(value.endswith("/summary") for value in category_ids)
-for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_settings.xml"):
-    screen = ET.parse(root / "app/src/main/res/xml" / filename).getroot()
-    categories = [node for node in screen.iter() if node.tag.rsplit("}", 1)[-1].endswith("PreferenceCategory")]
-    assert categories and all(node.attrib.get(app_layout) == "@layout/ksz_preference_category" for node in categories), f"Unstyled category header in {filename}"
+assert not (root / "app/src/main/res/layout/ksz_preference_card.xml").exists(), (
+    "Custom Preference card layout must not be generated"
+)
+assert not (root / "app/src/main/res/layout/ksz_preference_category.xml").exists(), (
+    "Custom Preference category layout must not be generated"
+)
 
-print("KSZ DPI visual contract OK: branded shell, card-based DPI rows, AndroidX binding IDs and original navigation ID and FragmentContainerView host")
+print("KSZ DPI settings contract OK: branded shell + FragmentContainerView; upstream AndroidX preference layouts retained")
