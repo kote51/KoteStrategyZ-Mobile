@@ -45,6 +45,8 @@ if 'isMinifyEnabled = true' not in generator or 'isShrinkResources = true' not i
     raise SystemExit("Release APK must use R8 code and resource shrinking")
 if '-keepclasseswithmembers class * { native <methods>; }' not in generator:
     raise SystemExit("R8 rules must preserve JNI native methods")
+if "com.google.code.findbugs:jsr305:3.0.2" not in generator:
+    raise SystemExit("R8 must resolve the JSR-305 annotation classes used by AmneziaWG")
 if "onCreateOptionsMenu(menu" in generator or "R.id.action_reset_settings" in generator:
     raise SystemExit("DPI settings screen must not have a three-dot overflow menu; reset lives in Diagnostics")
 if "-keep class com.kotestrategyz.android.** { *; }" in generator:
