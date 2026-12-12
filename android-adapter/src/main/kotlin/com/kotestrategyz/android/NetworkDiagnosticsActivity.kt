@@ -59,14 +59,14 @@ class NetworkDiagnosticsActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(20))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(Color.rgb(7, 17, 31))
         }
         val scroll = ScrollView(this).apply { addView(root) }
         setContentView(scroll)
 
         root.addView(label("KOTESTRATEGYZ  /  NETWORK LAB", 11, Color.rgb(50, 216, 244), true))
-        root.addView(label("Сеть и диагностика", 26, Color.WHITE, true).apply {
+        root.addView(label("Сеть и диагностика", 22, Color.WHITE, true).apply {
             setPadding(0, dp(8), 0, dp(8))
         })
         root.addView(label(
@@ -75,7 +75,7 @@ class NetworkDiagnosticsActivity : Activity() {
         ))
 
         root.addView(label("РЕЖИМ IP-СЕМЕЙСТВА", 11, Color.rgb(255, 181, 71), true).apply {
-            setPadding(0, dp(22), 0, dp(8))
+            setPadding(0, dp(15), 0, dp(6))
         })
         modeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
         val modes = listOf(
@@ -103,25 +103,12 @@ class NetworkDiagnosticsActivity : Activity() {
         }
         root.addView(modeGroup)
 
-        runButton = Button(this).apply {
-            text = "Запустить диагностику"
-            isAllCaps = false
-            setTextColor(Color.rgb(7, 17, 31))
-            setBackgroundColor(Color.rgb(50, 216, 244))
-            setOnClickListener { runDiagnostics() }
-        }
+        runButton = actionButton("Запустить диагностику", primary = true) { runDiagnostics() }
         root.addView(runButton, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
         ).apply { topMargin = dp(18) })
 
-        tlsButton = Button(this).apply {
-            text = "TLS Telegram через AmneziaWG"
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(24, 49, 73))
-            setOnClickListener { runTelegramTlsMatrix() }
-        }
+        tlsButton = actionButton("TLS Telegram через AmneziaWG") { runTelegramTlsMatrix() }
         root.addView(tlsButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
         ).apply { topMargin = dp(8) })
@@ -130,21 +117,9 @@ class NetworkDiagnosticsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, 0)
         }
-        val copyLogButton = Button(this).apply {
-            text = "Скопировать лог"
-            isAllCaps = false
-            setOnClickListener { copyLog() }
-        }
-        val saveLogButton = Button(this).apply {
-            text = "Сохранить .txt"
-            isAllCaps = false
-            setOnClickListener { saveLog() }
-        }
-        val historyButton = Button(this).apply {
-            text = "Журнал событий"
-            isAllCaps = false
-            setOnClickListener { showEventHistory() }
-        }
+        val copyLogButton = actionButton("Скопировать лог") { copyLog() }
+        val saveLogButton = actionButton("Сохранить .txt") { saveLog() }
+        val historyButton = actionButton("Журнал событий") { showEventHistory() }
         logActions.addView(copyLogButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             marginEnd = dp(6)
         })
@@ -178,8 +153,18 @@ class NetworkDiagnosticsActivity : Activity() {
         output = label(
             "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
             13, Color.WHITE, false
-        ).apply { setPadding(0, dp(20), 0, 0) }
-        root.addView(output)
+        ).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 29, 49))
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(35, 65, 91))
+            }
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        root.addView(output, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2).apply {
+            topMargin = dp(12)
+        })
         latestReport = KszEventLog.readLatestReport(this)
         if (latestReport.isNotBlank()) {
             output.text = "Последний сохранённый отчёт (время формирования указано внутри):\n\n" + latestReport
@@ -713,7 +698,7 @@ class NetworkDiagnosticsActivity : Activity() {
             text = value
             textSize = size.toFloat()
             setTextColor(color)
-            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
         }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
