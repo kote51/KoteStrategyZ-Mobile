@@ -587,9 +587,9 @@ class AmneziaWgActivity : AppCompatActivity() {
         tlsMatrixAction.isEnabled = snapshot.running && !busy && !tlsMatrixRunning
         if (!snapshot.running) {
             status.text = if (SavedAmneziaConfigStore.hasSaved(applicationContext)) {
-                "Туннель отключён\\nПоследний успешный конфиг сохранён и готов к повторному подключению."
+                "Туннель отключён\nПоследний успешный конфиг сохранён и готов к повторному подключению."
             } else {
-                "Туннель отключён\\nДобавь конфиг .conf — после проверки связи он сохранится автоматически."
+                "Туннель отключён\nДобавь конфиг .conf — после проверки связи он сохранится автоматически."
             }
             handshakeValue.text = "—"
             networkValue.text = "—"
@@ -653,10 +653,10 @@ class AmneziaWgActivity : AppCompatActivity() {
             else -> mtState
         }
         telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}" +
-            if (mtError.isNotBlank()) "\\n${mtError}" else ""
-        status.text = "Туннель активен\\n" +
+            if (mtError.isNotBlank()) "\n${mtError}" else ""
+        status.text = "Туннель активен\n" +
             (if (snapshot.handshakeEpochSeconds > 0L) "Peer ответил. Туннель работает." else diagnosis) +
-            "\\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
+            "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
         savedAction.background = roundedBackground(Color.rgb(48, 28, 38), dp(18), Color.rgb(255, 91, 104), dp(1))
 
     }
