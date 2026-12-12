@@ -29,7 +29,7 @@ object KszSettingsBackup {
             }
             when (value) {
                 is String, is Boolean, is Int, is Long, is Float -> values.put(key, value)
-                is Set<*> -> if (value.all { it is String }) values.put(key, JSONArray(value.sorted()))
+                is Set<*> -> if (value.all { it is String }) values.put(key, JSONArray(value.filterIsInstance<String>().sorted()))
             }
         }
 
