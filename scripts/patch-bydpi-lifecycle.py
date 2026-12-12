@@ -69,14 +69,12 @@ replace_once(proxy,
 """, "idempotent proxy stop")
 
 replace_once(service,
-"""        try {
-            mutex.withLock {
+"""            mutex.withLock {
                 startProxy()
                 startTun2Socks()
             }
 """,
-"""        try {
-            mutex.withLock {
+"""            mutex.withLock {
                 // START intents can be delivered more than once. Treat an
                 // already-owned proxy/TUN as the same session, not a second start.
                 if (proxyJob?.isActive == true || tunFd != null || byeDpiProxy.isRunning()) {
