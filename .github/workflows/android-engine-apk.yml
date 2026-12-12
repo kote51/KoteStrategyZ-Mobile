@@ -3,7 +3,7 @@ name: KSZ Android - engine APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, 'baseline/good-awg-mtproto' ]
+    branches: [ main, 'baseline/good-awg-mtproto', 'baseline/ksz-0.7.1-pr32' ]
   push:
     branches: [ main, 'fix/**', 'feature/**' ]
     paths:
