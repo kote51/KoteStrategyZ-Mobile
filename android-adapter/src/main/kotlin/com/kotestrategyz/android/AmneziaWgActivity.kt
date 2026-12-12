@@ -162,6 +162,10 @@ class AmneziaWgActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), dp(10), dp(13), dp(10))
             background = roundedBackground(Color.rgb(13, 29, 49), dp(15), Color.rgb(35, 65, 91), dp(1))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Настроить внешний MTProxy"
+            setOnClickListener { showMtProxyDialog() }
         }
         telegramCard.addView(TextView(this).apply {
             text = "TELEGRAM  ·  MTProto"
@@ -322,7 +326,6 @@ class AmneziaWgActivity : AppCompatActivity() {
                 "AmneziaWG создаёт VPN-туннель, а локальный MTProto-прокси KSZ направляет через него Telegram. " +
                     "Для работы выбери прокси KSZ в настройках Telegram. Доступность зависит от сети и маршрутов конфига."
             )
-            .setNeutralButton("Настроить внешний MTProxy") { _, _ -> showMtProxyDialog() }
             .setPositiveButton("ОК", null)
             .show()
     }
