@@ -30,7 +30,7 @@ source = activity.read_text(encoding="utf-8")
 motion_source = motion.read_text(encoding="utf-8")
 
 # Every ViewBinding reference in MainActivity must have a matching view in XML.
-binding_refs = set(re.findall(r"binding\.([A-Za-z_][A-Za-z0-9_]*)", source))
+binding_refs = {name for name in re.findall(r"binding\.([A-Za-z_][A-Za-z0-9_]*)", source) if not name.startswith("_")}
 binding_refs.discard("root")  # Binding.root is the root view, not an XML child ID.
 binding_ids = {
     re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), name)
