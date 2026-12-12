@@ -210,7 +210,7 @@ if "runWebSocketUpgradeProbe" not in tls_matrix or "network.getAllByName(name)" 
     raise SystemExit("Telegram alternate endpoints must be tested through VPN-scoped WebSocket Upgrade")
 if 'val sibling = "kws${data.websocketDc}-1.web.telegram.org"' not in route_catalog:
     raise SystemExit("DC-specific WSS sibling fallback is missing")
-if 'append("GET ").append(path).append(" HTTP/1.1\r\n")' not in upgrade_builder:
+if 'append("GET ").append(path).append(" HTTP/1.1\\r\\n")' not in upgrade_builder:
     raise SystemExit("WebSocket Upgrade builder must emit real CRLF delimiters")
 if "buildsHttpUpgradeWithRealCrLfTerminators" not in (root / "core/src/test/kotlin/com/kotestrategyz/core/WebSocketUpgradeRequestTest.kt").read_text(encoding="utf-8"):
     raise SystemExit("WebSocket Upgrade request must have a CRLF unit test")
