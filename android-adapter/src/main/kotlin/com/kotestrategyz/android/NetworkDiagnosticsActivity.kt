@@ -270,7 +270,8 @@ class NetworkDiagnosticsActivity : Activity() {
                 .append("; TLS ").append(item.tls.detail)
                 .append(" (").append(item.tls.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
             if (!item.tlsVersion.isNullOrBlank()) report.append("; ").append(item.tlsVersion)
-            if (item.failedStage != null) report.append("; ПЕРВЫЙ СБОЙ: ").append(item.failedStage.name)
+            val failedStage = item.failedStage
+            if (failedStage != null) report.append("; ПЕРВЫЙ СБОЙ: ").append(failedStage.name)
         }
         report.append("\n")
     }
