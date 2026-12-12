@@ -237,12 +237,12 @@ class NetworkDiagnosticsActivity : Activity() {
         items: List<NetworkHostDiagnostic>,
         expectedHosts: Int,
     ) {
-        report.append("\\n").append(title)
+        report.append("\n").append(title)
             .append(" — DNS ").append(items.count { it.dns.success }).append("/").append(expectedHosts)
             .append("; TCP ").append(items.count { it.tcp.success }).append("/").append(expectedHosts)
             .append("; TLS ").append(items.count { it.tls.success }).append("/").append(expectedHosts)
         items.forEach { item ->
-            report.append("\\n  ").append(item.host)
+            report.append("\n  ").append(item.host)
                 .append(": DNS ").append(item.dns.detail)
                 .append(" (").append(item.dns.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
                 .append("; TCP ").append(item.tcp.detail)
@@ -252,7 +252,7 @@ class NetworkDiagnosticsActivity : Activity() {
             if (!item.tlsVersion.isNullOrBlank()) report.append("; ").append(item.tlsVersion)
             if (item.failedStage != null) report.append("; ПЕРВЫЙ СБОЙ: ").append(item.failedStage.name)
         }
-        report.append("\\n")
+        report.append("\n")
     }
 
     private fun publish(value: String) {
