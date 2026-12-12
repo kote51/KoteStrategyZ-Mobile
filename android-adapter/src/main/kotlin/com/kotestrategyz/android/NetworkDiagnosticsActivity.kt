@@ -55,7 +55,7 @@ class NetworkDiagnosticsActivity : Activity() {
             setPadding(0, dp(8), 0, dp(8))
         })
         root.addView(label(
-            "DNS · TCP · TLS отдельно по IPv4 и IPv6. Проверки идут через физическую сеть; VPN-транспорт исключён.",
+            "DNS · TCP · TLS отдельно по IPv4 и IPv6. Проверяем физическую сеть; эти режимы не меняют маршруты AWG.",
             14, Color.rgb(159, 178, 200), false
         ))
 
@@ -64,10 +64,10 @@ class NetworkDiagnosticsActivity : Activity() {
         })
         modeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
         val modes = listOf(
-            "auto_failover" to "Авто + переключение при сбое",
-            "auto" to "Авто по задержке",
-            "ipv4" to "Только IPv4",
-            "ipv6" to "Только IPv6",
+            "auto_failover" to "Авто: оценка + рекомендация переключения",
+            "auto" to "Авто по задержке (диагностика)",
+            "ipv4" to "Тестировать только IPv4",
+            "ipv6" to "Тестировать только IPv6",
         )
         modes.forEach { (value, title) ->
             modeGroup.addView(RadioButton(this).apply {
@@ -128,7 +128,7 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
 
         output = label(
-            "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
+            "Выбери семейство адресов для проверки. Это не переключает маршрут AWG. Telegram здесь проверяется через HTTPS API, не через MTProto.",
             13, Color.WHITE, false
         ).apply { setPadding(0, dp(20), 0, 0) }
         root.addView(output)
@@ -215,16 +215,11 @@ class NetworkDiagnosticsActivity : Activity() {
                                     ))
                             }
                     }
-                    report.append("\nIPv4 — TCP ${result.ipv4.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv4.count { it.success }}/${hosts.size} узла")
-                    result.ipv4.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail} ${item.dns.elapsedMillis ?: "—"}ms; TCP ${item.tcp.detail} ${item.tcp.elapsedMillis ?: "—"}ms; TLS ${item.tls.detail} ${item.tls.elapsedMillis ?: "—"}ms ${item.tlsVersion ?: ""}")
-                    }
-                    report.append("\nIPv6 — TCP ${result.ipv6.count { it.tcp.success }}/${hosts.size}; полный TLS ${result.ipv6.count { it.success }}/${hosts.size} узла")
-                    result.ipv6.forEach { item ->
-                        report.append("\n  ${item.host}: DNS ${item.dns.detail}; TCP ${item.tcp.detail}; TLS ${item.tls.detail}")
-                    }
-                    report.append("\nРекомендация: ${result.decision.selected ?: "нет доступного семейства"}")
-                        .append(" · критерий доступности: TCP · ${result.decision.reason}\n")
+                    appendFamilyReport(report, "IPv4", result.ipv4, hosts.size)
+                    appendFamilyReport(report, "IPv6", result.ipv6, hosts.size)
+                    report.append("\nРекомендация по результатам диагностики: ${result.decision.selected ?: "нет доступного семейства"}")
+                        .append(" · критерий доступности: TCP · ${result.decision.reason}")
+                        .append("\nМаршруты AWG не изменялись; автоматического обхода VPN нет.\n")
                 }
                 KszEventLog.record(this, "network_diagnostics_completed")
                 publish(report.toString().ifBlank { "Не удалось получить сведения о физических сетях." })
@@ -233,6 +228,31 @@ class NetworkDiagnosticsActivity : Activity() {
                 publish("Ошибка диагностики: ${error.javaClass.simpleName}: ${error.message}")
             }
         }
+    }
+
+
+    private fun appendFamilyReport(
+        report: StringBuilder,
+        title: String,
+        items: List<NetworkHostDiagnostic>,
+        expectedHosts: Int,
+    ) {
+        report.append("\\n").append(title)
+            .append(" — DNS ").append(items.count { it.dns.success }).append("/").append(expectedHosts)
+            .append("; TCP ").append(items.count { it.tcp.success }).append("/").append(expectedHosts)
+            .append("; TLS ").append(items.count { it.tls.success }).append("/").append(expectedHosts)
+        items.forEach { item ->
+            report.append("\\n  ").append(item.host)
+                .append(": DNS ").append(item.dns.detail)
+                .append(" (").append(item.dns.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
+                .append("; TCP ").append(item.tcp.detail)
+                .append(" (").append(item.tcp.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
+                .append("; TLS ").append(item.tls.detail)
+                .append(" (").append(item.tls.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
+            if (!item.tlsVersion.isNullOrBlank()) report.append("; ").append(item.tlsVersion)
+            if (item.failedStage != null) report.append("; ПЕРВЫЙ СБОЙ: ").append(item.failedStage.name)
+        }
+        report.append("\\n")
     }
 
     private fun publish(value: String) {
