@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.withLock
  */
 class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var startJob: kotlinx.coroutines.Job? = null
     @Volatile private var relay: MtProtoProxyServer? = null
     private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
@@ -92,7 +93,13 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        scope.launch {
+        // Android may redeliver START intents while the relay is already
+        // starting/running. Never create a second listener or duplicate health loop.
+        if (startJob?.isActive == true) {
+            KszEventLog.record(applicationContext, "mtproto_awg_start_ignored", details = mapOf("reason" to "already_starting_or_running"))
+            return START_NOT_STICKY
+        }
+        startJob = scope.launch {
             if (!AmneziaWgController.isRunning()) {
                 KszEventLog.record(this@AmneziaMtProtoRelayService, "mtproto_awg_relay_rejected", "WARN", mapOf("reason" to "AWG_NOT_RUNNING"))
                 stopSelf()
@@ -183,6 +190,8 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onDestroy() {
+        startJob?.cancel()
+        startJob = null
         runCatching { relay?.close() }
         relay = null
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
