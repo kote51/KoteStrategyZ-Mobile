@@ -24,7 +24,7 @@ object KszEventLog {
     private val allowedKeys = setOf(
         "service", "result", "reason", "port", "mode", "component", "attempt",
         "endpoint", "transport", "network", "duration_ms", "dc", "phase",
-        "detail", "wait_ms", "remaining_ms", "failures", "retry_in_ms", "suppressed",
+        "detail", "tcp_attempts", "failure_stage", "wait_ms", "remaining_ms", "failures", "retry_in_ms", "suppressed",
         "address", "family", "ipv4_count", "ipv6_ignored", "argument_count", "bind_vpn", "tls_profile", "host",
         "handshake_age_s", "uptime_ms", "cause", "stage",
         "event", "kind", "validated", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count", "bytes", "expected_bytes", "received_bytes", "elapsed_ms", "timeout_ms", "candidate_host", "candidate_ip", "tls_protocol", "sni", "http_status", "code", "reason", "after_bytes"
@@ -135,7 +135,21 @@ object KszEventLog {
 
     private fun safeToken(value: String, maxLength: Int): String {
         val normalized = value
-            .replace(Regex("(?i)(private.?key|preshared.?key|password|token|secret|authorization)\\s*[:=]\\s*\\S+"), "$1=[REDACTED]")
+            // Credentials in free-form diagnostic details and URL query strings.
+            .replace(
+                Regex("(?i)(private.?key|preshared.?key|password|token|secret|authorization|proxy-authorization|api.?key|access.?key)\\s*[:=]\\s*(?:bearer\\s+)?[^\\s,;&]+"),
+                "$1=[REDACTED]"
+            )
+            .replace(Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer=[REDACTED]")
+            .replace(
+                Regex("(?i)([?&](?:access_token|refresh_token|token|api_key|apikey|secret|password|auth)=)[^&#\\s]+"),
+                "$1[REDACTED]"
+            )
+            // Private/local IPv4 addresses are device/network identifiers; retain public endpoints.
+            .replace(
+                Regex("(?<![0-9])(?:10\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}|192\\.168\\.(?:[0-9]{1,3}\\.)[0-9]{1,3}|172\\.(?:1[6-9]|2[0-9]|3[01])\\.(?:[0-9]{1,3})\\.(?:[0-9]{1,3})|169\\.254\\.(?:[0-9]{1,3})\\.(?:[0-9]{1,3}))(?![0-9])"),
+                "[LOCAL_IP]"
+            )
             .replace(Regex("[^A-Za-z0-9_.:/-]"), "_")
             .take(maxLength)
         return normalized.ifBlank { "unknown" }
