@@ -209,16 +209,30 @@ class AmneziaWgActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val result = runCatching { TelegramTlsMatrixProbe.run(applicationContext) }
                 .getOrElse { listOf("Ошибка матрицы: " + it.javaClass.simpleName + ": " + (it.message ?: "без подробностей")) }
+            val completedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+                .format(java.util.Date())
+            val matrixReport = buildString {
+                appendLine("Время проверки: $completedAt")
+                appendLine("Транспорт: TLS и WebSocket Upgrade через активный AmneziaWG")
+                appendLine("Проверка источника сокета: только адрес VPN-интерфейса")
+                append(result.joinToString("\n"))
+            }
+            KszEventLog.appendLatestReportSection(
+                applicationContext,
+                "TELEGRAM TLS / WEBSOCKET MATRIX",
+                matrixReport,
+            )
+            KszEventLog.record(
+                applicationContext,
+                "mtproto_tls_matrix_completed",
+                details = mapOf("result" to "saved_to_shared_diagnostics", "attempt" to result.size.toString()),
+            )
             withContext(Dispatchers.Main) {
                 tlsMatrixRunning = false
                 statusPinned = false
                 tlsMatrixAction.isEnabled = AmneziaWgController.isRunning() && !busy && !tlsMatrixRunning
-                status.text = "TLS-матрица завершена. Результаты доступны в окне диагностики."
-                AlertDialog.Builder(this@AmneziaWgActivity)
-                    .setTitle("TLS до kws2.web.telegram.org")
-                    .setMessage(result.joinToString("\n"))
-                    .setPositiveButton("Закрыть", null)
-                    .show()
+                status.text = "TLS-матрица завершена. Результаты добавлены в общую диагностику."
+                startActivity(Intent(this@AmneziaWgActivity, NetworkDiagnosticsActivity::class.java))
             }
         }
     }
