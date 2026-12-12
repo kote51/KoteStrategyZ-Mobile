@@ -17,6 +17,7 @@ assert "startActivity(Intent(this@AmneziaWgActivity, NetworkDiagnosticsActivity:
 assert '.setMessage(result.joinToString' not in awg_screen
 assert "val savedReport = KszEventLog.readLatestReport(this)" in network_screen
 assert "output.text = latestReport" in network_screen
+assert '"PHYSICAL NETWORK DIAGNOSTICS"' in network_screen
 assert "KszEventLog.readLatestReport(this@NetworkDiagnosticsActivity)" in network_screen
 assert "private fun copyLog()" in network_screen and "private fun saveLog()" in network_screen
 
