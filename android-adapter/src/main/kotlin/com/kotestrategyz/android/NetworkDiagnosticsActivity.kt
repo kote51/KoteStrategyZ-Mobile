@@ -31,6 +31,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var modeGroup: RadioGroup
     private lateinit var runButton: Button
+    private lateinit var telegramMatrixButton: Button
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
     private val settings by lazy {
@@ -99,6 +100,15 @@ class NetworkDiagnosticsActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
         ).apply { topMargin = dp(18) })
 
+        telegramMatrixButton = Button(this).apply {
+            text = "Telegram TLS / WebSocket через AWG"
+            isAllCaps = false
+            setOnClickListener { runTelegramTlsMatrix() }
+        }
+        root.addView(telegramMatrixButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        ).apply { topMargin = dp(8) })
+
         val logActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, 0)
@@ -147,11 +157,54 @@ class NetworkDiagnosticsActivity : Activity() {
                 output.text = "Последний общий отчёт (время формирования указано внутри):\n\n" + latestReport
             }
         }
+        if (intent.getBooleanExtra("run_telegram_tls_matrix", false)) {
+            intent.removeExtra("run_telegram_tls_matrix")
+            runTelegramTlsMatrix()
+        }
         if (::modeGroup.isInitialized) {
             val current = settings.getString("ksz_ip_family_mode", "auto_failover")
             for (index in 0 until modeGroup.childCount) {
                 val button = modeGroup.getChildAt(index) as? RadioButton ?: continue
                 button.isChecked = button.tag == current
+            }
+        }
+    }
+
+    private fun runTelegramTlsMatrix() {
+        if (!AmneziaWgController.isRunning()) {
+            Toast.makeText(this, "Сначала подключи AmneziaWG", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!telegramMatrixButton.isEnabled) return
+        telegramMatrixButton.isEnabled = false
+        telegramMatrixButton.text = "Проверяю Telegram через AWG…"
+        output.text = "Выполняется TLS и WebSocket-матрица Telegram внутри AWG…"
+        executor.execute {
+            val lines = runCatching { TelegramTlsMatrixProbe.run(applicationContext) }
+                .getOrElse { listOf("Ошибка матрицы: ${it.javaClass.simpleName}: ${it.message ?: "без подробностей"}") }
+            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+                .format(java.util.Date())
+            val section = buildString {
+                appendLine("Время проверки: $stamp")
+                appendLine("Транспорт: TLS и WebSocket Upgrade через активный AmneziaWG")
+                append(lines.joinToString("\n"))
+            }
+            KszEventLog.appendLatestReportSection(applicationContext, "TELEGRAM TLS / WEBSOCKET MATRIX", section)
+            lines.forEachIndexed { index, line ->
+                KszEventLog.record(
+                    applicationContext,
+                    "mtproto_tls_matrix_result",
+                    if (line.contains("OK", ignoreCase = true)) "INFO" else "WARN",
+                    mapOf("attempt" to (index + 1).toString(), "detail" to line.take(80)),
+                )
+            }
+            KszEventLog.record(applicationContext, "mtproto_tls_matrix_completed",
+                details = mapOf("result" to "saved_to_shared_diagnostics", "attempt" to lines.size.toString()))
+            runOnUiThread {
+                telegramMatrixButton.isEnabled = true
+                telegramMatrixButton.text = "Telegram TLS / WebSocket через AWG"
+                latestReport = KszEventLog.readLatestReport(this)
+                output.text = latestReport.ifBlank { section }
             }
         }
     }
