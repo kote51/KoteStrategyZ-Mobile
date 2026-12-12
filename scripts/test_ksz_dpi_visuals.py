@@ -33,5 +33,14 @@ for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_sett
     assert rows, f"No preference rows in {filename}"
     assert all(node.attrib.get(app_layout) == "@layout/ksz_preference_card" for node in rows), f"Unstyled preference row in {filename}"
 
+category = ET.parse(root / "app/src/main/res/layout/ksz_preference_category.xml").getroot()
+category_ids = [node.attrib.get(android_id, "") for node in category.iter()]
+assert any(value.endswith("/title") for value in category_ids)
+assert any(value.endswith("/summary") for value in category_ids)
+for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_settings.xml"):
+    screen = ET.parse(root / "app/src/main/res/xml" / filename).getroot()
+    categories = [node for node in screen.iter() if node.tag.rsplit("}", 1)[-1] == "PreferenceCategory"]
+    assert categories and all(node.attrib.get(app_layout) == "@layout/ksz_preference_category" for node in categories), f"Unstyled category header in {filename}"
+
 print("KSZ DPI visual contract OK: branded shell, card-based DPI rows, AndroidX binding IDs and original navigation ID")
 
