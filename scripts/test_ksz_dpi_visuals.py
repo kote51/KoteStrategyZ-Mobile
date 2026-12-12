@@ -15,7 +15,7 @@ texts = [node.attrib.get(android_text, "") for node in tree.iter()]
 assert "Настройки DPI" in texts
 assert any("обхода блокировок" in value for value in texts)
 assert tree.tag == "LinearLayout"
-assert any(node.tag.endswith("FragmentContainerView") for node in tree.iter())
+assert any(node.tag == "FrameLayout" for node in tree.iter()), "Settings fragment container must be a plain FrameLayout"
 
 # The settings list must use a real MaterialCardView layout with the IDs
 # AndroidX Preference expects for title, summary, icon and switch widgets.
