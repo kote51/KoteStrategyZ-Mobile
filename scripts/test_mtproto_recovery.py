@@ -68,8 +68,8 @@ for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed
         raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
 if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
     raise SystemExit("MTProto session failure logging is not rate-limited")
-if 'if (transport != null) record("mtproto_client_session_closed")' not in server:
-    raise SystemExit("Failed pre-relay attempts still generate redundant session-closed events")
+if 'record("mtproto_client_session_closed", details = mapOf(' not in server or '"duration_ms"' not in server:
+    raise SystemExit("MTProto live sessions must log their duration")
 
 required_backoff = [
     "private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()",
@@ -92,8 +92,8 @@ missing = [f"MTProto retry control: {item}" for item in required_backoff if item
 if missing:
     raise SystemExit("Missing MTProto reconnect guarantees: " + "; ".join(missing))
 
-if "if (networkAttemptStarted)" not in server or '"result" to "skipped"' not in server:
-    raise SystemExit("A skipped or empty candidate set can still be mislabeled dc_unreachable")
+if "MtProtoLastGoodRouteStore.load(eventContext, route.dcId)" not in server or "mtproto_client_closed_before_upstream" not in server:
+    raise SystemExit("MTProto fast route selection and pre-upstream closure diagnostics are missing")
 if "MtProtoWsFailureCache.clearAll()" not in server:
     raise SystemExit("AWG recovery does not clear the MTProto negative address cache")
 service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")

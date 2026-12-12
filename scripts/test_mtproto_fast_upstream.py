@@ -71,9 +71,15 @@ if '"waited_ms"' not in event_log or '"wait_ms"' not in event_log:
     raise SystemExit("Event log allow-list must include wait_ms and waited_ms")
 if ">= 30_000L" not in service:
     raise SystemExit("Background health probe interval must be 30 seconds")
-if "MtProtoProxyHealthProbe.probe(settings" not in service:
-    raise SystemExit("Background MTProto resPQ health probe is not wired")
+if "server.probeUpstream(2, perDcTimeout)" not in service or "server.probeUpstream(4, perDcTimeout)" not in service:
+    raise SystemExit("Background MTProto resPQ health probes must cover DC2 and DC4")
 if "write(init + firstPacket)" not in health or "MtProtoPlainProbe.isResPq(decoded, transport, nonce)" not in health:
     raise SystemExit("Background health probe must send init+req_pq and verify nonce-matched resPQ")
+probe_start = server.index("fun probeUpstream(dcId: Int")
+probe_end = server.index("fun activeClientCount()", probe_start)
+background_probe = server[probe_start:probe_end]
+for required in ("MtProtoProbeHandshake.create(", "MtProtoPlainProbe.buildReqPq(", "MtProtoPlainProbe.isResPq(", "mtproto_candidate_probe_succeeded"):
+    if required not in background_probe:
+        raise SystemExit(f"Background-only upstream protocol verification missing: {required}")
 
 print("MTProto fast upstream, lastGood cache, candidate race and background probe: OK")
