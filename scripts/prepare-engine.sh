@@ -153,7 +153,12 @@ if 'signingConfigs {' not in s:
     s = s.replace('    buildTypes {', signing + '\n    buildTypes {', 1)
 release_marker = '        release {\n            buildConfigField'
 if release_marker not in s: raise SystemExit("release block not found")
-s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            buildConfigField', 1)
+s=s.replace(release_marker, '        release {\n            signingConfig = signingConfigs.getByName("kszRelease")\n            isMinifyEnabled = false\n            isShrinkResources = false\n            buildConfigField', 1)
+# R8/ProGuard and resource shrinking are intentionally disabled for KSZ.
+# This is a hard project constraint: do not trade MTProto reflection/runtime safety
+# for a smaller APK. The generated engine build must remain unminified.
+if 'isMinifyEnabled = true' in s or 'isShrinkResources = true' in s:
+    raise SystemExit("Refusing to build KSZ with R8 or resource shrinking enabled")
 # Allow CI to generate universal or per-ABI APKs without editing generated files.
 abi_lines = [
     '            abiFilters.add("armeabi-v7a")',
