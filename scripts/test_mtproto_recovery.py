@@ -101,6 +101,8 @@ for reason in ['"awg_connected"', '"underlay_network_changed"', '"awg_route_read
     if reason not in service:
         raise SystemExit(f"MTProto upstream state is not reset for {reason}")
 settings = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxySettings.kt").read_text(encoding="utf-8")
+if "val port: Int = 443" not in settings or "fun generate(port: Int = 443)" not in settings:
+    raise SystemExit("Local MTProto listener and generated Telegram link must default to port 443")
 if "simpleUpstreamMode: Boolean = true" not in settings:
     raise SystemExit("Simple upstream mode must be enabled by default")
 if "rejectClientDuringCooldown()" in server:
