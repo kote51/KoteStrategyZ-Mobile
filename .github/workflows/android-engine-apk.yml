@@ -98,6 +98,12 @@ jobs:
       - name: Verify KSZ motion settings contract
         run: python3 scripts/test_ksz_motion_settings.py engine/ByeDPIAndroid
 
+      - name: Apply KSZ DPI screen visual shell
+        run: python3 scripts/apply-ksz-dpi-visuals.py engine/ByeDPIAndroid
+
+      - name: Verify KSZ DPI screen visual contract
+        run: python3 scripts/test_ksz_dpi_visuals.py engine/ByeDPIAndroid
+
       - name: Set up Go for AmneziaWG userspace engine
         uses: actions/setup-go@v5
         with:
