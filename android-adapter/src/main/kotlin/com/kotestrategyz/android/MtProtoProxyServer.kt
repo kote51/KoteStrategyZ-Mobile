@@ -227,9 +227,14 @@ class MtProtoProxyServer(
             upstreamReady = true
             sessionStartedAtMs = android.os.SystemClock.elapsedRealtime()
             val upstreamWaitMs = sessionStartedAtMs - clientConnectedAtMs
+            // This event means a transport socket is selected, not that the
+            // Telegram protocol handshake has been verified. The independent
+            // background req_pq/resPQ probe is the protocol-level health gate.
             record("mtproto_client_upstream_ready", details = mapOf(
                 "dc" to parsed.dcId.toString(),
                 "wait_ms" to upstreamWaitMs.toString(),
+                "result" to "transport_connected_protocol_probe_background",
+                "stage" to "transport_ready",
             ))
             val relayTransport = selected.transport
             val session = selected.session
