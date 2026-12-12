@@ -1748,7 +1748,7 @@ indicator_code = '''
         }
     }
 '''
-m = m.substring(0, tail_index) + indicator_code + "\\n}"
+m = m[:tail_index] + indicator_code + "\\n}"
 
 settings_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/SettingsActivity.kt'
 sa = settings_activity.read_text(encoding='utf-8')
