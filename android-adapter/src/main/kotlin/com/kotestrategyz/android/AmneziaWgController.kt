@@ -123,17 +123,24 @@ object AmneziaWgController {
         val config = Config.parse(BufferedReader(StringReader(configText)))
         try {
             validateDnsRoutes(config)
+            validateFullIpRoutes(context, config)
             KszEventLog.record(
                 context,
                 "awg_dns_route_validated",
                 details = mapOf("dns_server_count" to config.getInterface().getDnsServers().size.toString())
             )
+            KszEventLog.record(context, "awg_ip_routes_validated")
         } catch (error: IllegalStateException) {
+            val event = if (error.message?.startsWith("AWG_IP_") == true) {
+                "awg_ip_route_rejected"
+            } else {
+                "awg_dns_route_rejected"
+            }
             KszEventLog.record(
                 context,
-                "awg_dns_route_rejected",
+                event,
                 "ERROR",
-                mapOf("reason" to (error.message ?: "DNS_ROUTE_POLICY_FAILED"))
+                mapOf("reason" to (error.message ?: "ROUTE_POLICY_FAILED"))
             )
             throw error
         }
@@ -200,6 +207,78 @@ object AmneziaWgController {
         check(unrouted.isEmpty()) {
             "AWG_DNS_SERVER_NOT_ROUTED_THROUGH_TUNNEL"
         }
+    }
+
+    /**
+     * Point 4 fail-closed gate: do not establish an AWG tunnel if either IP
+     * family can still use an unprotected physical default route. Android
+     * app-level include/exclude rules remain a separate, explicit user policy.
+     *
+     * This validates configured peer routes before activation; it does NOT
+     * replace Android Always-on VPN + lockdown, which the user must enable in
+     * system settings to keep traffic blocked after the VPN process/service dies.
+     */
+    private fun validateFullIpRoutes(context: Context, config: Config) {
+        val networks = config.getPeers().flatMap { it.getAllowedIps() }
+        val requiredFamilies = requiredUnderlayIpFamilies(context)
+        check(!requiredFamilies.first || hasFullFamilyRoute(networks, 4)) {
+            "AWG_IPv4_DEFAULT_ROUTE_REQUIRED"
+        }
+        check(!requiredFamilies.second || hasFullFamilyRoute(networks, 16)) {
+            "AWG_IPv6_DEFAULT_ROUTE_REQUIRED"
+        }
+        // When Android cannot expose a physical default route, requiredUnderlayIpFamilies
+        // deliberately returns both families: uncertainty must not silently weaken the gate.
+    }
+
+    /**
+     * Detect IP families that have a default route on a non-VPN underlay.
+     * IPv4-only and IPv6-only networks should not be rejected for lacking an
+     * impossible route; any family with a physical default route must be covered
+     * by AWG AllowedIPs before the tunnel is activated.
+     *
+     * If the underlay cannot be identified, require both families (fail closed).
+     */
+    @Suppress("DEPRECATION")
+    private fun requiredUnderlayIpFamilies(context: Context): Pair<Boolean, Boolean> {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true to true
+        val underlayRoutes = runCatching {
+            connectivity.allNetworks.asSequence()
+                .filter { network ->
+                    val capabilities = connectivity.getNetworkCapabilities(network)
+                    capabilities != null &&
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                }
+                .mapNotNull { network -> connectivity.getLinkProperties(network) }
+                .flatMap { properties -> properties.routes.asSequence() }
+                .filter { it.isDefaultRoute }
+                .toList()
+        }.getOrNull() ?: return true to true
+        if (underlayRoutes.isEmpty()) return true to true
+
+        // Consider every active physical underlay (for example Wi-Fi and cellular),
+        // not just whichever network ConnectivityManager enumerates first.
+        val hasIpv4Default = underlayRoutes.any { it.destination.address.address.size == 4 }
+        val hasIpv6Default = underlayRoutes.any { it.destination.address.address.size == 16 }
+        return hasIpv4Default to hasIpv6Default
+    }
+
+    private fun hasFullFamilyRoute(networks: List<org.amnezia.awg.config.InetNetwork>, addressBytes: Int): Boolean {
+        val family = networks.filter { it.getAddress().address.size == addressBytes }
+        if (family.any { it.getMask() == 0 && it.getAddress().address.all { byte -> byte.toInt() == 0 } }) {
+            return true
+        }
+        // Also accept the canonical pair of /1 routes covering the full family.
+        val halves = family.filter { it.getMask() == 1 }
+        val hasLower = halves.any { it.getAddress().address.all { byte -> byte.toInt() == 0 } }
+        val hasUpper = halves.any { route ->
+            val bytes = route.getAddress().address
+            bytes.isNotEmpty() && (bytes[0].toInt() and 0xff) == 0x80 &&
+                bytes.drop(1).all { it.toInt() == 0 }
+        }
+        return hasLower && hasUpper
     }
 
     private fun isAddressInNetwork(
