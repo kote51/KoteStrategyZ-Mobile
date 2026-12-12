@@ -1634,6 +1634,9 @@ ksz_rules = '''
 # JNI methods are resolved from native code by their class/member names.
 -keepclasseswithmembers class * { native <methods>; }
 -keep class io.github.dovecoteescapee.byedpi.core.ByeDpiProxy { *; }
+# Preference fragments are instantiated by class name from XML resources.
+-keep class io.github.dovecoteescapee.byedpi.fragments.** { *; }
+-keep class io.github.dovecoteescapee.byedpi.data.** { *; }
 # AmneziaWG backend uses JNI and runtime reflection for backend configuration.
 -keep class com.wireguard.android.** { *; }
 -keep class org.amnezia.awg.** { *; }
