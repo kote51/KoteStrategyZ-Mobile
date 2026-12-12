@@ -121,6 +121,10 @@ start_replacement = r'''    private suspend fun start() {
     }
 
     private fun startForeground()'''
+start_v, start_count = start_pattern.subn(start_replacement, v, count=1)
+if start_count != 1:
+    raise SystemExit("Could not safely serialize DPI startup lifecycle")
+v = start_v
 
 pattern = re.compile(r'    private suspend fun startProxy\(\) \{.*?\n    private fun startTun2Socks\(\)', re.S)
 replacement = r'''    private suspend fun startProxy() {
