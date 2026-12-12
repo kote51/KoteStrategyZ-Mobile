@@ -58,7 +58,7 @@ if "physical network path" not in diagnostics_contract or "does not claim that a
 
 if "private fun appendFamilyReport(" not in activity:
     raise SystemExit("Diagnostic report must render IPv4 and IPv6 with the same per-stage detail")
-for item in ['"Маршруты AWG не изменялись; автоматического обхода VPN нет."', '"ПЕРВЫЙ СБОЙ: "', 'item.dns.elapsedMillis', 'item.tcp.elapsedMillis', 'item.tls.elapsedMillis']:
+for item in ['Маршруты AWG не изменялись; автоматического обхода VPN нет.', 'ПЕРВЫЙ СБОЙ:', 'item.dns.elapsedMillis', 'item.tcp.elapsedMillis', 'item.tls.elapsedMillis']:
     if item not in activity:
         raise SystemExit("Diagnostic report is missing latency/failure/route boundary: " + item)
 
