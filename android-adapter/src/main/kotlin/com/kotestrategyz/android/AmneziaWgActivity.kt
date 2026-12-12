@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.widget.Button
 import androidx.appcompat.app.AlertDialog
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,12 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var importAction: Button
     private lateinit var telegramAction: Button
     private lateinit var tlsMatrixAction: Button
+    private lateinit var handshakeValue: TextView
+    private lateinit var networkValue: TextView
+    private lateinit var receivedValue: TextView
+    private lateinit var sentValue: TextView
+    private lateinit var peerValue: TextView
+    private lateinit var telegramState: TextView
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -63,30 +70,38 @@ class AmneziaWgActivity : AppCompatActivity() {
         title = "KSZ · AmneziaWG"
         window.statusBarColor = Color.rgb(5, 10, 20)
         window.navigationBarColor = Color.rgb(5, 10, 20)
-        val root = LinearLayout(this).apply {
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(28), dp(20), dp(24))
+            setPadding(dp(20), dp(24), dp(20), dp(28))
             setBackgroundColor(Color.rgb(7, 17, 31))
         }
-        val eyebrow = TextView(this).apply {
-            text = "KOTESTRATEGYZ  /  VPN TUNNEL"
-            textSize = 12f
-            letterSpacing = 0.08f
-            setTextColor(Color.rgb(50, 216, 244))
+        val scroll = ScrollView(this).apply {
+            clipToPadding = false
+            isFillViewport = true
+            addView(content)
+            setBackgroundColor(Color.rgb(7, 17, 31))
         }
+
+        content.addView(TextView(this).apply {
+            text = "KOTESTRATEGYZ  ·  VPN"
+            textSize = 12f
+            letterSpacing = 0.12f
+            setTextColor(Color.rgb(50, 216, 244))
+        })
         val headingRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, dp(8), 0, dp(18))
         }
-        val heading = TextView(this).apply {
+        headingRow.addView(TextView(this).apply {
             text = "AmneziaWG"
             textSize = 30f
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(4), 0, dp(4))
-        }
-        val infoAction = Button(this).apply {
+            setTextColor(Color.rgb(232, 241, 250))
+            setPadding(0, dp(2), 0, dp(2))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        headingRow.addView(Button(this).apply {
             text = "i"
             isAllCaps = false
             textSize = 18f
@@ -97,40 +112,106 @@ class AmneziaWgActivity : AppCompatActivity() {
             minimumHeight = dp(44)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(15, 34, 55), dp(22), Color.rgb(57, 111, 143), dp(1))
+            background = roundedBackground(Color.rgb(9, 24, 42), dp(24), Color.rgb(57, 111, 143), dp(1))
             contentDescription = "Информация о связке AmneziaWG и Telegram"
             setOnClickListener { showTelegramInfo() }
-        }
-        headingRow.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        headingRow.addView(infoAction, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        content.addView(headingRow)
+
         status = TextView(this).apply {
+            text = "Туннель отключён. Добавь конфиг AmneziaWG или подключи последний успешный."
             textSize = 15f
             setTextColor(Color.rgb(220, 232, 245))
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(22), dp(18), dp(22))
-            background = roundedBackground(Color.rgb(13, 29, 49), dp(18), Color.rgb(35, 65, 91), dp(1))
-            text = "Импортируй конфиг AmneziaWG или подключи последний успешно проверенный."
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            minHeight = dp(132)
+            background = roundedBackground(Color.rgb(13, 29, 49), dp(22), Color.rgb(35, 65, 91), dp(1))
         }
+        content.addView(status, LinearLayout.LayoutParams(-1, -2))
+
+        val metricsTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        handshakeValue = metricValue("—")
+        networkValue = metricValue("—")
+        metricsTop.addView(metricCard("Handshake", handshakeValue), LinearLayout.LayoutParams(0, dp(106), 1f).apply {
+            topMargin = dp(14); marginEnd = dp(7)
+        })
+        metricsTop.addView(metricCard("Сеть", networkValue), LinearLayout.LayoutParams(0, dp(106), 1f).apply {
+            topMargin = dp(14); marginStart = dp(7)
+        })
+        content.addView(metricsTop)
+
+        val metricsBottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        receivedValue = metricValue("0 Б")
+        sentValue = metricValue("0 Б")
+        metricsBottom.addView(metricCard("Получено ↓", receivedValue), LinearLayout.LayoutParams(0, dp(106), 1f).apply {
+            topMargin = dp(12); marginEnd = dp(7)
+        })
+        metricsBottom.addView(metricCard("Отправлено ↑", sentValue), LinearLayout.LayoutParams(0, dp(106), 1f).apply {
+            topMargin = dp(12); marginStart = dp(7)
+        })
+        content.addView(metricsBottom)
+
+        peerValue = TextView(this).apply {
+            text = "Peer · ожидает подключения"
+            textSize = 12f
+            setTextColor(Color.rgb(145, 171, 195))
+            setPadding(dp(4), dp(14), dp(4), dp(12))
+        }
+        content.addView(peerValue)
+
+        val telegramCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = roundedBackground(Color.rgb(13, 29, 49), dp(20), Color.rgb(35, 65, 91), dp(1))
+        }
+        telegramCard.addView(TextView(this).apply {
+            text = "TELEGRAM  ·  MTProto"
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(Color.rgb(50, 216, 244))
+        })
+        telegramState = TextView(this).apply {
+            text = "Релей не запущен"
+            textSize = 15f
+            setTextColor(Color.rgb(220, 232, 245))
+            setPadding(0, dp(7), 0, dp(8))
+        }
+        telegramCard.addView(telegramState)
+        telegramAction = Button(this).apply {
+            text = "Открыть Telegram через KSZ"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(46)
+            minimumHeight = dp(46)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(18, 43, 65), dp(14), Color.rgb(57, 111, 143), dp(1))
+            setOnClickListener { openTelegramProxy() }
+        }
+        telegramCard.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(48)))
+        content.addView(telegramCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+
         savedAction = Button(this).apply {
             text = "Подключить последний успешный конфиг"
             isAllCaps = false
-            textSize = 15f
+            textSize = 16f
             setTextColor(Color.rgb(3, 18, 30))
-            minHeight = dp(58)
-            minimumHeight = dp(58)
+            minHeight = dp(62)
+            minimumHeight = dp(62)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(54, 211, 239), dp(16))
+            background = roundedBackground(Color.rgb(54, 211, 239), dp(18))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
                     statusPinned = false
                     disconnect()
-                } else {
-                    connectSaved()
-                }
+                } else connectSaved()
             }
         }
+        content.addView(savedAction, LinearLayout.LayoutParams(-1, dp(62)).apply { topMargin = dp(16) })
+
         importAction = Button(this).apply {
             text = "＋  Добавить конфиг (.conf)"
             isAllCaps = false
@@ -140,7 +221,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             minimumHeight = dp(58)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            background = roundedBackground(Color.rgb(13, 29, 49), dp(18), Color.rgb(57, 111, 143), dp(1))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
@@ -152,45 +233,46 @@ class AmneziaWgActivity : AppCompatActivity() {
                 }
             }
         }
-        root.addView(eyebrow)
-        root.addView(headingRow, LinearLayout.LayoutParams(-1, -2))
-        root.addView(status, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(22)
-            bottomMargin = dp(24)
-        })
-        telegramAction = Button(this).apply {
-            text = "Telegram  ·  MTProto"
-            isAllCaps = false
-            textSize = 15f
-            setTextColor(Color.rgb(216, 235, 248))
-            minHeight = dp(54)
-            minimumHeight = dp(54)
-            stateListAnimator = null
-            backgroundTintList = null
-            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            setOnClickListener { openTelegramProxy() }
-        }
-        root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
-        root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
-        root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
+        content.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
+
         tlsMatrixAction = Button(this).apply {
-            text = "TLS-диагностика Telegram + контроль"
+            text = "Telegram  ·  открыть  ·  TLS-диагностика"
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.rgb(216, 235, 248))
-            minHeight = dp(52)
-            minimumHeight = dp(52)
+            setTextColor(Color.rgb(50, 216, 244))
+            minHeight = dp(48)
+            minimumHeight = dp(48)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = roundedBackground(Color.TRANSPARENT, dp(12))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             isEnabled = false
             setOnClickListener { runTlsMatrix() }
         }
-        root.addView(tlsMatrixAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
-        setContentView(root)
+        content.addView(tlsMatrixAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+
+        setContentView(scroll)
         refreshSavedLabel()
+    }
+
+    private fun metricValue(initial: String) = TextView(this).apply {
+        text = initial
+        textSize = 23f
+        setTextColor(Color.rgb(220, 235, 248))
+        setPadding(0, dp(5), 0, 0)
+        maxLines = 1
+    }
+
+    private fun metricCard(caption: String, value: TextView) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(13), dp(12), dp(12))
+        background = roundedBackground(Color.rgb(17, 39, 62), dp(20))
+        addView(TextView(this@AmneziaWgActivity).apply {
+            text = caption
+            textSize = 13f
+            setTextColor(Color.rgb(145, 171, 195))
+        })
+        addView(value)
     }
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
@@ -505,11 +587,18 @@ class AmneziaWgActivity : AppCompatActivity() {
         tlsMatrixAction.isEnabled = snapshot.running && !busy && !tlsMatrixRunning
         if (!snapshot.running) {
             status.text = if (SavedAmneziaConfigStore.hasSaved(applicationContext)) {
-                "Туннель отключён. Последний успешный конфиг сохранён и готов к повторному подключению."
+                "Туннель отключён\nПоследний успешный конфиг сохранён и готов к повторному подключению."
             } else {
-                "Туннель отключён. Добавь конфиг .conf; после подтверждения связи он сохранится автоматически."
+                "Туннель отключён\nДобавь конфиг .conf — после проверки связи он сохранится автоматически."
             }
+            handshakeValue.text = "—"
+            networkValue.text = "—"
+            receivedValue.text = "0 Б"
+            sentValue.text = "0 Б"
+            peerValue.text = "Peer · не подключён"
+            telegramState.text = "Локальный MTProto-релей ожидает активный туннель"
             savedAction.text = "Подключить последний успешный конфиг"
+            savedAction.background = roundedBackground(Color.rgb(54, 211, 239), dp(18))
             savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
             importAction.isEnabled = true
             return
@@ -543,19 +632,33 @@ class AmneziaWgActivity : AppCompatActivity() {
         val mtHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false)
         val mtClients = prefs.getInt("ksz_mtproto_proxy_clients", 0)
         val mtError = prefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
-        status.text = buildString {
-            appendLine("Туннель: поднят")
-            appendLine("Сеть: ${snapshot.network} (интернет подтверждён: ${if (snapshot.validatedInternet) "да" else "нет/неизвестно"})")
-            appendLine("Peer: ${snapshot.endpoint ?: "Endpoint не найден в конфиге"}")
-            appendLine(handshakeLine)
-            appendLine("Отправлено: ${formatBytes(snapshot.txBytes)} · получено: ${formatBytes(snapshot.rxBytes)}")
-            appendLine("Backend: ${snapshot.backendVersion}")
-            appendLine()
-            appendLine("MTProto relay: ${when (mtState) { "READY" -> if (mtHealthy) "работает" else "проверяется"; "DEGRADED" -> "есть сбой"; "RECOVERING" -> "восстановление"; "ROUTE_ERROR" -> "ошибка маршрута"; "FAILED" -> "остановлен с ошибкой"; "STOPPED" -> "не запущен"; else -> mtState }}")
-            appendLine("Клиенты Telegram: ${mtClients}")
-            if (mtError.isNotBlank()) appendLine("Причина: ${mtError}")
-            append(diagnosis)
+        val age = if (snapshot.handshakeEpochSeconds > 0L)
+            (System.currentTimeMillis() / 1000L - snapshot.handshakeEpochSeconds).coerceAtLeast(0L) else -1L
+        handshakeValue.text = when {
+            age >= 0L -> "${age} с"
+            snapshot.handshakeEpochSeconds == 0L -> "Ожидается"
+            else -> "Нет данных"
         }
+        networkValue.text = snapshot.network
+        receivedValue.text = formatBytes(snapshot.rxBytes)
+        sentValue.text = formatBytes(snapshot.txBytes)
+        peerValue.text = "Peer · ${snapshot.endpoint ?: "Endpoint не указан"} · ${snapshot.backendVersion}"
+        val mtLabel = when (mtState) {
+            "READY" -> if (mtHealthy) "Работает" else "Проверяется"
+            "DEGRADED" -> "Есть сбой"
+            "RECOVERING" -> "Восстановление"
+            "ROUTE_ERROR" -> "Ошибка маршрута"
+            "FAILED" -> "Остановлен с ошибкой"
+            "STOPPED" -> "Не запущен"
+            else -> mtState
+        }
+        telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}" +
+            if (mtError.isNotBlank()) "\n${mtError}" else ""
+        status.text = "Туннель активен\n" +
+            (if (snapshot.handshakeEpochSeconds > 0L) "Peer ответил. Туннель работает." else diagnosis) +
+            "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
+        savedAction.background = roundedBackground(Color.rgb(48, 28, 38), dp(18), Color.rgb(255, 91, 104), dp(1))
+
     }
 
     private fun refreshSavedLabel() {

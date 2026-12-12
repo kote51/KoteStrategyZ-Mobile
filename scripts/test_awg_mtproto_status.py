@@ -136,9 +136,26 @@ if "AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS" not in service:
 if "verifyConnected.invoke(candidate)" not in connector or connector.index("verifyConnected.invoke(candidate)") > connector.index("createSocket(candidate"):
     raise SystemExit("WebSocket source must be verified before TLS starts")
 
-for item in ['"Клиенты Telegram: ${mtClients}"', '"Причина: ${mtError}"', '"RECOVERING"']:
+# MTProto status moved from the legacy multiline status text into its own
+# dashboard card. Assert that the card is populated from live preference state.
+for item in [
+    'telegramState = TextView(this)',
+    'telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}"',
+    'if (mtError.isNotBlank())',
+    '"RECOVERING" -> "Восстановление"',
+    'telegramState.text = "Локальный MTProto-релей ожидает активный туннель"',
+]:
     if item not in activity:
-        raise SystemExit(f"AmneziaWG screen is missing MTProto status field: {item}")
+        raise SystemExit(f"AmneziaWG MTProto dashboard card is missing live status binding: {item}")
+for item in [
+    'handshakeValue.text =',
+    'networkValue.text = snapshot.network',
+    'receivedValue.text = formatBytes(snapshot.rxBytes)',
+    'sentValue.text = formatBytes(snapshot.txBytes)',
+    'peerValue.text = "Peer · ${snapshot.endpoint',
+]:
+    if item not in activity:
+        raise SystemExit(f"AmneziaWG dashboard metric is not bound to live diagnostics: {item}")
 
 probe = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 upgrade_builder = (root / "core/src/main/kotlin/com/kotestrategyz/core/WebSocketUpgradeRequest.kt").read_text(encoding="utf-8")
@@ -246,7 +263,9 @@ event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/K
 if '"host"' not in event_log:
     raise SystemExit("TLS diagnostic event log must preserve the tested hostname")
 activity_text = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
-if "TLS-диагностика Telegram + контроль" not in activity_text:
-    raise SystemExit("AmneziaWG screen has no expanded TLS diagnostics action")
+if 'text = "Telegram  ·  открыть  ·  TLS-диагностика"' not in activity_text:
+    raise SystemExit("AmneziaWG screen has no Telegram TLS diagnostics action")
+if "setOnClickListener { runTlsMatrix() }" not in activity_text or "private fun runTlsMatrix()" not in activity_text:
+    raise SystemExit("AmneziaWG TLS diagnostics action is not connected to its runner")
 
 print("AmneziaWG source verification, MTProto status, recovery and TLS matrix: OK")
