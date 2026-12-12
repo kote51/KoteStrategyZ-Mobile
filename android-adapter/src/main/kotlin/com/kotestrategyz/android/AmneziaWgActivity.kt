@@ -222,6 +222,14 @@ class AmneziaWgActivity : AppCompatActivity() {
                 "TELEGRAM TLS / WEBSOCKET MATRIX",
                 matrixReport,
             )
+            result.forEachIndexed { index, line ->
+                KszEventLog.record(
+                    applicationContext,
+                    "mtproto_tls_matrix_result",
+                    if (line.contains("успеш", ignoreCase = true) || line.contains("connected", ignoreCase = true)) "INFO" else "WARN",
+                    details = mapOf("attempt" to (index + 1).toString(), "detail" to line.take(80)),
+                )
+            }
             KszEventLog.record(
                 applicationContext,
                 "mtproto_tls_matrix_completed",
