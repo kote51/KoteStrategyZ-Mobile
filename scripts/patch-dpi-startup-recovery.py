@@ -16,6 +16,8 @@ v = vpn_path.read_text(encoding="utf-8")
 if "import java.net.Socket" not in v:
     v = once(v, "import java.io.File\n", "import java.io.File\nimport java.net.InetSocketAddress\nimport java.net.Socket\n", "DPI readiness imports")
 
+v = once(v, "    private var stopping: Boolean = false\n", "    private var stopping: Boolean = false\n    private var startupCleanupPending: Boolean = false\n", "DPI startup cleanup guard")
+
 v = once(v,
 '''        if (status == ServiceStatus.Connected) {
             Log.w(TAG, "VPN already connected")
@@ -77,7 +79,7 @@ start_replacement = r'''    private suspend fun start() {
             mutex.withLock {
                 // Re-check only after acquiring the lock: Android can deliver
                 // several START intents while the first startup is in flight.
-                if (status == ServiceStatus.Connected || proxyJob != null || tunFd != null) {
+                if (status == ServiceStatus.Connected || proxyJob != null || tunFd != null || startupCleanupPending) {
                     KszEventLog.record(this, "dpi_start_ignored", details = mapOf("reason" to "already_starting_or_connected"))
                     return@withLock
                 }
@@ -105,18 +107,23 @@ start_replacement = r'''    private suspend fun start() {
                     startForeground()
                     startServiceProbes()
                 } catch (error: Exception) {
+                    startupCleanupPending = true
                     KszEventLog.record(this, "dpi_start_failed", "ERROR", mapOf("phase" to startupPhase, "error_type" to error.javaClass.simpleName))
                     throw error
                 }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             KszEventLog.record(this, "dpi_start_cancelled", "INFO", mapOf("phase" to startupPhase))
-            withContext(kotlinx.coroutines.NonCancellable) { stop() }
+            withContext(kotlinx.coroutines.NonCancellable) {
+                try { stop() } finally { startupCleanupPending = false }
+            }
             throw cancelled
         } catch (error: Exception) {
             Log.e(TAG, "Failed to start VPN", error)
             updateStatus(ServiceStatus.Failed)
-            withContext(kotlinx.coroutines.NonCancellable) { stop() }
+            withContext(kotlinx.coroutines.NonCancellable) {
+                try { stop() } finally { startupCleanupPending = false }
+            }
         }
     }
 
