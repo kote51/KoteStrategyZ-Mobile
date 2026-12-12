@@ -79,6 +79,7 @@ replacement = r'''    private suspend fun startProxy() {
             ?: throw IllegalStateException("DPI_PROXY_PORT_INVALID")
 
         KszEventLog.record(this, "dpi_proxy_start_requested", details = mapOf("port" to proxyPort.toString()))
+        val nativeExit = kotlinx.coroutines.CompletableDeferred<Int>()
         proxyJob = lifecycleScope.launch(Dispatchers.IO) {
             val code = try {
                 byeDpiProxy.startProxy(preferences)
@@ -91,6 +92,7 @@ replacement = r'''    private suspend fun startProxy() {
                 )
                 -1
             }
+            nativeExit.complete(code)
             KszEventLog.record(
                 this@ByeDpiVpnService,
                 "dpi_proxy_exited",
@@ -112,7 +114,7 @@ replacement = r'''    private suspend fun startProxy() {
         // is actually accepting connections. Previously startProxy() only
         // launched the blocking JNI worker and returned immediately.
         val listenerReady = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
-            while (proxyJob?.isActive == true) {
+            while (proxyJob?.isActive == true && !nativeExit.isCompleted) {
                 val reachable = withContext(Dispatchers.IO) {
                     runCatching {
                         Socket().use { socket ->
