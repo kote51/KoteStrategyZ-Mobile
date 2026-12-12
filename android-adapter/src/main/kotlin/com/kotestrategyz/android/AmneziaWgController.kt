@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.VpnService
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.LinkProperties
 import android.os.Build
 import android.os.SystemClock
 import com.kotestrategyz.core.VpnConfigParser
@@ -244,7 +243,7 @@ object AmneziaWgController {
     private fun requiredUnderlayIpFamilies(context: Context): Pair<Boolean, Boolean> {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return true to true
-        val underlay = runCatching {
+        val underlayRoutes = runCatching {
             connectivity.allNetworks.asSequence()
                 .filter { network ->
                     val capabilities = connectivity.getNetworkCapabilities(network)
@@ -253,17 +252,16 @@ object AmneziaWgController {
                         !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                 }
                 .mapNotNull { network -> connectivity.getLinkProperties(network) }
-                .firstOrNull { properties ->
-                    properties.routes.any { it.isDefaultRoute }
-                }
+                .flatMap { properties -> properties.routes.asSequence() }
+                .filter { it.isDefaultRoute }
+                .toList()
         }.getOrNull() ?: return true to true
+        if (underlayRoutes.isEmpty()) return true to true
 
-        val hasIpv4Default = underlay.routes.any {
-            it.isDefaultRoute && it.destination.address.address.size == 4
-        }
-        val hasIpv6Default = underlay.routes.any {
-            it.isDefaultRoute && it.destination.address.address.size == 16
-        }
+        // Consider every active physical underlay (for example Wi-Fi and cellular),
+        // not just whichever network ConnectivityManager enumerates first.
+        val hasIpv4Default = underlayRoutes.any { it.destination.address.address.size == 4 }
+        val hasIpv6Default = underlayRoutes.any { it.destination.address.address.size == 16 }
         return hasIpv4Default to hasIpv6Default
     }
 
