@@ -24,6 +24,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Optional loopback MTProto proxy. Telegram must be configured once with the
@@ -145,6 +147,11 @@ class MtProtoProxyServer(
 
     private fun handleClient(client: Socket) {
         var transport: RelayTransport? = null
+        val internalHealthProbe = MtProtoInternalProbeRegistry.consume(client.port)
+        val sessionStartedAt = android.os.SystemClock.elapsedRealtime()
+        val clientBytes = AtomicLong(0L)
+        val upstreamBytes = AtomicLong(0L)
+        val closeReason = AtomicReference("active")
         try {
             client.soTimeout = 10_000
             val handshake = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
@@ -161,6 +168,7 @@ class MtProtoProxyServer(
             record("mtproto_client_session_started", details = mapOf(
                 "dc" to parsed.dcId.toString(),
                 "transport" to parsed.transport.name,
+                "client_type" to if (internalHealthProbe) "health_probe" else "telegram",
             ))
             // The 64-byte Obfuscated2 init is client-to-server only. Do not
             // wait for or synthesize a server handshake: the client's first
@@ -174,8 +182,12 @@ class MtProtoProxyServer(
                     val buffer = ByteArray(16 * 1024)
                     while (running.get() && !client.isClosed) {
                         val count = input.read(buffer)
-                        if (count < 0) break
+                        if (count < 0) {
+                            closeReason.compareAndSet("active", "client_eof")
+                            break
+                        }
                         if (count == 0) continue
+                        clientBytes.addAndGet(count.toLong())
                         val encrypted = buffer.copyOf(count)
                         val plain = session.decryptFromClient(encrypted)
                         val relayEncrypted = mtProxySession?.encryptToProxy(plain) ?: session.encryptToTelegram(plain)
@@ -184,6 +196,7 @@ class MtProtoProxyServer(
                     }
                     splitter?.flush()?.forEach(relayTransport::send)
                 } catch (error: Exception) {
+                    closeReason.compareAndSet("active", "client_" + error.javaClass.simpleName)
                     if (running.get()) android.util.Log.d(TAG, "MTProto client stream ended", error)
                 } finally {
                     runCatching { relayTransport.close() }
@@ -195,13 +208,18 @@ class MtProtoProxyServer(
                 try {
                     val output = client.getOutputStream()
                     while (running.get() && !client.isClosed) {
-                        val encrypted = relayTransport.receive() ?: break
+                        val encrypted = relayTransport.receive() ?: run {
+                            closeReason.compareAndSet("active", "upstream_eof")
+                            break
+                        }
+                        upstreamBytes.addAndGet(encrypted.size.toLong())
                         val plain = mtProxySession?.decryptFromProxy(encrypted) ?: session.decryptFromTelegram(encrypted)
                         val toClient = session.encryptToClient(plain)
                         output.write(toClient)
                         output.flush()
                     }
                 } catch (error: Exception) {
+                    closeReason.compareAndSet("active", "upstream_" + error.javaClass.simpleName)
                     if (running.get()) android.util.Log.d(TAG, "MTProto relay stream ended", error)
                 } finally {
                     runCatching { relayTransport.close() }
@@ -223,7 +241,21 @@ class MtProtoProxyServer(
             runCatching { client.close() }
             // A failed pre-relay attempt is already represented by the aggregated
             // failure event. Emit "closed" only for a session that reached a relay.
-            if (transport != null) record("mtproto_client_session_closed")
+            if (transport != null) {
+                val closeEvent = if (internalHealthProbe) {
+                    "mtproto_health_probe_session_closed"
+                } else {
+                    "mtproto_client_session_closed"
+                }
+                record(closeEvent, details = mapOf(
+                    "client_type" to if (internalHealthProbe) "health_probe" else "telegram",
+                    "close_reason" to closeReason.get(),
+                    "session_ms" to (android.os.SystemClock.elapsedRealtime() - sessionStartedAt).toString(),
+                    "client_bytes" to clientBytes.get().toString(),
+                    "upstream_bytes" to upstreamBytes.get().toString(),
+                    "transport" to (transport?.let { if (it.isWebSocket) "wss" else "tcp" } ?: "unknown"),
+                ))
+            }
         }
     }
 
