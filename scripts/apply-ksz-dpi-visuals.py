@@ -103,7 +103,7 @@ card_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
             android:background="#183A52"
             android:visibility="gone">
             <ImageView
-                android:id="@+id/icon"
+                android:id="@android:id/icon"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:layout_gravity="center"
@@ -116,14 +116,14 @@ card_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
             android:layout_weight="1"
             android:orientation="vertical">
             <TextView
-                android:id="@+id/title"
+                android:id="@android:id/title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="#F2F7FC"
                 android:textSize="14sp"
                 android:textStyle="bold" />
             <TextView
-                android:id="@+id/summary"
+                android:id="@android:id/summary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -133,7 +133,7 @@ card_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
         </LinearLayout>
 
         <FrameLayout
-            android:id="@+id/widget_frame"
+            android:id="@android:id/widget_frame"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp" />
@@ -152,7 +152,7 @@ category_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
     android:paddingEnd="20dp"
     android:paddingBottom="8dp">
     <TextView
-        android:id="@+id/title"
+        android:id="@android:id/title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textColor="#61DDF5"
@@ -160,7 +160,7 @@ category_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
         android:textStyle="bold"
         android:letterSpacing="0.08" />
     <TextView
-        android:id="@+id/summary"
+        android:id="@android:id/summary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
