@@ -263,7 +263,9 @@ event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/K
 if '"host"' not in event_log:
     raise SystemExit("TLS diagnostic event log must preserve the tested hostname")
 activity_text = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
-if "TLS-диагностика Telegram + контроль" not in activity_text:
-    raise SystemExit("AmneziaWG screen has no expanded TLS diagnostics action")
+if 'text = "Telegram  ·  открыть  ·  TLS-диагностика"' not in activity_text:
+    raise SystemExit("AmneziaWG screen has no Telegram TLS diagnostics action")
+if "setOnClickListener { runTlsMatrix() }" not in activity_text or "private fun runTlsMatrix()" not in activity_text:
+    raise SystemExit("AmneziaWG TLS diagnostics action is not connected to its runner")
 
 print("AmneziaWG source verification, MTProto status, recovery and TLS matrix: OK")
