@@ -128,7 +128,7 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
 
         output = label(
-            "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
+            "DNS · TCP · TLS по физической сети. Проверка Telegram через MTProto/WebSocket внутри AWG выводится отдельным разделом этого же отчёта.",
             13, Color.WHITE, false
         ).apply { setPadding(0, dp(20), 0, 0) }
         root.addView(output)
@@ -140,6 +140,13 @@ class NetworkDiagnosticsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::output.isInitialized) {
+            val savedReport = KszEventLog.readLatestReport(this)
+            if (savedReport.isNotBlank()) {
+                latestReport = savedReport
+                output.text = "Последний общий отчёт (время формирования указано внутри):\n\n" + latestReport
+            }
+        }
         if (::modeGroup.isInitialized) {
             val current = settings.getString("ksz_ip_family_mode", "auto_failover")
             for (index in 0 until modeGroup.childCount) {
@@ -154,11 +161,6 @@ class NetworkDiagnosticsActivity : Activity() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
         KszEventLog.record(this, "network_diagnostics_started")
-        latestReport = ""
-        val startedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-            .format(java.util.Date())
-        KszEventLog.writeLatestReport(this,
-            "KOTESTRATEGYZ — NETWORK LAB\nВремя формирования: $startedAt\nСтатус: сбор нового отчёта выполняется. Предыдущий отчёт заменён.\n")
         output.text = "Ищу подтверждённые физические сети…"
         executor.execute {
             try {
@@ -238,21 +240,18 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun publish(value: String) {
         val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
             .format(java.util.Date())
-        latestReport = buildString {
-            append("KOTESTRATEGYZ — NETWORK LAB\n")
-            append("Время формирования: ").append(timestamp).append("\n")
+        val physicalReport = buildString {
+            append("Время проверки: ").append(timestamp).append("\n")
             append("Устройство: ").append(android.os.Build.MANUFACTURER).append(" ")
                 .append(android.os.Build.MODEL).append("\n")
             append("Android: ").append(android.os.Build.VERSION.RELEASE)
                 .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
-            append("========================================\n")
             append(value)
-            append("\n========================================\n")
-            append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
         }
-        KszEventLog.writeLatestReport(this, latestReport)
+        KszEventLog.appendLatestReportSection(this, "PHYSICAL NETWORK DIAGNOSTICS", physicalReport)
+        latestReport = KszEventLog.readLatestReport(this)
         runOnUiThread {
-            output.text = value
+            output.text = latestReport
             runButton.isEnabled = true
             runButton.text = "Повторить диагностику"
         }
@@ -286,7 +285,7 @@ class NetworkDiagnosticsActivity : Activity() {
         append(KszEventLog.read(this@NetworkDiagnosticsActivity).ifBlank { "Журнал пока пуст.\n" })
         append("\nПОСЛЕДНИЙ ОТЧЁТ ДИАГНОСТИКИ\n")
         append("========================================\n")
-        append(latestReport.ifBlank { "Диагностика ещё не запускалась.\n" })
+        append(KszEventLog.readLatestReport(this@NetworkDiagnosticsActivity).ifBlank { latestReport }.ifBlank { "Диагностика ещё не запускалась.\n" })
         append("\nСекреты и содержимое VPN-конфигов не сохраняются в журнал.\n")
     }
 
