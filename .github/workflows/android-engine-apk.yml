@@ -3,9 +3,9 @@ name: KSZ Android - engine APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'integration/**' ]
   push:
-    branches: [ main, 'fix/**', 'feature/telegram-multi-transport-engine' ]
+    branches: [ main, 'fix/**', 'feature/**', 'integration/**' ]
     paths:
       - 'scripts/**'
       - 'core/**'
@@ -75,10 +75,18 @@ jobs:
         run: python3 scripts/test_mtproto_recovery.py
       - name: Test agreed Android UI navigation
         run: python3 scripts/test_ui_navigation.py
+      - name: Test Security Center posture reporting
+        run: python3 scripts/test_security_center.py
       - name: Test AmneziaWG MTProto routing and recovery
         run: python3 scripts/test_awg_mtproto_status.py
       - name: Test DNS health, leak policy, and IPv4/IPv6 diagnostics
         run: python3 scripts/test_dns_network_foundation.py
+      - name: Test bounded diagnostic privacy and Security Center evidence
+        run: python3 scripts/test_rc_diagnostics_privacy.py
+      - name: Test diagnostics, MTProto end-to-end probe, and engine lifecycle
+        run: python3 scripts/test_diagnostics_mtproto_lifecycle.py
+      - name: Test persistent event-log privacy and retention
+        run: python3 scripts/test_event_log_privacy.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
