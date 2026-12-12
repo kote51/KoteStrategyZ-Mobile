@@ -31,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal object MtProtoWsFailureCache {
     private const val TTL_MS = 10 * 60 * 1000L
+    private const val TLS_HANDSHAKE_TIMEOUT_TTL_MS = 60 * 1000L
     private val failedUntil = ConcurrentHashMap<String, Long>()
 
     fun isFailed(context: Context?, address: String): Boolean =
@@ -59,6 +60,14 @@ internal object MtProtoWsFailureCache {
         val tcpTimeout = error is SocketTimeoutException
         if (address.isBlank() || !(hostnameFailure || tcpTimeout)) return
         failedUntil[key(context, host, address)] = android.os.SystemClock.elapsedRealtime() + TTL_MS
+    }
+
+    /** Cache only a stage-classified TLS read timeout briefly; the same network
+     * should not repeat a known-dead 3-second handshake race on every client. */
+    fun markTlsHandshakeTimedOut(context: Context?, host: String, address: String) {
+        if (host.isBlank() || address.isBlank()) return
+        failedUntil[key(context, host, address)] =
+            android.os.SystemClock.elapsedRealtime() + TLS_HANDSHAKE_TIMEOUT_TTL_MS
     }
 
     fun clearAll() {
@@ -263,6 +272,15 @@ class MtProtoTlsWebSocketConnector(
                     error is SSLException && error.message.orEmpty().contains("hostname verification", ignoreCase = true)
                 if (useNegativeCache && (cacheTcpTimeout || cacheHostnameFailure)) {
                     MtProtoWsFailureCache.markFailed(eventContext, host, addressText, error)
+                } else if (useNegativeCache && failureStage == "tls_handshake" &&
+                    error is SocketTimeoutException) {
+                    MtProtoWsFailureCache.markTlsHandshakeTimedOut(eventContext, host, addressText)
+                    record("mtproto_ws_tls_timeout_cached", "WARN", mapOf(
+                        "endpoint" to host,
+                        "address" to addressText,
+                        "retry_in_ms" to "60000",
+                        "stage" to "tls_handshake",
+                    ))
                 }
                 record("mtproto_ws_connect_failed", "WARN", mapOf(
                     "endpoint" to host,
