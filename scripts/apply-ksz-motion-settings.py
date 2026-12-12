@@ -16,7 +16,7 @@ for path in (activity, motion, settings, strings, arrays):
 
 src = activity.read_text(encoding="utf-8")
 old_call = "KszPremiumMotion.apply(binding.root)"
-new_call = 'KszPremiumMotion.apply(binding.root, getPreferences().getString("ksz_animation_mode", "light") ?: "light")'
+new_call = 'KszPremiumMotion.apply(binding.root, androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).getString("ksz_animation_mode", "light") ?: "light")'
 if old_call in src:
     src = src.replace(old_call, new_call, 1)
 elif new_call not in src:
