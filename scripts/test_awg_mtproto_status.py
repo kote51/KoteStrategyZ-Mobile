@@ -263,9 +263,25 @@ event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/K
 if '"host"' not in event_log:
     raise SystemExit("TLS diagnostic event log must preserve the tested hostname")
 activity_text = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
-if 'text = "Telegram  ·  открыть  ·  TLS-диагностика"' not in activity_text:
-    raise SystemExit("AmneziaWG screen has no Telegram TLS diagnostics action")
-if "setOnClickListener { runTlsMatrix() }" not in activity_text or "private fun runTlsMatrix()" not in activity_text:
-    raise SystemExit("AmneziaWG TLS diagnostics action is not connected to its runner")
+diagnostics_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
+if "telegramAction" in activity_text or "tlsMatrixAction" in activity_text:
+    raise SystemExit("AmneziaWG screen must not contain Telegram-open or TLS-diagnostics buttons")
+if 'text = "TLS Telegram через AmneziaWG"' not in diagnostics_activity:
+    raise SystemExit("Network Diagnostics must expose the Telegram TLS matrix")
+if "setOnClickListener { runTelegramTlsMatrix() }" not in diagnostics_activity or "TelegramTlsMatrixProbe.run(applicationContext)" not in diagnostics_activity:
+    raise SystemExit("Telegram TLS diagnostics action is not connected to its runner")
+if "KszEventLog.writeLatestReport(this, updatedReport)" not in diagnostics_activity:
+    raise SystemExit("Telegram TLS results must be added to the shared diagnostics report")
+
+probe_source = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
+if "MtProtoInternalProbeRegistry.register(connected.localPort)" not in probe_source:
+    raise SystemExit("Internal MTProto health probes must identify their loopback source port")
+if "MtProtoInternalProbeRegistry.consume(client.port)" not in server:
+    raise SystemExit("MTProto relay must distinguish health probes from Telegram clients")
+if "mtproto_health_probe_session_closed" not in server or '"client_type" to if (internalHealthProbe)' not in server:
+    raise SystemExit("MTProto session-close diagnostics must identify internal health probes")
+for item in ['"close_reason" to closeReason.get()', '"session_ms" to', '"client_bytes" to', '"upstream_bytes" to']:
+    if item not in server:
+        raise SystemExit(f"MTProto session diagnostics are missing: {item}")
 
 print("AmneziaWG source verification, MTProto status, recovery and TLS matrix: OK")
