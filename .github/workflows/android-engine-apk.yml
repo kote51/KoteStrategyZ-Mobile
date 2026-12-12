@@ -86,6 +86,9 @@ jobs:
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
+      - name: Verify release build has R8 and resource shrinking disabled
+        run: python3 scripts/test_release_no_r8.py
+
       - name: Apply KSZ premium dashboard and motion
         run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid
 
