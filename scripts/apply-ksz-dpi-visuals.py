@@ -59,4 +59,107 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
         android:layout_weight="1" />
 </LinearLayout>
 """, encoding="utf-8")
-print("KSZ DPI/settings screen shell installed; fragment container ID preserved")
+
+# Replace the upstream flat preference rows with consistent compact KSZ cards.
+# Preference keys and fragment destinations are intentionally left untouched.
+import xml.etree.ElementTree as ET
+
+resource_root = root / "app/src/main/res"
+card_layout = resource_root / "layout/ksz_preference_card.xml"
+card_layout.parent.mkdir(parents=True, exist_ok=True)
+card_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="16dp"
+    android:layout_marginTop="5dp"
+    android:layout_marginEnd="16dp"
+    android:layout_marginBottom="5dp"
+    android:clickable="false"
+    android:focusable="false"
+    app:cardBackgroundColor="#102238"
+    app:cardCornerRadius="16dp"
+    app:cardElevation="0dp"
+    app:strokeColor="#203D56"
+    app:strokeWidth="1dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="68dp"
+        android:orientation="horizontal"
+        android:paddingStart="15dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
+
+        <FrameLayout
+            android:id="@+id/icon_frame"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="12dp"
+            android:background="#183A52"
+            android:visibility="gone">
+            <ImageView
+                android:id="@+id/icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#F2F7FC"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="#91A9C0"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_frame"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>
+""", encoding="utf-8")
+
+for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_settings.xml"):
+    target = resource_root / "xml" / filename
+    if not target.is_file():
+        raise SystemExit(f"Expected DPI preference screen missing: {target}")
+    tree = ET.parse(target)
+    screen = tree.getroot()
+    app_layout = "{http://schemas.android.com/apk/res-auto}layout"
+    android_key = "{http://schemas.android.com/apk/res/android}key"
+    touched = 0
+    for node in screen.iter():
+        tag = node.tag.rsplit("}", 1)[-1]
+        if tag in {"PreferenceCategory", "PreferenceScreen"}:
+            continue
+        if tag.endswith("Preference"):
+            node.set(app_layout, "@layout/ksz_preference_card")
+            touched += 1
+    if touched == 0:
+        raise SystemExit(f"No preference rows found in {filename}; refusing an empty redesign")
+    tree.write(target, encoding="utf-8", xml_declaration=True)
+
+print("KSZ DPI visual system installed: branded screen shell + card-based preference rows; preference keys preserved")
+
