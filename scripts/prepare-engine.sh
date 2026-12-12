@@ -129,7 +129,7 @@ gradle = root / 'app/build.gradle.kts'
 s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
-    (r'minSdk\s*=\s*\d+', 'minSdk = 24', 'minSdk'),
+    (r'minSdk\s*=\s*\d+', 'minSdk = 28', 'minSdk'),
     (r'versionCode\s*=\s*\d+', f'versionCode = {int(__import__("os").environ.get("KSZ_VERSION_CODE", "53"))}', 'versionCode'),
     (r'versionName\s*=\s*"[^"]+"', f'versionName = "{__import__("os").environ.get("KSZ_VERSION_NAME", "0.7.1-ksz-alpha")}"', 'versionName'),
 ]
@@ -1430,8 +1430,8 @@ m = m.replace(tail, '''            }
 }''', 1)
 main_activity.write_text(m, encoding='utf-8')
 
-if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
-    raise SystemExit('Android minSdk is not API 24 (required by the official AWG backend)')
+if not re.search(r'minSdk\s*=\s*28', gradle.read_text(encoding='utf-8')):
+    raise SystemExit('Android minSdk is not API 28 (Android 9)')
 PY
 
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
