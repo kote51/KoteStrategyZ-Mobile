@@ -42,4 +42,22 @@ if 'setPositiveButton("ОК", null)' not in awg_screen or '.setNeutralButton(' i
     raise SystemExit("Amnezia info dialog must be short and have only one OK button")
 if "Настройки DPI" not in generator:
     raise SystemExit("Settings gear must open the unified DPI settings screen")
+diagnostics_text = diagnostics
+for required in (
+    "checkForUpdates()",
+    "https://api.github.com/repos/kote51/KoteStrategyZ-Mobile/releases/latest",
+    "createSettingsBackup()",
+    "restoreSettingsBackup()",
+    "confirmFactoryReset()",
+    "isSensitivePreference",
+    "measureAppResources()",
+    "openAwgGenerator()",
+    "https://warp-generation-config.github.io/",
+):
+    if required not in diagnostics_text:
+        raise SystemExit(f"Diagnostics is missing requested tool: {required}")
+if "secret" not in diagnostics_text or "private" not in diagnostics_text or "password" not in diagnostics_text:
+    raise SystemExit("Settings backup must exclude secrets and credentials")
+if "KszEventLog.writeLatestReport(this, updatedReport)" not in diagnostics_text:
+    raise SystemExit("TLS diagnostics must still be persisted in the shared report")
 print("UI navigation contract OK: Amnezia is compact; TLS is in Diagnostics; DPI action is wired.")
