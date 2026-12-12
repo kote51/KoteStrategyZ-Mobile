@@ -619,7 +619,7 @@ class NetworkDiagnosticsActivity : Activity() {
             val item = source.optJSONObject(key) ?: continue
             val value = item.opt("value")
             when (item.optString("type")) {
-                "string" -> if (value is String && value.length <= 8_192 && !value.contains('\\u0000')) {
+                "string" -> if (value is String && value.length <= 8_192 && value.none { it.code == 0 }) {
                     val valid = when (key) {
                         "app_theme" -> value in setOf("system", "light", "dark")
                         "byedpi_mode" -> value in setOf("vpn", "proxy")
