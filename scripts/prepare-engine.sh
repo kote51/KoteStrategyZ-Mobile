@@ -1329,7 +1329,235 @@ vpn_service.write_text(v, encoding='utf-8')
 # Register KSZ-owned Android components. The strategy test service runs in a
 # separate process so its ByeDPI native globals cannot overwrite the live VPN.
 layout = root / 'app/src/main/res/layout/activity_main.xml'
-layout.write_text("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ScrollView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    xmlns:app=\"http://schemas.android.com/apk/res-auto\"\n    xmlns:tools=\"http://schemas.android.com/tools\"\n    android:layout_width=\"match_parent\"\n    android:layout_height=\"match_parent\"\n    android:background=\"#07111F\"\n    android:fillViewport=\"true\"\n    tools:context=\".activities.MainActivity\">\n    <LinearLayout\n        android:layout_width=\"match_parent\"\n        android:layout_height=\"wrap_content\"\n        android:orientation=\"vertical\"\n        android:paddingStart=\"20dp\"\n        android:paddingTop=\"28dp\"\n        android:paddingEnd=\"20dp\"\n        android:paddingBottom=\"28dp\">\n        <TextView\n            android:layout_width=\"wrap_content\"\n            android:layout_height=\"wrap_content\"\n            android:text=\"KOTESTRATEGYZ  /  NETWORK CONTROL\"\n            android:textColor=\"#42D9F5\"\n            android:textSize=\"11sp\"\n            android:textStyle=\"bold\"\n            android:letterSpacing=\"0.08\" />\n        <TextView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"8dp\"\n            android:text=\"KSZ\"\n            android:textColor=\"#F4F8FC\"\n            android:textSize=\"32sp\"\n            android:textStyle=\"bold\" />\n        <TextView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"2dp\"\n            android:text=\"Управление подключением и сетевыми движками\"\n            android:textColor=\"#9FB2C8\"\n            android:textSize=\"14sp\" />\n        <com.google.android.material.card.MaterialCardView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"24dp\"\n            app:cardBackgroundColor=\"#102238\"\n            app:cardCornerRadius=\"22dp\"\n            app:cardElevation=\"0dp\"\n            app:strokeColor=\"#24435D\"\n            app:strokeWidth=\"1dp\">\n            <LinearLayout\n                android:layout_width=\"match_parent\"\n                android:layout_height=\"wrap_content\"\n                android:orientation=\"vertical\"\n                android:padding=\"20dp\">\n                <TextView\n                    android:layout_width=\"wrap_content\"\n                    android:layout_height=\"wrap_content\"\n                    android:text=\"СОСТОЯНИЕ СИСТЕМЫ\"\n                    android:textColor=\"#8CA8C2\"\n                    android:textSize=\"11sp\"\n                    android:textStyle=\"bold\" />\n                <com.google.android.material.textview.MaterialTextView\n                    android:id=\"@+id/status_text\"\n                    android:layout_width=\"match_parent\"\n                    android:layout_height=\"wrap_content\"\n                    android:layout_marginTop=\"10dp\"\n                    android:textColor=\"#F4F8FC\"\n                    android:textSize=\"18sp\"\n                    android:textStyle=\"bold\"\n                    tools:text=\"Защита отключена\" />\n                <com.google.android.material.button.MaterialButton\n                    android:id=\"@+id/status_button\"\n                    android:layout_width=\"match_parent\"\n                    android:layout_height=\"58dp\"\n                    android:layout_marginTop=\"18dp\"\n                    android:textAllCaps=\"false\"\n                    android:textSize=\"16sp\"\n                    android:textStyle=\"bold\"\n                    android:textColor=\"#07111F\"\n                    app:backgroundTint=\"#42D9F5\"\n                    app:cornerRadius=\"16dp\"\n                    tools:text=\"Включить защиту\" />\n                <TextView\n                    android:id=\"@+id/proxy_address\"\n                    android:layout_width=\"match_parent\"\n                    android:layout_height=\"wrap_content\"\n                    android:layout_marginTop=\"14dp\"\n                    android:gravity=\"center\"\n                    android:textColor=\"#9FB2C8\"\n                    android:textSize=\"13sp\"\n                    tools:text=\"Локальный адрес: 127.0.0.1:1080\" />\n            </LinearLayout>\n        </com.google.android.material.card.MaterialCardView>\n        <TextView\n            android:layout_width=\"wrap_content\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"26dp\"\n            android:text=\"ИНСТРУМЕНТЫ\"\n            android:textColor=\"#8CA8C2\"\n            android:textSize=\"11sp\"\n            android:textStyle=\"bold\" />\n        <com.google.android.material.button.MaterialButton\n            android:id=\"@+id/awg_button\"\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"54dp\"\n            android:layout_marginTop=\"12dp\"\n            android:text=\"AmneziaWG  ·  импорт конфигурации\"\n            android:textAllCaps=\"false\"\n            android:textColor=\"#F4F8FC\"\n            android:textSize=\"14sp\"\n            app:backgroundTint=\"#183149\"\n            app:cornerRadius=\"15dp\"\n            app:strokeColor=\"#31516B\"\n            app:strokeWidth=\"1dp\" />\n        <com.google.android.material.button.MaterialButton\n            android:id=\"@+id/diagnostics_button\"\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"54dp\"\n            android:layout_marginTop=\"10dp\"\n            android:text=\"Сеть и диагностика  ·  Network Lab\"\n            android:textAllCaps=\"false\"\n            android:textColor=\"#F4F8FC\"\n            android:textSize=\"14sp\"\n            app:backgroundTint=\"#183149\"\n            app:cornerRadius=\"15dp\"\n            app:strokeColor=\"#31516B\"\n            app:strokeWidth=\"1dp\" />\n        <com.google.android.material.button.MaterialButton\n            android:id=\"@+id/support_author_button\"\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"50dp\"\n            android:layout_marginTop=\"18dp\"\n            android:text=\"Отблагодарить автора  ⭐\"\n            android:textAllCaps=\"false\"\n            android:textColor=\"#07111F\"\n            android:textSize=\"14sp\"\n            android:textStyle=\"bold\"\n            app:backgroundTint=\"#42D9F5\"\n            app:cornerRadius=\"15dp\" />\n        <TextView\n            android:layout_width=\"match_parent\"\n            android:layout_height=\"wrap_content\"\n            android:layout_marginTop=\"24dp\"\n            android:gravity=\"center\"\n            android:text=\"Независимые сетевые движки · автоматическое восстановление · диагностика\"\n            android:textColor=\"#66839D\"\n            android:textSize=\"12sp\" />\n    </LinearLayout>\n</ScrollView>", encoding='utf-8')
+layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#07111F"
+    android:fillViewport="true"
+    tools:context=".activities.MainActivity">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="20dp">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.12"
+            android:text="KOTESTRATEGYZ  /  NETWORK CONTROL"
+            android:textColor="#32D8F4"
+            android:textSize="10sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="sans-serif-rounded"
+            android:text="KSZ"
+            android:textColor="#F4F8FC"
+            android:textSize="27sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:fontFamily="sans-serif"
+            android:text="Управление сетевыми движками"
+            android:textColor="#9FB2C8"
+            android:textSize="13sp" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            app:cardBackgroundColor="#102238"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#24435D"
+            app:strokeWidth="1dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="15dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="0.08"
+                        android:text="DPI ENGINE"
+                        android:textColor="#8CA8C2"
+                        android:textSize="10sp" />
+                    <TextView
+                        android:id="@+id/dpi_indicator"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif"
+                        android:text="●"
+                        android:textColor="#FF5364"
+                        android:textSize="17sp"
+                        tools:ignore="HardcodedText" />
+                </LinearLayout>
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/status_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="#F4F8FC"
+                    android:textSize="17sp"
+                    tools:text="Защита отключена" />
+                <ProgressBar
+                    android:id="@+id/dpi_activity_bar"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:layout_marginTop="9dp"
+                    android:indeterminate="true"
+                    android:indeterminateTint="#32D8F4"
+                    android:visibility="gone" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/status_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="11dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:textAllCaps="false"
+                    android:textSize="14sp"
+                    android:textColor="#07111F"
+                    app:backgroundTint="#32D8F4"
+                    app:cornerRadius="14dp"
+                    tools:text="Включить защиту" />
+                <TextView
+                    android:id="@+id/proxy_address"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:gravity="center"
+                    android:textColor="#9FB2C8"
+                    android:textSize="11sp"
+                    tools:text="Локальный адрес: 127.0.0.1:1080" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            app:cardBackgroundColor="#102238"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#24435D"
+            app:strokeWidth="1dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="13dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="AMNEZIAWG"
+                        android:textColor="#8CA8C2"
+                        android:textSize="10sp" />
+                    <TextView
+                        android:id="@+id/awg_indicator"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="●"
+                        android:textColor="#FF5364"
+                        android:textSize="17sp"
+                        tools:ignore="HardcodedText" />
+                </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/awg_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="Открыть AmneziaWG"
+                    android:textAllCaps="false"
+                    android:textColor="#F4F8FC"
+                    android:textSize="13sp"
+                    app:backgroundTint="#183149"
+                    app:cornerRadius="13dp"
+                    app:strokeColor="#31516B"
+                    app:strokeWidth="1dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/diagnostics_button"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="10dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="Диагностика и журнал"
+            android:textAllCaps="false"
+            android:textColor="#F4F8FC"
+            android:textSize="13sp"
+            app:backgroundTint="#183149"
+            app:cornerRadius="13dp"
+            app:strokeColor="#31516B"
+            app:strokeWidth="1dp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/support_author_button"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="9dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="Поддержать автора  ⭐"
+            android:textAllCaps="false"
+            android:textColor="#07111F"
+            android:textSize="12sp"
+            app:backgroundTint="#32D8F4"
+            app:cornerRadius="13dp" />
+    </LinearLayout>
+</ScrollView>
+""", encoding='utf-8')
+
+menu_main = root / 'app/src/main/res/menu/menu_main.xml'
+menu_main.parent.mkdir(parents=True, exist_ok=True)
+menu_main.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_settings"
+        android:orderInCategory="1"
+        android:title="Настройки DPI"
+        android:icon="@drawable/baseline_settings_24"
+        app:showAsAction="always" />
+</menu>
+""", encoding='utf-8')
+
+settings_layout = root / 'app/src/main/res/layout/activity_settings.xml'
+settings_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<androidx.fragment.app.FragmentContainerView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settings"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#07111F" />
+""", encoding='utf-8')
 
 manifest = root / 'app/src/main/AndroidManifest.xml'
 manifest_text = manifest.read_text(encoding='utf-8')
