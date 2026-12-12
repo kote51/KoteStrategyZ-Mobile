@@ -5,8 +5,13 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ScrollView
 import androidx.appcompat.app.AlertDialog
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -27,6 +32,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
+    private lateinit var appSplitAction: Button
     private lateinit var telegramAction: Button
     private lateinit var tlsMatrixAction: Button
     private var pendingConfig: String? = null
@@ -173,6 +179,20 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         root.addView(savedAction, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(importAction, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) })
+        appSplitAction = Button(this).apply {
+            text = "Раздельная маршрутизация приложений"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(15, 34, 55), dp(16), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener { showAppSplitRoutingDialog() }
+        }
+        root.addView(appSplitAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         root.addView(telegramAction, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
         tlsMatrixAction = Button(this).apply {
             text = "TLS-диагностика Telegram + контроль"
@@ -191,6 +211,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         root.addView(tlsMatrixAction, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
         setContentView(root)
         refreshSavedLabel()
+        refreshAppSplitLabel()
     }
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
@@ -410,8 +431,9 @@ class AmneziaWgActivity : AppCompatActivity() {
         setBusy(true, "Запускаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
+                val splitConfig = AwgAppSplitRouting.apply(config, AwgAppSplitRouting.load(applicationContext))
                 val connectStartedAt = System.currentTimeMillis() / 1000L
-                AmneziaWgController.connect(this@AmneziaWgActivity, config)
+                AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
                 val peerConfirmed = waitForPeerHandshake(connectStartedAt)
                 var saved = false
                 if (peerConfirmed) {
@@ -478,6 +500,7 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshAppSplitLabel()
         statusRefreshJob?.cancel()
         statusRefreshJob = lifecycleScope.launch {
             while (isActive) {
