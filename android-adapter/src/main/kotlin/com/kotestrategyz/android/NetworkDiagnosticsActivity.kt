@@ -6,11 +6,18 @@ import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.SharedPreferences
 import android.widget.Toast
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Debug
+import android.os.Process
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -20,6 +27,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.kotestrategyz.core.IpFamilyAutoController
 import com.kotestrategyz.core.IpFamilyMode
+import androidx.preference.PreferenceManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 
 /**
@@ -34,6 +46,8 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var tlsButton: Button
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
+    private val createBackupRequestCode = 7413
+    private val restoreBackupRequestCode = 7414
     private val settings by lazy {
         getSharedPreferences("ksz_network_settings", Context.MODE_PRIVATE)
     }
@@ -138,7 +152,28 @@ class NetworkDiagnosticsActivity : Activity() {
             marginStart = dp(6)
         })
         root.addView(logActions)
-        root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
+
+        root.addView(label("ИНСТРУМЕНТЫ ПРИЛОЖЕНИЯ", 10, Color.rgb(140, 168, 194), true).apply {
+            setPadding(0, dp(18), 0, dp(7))
+        })
+        root.addView(actionButton("Проверить новую версию", primary = true) { checkForUpdates() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
+        val backupActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        backupActions.addView(actionButton("Бэкап настроек") { createSettingsBackup() },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+        backupActions.addView(actionButton("Восстановить") { restoreSettingsBackup() },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(4) })
+        root.addView(backupActions)
+        root.addView(actionButton("Сбросить к заводским") { confirmFactoryReset() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(6) })
+        root.addView(actionButton("Генератор конфигов AmneziaWG") { openAwgGenerator() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) })
+        root.addView(actionButton("Проверить ресурсы приложения") { measureAppResources() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) })
 
         output = label(
             "Выбери режим IP и запусти проверку. Telegram здесь проверяется через HTTPS API, не через MTProto.",
@@ -368,16 +403,308 @@ class NetworkDiagnosticsActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != createLogRequestCode || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
-            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
-                it.write(buildExportText())
-            } ?: throw IllegalStateException("Не удалось открыть файл")
-            Toast.makeText(this, "Лог сохранён", Toast.LENGTH_SHORT).show()
+            when (requestCode) {
+                createLogRequestCode -> {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                        it.write(buildExportText())
+                    } ?: throw IllegalStateException("Не удалось открыть файл")
+                    Toast.makeText(this, "Лог сохранён", Toast.LENGTH_SHORT).show()
+                }
+                createBackupRequestCode -> {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                        it.write(buildSettingsBackup())
+                    } ?: throw IllegalStateException("Не удалось создать файл резервной копии")
+                    Toast.makeText(this, "Резервная копия настроек сохранена", Toast.LENGTH_SHORT).show()
+                }
+                restoreBackupRequestCode -> {
+                    val backup = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Не удалось прочитать файл")
+                    applySettingsBackup(backup)
+                }
+                else -> return
+            }
         } catch (error: Exception) {
-            Toast.makeText(this, "Ошибка сохранения: " + error.javaClass.simpleName,
+            Toast.makeText(this, "Ошибка: " + (error.message ?: error.javaClass.simpleName),
                 Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun actionButton(
+        caption: String,
+        primary: Boolean = false,
+        onClick: () -> Unit,
+    ) = Button(this).apply {
+        text = caption
+        isAllCaps = false
+        textSize = 12f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(if (primary) Color.rgb(5, 17, 31) else Color.rgb(220, 235, 248))
+        minHeight = dp(42)
+        minimumHeight = dp(42)
+        stateListAnimator = null
+        background = GradientDrawable().apply {
+            setColor(if (primary) Color.rgb(50, 216, 244) else Color.rgb(19, 42, 65))
+            cornerRadius = dp(13).toFloat()
+            if (!primary) setStroke(dp(1), Color.rgb(49, 81, 107))
+        }
+        setPadding(dp(10), 0, dp(10), 0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun checkForUpdates() {
+        output.text = "Проверяю GitHub Releases…"
+        KszEventLog.record(this, "app_update_check_started")
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("https://api.github.com/repos/kote51/KoteStrategyZ-Mobile/releases/latest")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                }
+                val statusCode = connection.responseCode
+                if (statusCode == HttpURLConnection.HTTP_NOT_FOUND) {
+                    runOnUiThread {
+                        output.text = "Публичный релиз пока не опубликован. APK можно будет скачать со страницы GitHub Releases."
+                        AlertDialog.Builder(this)
+                            .setTitle("Релиз не найден")
+                            .setMessage("В репозитории пока нет опубликованного релиза с APK. Открой страницу релизов GitHub.")
+                            .setPositiveButton("Открыть GitHub") { _, _ -> openExternalUrl("https://github.com/kote51/KoteStrategyZ-Mobile/releases") }
+                            .setNegativeButton("ОК", null)
+                            .show()
+                    }
+                    KszEventLog.record(this, "app_update_check_no_release", "WARN")
+                    return@execute
+                }
+                if (statusCode !in 200..299) throw IllegalStateException("GitHub HTTP $statusCode")
+                val payload = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val release = JSONObject(payload)
+                val tag = release.optString("tag_name", "").removePrefix("v")
+                val current = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty().removePrefix("v")
+                val page = release.optString("html_url", "https://github.com/kote51/KoteStrategyZ-Mobile/releases/latest")
+                val assets = release.optJSONArray("assets") ?: JSONArray()
+                var apkUrl: String? = null
+                for (index in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(index) ?: continue
+                    val name = asset.optString("name", "")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://") }
+                        if (apkUrl != null) break
+                    }
+                }
+                val newer = isVersionNewer(tag, current)
+                KszEventLog.record(this, "app_update_check_completed", details = mapOf(
+                    "current" to current,
+                    "latest" to tag,
+                    "update_available" to newer.toString(),
+                    "apk_available" to (apkUrl != null).toString(),
+                ))
+                runOnUiThread {
+                    if (newer) {
+                        output.text = "Доступна новая версия: $tag (установлена $current)."
+                        AlertDialog.Builder(this)
+                            .setTitle("Доступно обновление KSZ")
+                            .setMessage(if (apkUrl != null) "Новая версия $tag. APK опубликован в GitHub Releases." else "Новая версия $tag найдена, но APK в релизе не приложен.")
+                            .setPositiveButton(if (apkUrl != null) "Скачать APK" else "Открыть релиз") { _, _ -> openExternalUrl(apkUrl ?: page) }
+                            .setNeutralButton("Страница релиза") { _, _ -> openExternalUrl(page) }
+                            .setNegativeButton("Позже", null)
+                            .show()
+                    } else {
+                        output.text = "Установлена последняя опубликованная версия ($current)."
+                        Toast.makeText(this, "Обновлений нет", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (error: Exception) {
+                KszEventLog.record(this, "app_update_check_failed", "WARN", mapOf("reason" to error.javaClass.simpleName))
+                runOnUiThread {
+                    output.text = "Не удалось проверить обновление: \${error.javaClass.simpleName}. Можно открыть GitHub Releases вручную."
+                    AlertDialog.Builder(this)
+                        .setTitle("Проверка обновлений не удалась")
+                        .setMessage("GitHub сейчас недоступен или нет соединения. Открой страницу релизов и проверь наличие новой версии.")
+                        .setPositiveButton("Открыть GitHub") { _, _ -> openExternalUrl("https://github.com/kote51/KoteStrategyZ-Mobile/releases") }
+                        .setNegativeButton("ОК", null)
+                        .show()
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    private fun isVersionNewer(latest: String, current: String): Boolean {
+        fun parts(value: String) = Regex("\\d+").findAll(value).map { it.value.toIntOrNull() ?: 0 }.toList()
+        val left = parts(latest)
+        val right = parts(current)
+        if (left.isEmpty()) return false
+        for (index in 0 until maxOf(left.size, right.size)) {
+            val a = left.getOrElse(index) { 0 }
+            val b = right.getOrElse(index) { 0 }
+            if (a != b) return a > b
+        }
+        return false
+    }
+
+    private fun openExternalUrl(value: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value))) }
+            .onFailure { Toast.makeText(this, "Не удалось открыть ссылку", Toast.LENGTH_LONG).show() }
+    }
+
+    private fun createSettingsBackup() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "KSZ_settings_backup.json")
+        }
+        startActivityForResult(intent, createBackupRequestCode)
+    }
+
+    private fun restoreSettingsBackup() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, restoreBackupRequestCode)
+    }
+
+    private fun isSensitivePreference(key: String, value: Any? = null): Boolean {
+        val normalized = key.lowercase()
+        if (listOf("secret", "private", "token", "password", "mtproxy", "awg_config", "vpn_config", "credential", "identity").any(normalized::contains)) {
+            return true
+        }
+        val text = value as? String ?: return false
+        return Regex("(?i)(secret|private.?key|password|token)\\s*[:=]\\s*\\S+").containsMatchIn(text)
+    }
+
+    private fun encodePreferences(preferences: SharedPreferences): JSONObject {
+        val result = JSONObject()
+        preferences.all.forEach { (key, value) ->
+            if (isSensitivePreference(key, value)) return@forEach
+            val item = JSONObject()
+            when (value) {
+                is String -> item.put("type", "string").put("value", value)
+                is Boolean -> item.put("type", "boolean").put("value", value)
+                is Int -> item.put("type", "int").put("value", value)
+                is Long -> item.put("type", "long").put("value", value)
+                is Float -> item.put("type", "float").put("value", value.toDouble())
+                is Set<*> -> item.put("type", "string_set").put("value", JSONArray(value.filterIsInstance<String>()))
+                else -> return@forEach
+            }
+            result.put(key, item)
+        }
+        return result
+    }
+
+    private fun buildSettingsBackup(): String {
+        val root = JSONObject()
+            .put("format", "ksz-settings-backup")
+            .put("format_version", 1)
+            .put("app_version", packageManager.getPackageInfo(packageName, 0).versionName.orEmpty())
+            .put("created_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US).format(java.util.Date()))
+            .put("preferences", JSONObject()
+                .put("default", encodePreferences(PreferenceManager.getDefaultSharedPreferences(this)))
+                .put("network", encodePreferences(settings)))
+        return root.toString(2)
+    }
+
+    private fun restorePreferenceObject(source: JSONObject, target: SharedPreferences): Int {
+        val editor = target.edit()
+        var restored = 0
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (isSensitivePreference(key)) continue
+            val item = source.optJSONObject(key) ?: continue
+            val value = item.opt("value")
+            when (item.optString("type")) {
+                "string" -> if (value is String) { editor.putString(key, value); restored++ }
+                "boolean" -> if (value is Boolean) { editor.putBoolean(key, value); restored++ }
+                "int" -> if (value is Number) { editor.putInt(key, value.toInt()); restored++ }
+                "long" -> if (value is Number) { editor.putLong(key, value.toLong()); restored++ }
+                "float" -> if (value is Number) { editor.putFloat(key, value.toFloat()); restored++ }
+                "string_set" -> if (value is JSONArray) {
+                    val set = buildSet { for (index in 0 until value.length()) value.optString(index).takeIf(String::isNotBlank)?.let(::add) }
+                    editor.putStringSet(key, set)
+                    restored++
+                }
+            }
+        }
+        check(editor.commit()) { "Не удалось записать настройки" }
+        return restored
+    }
+
+    private fun applySettingsBackup(text: String) {
+        require(text.length <= 512 * 1024) { "Файл резервной копии слишком большой" }
+        val root = JSONObject(text)
+        require(root.optString("format") == "ksz-settings-backup") { "Это не резервная копия KSZ" }
+        require(root.optInt("format_version") == 1) { "Неподдерживаемая версия резервной копии" }
+        val preferences = root.getJSONObject("preferences")
+        val defaultCount = restorePreferenceObject(preferences.getJSONObject("default"), PreferenceManager.getDefaultSharedPreferences(this))
+        val networkCount = restorePreferenceObject(preferences.getJSONObject("network"), settings)
+        output.text = "Восстановлено настроек: $defaultCount основных и $networkCount сетевых. Секреты и VPN-конфиги не импортировались."
+        KszEventLog.record(this, "settings_backup_restored", details = mapOf("default" to defaultCount.toString(), "network" to networkCount.toString()))
+        Toast.makeText(this, "Настройки восстановлены", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmFactoryReset() {
+        AlertDialog.Builder(this)
+            .setTitle("Сбросить настройки KSZ?")
+            .setMessage("Вернутся исходные настройки DPI и диагностики. VPN-конфиги, ключи, MTProxy-секреты и журнал событий не удаляются.")
+            .setPositiveButton("Сбросить") { _, _ ->
+                val defaults = PreferenceManager.getDefaultSharedPreferences(this)
+                val editor = defaults.edit()
+                defaults.all.forEach { (key, value) -> if (!isSensitivePreference(key, value)) editor.remove(key) }
+                editor.apply()
+                settings.edit().clear().putString("ksz_ip_family_mode", "auto_failover").apply()
+                output.text = "Настройки сброшены к исходным значениям. Секреты и сохранённые VPN-конфиги сохранены."
+                KszEventLog.record(this, "settings_factory_reset")
+                Toast.makeText(this, "Настройки восстановлены по умолчанию", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun openAwgGenerator() {
+        AlertDialog.Builder(this)
+            .setTitle("Генератор AmneziaWG")
+            .setMessage("Откроется внешний WARP-генератор. Выбери формат AWG, создай конфигурацию и скачай .conf. Затем вернись в KSZ → AmneziaWG → «Добавить конфиг». Файл проверяется перед подключением. Не отправляй конфиг посторонним: в нём есть приватный ключ.")
+            .setPositiveButton("Открыть генератор") { _, _ ->
+                openExternalUrl("https://warp-generation-config.github.io/")
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun measureAppResources() {
+        output.text = "Измеряю память и загрузку CPU процесса KSZ…"
+        executor.execute {
+            val cpuStart = Process.getElapsedCpuTime()
+            val wallStart = SystemClock.elapsedRealtime()
+            val pssKb = Debug.getPss()
+            Thread.sleep(1_000)
+            val cpuDelta = (Process.getElapsedCpuTime() - cpuStart).coerceAtLeast(0L)
+            val wallDelta = (SystemClock.elapsedRealtime() - wallStart).coerceAtLeast(1L)
+            val cpuPercent = (cpuDelta.toDouble() / wallDelta.toDouble() * 100.0).coerceIn(0.0, 100.0)
+            val heapUsed = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024.0 * 1024.0)
+            val result = String.format(
+                java.util.Locale.US,
+                "Память процесса: %.1f МиБ PSS\nJava heap: %.1f МиБ\nCPU процесса за 1 с: %.1f%%\n\nЭто замер памяти и CPU самого KSZ. Энергопотребление батареи Android не позволяет достоверно разделить между приложениями изнутри KSZ.",
+                pssKb / 1024.0,
+                heapUsed,
+                cpuPercent,
+            )
+            KszEventLog.record(this, "app_resource_snapshot", details = mapOf(
+                "pss_kb" to pssKb.toString(),
+                "heap_mb" to String.format(java.util.Locale.US, "%.1f", heapUsed),
+                "cpu_percent_1s" to String.format(java.util.Locale.US, "%.1f", cpuPercent),
+            ))
+            runOnUiThread { output.text = result }
         }
     }
 
