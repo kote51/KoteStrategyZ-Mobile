@@ -38,8 +38,15 @@ if "ObjectAnimator.ofFloat(indicator, \"alpha\", 0.35f, 1f)" not in generator:
     raise SystemExit("Active engine indicators must animate")
 if 'app:showAsAction="always"' not in generator or 'action_save_logs' in generator:
     raise SystemExit("Main toolbar must expose only the settings gear; log export belongs in Diagnostics")
-if 'setPositiveButton("ОК", null)' not in awg_screen or '.setNeutralButton(' in awg_screen[awg_screen.find("private fun showTelegramInfo"):awg_screen.find("private fun connectSaved")]:
-    raise SystemExit("Amnezia info dialog must be short and have only one OK button")
+telegram_dialog = awg_screen.split("private fun showTelegramInfo() {", 1)[1].split("private fun connectSaved()", 1)[0]
+if telegram_dialog.count(".setPositiveButton(") != 1 or ".setNegativeButton(" in telegram_dialog or ".setNeutralButton(" in telegram_dialog:
+    raise SystemExit("Amnezia info dialog must have only one action button")
+if "Зачем нужна эта связка" in telegram_dialog or "Почему именно так" in telegram_dialog:
+    raise SystemExit("Amnezia info dialog still contains the old long explanation")
+if 'isMinifyEnabled = true' not in generator or 'isShrinkResources = true' not in generator:
+    raise SystemExit("Release APK must use R8 code and resource shrinking")
+if '-keepclasseswithmembers class * { native <methods>; }' not in generator:
+    raise SystemExit("R8 rules must preserve JNI native methods")
 if "Настройки DPI" not in generator:
     raise SystemExit("Settings gear must open the unified DPI settings screen")
 diagnostics_text = diagnostics
