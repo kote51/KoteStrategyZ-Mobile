@@ -64,7 +64,7 @@ object KszSettingsBackup {
         val keys = settings.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            if (!prefs.contains(key) || sensitiveKey.containsMatchIn(key)) continue
+            if (!key.matches(Regex("[A-Za-z0-9_.-]{1,128}")) || sensitiveKey.containsMatchIn(key)) continue
             when (val value = settings.get(key)) {
                 is String -> editor.putString(key, value)
                 is Boolean -> editor.putBoolean(key, value)
