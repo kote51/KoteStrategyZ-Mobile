@@ -141,6 +141,35 @@ card_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
 </com.google.android.material.card.MaterialCardView>
 """, encoding="utf-8")
 
+category_layout = resource_root / "layout/ksz_preference_category.xml"
+category_layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="20dp"
+    android:paddingTop="22dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="8dp">
+    <TextView
+        android:id="@+id/title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="#61DDF5"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.08" />
+    <TextView
+        android:id="@+id/summary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="#7893AD"
+        android:textSize="11sp"
+        android:visibility="gone" />
+</LinearLayout>
+""", encoding="utf-8")
+
 for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_settings.xml"):
     target = resource_root / "xml" / filename
     if not target.is_file():
@@ -152,7 +181,10 @@ for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_sett
     touched = 0
     for node in screen.iter():
         tag = node.tag.rsplit("}", 1)[-1]
-        if tag in {"PreferenceCategory", "PreferenceScreen"}:
+        if tag == "PreferenceScreen":
+            continue
+        if tag == "PreferenceCategory":
+            node.set(app_layout, "@layout/ksz_preference_category")
             continue
         if tag.endswith("Preference"):
             node.set(app_layout, "@layout/ksz_preference_card")
