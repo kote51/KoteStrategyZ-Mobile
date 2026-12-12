@@ -240,7 +240,7 @@ UX acceptance criteria:
 - [ ] Verify downloaded or bundled binaries using trusted checksums/signatures where available; reject corrupted or unexpected files.
 - [ ] Audit Android permissions and explain why each permission is required.
 - [ ] Enforce TLS certificate and hostname validation for secure resolver and transport connections; never add insecure bypasses as a silent fallback.
-- [ ] Protect keys, tokens, private configuration, and third-party service credentials with Android-appropriate secure storage.
+- [~] Protect keys, tokens, private configuration, and third-party service credentials with Android-appropriate secure storage. AWG and MTProto secrets already use AES-GCM Android Keystore storage; this branch now preserves encrypted values on decrypt/key failure instead of deleting or silently rotating them. Runtime failure-path tests remain pending.
 - [ ] Redact secrets from logs, crash reports, exports, notifications, and support bundles.
 - [ ] Show security warnings with a clear cause, impact, and safe remediation; do not present a cosmetic score as a security audit.
 
@@ -267,7 +267,7 @@ UX acceptance criteria:
 - [ ] Add dependency vulnerability scanning for Android, native, Go, and build-tool dependencies; triage findings and document accepted exceptions.
 - [ ] Generate a Software Bill of Materials (SBOM) for release builds and retain it with release artifacts.
 - [ ] Add dependency/license auditing and flag incompatible, unmaintained, or unexpectedly introduced components.
-- [ ] Harden GitHub Actions: pin third-party actions to immutable commit SHAs, grant least-privilege permissions, isolate untrusted pull-request execution, and avoid exposing signing secrets to untrusted workflows.
+- [~] Harden GitHub Actions: PR builds now skip the release-signing step so signing secrets are not injected into pull-request jobs; immutable SHA pinning, broader isolation and supply-chain gates remain pending.
 - [ ] Enable secret scanning and prevent credentials, keystores, tokens, and private configuration from entering Git history or build logs.
 - [ ] Verify release APK signatures and publish SHA-256 checksums; connect each artifact to its source commit, workflow run, and build provenance.
 - [ ] Document signing-key custody, backup, rotation/revocation procedure, and recovery without placing private keys in the repository.
@@ -278,7 +278,7 @@ UX acceptance criteria:
 - [ ] Fuzz or property-test TUN packet parsing/classification and native packet boundaries, including malformed lengths, fragmentation, and unusual IPv4/IPv6 headers.
 - [ ] Test resource-exhaustion resistance: bounded queues, packet sizes, concurrent sockets, retries, worker counts, cache sizes, and log growth.
 - [ ] Add concurrency and lifecycle stress tests for cancellation, simultaneous start/stop, network handover, worker failure, and repeated recovery.
-- [ ] Add regression tests for every confirmed security defect and preserve them in CI.
+- [~] Add regression tests for every confirmed security defect and preserve them in CI. A source-level guard now checks that Keystore decrypt failures do not delete encrypted AWG/MTProto state; runtime Android Keystore tests remain pending.
 - [ ] Run static analysis and suitable Android/native dependency and binary scans as part of the release process.
 
 ### Privacy and local-data protection

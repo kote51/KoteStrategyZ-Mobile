@@ -2,7 +2,6 @@ package com.kotestrategyz.android
 
 import android.content.SharedPreferences
 import android.util.Base64
-import android.util.Log
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.nio.charset.StandardCharsets
@@ -20,7 +19,6 @@ class MtProtoSecretStore(
     private val preferences: SharedPreferences,
 ) {
     companion object {
-        private const val TAG = "KSZ-MtProtoSecret"
         private const val KEY_ALIAS = "com.kotestrategyz.mobile.mtproto.secret.v1"
         private const val ENCRYPTED_PREF = "ksz_mtproto_secret_v1"
         private const val LEGACY_PREF = "ksz_mtproto_secret"
@@ -32,10 +30,15 @@ class MtProtoSecretStore(
 
     fun loadOrCreate(): String = synchronized(LOCK) {
         preferences.getString(ENCRYPTED_PREF, null)?.let { encoded ->
-            runCatching { decrypt(encoded) }.onSuccess { return@synchronized it }.onFailure {
-                Log.w(TAG, "Stored MTProto secret could not be decrypted; rotating local secret", it)
-                preferences.edit().remove(ENCRYPTED_PREF).commit()
-                runCatching { deleteKey() }
+            return@synchronized try {
+                decrypt(encoded)
+            } catch (error: Exception) {
+                // Do not delete ciphertext or its Keystore key here. Automatic
+                // rotation can silently invalidate the user's configured proxy.
+                throw IllegalStateException(
+                    "Stored MTProto secret could not be decrypted. Encrypted data was preserved; explicit recovery or rotation is required.",
+                    error
+                )
             }
         }
 
@@ -88,10 +91,5 @@ class MtProtoSecretStore(
                 .build()
         )
         return generator.generateKey()
-    }
-
-    private fun deleteKey() {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
     }
 }
