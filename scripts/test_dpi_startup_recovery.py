@@ -12,7 +12,7 @@ backup = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszSett
 manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
 
 for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed",
-              "dpi_proxy_listener_ready", "DPI_PROXY_LISTENER_NOT_READY",
+              "dpi_proxy_listener_ready", "DPI_PROXY_LISTENER_NOT_READY", "nativeExit.isCompleted",
               'InetSocketAddress("127.0.0.1", proxyPort)'):
     if token not in vpn:
         raise SystemExit("DPI startup readiness contract missing: " + token)
