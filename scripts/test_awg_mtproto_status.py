@@ -136,9 +136,16 @@ if "AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS" not in service:
 if "verifyConnected.invoke(candidate)" not in connector or connector.index("verifyConnected.invoke(candidate)") > connector.index("createSocket(candidate"):
     raise SystemExit("WebSocket source must be verified before TLS starts")
 
-for item in ['"Клиенты Telegram: ${mtClients}"', '"Причина: ${mtError}"', '"RECOVERING"']:
+# The compact AmneziaWG card presents the same live state with a concise MTProto label.
+# Keep this contract aligned with the actual UI instead of requiring removed legacy wording.
+for item in [
+    'telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}"',
+    'if (mtError.isNotBlank())',
+    '"RECOVERING" -> "Восстановление"',
+    '"RECOVERY_FAILED" -> "Ошибка восстановления"',
+]:
     if item not in activity:
-        raise SystemExit(f"AmneziaWG screen is missing MTProto status field: {item}")
+        raise SystemExit(f"AmneziaWG compact MTProto status is missing: {item}")
 
 probe = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 upgrade_builder = (root / "core/src/main/kotlin/com/kotestrategyz/core/WebSocketUpgradeRequest.kt").read_text(encoding="utf-8")
