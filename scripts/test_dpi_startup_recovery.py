@@ -19,12 +19,12 @@ for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed",
 start_start = vpn.index("private suspend fun start()")
 start_end = vpn.index("private fun startForeground()", start_start)
 start_method = vpn[start_start:start_end]
-guard = "status == ServiceStatus.Connected || proxyJob != null || tunFd != null"
+guard = "status == ServiceStatus.Connected || proxyJob != null || tunFd != null || startupCleanupPending"
 if "mutex.withLock" not in start_method or guard not in start_method:
     raise SystemExit("DPI startup must re-check state inside the lifecycle mutex")
 if start_method.index("mutex.withLock") > start_method.index(guard):
     raise SystemExit("DPI startup guard must run after acquiring the mutex")
-for token in ("dpi_start_ignored", "dpi_start_cancelled", "NonCancellable", "readyServicePorts = startServiceEngines()"):
+for token in ("dpi_start_ignored", "dpi_start_cancelled", "startupCleanupPending = true", "startupCleanupPending = false", "NonCancellable", "readyServicePorts = startServiceEngines()"):
     if token not in start_method:
         raise SystemExit("DPI concurrent-start/cancellation contract missing: " + token)
 if start_method.count("readyServicePorts = startServiceEngines()") != 1:
