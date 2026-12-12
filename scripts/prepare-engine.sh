@@ -224,6 +224,8 @@ if 'implementation(project(":awg-tunnel"))' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation(project(":awg-tunnel"))', 1)
 if 'com.google.code.gson:gson:2.11.0' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation("com.google.code.gson:gson:2.11.0")', 1)
+if 'com.google.code.findbugs:jsr305:3.0.2' not in ag:
+    ag = ag.replace('dependencies {', 'dependencies {\n    implementation("com.google.code.findbugs:jsr305:3.0.2")', 1)
 # Enable R8 code shrinking and resource shrinking for release APKs.
 if "isMinifyEnabled = false" in ag:
     ag = ag.replace("isMinifyEnabled = false", "isMinifyEnabled = true", 1)
