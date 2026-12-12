@@ -25,8 +25,10 @@ if 'text = "TLS Telegram через AmneziaWG"' not in diagnostics:
     raise SystemExit("TLS diagnostics must live in Network Diagnostics")
 if "setOnClickListener { runTelegramTlsMatrix() }" not in diagnostics:
     raise SystemExit("TLS diagnostics button is not wired to its handler")
-if "dpi_action_clicked" not in generator or "AppStatus.Halted -> start()" not in generator or "AppStatus.Running -> stop()" not in generator:
+if "dpi_action_clicked" not in generator or "AppStatus.Halted -> {" not in generator or "AppStatus.Running -> {" not in generator:
     raise SystemExit("DPI main action must start/stop the engine and log each click")
+if "                        start()" not in generator or "                        stop()" not in generator:
+    raise SystemExit("DPI action must invoke the upstream engine start/stop methods")
 if "dpi_action_blocked" not in generator or "awg_owns_android_vpn_slot" not in generator:
     raise SystemExit("DPI must explain and log the Android VPN-slot conflict with AmneziaWG")
 
