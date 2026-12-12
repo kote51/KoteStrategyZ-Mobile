@@ -151,6 +151,7 @@ class MtProtoProxyServer(
                 "dc" to dcId.toString(),
                 "transport" to upstream.transport.transportId.name.lowercase(),
                 "result" to "resPQ_nonce_matched",
+                "stage" to "resPQ_nonce_matched",
                 "duration_ms" to elapsed.toString(),
             ))
             MtProtoRelayProbeResult(true, elapsed, "MTPROTO_BACKGROUND_RESPQ_OK_DC$dcId")
