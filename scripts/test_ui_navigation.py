@@ -32,4 +32,14 @@ if "                        start()" not in generator or "                      
 if "dpi_action_blocked" not in generator or "awg_owns_android_vpn_slot" not in generator:
     raise SystemExit("DPI must explain and log the Android VPN-slot conflict with AmneziaWG")
 
+if 'android:id="@+id/dpi_indicator"' not in generator or 'android:id="@+id/awg_indicator"' not in generator:
+    raise SystemExit("Main dashboard must show separate DPI and AmneziaWG status lamps")
+if "ObjectAnimator.ofFloat(indicator, \"alpha\", 0.35f, 1f)" not in generator:
+    raise SystemExit("Active engine indicators must animate")
+if 'app:showAsAction="always"' not in generator or 'action_save_logs' in generator:
+    raise SystemExit("Main toolbar must expose only the settings gear; log export belongs in Diagnostics")
+if 'setPositiveButton("ОК", null)' not in awg_screen or '.setNeutralButton(' in awg_screen[awg_screen.find("private fun showTelegramInfo"):awg_screen.find("private fun connectSaved")]:
+    raise SystemExit("Amnezia info dialog must be short and have only one OK button")
+if "Настройки DPI" not in generator:
+    raise SystemExit("Settings gear must open the unified DPI settings screen")
 print("UI navigation contract OK: Amnezia is compact; TLS is in Diagnostics; DPI action is wired.")
