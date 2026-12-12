@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.VpnService
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.LinkProperties
 import android.os.Build
 import android.os.SystemClock
 import com.kotestrategyz.core.VpnConfigParser
@@ -123,7 +124,7 @@ object AmneziaWgController {
         val config = Config.parse(BufferedReader(StringReader(configText)))
         try {
             validateDnsRoutes(config)
-            validateFullIpRoutes(config)
+            validateFullIpRoutes(context, config)
             KszEventLog.record(
                 context,
                 "awg_dns_route_validated",
@@ -218,10 +219,52 @@ object AmneziaWgController {
      * replace Android Always-on VPN + lockdown, which the user must enable in
      * system settings to keep traffic blocked after the VPN process/service dies.
      */
-    private fun validateFullIpRoutes(config: Config) {
+    private fun validateFullIpRoutes(context: Context, config: Config) {
         val networks = config.getPeers().flatMap { it.getAllowedIps() }
-        check(hasFullFamilyRoute(networks, 4)) { "AWG_IPv4_DEFAULT_ROUTE_REQUIRED" }
-        check(hasFullFamilyRoute(networks, 16)) { "AWG_IPv6_DEFAULT_ROUTE_REQUIRED" }
+        val requiredFamilies = requiredUnderlayIpFamilies(context)
+        check(!requiredFamilies.first || hasFullFamilyRoute(networks, 4)) {
+            "AWG_IPv4_DEFAULT_ROUTE_REQUIRED"
+        }
+        check(!requiredFamilies.second || hasFullFamilyRoute(networks, 16)) {
+            "AWG_IPv6_DEFAULT_ROUTE_REQUIRED"
+        }
+        // When Android cannot expose a physical default route, requiredUnderlayIpFamilies
+        // deliberately returns both families: uncertainty must not silently weaken the gate.
+    }
+
+    /**
+     * Detect IP families that have a default route on a non-VPN underlay.
+     * IPv4-only and IPv6-only networks should not be rejected for lacking an
+     * impossible route; any family with a physical default route must be covered
+     * by AWG AllowedIPs before the tunnel is activated.
+     *
+     * If the underlay cannot be identified, require both families (fail closed).
+     */
+    @Suppress("DEPRECATION")
+    private fun requiredUnderlayIpFamilies(context: Context): Pair<Boolean, Boolean> {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true to true
+        val underlay = runCatching {
+            connectivity.allNetworks.asSequence()
+                .filter { network ->
+                    val capabilities = connectivity.getNetworkCapabilities(network)
+                    capabilities != null &&
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                }
+                .mapNotNull { network -> connectivity.getLinkProperties(network) }
+                .firstOrNull { properties ->
+                    properties.routes.any { it.isDefaultRoute }
+                }
+        }.getOrNull() ?: return true to true
+
+        val hasIpv4Default = underlay.routes.any {
+            it.isDefaultRoute && it.destination.address.address.size == 4
+        }
+        val hasIpv6Default = underlay.routes.any {
+            it.isDefaultRoute && it.destination.address.address.size == 16
+        }
+        return hasIpv4Default to hasIpv6Default
     }
 
     private fun hasFullFamilyRoute(networks: List<org.amnezia.awg.config.InetNetwork>, addressBytes: Int): Boolean {
