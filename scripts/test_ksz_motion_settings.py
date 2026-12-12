@@ -11,7 +11,7 @@ settings = ET.parse(root / "app/src/main/res/xml/main_settings.xml").getroot()
 strings = ET.parse(root / "app/src/main/res/values/strings.xml").getroot()
 arrays = ET.parse(root / "app/src/main/res/values/arrays.xml").getroot()
 
-assert 'getPreferences().getString("ksz_animation_mode", "light")' in activity
+assert 'androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).getString("ksz_animation_mode", "light")' in activity
 assert 'android:key="ksz_animation_mode"' in (root / "app/src/main/res/xml/main_settings.xml").read_text()
 assert "android:defaultValue=\"light\"" in (root / "app/src/main/res/xml/main_settings.xml").read_text()
 assert "ValueAnimator.areAnimatorsEnabled()" in motion
