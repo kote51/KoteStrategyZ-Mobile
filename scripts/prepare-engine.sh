@@ -302,8 +302,8 @@ patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.
 ])
 
 patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
-    ('        if (fd < 0) {\n            return -1 // TODO: should be error code\n        }',
-     '        if (fd < 0) {\n            return fd // Preserve native parse/listener failure codes for diagnostics.\n        }',
+    ('            val fd = createSocketFromPreferences(preferences)\n            if (fd < 0) {\n                return -1\n            }',
+     '            val fd = createSocketFromPreferences(preferences)\n            if (fd < 0) {\n                return fd // Preserve native parse/listener failure codes for diagnostics.\n            }',
      'preserve native socket creation failure code'),
 ])
 
