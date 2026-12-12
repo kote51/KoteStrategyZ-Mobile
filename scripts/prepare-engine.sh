@@ -1629,8 +1629,7 @@ manifest.write_text(manifest_text, encoding='utf-8')
 proguard = root / 'app/proguard-rules.pro'
 proguard_text = proguard.read_text(encoding='utf-8') if proguard.exists() else ''
 ksz_rules = '''
-# KSZ adapter entry points and encrypted preference models.
--keep class com.kotestrategyz.android.** { *; }
+# Android manifest entry points are retained by AGP; keep only runtime-loaded preference fragments.
 # JNI methods are resolved from native code by their class/member names.
 -keepclasseswithmembers class * { native <methods>; }
 -keep class io.github.dovecoteescapee.byedpi.core.ByeDpiProxy { *; }
@@ -1784,16 +1783,33 @@ indicator_code = '''
 m = m[:tail_index] + indicator_code + "\n}"
 
 settings_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/SettingsActivity.kt'
-sa = settings_activity.read_text(encoding='utf-8')
-old_settings_content = '        setContentView(R.layout.activity_settings)'
-new_settings_content = '''        setContentView(R.layout.activity_settings)
+settings_activity.write_text("""package io.github.dovecoteescapee.byedpi.activities
+
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import io.github.dovecoteescapee.byedpi.R
+import io.github.dovecoteescapee.byedpi.fragments.MainSettingsFragment
+
+class SettingsActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_settings)
         title = "Настройки DPI"
         window.statusBarColor = android.graphics.Color.rgb(5, 10, 20)
-        window.navigationBarColor = android.graphics.Color.rgb(5, 10, 20)'''
-if old_settings_content not in sa:
-    raise SystemExit('Could not locate DPI settings activity content setup')
-sa = sa.replace(old_settings_content, new_settings_content, 1)
-settings_activity.write_text(sa, encoding='utf-8')
+        window.navigationBarColor = android.graphics.Color.rgb(5, 10, 20)
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        supportFragmentManager
+            .beginTransaction()
+            .replace(R.id.settings, MainSettingsFragment())
+            .commit()
+    }
+
+    override fun onSupportNavigateUp(): Boolean {
+        finish()
+        return true
+    }
+}
+""", encoding='utf-8')
 
 main_activity.write_text(m, encoding='utf-8')
 
