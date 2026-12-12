@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -43,7 +44,7 @@ class MtProtoProxyServer(
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
-    private val handlers: ExecutorService = Executors.newCachedThreadPool()
+    @Volatile private var handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()
     // Exactly one transport-selection chain may be in flight.
     private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
@@ -59,52 +60,82 @@ class MtProtoProxyServer(
     private var lastSessionFailureLogAtMs = 0L
     private var suppressedSessionFailures = 0L
 
-    @Synchronized
     fun start() {
-        check(running.compareAndSet(false, true)) { "MTProto proxy already started" }
-        try {
-            val server = ServerSocket()
-            server.reuseAddress = true
-            server.bind(InetSocketAddress(InetAddress.getByName(settings.host), settings.port))
-            listener = server
-            record("mtproto_listener_bound", details = mapOf("port" to settings.port.toString()))
-            acceptThread = Thread({
-                while (running.get()) {
-                    try {
-                        val client = server.accept()
-                        if (!clientSlots.tryAcquire()) {
-                            runCatching { client.close() }
-                            continue
-                        }
-                        clients[client] = true
-                        try {
-                            handlers.execute {
-                                try {
-                                    handleClient(client)
-                                } finally {
-                                    clients.remove(client)
-                                    clientSlots.release()
-                                    runCatching { client.close() }
-                                }
-                            }
-                        } catch (rejected: RejectedExecutionException) {
-                            clients.remove(client)
-                            clientSlots.release()
-                            runCatching { client.close() }
-                        }
-                    } catch (error: IOException) {
-                        if (running.get()) android.util.Log.w(TAG, "MTProto accept failed", error)
-                    }
-                }
-            }, "KSZ-MTProto-Accept").apply {
-                isDaemon = true
-                start()
+        synchronized(listenerLifecycleLock) {
+            check(!running.get()) { "MTProto proxy already started" }
+
+            // A previous service instance may still own the fixed loopback port.
+            // Close it fully before binding a replacement listener.
+            val previousOwner = listenerOwners[settings.port]
+            if (previousOwner != null && previousOwner !== this) {
+                record("mtproto_listener_owner_replaced", details = mapOf(
+                    "port" to settings.port.toString(),
+                ))
+                previousOwner.closeInternal("replaced_by_new_owner")
             }
-        } catch (error: Exception) {
-            running.set(false)
-            runCatching { listener?.close() }
-            listener = null
-            throw error
+            if (listener != null || acceptThread != null) {
+                closeInternal("stale_listener_before_restart")
+            }
+            if (handlers.isShutdown) handlers = Executors.newCachedThreadPool()
+
+            check(running.compareAndSet(false, true)) { "MTProto proxy already started" }
+            var server: ServerSocket? = null
+            try {
+                val boundServer = ServerSocket()
+                server = boundServer
+                boundServer.reuseAddress = true
+                boundServer.bind(InetSocketAddress(InetAddress.getByName(settings.host), settings.port))
+                listener = boundServer
+                val workerPool = handlers
+                listenerOwners[settings.port] = this
+                record("mtproto_listener_bound", details = mapOf("port" to settings.port.toString()))
+                val thread = Thread({
+                    while (running.get()) {
+                        try {
+                            val client = boundServer.accept()
+                            if (!clientSlots.tryAcquire()) {
+                                runCatching { client.close() }
+                                continue
+                            }
+                            clients[client] = true
+                            try {
+                                workerPool.execute {
+                                    try {
+                                        handleClient(client)
+                                    } finally {
+                                        clients.remove(client)
+                                        clientSlots.release()
+                                        runCatching { client.close() }
+                                    }
+                                }
+                            } catch (rejected: RejectedExecutionException) {
+                                clients.remove(client)
+                                clientSlots.release()
+                                runCatching { client.close() }
+                            }
+                        } catch (error: IOException) {
+                            if (running.get()) android.util.Log.w(TAG, "MTProto accept failed", error)
+                            if (boundServer.isClosed) break
+                        }
+                    }
+                }, "KSZ-MTProto-Accept").apply {
+                    isDaemon = true
+                }
+                acceptThread = thread
+                thread.start()
+            } catch (error: Exception) {
+                running.set(false)
+                runCatching { server?.close() }
+                listener = null
+                if (listenerOwners[settings.port] === this) listenerOwners.remove(settings.port)
+                acceptThread = null
+                record("mtproto_listener_start_failed", "ERROR", mapOf(
+                    "port" to settings.port.toString(),
+                    "reason" to error.javaClass.simpleName,
+                    "detail" to (error.message ?: "no_message").take(120),
+                ))
+                throw error
+            }
         }
     }
 
@@ -113,6 +144,66 @@ class MtProtoProxyServer(
         val server = listener ?: return false
         val thread = acceptThread ?: return false
         return running.get() && server.isBound && !server.isClosed && thread.isAlive
+    }
+
+    /**
+     * Background-only Telegram protocol health check. It uses the same upstream
+     * route cache as clients, but sends its own init + req_pq and never creates a
+     * synthetic loopback Telegram client session.
+     */
+    fun probeUpstream(dcId: Int, timeoutMillis: Int = 8_000): MtProtoRelayProbeResult {
+        require(dcId > 0 && timeoutMillis > 0)
+        val started = android.os.SystemClock.elapsedRealtime()
+        var selected: SelectedRelayTransport? = null
+        return try {
+            val route = MtProtoDcRouteCatalog.route(dcId, false)
+                ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
+            val transport = MtProtoTransport.INTERMEDIATE
+            val init = MtProtoProbeHandshake.create(settings.secretBytes(), dcId, transport, false)
+            val upstream = connectRelay(route, init)
+            selected = upstream
+            upstream.transport.setReadTimeout(timeoutMillis)
+            val nonce = MtProtoPlainProbe.newNonce()
+            val plainReqPq = MtProtoPlainProbe.buildReqPq(transport, nonce)
+            val encryptedReqPq = upstream.session.encryptToTelegram(plainReqPq)
+            val packets = if (upstream.transport.isWebSocket) {
+                MtProtoPacketSplitter(transport).split(encryptedReqPq, plainReqPq)
+            } else {
+                listOf(encryptedReqPq)
+            }
+            packets.forEach(upstream.transport::send)
+            val encryptedReply = upstream.transport.receiveExactly(MtProtoPlainProbe.minReplySize(transport))
+            val decoded = upstream.session.decryptFromTelegram(encryptedReply)
+            if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
+                throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
+            }
+            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            record("mtproto_candidate_probe_succeeded", details = mapOf(
+                "dc" to dcId.toString(),
+                "transport" to upstream.transport.transportId.name.lowercase(),
+                "result" to "resPQ_nonce_matched",
+                "stage" to "resPQ_nonce_matched",
+                "duration_ms" to elapsed.toString(),
+            ))
+            MtProtoRelayProbeResult(true, elapsed, "MTPROTO_BACKGROUND_RESPQ_OK_DC$dcId")
+        } catch (error: Exception) {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            if (selected != null) {
+                MtProtoLastGoodRouteStore.remove(eventContext, dcId)
+                lastKnownGoodByDc.remove(dcId)
+                lastKnownGoodWebSocketByDc.remove(dcId)
+                circuitBreakerFor(dcId).onFailure()
+            }
+            record("mtproto_candidate_probe_failed", "WARN", mapOf(
+                "dc" to dcId.toString(),
+                "reason" to error.javaClass.simpleName,
+                "detail" to (error.message ?: "no_message").take(100),
+                "duration_ms" to elapsed.toString(),
+            ))
+            MtProtoRelayProbeResult(false, elapsed, error.javaClass.simpleName + (error.message?.let { ":$it" } ?: ""))
+        } finally {
+            runCatching { selected?.transport?.close() }
+        }
     }
 
     /** Number of currently accepted local Telegram clients (not upstream health). */
@@ -145,15 +236,32 @@ class MtProtoProxyServer(
 
     private fun handleClient(client: Socket) {
         var transport: RelayTransport? = null
+        var clientDcId: Int? = null
+        var clientConnectedAtMs = 0L
+        var sessionStartedAtMs = 0L
+        var upstreamReady = false
         try {
             client.soTimeout = 10_000
             val handshake = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
             DataInputStream(client.getInputStream()).readFully(handshake)
             val parsed = MtProtoHandshakeInspector.inspect(handshake, settings.secretBytes())
                 ?: throw IOException("INVALID_MTPROTO_HANDSHAKE")
+            clientDcId = parsed.dcId
+            clientConnectedAtMs = android.os.SystemClock.elapsedRealtime()
+            record("mtproto_client_connected", details = mapOf("dc" to parsed.dcId.toString()))
+            // Once the 64-byte client init is read, keep the loopback socket open
+            // while the upstream is prepared. A slow upstream must not evict Telegram.
+            client.soTimeout = 0
             val route = MtProtoDcRouteCatalog.route(parsed.dcId, parsed.isMedia)
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
-            val selected = connectRelay(route, handshake, parsed.transport, parsed.isMedia)
+            val selected = connectRelay(route, handshake)
+            upstreamReady = true
+            sessionStartedAtMs = android.os.SystemClock.elapsedRealtime()
+            val upstreamWaitMs = sessionStartedAtMs - clientConnectedAtMs
+            record("mtproto_client_upstream_ready", details = mapOf(
+                "dc" to parsed.dcId.toString(),
+                "wait_ms" to upstreamWaitMs.toString(),
+            ))
             val relayTransport = selected.transport
             val session = selected.session
             val mtProxySession = selected.mtProxySession
@@ -223,7 +331,17 @@ class MtProtoProxyServer(
             runCatching { client.close() }
             // A failed pre-relay attempt is already represented by the aggregated
             // failure event. Emit "closed" only for a session that reached a relay.
-            if (transport != null) record("mtproto_client_session_closed")
+            if (!upstreamReady && clientDcId != null) {
+                val waited = if (clientConnectedAtMs > 0L) android.os.SystemClock.elapsedRealtime() - clientConnectedAtMs else 0L
+                record("mtproto_client_closed_before_upstream", "WARN", mapOf(
+                    "dc" to clientDcId.toString(),
+                    "waited_ms" to waited.toString(),
+                ))
+            }
+            if (transport != null) record("mtproto_client_session_closed", details = mapOf(
+                "dc" to (clientDcId?.toString() ?: "unknown"),
+                "duration_ms" to (android.os.SystemClock.elapsedRealtime() - sessionStartedAtMs).coerceAtLeast(0L).toString(),
+            ))
         }
     }
 
@@ -245,37 +363,71 @@ class MtProtoProxyServer(
     }
 
 
-    /** Select the first transport whose socket/TLS/Upgrade connection succeeds. */
+    /**
+     * Client path is deliberately upgrade-only: req_pq/resPQ verification is
+     * performed by the serialized background health probe, never per Telegram
+     * connection. A warm lastGood route is attempted before any candidate race.
+     */
     private fun connectRelay(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
-        probeTransport: MtProtoTransport,
-        isMedia: Boolean,
     ): SelectedRelayTransport {
+        val circuitBreaker = circuitBreakerFor(route.dcId)
+
+        fun openLastGood(cached: MtProtoLastGoodRoute): SelectedRelayTransport {
+            if (cached.transport != TelegramTransportId.WSS.name.lowercase()) {
+                throw IOException("MTPROTO_LAST_GOOD_TRANSPORT_UNSUPPORTED")
+            }
+            val cachedRoute = route.copy(websocketHosts = listOf(cached.host))
+            val selected = openCandidateSession(
+                TelegramTransportId.WSS, cachedRoute, clientHandshake, cached.ip,
+            )
+            lastKnownGoodByDc[route.dcId] = TelegramTransportId.WSS
+            lastKnownGoodWebSocketByDc[route.dcId] = cached.host
+            circuitBreaker.onSuccess()
+            MtProtoLastGoodRouteStore.save(
+                eventContext, route.dcId, cached.host, cached.ip, cached.transport,
+            )
+            record("mtproto_relay_transport_selected", details = mapOf(
+                "transport" to "wss", "dc" to route.dcId.toString(),
+                "candidate_host" to cached.host, "candidate_ip" to cached.ip,
+                "stage" to "last_good_cache",
+            ))
+            return selected
+        }
+
+        // Fast path: no probe, no DNS lookup, and no candidate scan.
+        val cached = MtProtoLastGoodRouteStore.load(eventContext, route.dcId)
+        if (cached != null) {
+            try {
+                return openLastGood(cached)
+            } catch (error: Exception) {
+                MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
+                record("mtproto_last_good_route_failed", "WARN", mapOf(
+                    "dc" to route.dcId.toString(), "candidate_host" to cached.host,
+                    "candidate_ip" to cached.ip, "reason" to error.javaClass.simpleName,
+                ))
+            }
+        }
+
+        // Only cold starts / expired or failed routes serialize selection.
         relaySelectionLock.lock()
         try {
-            val circuitBreaker = circuitBreakerFor(route.dcId)
-            val admission = circuitBreaker.acquire()
-            if (!admission.allowed) {
-                record("mtproto_dc_skipped", "WARN", mapOf(
-                    "dc" to route.dcId.toString(),
-                    "reason" to (admission.reason ?: "circuit_open"),
-                    "remaining_ms" to admission.remainingMs.toString(),
-                ))
-                throw IOException("MTPROTO_CIRCUIT_OPEN")
-            }
-            if (admission.halfOpen) {
-                val snapshot = circuitBreaker.snapshot()
-                record("mtproto_relay_circuit_half_open_probe", details = mapOf(
-                    "dc" to route.dcId.toString(), "wait_ms" to snapshot.waitMs.toString(),
-                    "failures" to snapshot.failures.toString(),
-                ))
+            // Another client may have populated the cache while this client waited.
+            val refreshed = MtProtoLastGoodRouteStore.load(eventContext, route.dcId)
+            if (refreshed != null) {
+                try { return openLastGood(refreshed) }
+                catch (error: Exception) {
+                    MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
+                    record("mtproto_last_good_route_failed", "WARN", mapOf(
+                        "dc" to route.dcId.toString(), "candidate_host" to refreshed.host,
+                        "candidate_ip" to refreshed.ip, "reason" to error.javaClass.simpleName,
+                    ))
+                }
             }
 
-            var networkAttemptStarted = false
-            var lastError: Throwable? = null
-            val diagnostics = mutableListOf<String>()
-
+            // If the tunnel is temporarily rebuilding, keep this accepted
+            // Telegram socket open while the background underlay becomes usable.
             if (awaitUpstreamReady != null && !awaitUpstreamReady.invoke()) {
                 circuitBreaker.onSkipped()
                 record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
@@ -284,158 +436,186 @@ class MtProtoProxyServer(
                 throw IOException("MTPROTO_TUNNEL_DOWN")
             }
 
-            val configured = linkedSetOf(TelegramTransportId.WSS, TelegramTransportId.NATIVE_TCP).apply {
-                if (!settings.simpleUpstreamMode && mtProxyEndpoint != null) add(TelegramTransportId.MTPROXY)
-            }
-            val candidates = if (settings.simpleUpstreamMode) {
-                listOf(TelegramTransportId.WSS, TelegramTransportId.NATIVE_TCP)
-            } else {
-                com.kotestrategyz.core.TelegramTransportPolicy.orderedCandidates(
-                    configured = configured, lastKnownGood = lastKnownGoodByDc[route.dcId],
-                )
-            }
-
-            for (candidate in candidates) {
-                record("mtproto_transport_attempt_started", details = mapOf(
-                    "transport" to candidate.name.lowercase(), "dc" to route.dcId.toString(), "stage" to "end_to_end_probe",
+            val admission = circuitBreaker.acquire()
+            if (admission.halfOpen) {
+                val snapshot = circuitBreaker.snapshot()
+                record("mtproto_relay_circuit_half_open_probe", details = mapOf(
+                    "dc" to route.dcId.toString(),
+                    "wait_ms" to snapshot.waitMs.toString(),
+                    "failures" to snapshot.failures.toString(),
                 ))
-                if (candidate == TelegramTransportId.MTPROXY) {
-                    diagnostics += "mtproxy@configured:UNVERIFIED"
-                    continue
-                }
-                val targets = if (candidate == TelegramTransportId.WSS) {
-                    buildList {
-                        route.websocketHosts.forEachIndexed { hostIndex, host ->
-                            val ips = if (hostIndex == 0 && route.websocketIpv4Candidates.isNotEmpty()) {
-                                route.websocketIpv4Candidates
-                            } else {
-                                runCatching {
-                                    resolveHost(host).filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }
-                                }.getOrDefault(emptyList())
-                            }
-                            ips.distinct().forEach { add(ProbeTarget(host, it)) }
-                        }
+            }
+            if (!admission.allowed) {
+                // A stale breaker must not prevent a fresh route race. Keep the
+                // diagnostic, but let the bounded WSS candidates recover the DC.
+                record("mtproto_dc_skipped", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "reason" to (admission.reason ?: "circuit_open"),
+                    "remaining_ms" to admission.remainingMs.toString(),
+                ))
+            }
+
+            val targets = buildList {
+                route.websocketHosts.forEachIndexed { hostIndex, host ->
+                    val addresses = if (hostIndex == 0 && route.websocketIpv4Candidates.isNotEmpty()) {
+                        route.websocketIpv4Candidates
+                    } else {
+                        runCatching {
+                            resolveHost(host).filterIsInstance<java.net.Inet4Address>()
+                                .mapNotNull { it.hostAddress }
+                        }.getOrDefault(emptyList())
                     }
-                } else listOf(ProbeTarget("", route.fallbackIpv4))
-
-                if (targets.isEmpty()) {
-                    diagnostics += "${candidate.name.lowercase()}:NO_CANDIDATES"
-                    continue
+                    addresses.distinct().forEach { add(ProbeTarget(host, it)) }
                 }
+            }.distinctBy { "${it.host}|${it.address}" }
 
-                val winner = if (candidate == TelegramTransportId.WSS) {
+            var lastError: Throwable? = null
+            if (targets.isNotEmpty()) {
+                record("mtproto_transport_attempt_started", details = mapOf(
+                    "transport" to "wss", "dc" to route.dcId.toString(),
+                    "stage" to "websocket_upgrade_race",
+                ))
+                val winner = raceWebSocketCandidates(route, targets)
+                if (winner != null) {
                     try {
-                        if (settings.simpleUpstreamMode) {
-                            probeWebSocketTargetsSequential(route, targets, diagnostics, probeTransport, isMedia) {
-                                networkAttemptStarted = true
-                            }
-                        } else {
-                            // Advanced mode may race a bounded set of endpoints; the default
-                            // simple mode above remains strictly sequential and cache-free.
-                            networkAttemptStarted = true
-                            probeWebSocketTargetsStaggered(route, targets, diagnostics, probeTransport, isMedia) {}
-                        }
+                        // Reuse the exact socket that won HTTP 101. Do not close it
+                        // and reconnect, otherwise the race would not reduce latency.
+                        val selected = openCandidateSession(
+                            TelegramTransportId.WSS,
+                            route.copy(websocketHosts = listOf(winner.target.host)),
+                            clientHandshake,
+                            winner.target.address,
+                            preconnectedTransport = winner.transport,
+                        )
+                        MtProtoLastGoodRouteStore.save(
+                            eventContext, route.dcId, winner.target.host, winner.target.address,
+                            TelegramTransportId.WSS.name.lowercase(),
+                        )
+                        lastKnownGoodByDc[route.dcId] = TelegramTransportId.WSS
+                        lastKnownGoodWebSocketByDc[route.dcId] = winner.target.host
+                        val recovered = circuitBreaker.onSuccess()
+                        record("mtproto_relay_transport_selected", details = mapOf(
+                            "transport" to "wss", "dc" to route.dcId.toString(),
+                            "candidate_host" to winner.target.host, "candidate_ip" to winner.target.address,
+                            "stage" to "websocket_upgrade",
+                        ))
+                        if (recovered > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
+                            "transport" to "wss", "dc" to route.dcId.toString(),
+                            "candidate_host" to winner.target.host, "failures" to recovered.toString(),
+                        ))
+                        return selected
                     } catch (error: Exception) {
+                        runCatching { winner.transport.close() }
                         lastError = error
-                        null
                     }
                 } else {
-                    targets.firstOrNull { target ->
-                        if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
-                            val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, target.address)
-                            diagnostics += "native_tcp@${target.address}:NEGATIVE_CACHE"
-                            record("mtproto_dc_skipped", "WARN", mapOf(
-                                "dc" to route.dcId.toString(), "reason" to "negative_cache", "remaining_ms" to remaining.toString(),
-                            ))
-                            false
-                        } else {
-                            networkAttemptStarted = true
-                            val result = runCatching { probeCandidate(candidate, route, target, probeTransport, isMedia) }
-                            val passed = result.getOrDefault(false)
-                            diagnostics += "native_tcp@${target.address}:${if (passed) "OK" else "FAIL"}"
-                            if (!passed) {
-                                lastError = result.exceptionOrNull() ?: IOException("MTPROTO_RESPPQ_NOT_MATCHED")
-                                if (!settings.simpleUpstreamMode && !isRouteBindingFailure(lastError)) {
-                                    MtProtoWsFailureCache.markFailed(eventContext, target.address)
-                                }
-                            }
-                            passed
-                        }
-                    }
+                    lastError = IOException("MTPROTO_WSS_CANDIDATES_FAILED")
                 }
-                if (winner == null) {
-                    if (candidate == TelegramTransportId.WSS && targets.isNotEmpty()) {
-                        lastError = IOException("MTPROTO_WSS_CANDIDATES_FAILED")
-                    }
-                    continue
-                }
-                val candidateRoute = if (candidate == TelegramTransportId.WSS) route.copy(websocketHosts = listOf(winner.host)) else route
-                try {
-                    val selected = openCandidateSession(candidate, candidateRoute, clientHandshake, winner.address)
-                    lastKnownGoodByDc[route.dcId] = candidate
-                    if (candidate == TelegramTransportId.WSS) lastKnownGoodWebSocketByDc[route.dcId] = winner.host
-                    val recoveredFailures = circuitBreaker.onSuccess()
-                    record("mtproto_dc_diagnostic_summary", details = mapOf(
-                        "dc" to route.dcId.toString(), "tried" to diagnostics.joinToString(",").take(900), "result" to "connected",
-                    ))
-                    record("mtproto_relay_transport_selected", details = mapOf(
-                        "transport" to candidate.name.lowercase(), "dc" to route.dcId.toString(),
-                        "candidate_host" to winner.host, "candidate_ip" to winner.address, "stage" to "resPQ_nonce_matched",
-                    ))
-                    if (recoveredFailures > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
-                        "transport" to candidate.name.lowercase(), "dc" to route.dcId.toString(),
-                        "candidate_host" to winner.host, "failures" to recoveredFailures.toString(),
-                    ))
-                    return selected
-                } catch (error: Exception) {
-                    lastError = error
-                    diagnostics += "${candidate.name.lowercase()}@${winner.address}:LIVE_CONNECT_FAIL"
-                    if (!settings.simpleUpstreamMode) MtProtoWsFailureCache.markFailed(eventContext, winner.address)
-                    record("mtproto_transport_attempt_failed", "WARN", mapOf(
-                        "transport" to candidate.name.lowercase(), "dc" to route.dcId.toString(),
-                        "candidate_host" to winner.host, "candidate_ip" to winner.address,
-                        "stage" to "live_connect_after_probe", "reason" to error.javaClass.simpleName,
-                        "detail" to (error.message ?: "no_message").take(120),
-                    ))
-                }
-            }
-
-            if (isRouteBindingFailure(lastError)) {
-                circuitBreaker.onSkipped()
-                record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "tried" to diagnostics.joinToString(",").ifBlank { "route_bind_failed" }.take(900),
-                    "result" to "tunnel_down", "stage" to "L1",
-                ))
-                throw IOException("MTPROTO_TUNNEL_DOWN", lastError)
-            }
-
-            if (networkAttemptStarted) {
-                record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "tried" to diagnostics.joinToString(",").take(900), "result" to "dc_unreachable",
-                ))
-                val backoff = circuitBreaker.onFailure()
-                record("mtproto_relay_all_transports_failed", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "retry_in_ms" to backoff.waitMs.toString(),
-                    "last_error" to (lastError?.javaClass?.simpleName ?: "unknown"),
-                ))
-                record("mtproto_relay_circuit_opened", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "failures" to backoff.failures.toString(),
-                    "retry_in_ms" to backoff.waitMs.toString(), "reason" to (lastError?.javaClass?.simpleName ?: "unknown"),
-                ))
             } else {
-                circuitBreaker.onSkipped()
-                val reason = if (diagnostics.any { it.contains("NEGATIVE_CACHE") }) "negative_cache" else "no_candidates"
-                record("mtproto_dc_skipped", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "reason" to reason, "remaining_ms" to "0",
-                ))
-                record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "tried" to diagnostics.joinToString(",").ifBlank { "no_candidates" }.take(900),
-                    "result" to "skipped",
-                ))
+                lastError = IOException("MTPROTO_WSS_NO_CANDIDATES")
             }
+
+            // Preserve the established direct TCP fallback, but do not inject a
+            // synthetic req_pq into each client connection.
+            try {
+                val selected = openCandidateSession(
+                    TelegramTransportId.NATIVE_TCP, route, clientHandshake,
+                )
+                circuitBreaker.onSuccess()
+                record("mtproto_relay_transport_selected", details = mapOf(
+                    "transport" to "native_tcp", "dc" to route.dcId.toString(),
+                    "candidate_ip" to route.fallbackIpv4, "stage" to "tcp_connected",
+                ))
+                return selected
+            } catch (error: Exception) {
+                lastError = error
+            }
+
+            val backoff = circuitBreaker.onFailure()
+            record("mtproto_relay_all_transports_failed", "WARN", mapOf(
+                "dc" to route.dcId.toString(), "retry_in_ms" to backoff.waitMs.toString(),
+                "last_error" to (lastError?.javaClass?.simpleName ?: "unknown"),
+            ))
+            record("mtproto_relay_circuit_opened", "WARN", mapOf(
+                "dc" to route.dcId.toString(), "failures" to backoff.failures.toString(),
+                "retry_in_ms" to backoff.waitMs.toString(),
+                "reason" to (lastError?.javaClass?.simpleName ?: "unknown"),
+            ))
             throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
         } finally {
             relaySelectionLock.unlock()
+        }
+    }
+
+    private data class ConnectedWebSocketCandidate(
+        val target: ProbeTarget,
+        val transport: RelayTransport,
+    )
+
+    /** Race at most three live TCP+TLS+HTTP-101 connections, staggered by 250 ms. */
+    private fun raceWebSocketCandidates(
+        route: com.kotestrategyz.core.MtProtoDcRoute,
+        targets: List<ProbeTarget>,
+    ): ConnectedWebSocketCandidate? {
+        val eligible = targets.filterNot { target ->
+            val failed = MtProtoWsFailureCache.isFailed(eventContext, target.host, target.address)
+            if (failed) record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
+                "endpoint" to target.host, "address" to target.address,
+                "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, target.host, target.address).toString(),
+            ))
+            failed
+        }.take(3)
+        if (eligible.isEmpty()) return null
+
+        val pool = Executors.newFixedThreadPool(eligible.size)
+        val completion = java.util.concurrent.ExecutorCompletionService<ConnectedWebSocketCandidate?>(pool)
+        val claimed = AtomicBoolean(false)
+        val futures = mutableListOf<java.util.concurrent.Future<ConnectedWebSocketCandidate?>>()
+        try {
+            eligible.forEachIndexed { index, target ->
+                futures += completion.submit(java.util.concurrent.Callable {
+                    if (index > 0) Thread.sleep(index * 250L)
+                    val connector = MtProtoTlsWebSocketConnector(
+                        prepareSocket = prepareSocket,
+                        connectTimeoutMillis = 3_000,
+                        eventContext = eventContext,
+                        verifyConnected = verifyConnected,
+                        resolveHost = resolveHost,
+                        useNegativeCache = true,
+                    )
+                    try {
+                        val connection = connector.connect(host = target.host, path = route.websocketPath, connectAddress = target.address)
+                        val opened = WebSocketRelayTransport(connection)
+                        if (claimed.compareAndSet(false, true)) {
+                            ConnectedWebSocketCandidate(target, opened)
+                        } else {
+                            runCatching { opened.close() }
+                            null
+                        }
+                    } catch (error: Exception) {
+                        record("mtproto_ws_candidate_failed", "WARN", mapOf(
+                            "dc" to route.dcId.toString(), "candidate_host" to target.host,
+                            "candidate_ip" to target.address, "reason" to error.javaClass.simpleName,
+                        ))
+                        null
+                    }
+                })
+            }
+            repeat(futures.size) {
+                val result = try {
+                    completion.take().get()
+                } catch (_: java.util.concurrent.ExecutionException) {
+                    null
+                }
+                if (result != null) return result
+            }
+            return null
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("MTPROTO_WSS_RACE_INTERRUPTED", interrupted)
+        } finally {
+            futures.forEach { it.cancel(true) }
+            pool.shutdownNow()
         }
     }
 
@@ -444,6 +624,7 @@ class MtProtoProxyServer(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
         connectAddress: String = "",
+        preconnectedTransport: RelayTransport? = null,
     ): SelectedRelayTransport {
         val session = MtProtoCryptoSession.create(clientHandshake, settings.secretBytes())
             ?: throw IOException("MTPROTO_SESSION_INIT_FAILED")
@@ -453,7 +634,7 @@ class MtProtoProxyServer(
             when (candidate) {
                 TelegramTransportId.WSS,
                 TelegramTransportId.NATIVE_TCP -> {
-                    val openedTransport = if (candidate == TelegramTransportId.WSS) {
+                    val openedTransport = preconnectedTransport ?: if (candidate == TelegramTransportId.WSS) {
                         connectWebSocket(route, connectAddress)
                     } else {
                         connectTcpFallback(route)
@@ -507,11 +688,11 @@ class MtProtoProxyServer(
     private fun connectWebSocket(route: com.kotestrategyz.core.MtProtoDcRoute, connectAddress: String = ""): RelayTransport {
         val connector = MtProtoTlsWebSocketConnector(
             prepareSocket = prepareSocket,
-            connectTimeoutMillis = if (settings.simpleUpstreamMode) 3_000 else connectTimeoutMillis,
+            connectTimeoutMillis = 3_000,
             eventContext = eventContext,
             verifyConnected = verifyConnected,
             resolveHost = resolveHost,
-            useNegativeCache = !settings.simpleUpstreamMode,
+            useNegativeCache = true,
         )
         val preferredHost = lastKnownGoodWebSocketByDc[route.dcId]
         val orderedHosts = buildList {
@@ -763,15 +944,43 @@ class MtProtoProxyServer(
     }
 
     override fun close() {
-        if (!running.compareAndSet(true, false)) return
-        runCatching { listener?.close() }
+        synchronized(listenerLifecycleLock) {
+            closeInternal("requested")
+        }
+    }
+
+    /**
+     * Must be called under listenerLifecycleLock. Always closes the socket even
+     * when running was already cleared by an earlier failure.
+     */
+    private fun closeInternal(reason: String) {
+        val wasRunning = running.getAndSet(false)
+        val server = listener
         listener = null
-        record("mtproto_listener_stopped")
-        clients.keys.forEach { runCatching { it.close() } }
+        runCatching { server?.close() }
+
+        clients.keys.toList().forEach { client -> runCatching { client.close() } }
         clients.clear()
-        handlers.shutdownNow()
-        runCatching { acceptThread?.join(1500) }
+
+        val workerPool = handlers
+        workerPool.shutdownNow()
+        runCatching { workerPool.awaitTermination(2, TimeUnit.SECONDS) }
+
+        val thread = acceptThread
         acceptThread = null
+        if (thread != null && thread !== Thread.currentThread()) {
+            runCatching { thread.join(2_000) }
+        }
+
+        if (listenerOwners[settings.port] === this) {
+            listenerOwners.remove(settings.port)
+        }
+        if (wasRunning || server != null || thread != null) {
+            record("mtproto_listener_stopped", details = mapOf(
+                "port" to settings.port.toString(),
+                "reason" to reason,
+            ))
+        }
     }
 
     private data class SelectedRelayTransport(
@@ -882,5 +1091,7 @@ class MtProtoProxyServer(
     companion object {
         private const val TAG = "KSZ-MTProto"
         private const val TCP_FALLBACK_DELAY_MS = 2_000L
+        private val listenerLifecycleLock = Any()
+        private val listenerOwners = mutableMapOf<Int, MtProtoProxyServer>()
     }
 }

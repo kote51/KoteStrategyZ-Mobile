@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.withLock
  */
 class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var startJob: kotlinx.coroutines.Job? = null
     @Volatile private var relay: MtProtoProxyServer? = null
     private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
@@ -92,7 +93,13 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        scope.launch {
+        // Android may redeliver START intents while the relay is already
+        // starting/running. Never create a second listener or duplicate health loop.
+        if (startJob?.isActive == true) {
+            KszEventLog.record(applicationContext, "mtproto_awg_start_ignored", details = mapOf("reason" to "already_starting_or_running"))
+            return START_NOT_STICKY
+        }
+        startJob = scope.launch {
             if (!AmneziaWgController.isRunning()) {
                 KszEventLog.record(this@AmneziaMtProtoRelayService, "mtproto_awg_relay_rejected", "WARN", mapOf("reason" to "AWG_NOT_RUNNING"))
                 stopSelf()
@@ -157,7 +164,7 @@ class AmneziaMtProtoRelayService : Service() {
                         }
                     }
                     prefs.edit().putInt("ksz_mtproto_proxy_clients", relay?.activeClientCount() ?: 0).apply()
-                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 20_000L) {
+                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 30_000L) {
                         lastProbeAt = SystemClock.elapsedRealtime()
                         val health = runHealthProbe(settings)
                         prefs.edit()
@@ -183,6 +190,8 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onDestroy() {
+        startJob?.cancel()
+        startJob = null
         runCatching { relay?.close() }
         relay = null
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -411,7 +420,21 @@ class AmneziaMtProtoRelayService : Service() {
         timeoutMillis: Int = 25_000,
     ): MtProtoRelayProbeResult =
         healthProbeMutex.withLock {
-            MtProtoProxyHealthProbe.probe(settings, timeoutMillis = timeoutMillis, context = applicationContext)
+            // Route readiness is awaited by the background verifier, never by
+            // an individual Telegram client connection.
+            if (!awaitAwgReadyForCandidateProbe()) {
+                return@withLock MtProtoRelayProbeResult(false, 0L, "AWG_ROUTE_NOT_READY")
+            }
+            val server = relay
+                ?: return@withLock MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_NOT_RUNNING")
+            val perDcTimeout = (timeoutMillis / 2).coerceAtLeast(1_000)
+            val dc2 = server.probeUpstream(2, perDcTimeout)
+            val dc4 = server.probeUpstream(4, perDcTimeout)
+            MtProtoRelayProbeResult(
+                passed = dc2.passed && dc4.passed,
+                latencyMs = dc2.latencyMs + dc4.latencyMs,
+                detail = "DC2=${dc2.detail};DC4=${dc4.detail}",
+            )
         }
 
     /** Wait at most 10 seconds for both the AWG Network and a peer handshake. */

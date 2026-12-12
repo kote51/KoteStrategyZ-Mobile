@@ -4,7 +4,7 @@ import java.security.SecureRandom
 
 data class MtProtoProxySettings(
     val host: String = "127.0.0.1",
-    val port: Int = 1443,
+    val port: Int = 443,
     val secretHex: String,
     val simpleUpstreamMode: Boolean = true,
 ) {
@@ -22,7 +22,7 @@ data class MtProtoProxySettings(
     }
 
     companion object {
-        fun generate(port: Int = 1443): MtProtoProxySettings {
+        fun generate(port: Int = 443): MtProtoProxySettings {
             val secret = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val hex = secret.joinToString("") { "%02x".format(it) }
             return MtProtoProxySettings(port = port, secretHex = hex)

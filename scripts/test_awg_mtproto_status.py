@@ -38,7 +38,7 @@ missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
 
-if "connectRelay(route, handshake, parsed.transport, parsed.isMedia)" not in server:
+if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if ("private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server and "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)" not in server) or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
     raise SystemExit("MTProto transport candidate selection must be serialized with a dedicated lock")
@@ -56,7 +56,7 @@ for item in [
     "for (host in orderedHosts)",
     "route.copy(websocketHosts = listOf(target.host))",
     "lastKnownGoodWebSocketByDc",
-    '"candidate_host" to winner.host',
+    '"candidate_host" to winner.target.host',
     "mtproto_obfuscated2_client_init_sent",
      "mtproto_relay_circuit_opened",
     "mtproto_relay_circuit_recovered",
@@ -85,11 +85,11 @@ if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
 
 for item in [
-    "MtProtoWsFailureCache", "60_000L", "tlsHandshakeTimeoutMillis",
+    "MtProtoWsFailureCache", "10 * 60 * 1000L", "tlsHandshakeTimeoutMillis",
     "probeWebSocketTargetsStaggered", "Thread.sleep(index * 300L)",
     "MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)",
-    "connectRelay(route, handshake, parsed.transport, parsed.isMedia)",
-    "connectRelay(route, handshake, parsed.transport, parsed.isMedia)",
+    "connectRelay(route, handshake)",
+    "connectRelay(route, handshake)",
     "MtProtoPacketSplitter(transport)",
     "MtProtoPlainProbe.isResPq(decoded, transport, nonce)",
     '"stage" to "resPQ_nonce_matched"',
@@ -136,9 +136,15 @@ if "AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS" not in service:
 if "verifyConnected.invoke(candidate)" not in connector or connector.index("verifyConnected.invoke(candidate)") > connector.index("createSocket(candidate"):
     raise SystemExit("WebSocket source must be verified before TLS starts")
 
-for item in ['"Клиенты Telegram: ${mtClients}"', '"Причина: ${mtError}"', '"RECOVERING"']:
+# The compact AmneziaWG card presents the same live state with a concise MTProto label.
+# Keep this contract aligned with the actual UI instead of requiring removed legacy wording.
+for item in [
+    'telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}"',
+    'if (mtError.isNotBlank())',
+    '"RECOVERING" -> "Восстановление"',
+]:
     if item not in activity:
-        raise SystemExit(f"AmneziaWG screen is missing MTProto status field: {item}")
+        raise SystemExit(f"AmneziaWG compact MTProto status is missing: {item}")
 
 probe = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 upgrade_builder = (root / "core/src/main/kotlin/com/kotestrategyz/core/WebSocketUpgradeRequest.kt").read_text(encoding="utf-8")
@@ -180,14 +186,14 @@ for item in [
         raise SystemExit(f"MTProxy credentials are not protected at rest: {item}")
 if "MtProxyEndpointStore(prefs).load()" not in service:
     raise SystemExit("Relay service does not load the user-configured MTProxy endpoint")
-if "showMtProxyDialog()" not in activity or "Настроить внешний MTProxy" not in activity:
-    raise SystemExit("Telegram UI does not expose MTProxy configuration")
+if "private fun showMtProxyDialog()" not in activity or '.setTitle("Внешний Telegram MTProxy")' not in activity:
+    raise SystemExit("External MTProxy configuration dialog implementation is missing")
 
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
     if item not in service:
         raise SystemExit(f"MTProto probe serialization / underlay diagnostics missing: {item}")
-for item in ["for (candidate in candidates)", "mtproto_transport_attempt_started", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
+for item in ["raceWebSocketCandidates(route, targets)", "mtproto_transport_attempt_started", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
     if item not in server:
         raise SystemExit(f"MTProto sequential fallback / TCP stage diagnostics missing: {item}")
 for item in ['failureStage = "tcp_connect"', 'failureStage = "tls_handshake"', 'failureStage = "websocket_upgrade"', 'mtproto_ws_tls_ready', 'mtproto_ws_upgrade_succeeded']:
@@ -245,8 +251,7 @@ for item in [
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 if '"host"' not in event_log:
     raise SystemExit("TLS diagnostic event log must preserve the tested hostname")
-activity_text = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
-if "TLS-диагностика Telegram + контроль" not in activity_text:
-    raise SystemExit("AmneziaWG screen has no expanded TLS diagnostics action")
+# TLS diagnostics are intentionally not part of the compact AmneziaWG screen.
+# Their UI and event output are verified by the Diagnostics screen contract.
 
 print("AmneziaWG source verification, MTProto status, recovery and TLS matrix: OK")

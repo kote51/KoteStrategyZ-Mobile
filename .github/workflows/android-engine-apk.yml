@@ -3,9 +3,9 @@ name: KSZ Android - engine APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'baseline/good-awg-mtproto', 'baseline/ksz-0.7.1-pr32' ]
   push:
-    branches: [ main, 'fix/**', 'feature/telegram-multi-transport-engine' ]
+    branches: [ main, 'fix/**', 'feature/**' ]
     paths:
       - 'scripts/**'
       - 'core/**'
@@ -73,6 +73,9 @@ jobs:
 
       - name: Test MTProto listener and TUN route recovery wiring
         run: python3 scripts/test_mtproto_recovery.py
+      - name: Test MTProto fast upstream cache and race
+        run: python3 scripts/test_mtproto_fast_upstream.py
+
       - name: Test agreed Android UI navigation
         run: python3 scripts/test_ui_navigation.py
       - name: Test AmneziaWG MTProto routing and recovery
@@ -82,6 +85,27 @@ jobs:
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
+
+      - name: Verify release build has R8 and resource shrinking disabled
+        run: python3 scripts/test_release_no_r8.py
+
+      - name: Apply KSZ premium dashboard and motion
+        run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid
+
+      - name: Verify premium dashboard contract
+        run: python3 scripts/test_premium_ui.py
+
+      - name: Apply KSZ DPI visual system
+        run: python3 scripts/apply-ksz-dpi-visuals.py engine/ByeDPIAndroid
+
+      - name: Verify KSZ DPI visual system
+        run: python3 scripts/test_ksz_dpi_visuals.py engine/ByeDPIAndroid
+
+      - name: Apply performance-aware motion settings
+        run: python3 scripts/apply-ksz-motion-settings.py engine/ByeDPIAndroid
+
+      - name: Verify motion settings contract
+        run: python3 scripts/test_ksz_motion_settings.py engine/ByeDPIAndroid
 
       - name: Set up Go for AmneziaWG userspace engine
         uses: actions/setup-go@v5
@@ -180,7 +204,7 @@ jobs:
           python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/APK_SIZE_REPORT.txt
           for apk in dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do python3 scripts/report-apk-size.py "$apk" "$apk.size.txt"; done
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/awg scripts/report-apk-size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/awg scripts/report-apk-size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
