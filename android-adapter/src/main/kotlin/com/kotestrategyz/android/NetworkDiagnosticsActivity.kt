@@ -451,6 +451,7 @@ class NetworkDiagnosticsActivity : Activity() {
                     connectTimeout = 8_000
                     readTimeout = 8_000
                     setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "KSZ-Android")
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 }
                 val statusCode = connection.responseCode
@@ -459,7 +460,7 @@ class NetworkDiagnosticsActivity : Activity() {
                         output.text = "Публичный релиз пока не опубликован. APK можно будет скачать со страницы GitHub Releases."
                         AlertDialog.Builder(this)
                             .setTitle("Релиз не найден")
-                            .setMessage("В репозитории пока нет опубликованного релиза с APK. Открой страницу релизов GitHub.")
+                            .setMessage("Релиз не найден или репозиторий закрыт. Для закрытого репозитория GitHub потребует авторизацию; открой страницу релизов вручную.")
                             .setPositiveButton("Открыть GitHub") { _, _ -> openExternalUrl("https://github.com/kote51/KoteStrategyZ-Mobile/releases") }
                             .setNegativeButton("ОК", null)
                             .show()
