@@ -16,4 +16,22 @@ assert "Настройки DPI" in texts
 assert any("обхода блокировок" in value for value in texts)
 assert tree.tag == "LinearLayout"
 assert any(node.tag.endswith("FragmentContainerView") for node in tree.iter())
-print("KSZ DPI screen shell contract OK: branded header and original fragment navigation ID")
+
+# The settings list must use a real MaterialCardView layout with the IDs
+# AndroidX Preference expects for title, summary, icon and switch widgets.
+card = root / "app/src/main/res/layout/ksz_preference_card.xml"
+card_tree = ET.parse(card).getroot()
+card_ids = [node.attrib.get(android_id, "") for node in card_tree.iter()]
+for required in ("title", "summary", "icon_frame", "icon", "widget_frame"):
+    assert any(value.endswith("/" + required) for value in card_ids), f"Preference card missing {required}"
+assert card_tree.tag.endswith("MaterialCardView")
+
+app_layout = "{http://schemas.android.com/apk/res-auto}layout"
+for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_settings.xml"):
+    screen = ET.parse(root / "app/src/main/res/xml" / filename).getroot()
+    rows = [node for node in screen.iter() if node.tag.rsplit("}", 1)[-1].endswith("Preference") and node.tag.rsplit("}", 1)[-1] not in ("PreferenceScreen", "PreferenceCategory")]
+    assert rows, f"No preference rows in {filename}"
+    assert all(node.attrib.get(app_layout) == "@layout/ksz_preference_card" for node in rows), f"Unstyled preference row in {filename}"
+
+print("KSZ DPI visual contract OK: branded shell, card-based DPI rows, AndroidX binding IDs and original navigation ID")
+
