@@ -116,6 +116,7 @@ test -d "$ANDROID_ADAPTER_SRC" || { echo "Android adapter source not found: $AND
 mkdir -p "$ANDROID_ADAPTER_DST"
 cp "$ANDROID_ADAPTER_SRC"/*.kt "$ANDROID_ADAPTER_DST/"
 python3 scripts/prepare-native-routing.py "$ENGINE_DIR"
+python3 scripts/patch-bydpi-lifecycle.py "$ENGINE_DIR"
 CATALOG_DST="$ENGINE_DIR/app/src/main/assets/ksz-bye-bye-dpi-strategies.list"
 test -s "$CATALOG_SRC" || { echo "Strategy catalog missing: $CATALOG_SRC" >&2; exit 1; }
 mkdir -p "$(dirname "$CATALOG_DST")"
