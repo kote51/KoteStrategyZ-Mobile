@@ -88,8 +88,8 @@ xml = settings.read_text(encoding="utf-8")
 if "xmlns:android=" not in xml.split(">", 1)[0]:
     import re
     xml, root_count = re.subn(
-        r"(<[A-Za-z_][A-Za-z0-9_.:-]*\\b)",
-        r'\\1 xmlns:android="http://schemas.android.com/apk/res/android"',
+        r"(<[A-Za-z_][A-Za-z0-9_.:-]*\b)",
+        r'\1 xmlns:android="http://schemas.android.com/apk/res/android"',
         xml,
         count=1,
     )
