@@ -33,7 +33,9 @@ private data class ProbeEndpoint(
 object Socks5ServiceProbe {
     private val endpoints = mapOf(
         ServiceId.YOUTUBE to ProbeEndpoint("www.youtube.com", "/generate_204") {
-            it == 200 || it == 204
+            // Some Google edge locations redirect this lightweight reachability URL.
+            // A 2xx/3xx response still proves the TLS + HTTP path traversed the DPI worker.
+            it in 200..399
         },
         ServiceId.DISCORD to ProbeEndpoint("discord.com", "/api/v10/gateway") {
             it == 200
