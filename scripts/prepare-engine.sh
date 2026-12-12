@@ -224,6 +224,16 @@ if 'implementation(project(":awg-tunnel"))' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation(project(":awg-tunnel"))', 1)
 if 'com.google.code.gson:gson:2.11.0' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation("com.google.code.gson:gson:2.11.0")', 1)
+# Enable R8 code shrinking and resource shrinking for release APKs.
+if "isMinifyEnabled = false" in ag:
+    ag = ag.replace("isMinifyEnabled = false", "isMinifyEnabled = true", 1)
+elif "isMinifyEnabled = true" not in ag:
+    raise SystemExit("Release minification setting not found; refusing unsafe R8 configuration")
+if "isShrinkResources = true" not in ag:
+    marker = "            isMinifyEnabled = true"
+    if marker not in ag:
+        raise SystemExit("Could not locate release minification marker")
+    ag = ag.replace(marker, marker + "\\n            isShrinkResources = true", 1)
 app_gradle.write_text(ag, encoding='utf-8')
 
 def patch_once(relative_path, replacements):
@@ -1615,6 +1625,26 @@ paths_file.write_text("""<?xml version="1.0" encoding="utf-8"?>
 </paths>
 """, encoding='utf-8')
 manifest.write_text(manifest_text, encoding='utf-8')
+
+proguard = root / 'app/proguard-rules.pro'
+proguard_text = proguard.read_text(encoding='utf-8') if proguard.exists() else ''
+ksz_rules = '''
+# KSZ adapter entry points and encrypted preference models.
+-keep class com.kotestrategyz.android.** { *; }
+# JNI methods are resolved from native code by their class/member names.
+-keepclasseswithmembers class * { native <methods>; }
+-keep class io.github.dovecoteescapee.byedpi.core.ByeDpiProxy { *; }
+# AmneziaWG backend uses JNI and runtime reflection for backend configuration.
+-keep class com.wireguard.android.** { *; }
+-keep class org.amnezia.awg.** { *; }
+# Preserve Gson model fields annotated for JSON serialization.
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+'''
+if '# KSZ adapter entry points' not in proguard_text:
+    proguard.write_text(proguard_text + "\\n" + ksz_rules, encoding='utf-8')
 
 main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
 m = main_activity.read_text(encoding='utf-8')
