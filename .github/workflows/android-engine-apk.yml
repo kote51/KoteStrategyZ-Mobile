@@ -82,6 +82,8 @@ jobs:
         run: python3 scripts/test_awg_mtproto_status.py
       - name: Test DNS health, leak policy, and IPv4/IPv6 diagnostics
         run: python3 scripts/test_dns_network_foundation.py
+      - name: Test unified Telegram diagnostics
+        run: python3 scripts/test_unified_telegram_diagnostics.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
