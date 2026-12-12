@@ -15,7 +15,7 @@ texts = [node.attrib.get(android_text, "") for node in tree.iter()]
 assert "Настройки DPI" in texts
 assert any("обхода блокировок" in value for value in texts)
 assert tree.tag == "LinearLayout"
-assert any(node.tag == "FrameLayout" for node in tree.iter()), "Settings fragment container must be a plain FrameLayout"
+assert any(node.tag == "androidx.fragment.app.FragmentContainerView" for node in tree.iter()), "SettingsActivity must retain the upstream FragmentContainerView host"
 
 # The settings list must use a real MaterialCardView layout with the IDs
 # AndroidX Preference expects for title, summary, icon and switch widgets.
@@ -42,4 +42,4 @@ for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_sett
     categories = [node for node in screen.iter() if node.tag.rsplit("}", 1)[-1].endswith("PreferenceCategory")]
     assert categories and all(node.attrib.get(app_layout) == "@layout/ksz_preference_category" for node in categories), f"Unstyled category header in {filename}"
 
-print("KSZ DPI visual contract OK: branded shell, card-based DPI rows, AndroidX binding IDs and original navigation ID")
+print("KSZ DPI visual contract OK: branded shell, card-based DPI rows, AndroidX binding IDs and original navigation ID and FragmentContainerView host")
