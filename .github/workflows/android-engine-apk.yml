@@ -92,6 +92,12 @@ jobs:
       - name: Verify premium dashboard contract
         run: python3 scripts/test_premium_ui.py
 
+      - name: Apply KSZ performance-aware motion settings
+        run: python3 scripts/apply-ksz-motion-settings.py engine/ByeDPIAndroid
+
+      - name: Verify KSZ motion settings contract
+        run: python3 scripts/test_ksz_motion_settings.py engine/ByeDPIAndroid
+
       - name: Set up Go for AmneziaWG userspace engine
         uses: actions/setup-go@v5
         with:
