@@ -13,6 +13,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.net.ssl.HttpsURLConnection
@@ -29,11 +30,14 @@ import java.util.concurrent.ConcurrentHashMap
  * Android routes them through the active AWG tunnel.
  */
 internal object MtProtoWsFailureCache {
-    private const val TTL_MS = 60_000L
+    private const val TTL_MS = 10 * 60 * 1000L
     private val failedUntil = ConcurrentHashMap<String, Long>()
 
-    fun isFailed(context: Context?, address: String): Boolean {
-        val key = "${networkKey(context)}|$address|443"
+    fun isFailed(context: Context?, address: String): Boolean =
+        isFailed(context, "", address)
+
+    fun isFailed(context: Context?, host: String, address: String): Boolean {
+        val key = key(context, host, address)
         val until = failedUntil[key] ?: return false
         if (until <= android.os.SystemClock.elapsedRealtime()) {
             failedUntil.remove(key, until)
@@ -42,22 +46,38 @@ internal object MtProtoWsFailureCache {
         return true
     }
 
+    // Compatibility for non-WSS legacy probes; new WSS paths use host+IP and
+    // only cache the two explicitly classified failures below.
+    @Deprecated("Only stage-classified host/IP failures may enter the negative cache")
     fun markFailed(context: Context?, address: String) {
-        if (address.isBlank()) return
-        failedUntil["${networkKey(context)}|$address|443"] =
-            android.os.SystemClock.elapsedRealtime() + TTL_MS
+        // Unclassified failures are intentionally not cached.
+    }
+
+    fun markFailed(context: Context?, host: String, address: String, error: Throwable) {
+        val hostnameFailure = error is SSLException &&
+            error.message.orEmpty().contains("hostname verification", ignoreCase = true)
+        val tcpTimeout = error is SocketTimeoutException
+        if (address.isBlank() || !(hostnameFailure || tcpTimeout)) return
+        failedUntil[key(context, host, address)] = android.os.SystemClock.elapsedRealtime() + TTL_MS
     }
 
     fun clearAll() {
         failedUntil.clear()
     }
 
-    fun remainingMillis(context: Context?, address: String): Long {
-        val until = failedUntil["${networkKey(context)}|$address|443"] ?: return 0L
+    fun remainingMillis(context: Context?, address: String): Long =
+        remainingMillis(context, "", address)
+
+    fun remainingMillis(context: Context?, host: String, address: String): Long {
+        val key = key(context, host, address)
+        val until = failedUntil[key] ?: return 0L
         val remaining = until - android.os.SystemClock.elapsedRealtime()
-        if (remaining <= 0L) failedUntil.remove("${networkKey(context)}|$address|443", until)
+        if (remaining <= 0L) failedUntil.remove(key, until)
         return remaining.coerceAtLeast(0L)
     }
+
+    private fun key(context: Context?, host: String, address: String): String =
+        "${networkKey(context)}|${host.lowercase(java.util.Locale.US)}|$address|443"
 
     private fun networkKey(context: Context?): String {
         val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -118,15 +138,16 @@ class MtProtoTlsWebSocketConnector(
         var lastError: Exception? = null
         for (address in ipv4.distinctBy { it.hostAddress }) {
             val addressText = address.hostAddress.orEmpty()
-            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, addressText)) {
+            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, host, addressText)) {
                 record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                     "endpoint" to host, "address" to addressText,
-                    "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, addressText).toString(),
+                    "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, host, addressText).toString(),
                 ))
                 continue
             }
             val candidate = Socket()
             val attemptStarted = android.os.SystemClock.elapsedRealtime()
+            val deadline = attemptStarted + connectTimeoutMillis.toLong()
             var failureStage = "socket_prepare"
             try {
                 // Re-run this for every address: in AWG mode the callback must
@@ -139,11 +160,11 @@ class MtProtoTlsWebSocketConnector(
                 ))
 
                 failureStage = "tcp_connect"
-                candidate.connect(InetSocketAddress(address, 443), connectTimeoutMillis)
+                candidate.connect(InetSocketAddress(address, 443), remainingTimeout(deadline))
                 if (verifyConnected != null && !verifyConnected.invoke(candidate)) {
                     throw IOException("VPN_SOCKET_LEAK_BLOCKED")
                 }
-                candidate.soTimeout = connectTimeoutMillis
+                candidate.soTimeout = remainingTimeout(deadline)
                 record("mtproto_ws_tcp_connected", details = mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
@@ -153,13 +174,14 @@ class MtProtoTlsWebSocketConnector(
                 failureStage = "tls_handshake"
                 val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(candidate, host, 443, true) as SSLSocket
-                tls.soTimeout = tlsHandshakeTimeoutMillis
+                val tlsTimeoutMillis = minOf(tlsHandshakeTimeoutMillis, remainingTimeout(deadline))
+                tls.soTimeout = tlsTimeoutMillis
                 configureSni(tls, host)
                 record("mtproto_ws_tls_client_hello_started", details = mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
                     "sni" to host,
-                    "timeout_ms" to tlsHandshakeTimeoutMillis.toString(),
+                    "timeout_ms" to tlsTimeoutMillis.toString(),
                 ))
                 try {
                     tls.startHandshake()
@@ -190,6 +212,7 @@ class MtProtoTlsWebSocketConnector(
                 ))
 
                 failureStage = "websocket_upgrade"
+                tls.soTimeout = remainingTimeout(deadline)
                 val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
                 val key = Base64.encodeToString(nonce, Base64.NO_WRAP)
                 val request = WebSocketUpgradeRequest.buildUpgradeRequest(path, host, key)
@@ -235,7 +258,12 @@ class MtProtoTlsWebSocketConnector(
                 }
             } catch (error: Exception) {
                 lastError = error
-                if (useNegativeCache) MtProtoWsFailureCache.markFailed(eventContext, addressText)
+                val cacheTcpTimeout = failureStage == "tcp_connect" && error is SocketTimeoutException
+                val cacheHostnameFailure = failureStage == "tls_handshake" &&
+                    error is SSLException && error.message.orEmpty().contains("hostname verification", ignoreCase = true)
+                if (useNegativeCache && (cacheTcpTimeout || cacheHostnameFailure)) {
+                    MtProtoWsFailureCache.markFailed(eventContext, host, addressText, error)
+                }
                 record("mtproto_ws_connect_failed", "WARN", mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
@@ -248,6 +276,12 @@ class MtProtoTlsWebSocketConnector(
             }
         }
         throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED", lastError)
+    }
+
+    private fun remainingTimeout(deadline: Long): Int {
+        val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+        if (remaining <= 0L) throw SocketTimeoutException("MTPROTO_WS_TOTAL_DEADLINE_EXCEEDED")
+        return remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
     private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {

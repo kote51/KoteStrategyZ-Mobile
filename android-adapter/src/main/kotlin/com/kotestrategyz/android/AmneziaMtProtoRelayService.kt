@@ -157,7 +157,7 @@ class AmneziaMtProtoRelayService : Service() {
                         }
                     }
                     prefs.edit().putInt("ksz_mtproto_proxy_clients", relay?.activeClientCount() ?: 0).apply()
-                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 20_000L) {
+                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 30_000L) {
                         lastProbeAt = SystemClock.elapsedRealtime()
                         val health = runHealthProbe(settings)
                         prefs.edit()
@@ -411,7 +411,21 @@ class AmneziaMtProtoRelayService : Service() {
         timeoutMillis: Int = 25_000,
     ): MtProtoRelayProbeResult =
         healthProbeMutex.withLock {
-            MtProtoProxyHealthProbe.probe(settings, timeoutMillis = timeoutMillis, context = applicationContext)
+            // Route readiness is awaited by the background verifier, never by
+            // an individual Telegram client connection.
+            if (!awaitAwgReadyForCandidateProbe()) {
+                return@withLock MtProtoRelayProbeResult(false, 0L, "AWG_ROUTE_NOT_READY")
+            }
+            val server = relay
+                ?: return@withLock MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_NOT_RUNNING")
+            val perDcTimeout = (timeoutMillis / 2).coerceAtLeast(1_000)
+            val dc2 = server.probeUpstream(2, perDcTimeout)
+            val dc4 = server.probeUpstream(4, perDcTimeout)
+            MtProtoRelayProbeResult(
+                passed = dc2.passed && dc4.passed,
+                latencyMs = dc2.latencyMs + dc4.latencyMs,
+                detail = "DC2=${dc2.detail};DC4=${dc4.detail}",
+            )
         }
 
     /** Wait at most 10 seconds for both the AWG Network and a peer handshake. */
