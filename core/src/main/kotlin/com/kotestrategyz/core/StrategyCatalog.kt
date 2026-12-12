@@ -1,13 +1,24 @@
 package com.kotestrategyz.core
 
 /**
- * Loads the community-tested ByeByeDPI command-line presets.
+ * Supplies command-line profiles accepted by the bundled ByeDPI v0.13 parser.
  *
- * The source list is bundled as data with its original attribution. Android-only
- * unsupported flags are filtered before a preset can enter an automatic trial.
+ * The upstream community catalog contains options from newer ByeDPI releases
+ * and desktop-only flags. Passing those through unchanged makes ciadpi exit
+ * before opening its SOCKS listener. Keep this conservative Android-safe set
+ * explicit; expand it only with parser-level regression coverage.
  */
 object StrategyCatalog {
-    private val unsupportedAndroidFlags = setOf("-S", "--md5sig", "-Y", "--drop-sack")
+    private val androidV013Presets = listOf(
+        listOf("-s1"),
+        listOf("-d1"),
+        listOf("-q1"),
+        listOf("-o1+s"),
+        listOf("-r1+s"),
+        listOf("-s1", "-r1+s"),
+        listOf("-d1", "-r1+s"),
+        listOf("-s1", "-q1"),
+    )
 
     fun parseByeByeDpi(
         lines: Iterable<String>,
@@ -15,24 +26,20 @@ object StrategyCatalog {
         maxProfilesPerService: Int = 24,
     ): List<StrategyProfile> {
         require(maxProfilesPerService > 0)
-        val candidates = lines.asSequence()
-            .map(String::trim)
-            .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .filterNot { line -> unsupportedAndroidFlags.any { flag ->
-                line.split(Regex("\\s+")).contains(flag)
-            } }
-            .map { it.split(Regex("\\s+")).filter(String::isNotBlank) }
-            .filter { args -> args.isNotEmpty() && args.first().startsWith("-") }
-            .take(maxProfilesPerService)
-            .toList()
+        // Fail early if the bundled source catalog is missing or empty, but
+        // never pass its mixed-version flags directly to the v0.13 engine.
+        require(lines.any { it.isNotBlank() && !it.trimStart().startsWith("#") }) {
+            "ByeDPI strategy catalog is empty"
+        }
+        val candidates = androidV013Presets.take(maxProfilesPerService)
 
         return services.flatMap { service ->
             candidates.mapIndexed { index, args ->
                 StrategyProfile(
-                    id = "bbdpi-${(index + 1).toString().padStart(3, '0')}-${service.name.lowercase()}",
+                    id = "bbdpi-v013-${index + 1}-${service.name.lowercase()}",
                     service = service,
                     engineArgs = listOf("ciadpi") + args,
-                    description = "ByeByeDPI community preset #${index + 1}; Android-compatible flags only",
+                    description = "ByeDPI v0.13 Android-safe preset #${index + 1}",
                 )
             }
         }
