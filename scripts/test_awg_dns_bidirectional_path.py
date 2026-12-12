@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Source guard for observing both directions of the AWG DNS packet path."""
 from pathlib import Path
+import re
 
 patcher = Path("scripts/patch-awg-tun-inspector.py").read_text(encoding="utf-8")
 inspector = Path("scripts/awg/ksz_packet_inspector.go").read_text(encoding="utf-8")
-normalized_inspector = " ".join(inspector.split())
+normalized_inspector = re.sub(r"^\s*//\s?", "", inspector, flags=re.MULTILINE)
+normalized_inspector = " ".join(normalized_inspector.split())
 
 checks = {
     "TUN ingress observer patches the pinned AWG reader": 'send = device / "send.go"' in patcher and "KSZ TUN DNS packet observed" in patcher,
