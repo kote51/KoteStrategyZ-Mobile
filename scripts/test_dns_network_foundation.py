@@ -6,6 +6,7 @@ health = Path("core/src/main/kotlin/com/kotestrategyz/core/DnsResolverHealthCont
 leak = Path("core/src/main/kotlin/com/kotestrategyz/core/DnsLeakProtectionPolicy.kt").read_text(encoding="utf-8")
 diagnostics = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnostics.kt").read_text(encoding="utf-8")
 activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
+prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 family = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkFamilyAutoProbe.kt").read_text(encoding="utf-8")
 health_test = Path("core/src/test/kotlin/com/kotestrategyz/core/DnsResolverHealthControllerTest.kt").read_text(encoding="utf-8")
 leak_test = Path("core/src/test/kotlin/com/kotestrategyz/core/DnsLeakProtectionPolicyTest.kt").read_text(encoding="utf-8")
@@ -61,5 +62,14 @@ if "private fun appendFamilyReport(" not in activity:
 for item in ['Маршруты AWG не изменялись; автоматического обхода VPN нет.', 'ПЕРВЫЙ СБОЙ:', 'item.dns.elapsedMillis', 'item.tcp.elapsedMillis', 'item.tls.elapsedMillis']:
     if item not in activity:
         raise SystemExit("Diagnostic report is missing latency/failure/route boundary: " + item)
+
+if 'ksz_ip_family_apply_automatically", false' not in activity:
+    raise SystemExit("DPI IP-family auto-apply must be opt-in and disabled by default")
+if 'Автоприменение только к DPI (AmneziaWG не меняется)' not in activity:
+    raise SystemExit("IP-family auto-apply scope must be explicit in the UI")
+if 'applyFamilyAutomatically && isSolePhysicalNetwork && selectedFamily != null && result.decision.changed' not in prepare:
+    raise SystemExit("Automatic DPI IP-family changes must require explicit user opt-in and a sole validated physical network")
+if "minSdk = 24" not in prepare:
+    raise SystemExit("Android 7.0 / API 24 compatibility floor regressed")
 
 print("KSZ DNS health, leak policy, and IPv4/IPv6 diagnostics foundation: OK")
