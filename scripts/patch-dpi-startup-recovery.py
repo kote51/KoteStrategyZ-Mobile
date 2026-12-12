@@ -65,6 +65,63 @@ v = once(v, '''        } catch (e: Exception) {
             KszEventLog.record(this, "dpi_start_failed", "ERROR", mapOf("phase" to startupPhase, "error_type" to e.javaClass.simpleName))
             Log.e(TAG, "Failed to start VPN", e)''', "DPI startup failure event")
 
+# Serialize the complete DPI startup transaction. The old code checked the
+# process-wide status before taking the mutex, so queued START commands all
+# passed the check and later attempted to bind the same SOCKS port.
+start_pattern = re.compile(r'    private suspend fun start\(\) \{.*?\n    private fun startForeground\(\)', re.S)
+start_replacement = r'''    private suspend fun start() {
+        Log.i(TAG, "Starting")
+        var startupPhase = "foreground"
+
+        try {
+            mutex.withLock {
+                // Re-check only after acquiring the lock: Android can deliver
+                // several START intents while the first startup is in flight.
+                if (status == ServiceStatus.Connected || proxyJob != null || tunFd != null) {
+                    KszEventLog.record(this, "dpi_start_ignored", details = mapOf("reason" to "already_starting_or_connected"))
+                    return@withLock
+                }
+
+                KszEventLog.record(this, "dpi_start_requested")
+                try {
+                    KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
+                    startForeground()
+
+                    startupPhase = "service_engines"
+                    KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
+                    registerKszEngineStateReceiver()
+                    readyServicePorts = startServiceEngines()
+
+                    startupPhase = "proxy_listener"
+                    KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
+                    startProxy()
+
+                    startupPhase = "tun2socks"
+                    KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
+                    startTun2Socks()
+
+                    updateStatus(ServiceStatus.Connected)
+                    KszEventLog.record(this, "dpi_start_succeeded", details = mapOf("phase" to "connected"))
+                    startForeground()
+                    startServiceProbes()
+                } catch (error: Exception) {
+                    KszEventLog.record(this, "dpi_start_failed", "ERROR", mapOf("phase" to startupPhase, "error_type" to error.javaClass.simpleName))
+                    throw error
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            KszEventLog.record(this, "dpi_start_cancelled", "INFO", mapOf("phase" to startupPhase))
+            withContext(kotlinx.coroutines.NonCancellable) { stop() }
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e(TAG, "Failed to start VPN", error)
+            updateStatus(ServiceStatus.Failed)
+            withContext(kotlinx.coroutines.NonCancellable) { stop() }
+        }
+    }
+
+    private fun startForeground()'''
+
 pattern = re.compile(r'    private suspend fun startProxy\(\) \{.*?\n    private fun startTun2Socks\(\)', re.S)
 replacement = r'''    private suspend fun startProxy() {
         Log.i(TAG, "Starting proxy")
