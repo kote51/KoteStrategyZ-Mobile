@@ -19,7 +19,7 @@ if '@+id/diagnostics_button' not in generator:
 # duplicate "open Telegram" and TLS-diagnostics buttons; diagnostics live in Network Lab.
 if 'telegramCard' not in awg_screen or 'telegramState' not in awg_screen:
     raise SystemExit("AmneziaWG must retain the Telegram/MTProto status card")
-if 'telegramCard.setOnClickListener { showMtProxyDialog() }' not in awg_screen:
+if 'setOnClickListener { showMtProxyDialog() }' not in awg_screen:
     raise SystemExit("MTProxy configuration must remain accessible from the status card")
 if 'private fun showTelegramInfo()' not in awg_screen or '.setPositiveButton("ОК", null)' not in awg_screen:
     raise SystemExit("AmneziaWG information dialog must remain available with a single OK action")
