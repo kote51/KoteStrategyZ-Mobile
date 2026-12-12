@@ -83,23 +83,25 @@ class MtProtoProxyServer(
             check(running.compareAndSet(false, true)) { "MTProto proxy already started" }
             var server: ServerSocket? = null
             try {
-                server = ServerSocket()
-                server.reuseAddress = true
-                server.bind(InetSocketAddress(InetAddress.getByName(settings.host), settings.port))
-                listener = server
+                val boundServer = ServerSocket()
+                server = boundServer
+                boundServer.reuseAddress = true
+                boundServer.bind(InetSocketAddress(InetAddress.getByName(settings.host), settings.port))
+                listener = boundServer
+                val workerPool = handlers
                 listenerOwners[settings.port] = this
                 record("mtproto_listener_bound", details = mapOf("port" to settings.port.toString()))
                 val thread = Thread({
                     while (running.get()) {
                         try {
-                            val client = server.accept()
+                            val client = boundServer.accept()
                             if (!clientSlots.tryAcquire()) {
                                 runCatching { client.close() }
                                 continue
                             }
                             clients[client] = true
                             try {
-                                handlers.execute {
+                                workerPool.execute {
                                     try {
                                         handleClient(client)
                                     } finally {
@@ -115,7 +117,7 @@ class MtProtoProxyServer(
                             }
                         } catch (error: IOException) {
                             if (running.get()) android.util.Log.w(TAG, "MTProto accept failed", error)
-                            if (server.isClosed) break
+                            if (boundServer.isClosed) break
                         }
                     }
                 }, "KSZ-MTProto-Accept").apply {
