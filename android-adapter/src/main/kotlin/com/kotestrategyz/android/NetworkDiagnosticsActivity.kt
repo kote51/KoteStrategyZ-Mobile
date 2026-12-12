@@ -534,7 +534,8 @@ class NetworkDiagnosticsActivity : Activity() {
             val b = right.getOrElse(index) { 0 }
             if (a != b) return a > b
         }
-        return false
+        // A stable release is newer than an alpha/beta build with the same numeric version.
+        return current.contains('-') && !latest.contains('-')
     }
 
     private fun openExternalUrl(value: String) {
@@ -601,17 +602,33 @@ class NetworkDiagnosticsActivity : Activity() {
         return root.toString(2)
     }
 
+    private fun isAllowedBackupKey(key: String): Boolean {
+        return key in setOf(
+            "app_theme", "byedpi_mode", "dns_ip", "ipv6_enable",
+            "byedpi_enable_cmd_settings", "ksz_ip_family_mode",
+        ) || key.startsWith("byedpi_")
+    }
+
     private fun restorePreferenceObject(source: JSONObject, target: SharedPreferences): Int {
         val editor = target.edit()
         var restored = 0
         val keys = source.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            if (isSensitivePreference(key)) continue
+            if (!isAllowedBackupKey(key) || isSensitivePreference(key)) continue
             val item = source.optJSONObject(key) ?: continue
             val value = item.opt("value")
             when (item.optString("type")) {
-                "string" -> if (value is String) { editor.putString(key, value); restored++ }
+                "string" -> if (value is String && value.length <= 8_192 && !value.contains('\\u0000')) {
+                    val valid = when (key) {
+                        "app_theme" -> value in setOf("system", "light", "dark")
+                        "byedpi_mode" -> value in setOf("vpn", "proxy")
+                        "ksz_ip_family_mode" -> value in setOf("auto_failover", "auto", "ipv4", "ipv6")
+                        "dns_ip" -> Regex("^[0-9a-fA-F:.]{1,45}$").matches(value)
+                        else -> true
+                    }
+                    if (valid) { editor.putString(key, value); restored++ }
+                }
                 "boolean" -> if (value is Boolean) { editor.putBoolean(key, value); restored++ }
                 "int" -> if (value is Number) { editor.putInt(key, value.toInt()); restored++ }
                 "long" -> if (value is Number) { editor.putLong(key, value.toLong()); restored++ }
