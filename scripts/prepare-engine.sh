@@ -233,7 +233,7 @@ if "isShrinkResources = true" not in ag:
     marker = "            isMinifyEnabled = true"
     if marker not in ag:
         raise SystemExit("Could not locate release minification marker")
-    ag = ag.replace(marker, marker + "\\n            isShrinkResources = true", 1)
+    ag = ag.replace(marker, marker + "\n            isShrinkResources = true", 1)
 app_gradle.write_text(ag, encoding='utf-8')
 
 def patch_once(relative_path, replacements):
@@ -1644,7 +1644,7 @@ ksz_rules = '''
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 '''
 if '# KSZ adapter entry points' not in proguard_text:
-    proguard.write_text(proguard_text + "\\n" + ksz_rules, encoding='utf-8')
+    proguard.write_text(proguard_text + "\n" + ksz_rules, encoding='utf-8')
 
 main_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt'
 m = main_activity.read_text(encoding='utf-8')
@@ -1734,7 +1734,7 @@ m = m.replace(old_status_listener, new_status_listener, 1)
 # Main-screen status lamps: green and gently pulsing while an engine is active.
 m = m.replace('MainSettingsFragment.setTheme(theme ?: "system")',
               'MainSettingsFragment.setTheme(theme ?: "dark")')
-tail_index = m.rfind("\\n    }\\n}")
+tail_index = m.rfind("\n    }\n}")
 if tail_index < 0:
     raise SystemExit("Could not locate end of MainActivity.updateStatus")
 indicator_code = '''
@@ -1778,7 +1778,7 @@ indicator_code = '''
         }
     }
 '''
-m = m[:tail_index] + indicator_code + "\\n}"
+m = m[:tail_index] + indicator_code + "\n}"
 
 settings_activity = root / 'app/src/main/java/io/github/dovecoteescapee/byedpi/activities/SettingsActivity.kt'
 sa = settings_activity.read_text(encoding='utf-8')
