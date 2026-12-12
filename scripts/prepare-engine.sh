@@ -1238,7 +1238,9 @@ new_create = '''    @Suppress("DEPRECATION")
                             caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     }
                     val isSolePhysicalNetwork = validatedPhysical.size == 1 && validatedPhysical[0] == network
-                    if (isSolePhysicalNetwork && selectedFamily != null && result.decision.changed) {
+                    val applyFamilyAutomatically = getSharedPreferences("ksz_network_settings", Context.MODE_PRIVATE)
+                        .getBoolean("ksz_ip_family_apply_automatically", false)
+                    if (applyFamilyAutomatically && isSolePhysicalNetwork && selectedFamily != null && result.decision.changed) {
                         val preferences = getPreferences()
                         val previousFamily = preferences.getString("ksz_auto_ip_family", "auto") ?: "auto"
                         if (previousFamily != selectedFamily) {
