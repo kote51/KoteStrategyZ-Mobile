@@ -186,8 +186,8 @@ for item in [
         raise SystemExit(f"MTProxy credentials are not protected at rest: {item}")
 if "MtProxyEndpointStore(prefs).load()" not in service:
     raise SystemExit("Relay service does not load the user-configured MTProxy endpoint")
-if "showMtProxyDialog()" not in activity or "Настроить внешний MTProxy" not in activity:
-    raise SystemExit("Telegram UI does not expose MTProxy configuration")
+if "private fun showMtProxyDialog()" not in activity or '.setTitle("Внешний Telegram MTProxy")' not in activity:
+    raise SystemExit("External MTProxy configuration dialog implementation is missing")
 
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physicalNetworkDetails", '"kind" to kind', '"validated" to validated.toString()']:
