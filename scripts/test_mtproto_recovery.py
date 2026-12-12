@@ -158,4 +158,18 @@ if "MTPROTO_LOCAL_RELAY_RESPQ_OK" not in relay_probe:
 if "mtProtoRelayFailures >= 3" not in prepare:
     raise SystemExit("MTProto watchdog must tolerate transient probe failures")
 
+# Listener ownership must be serialized across service instances and always released.
+for item in [
+    "listenerLifecycleLock",
+    "listenerOwners",
+    'closeInternal("replaced_by_new_owner")',
+    "running.getAndSet(false)",
+    "workerPool.awaitTermination(2, TimeUnit.SECONDS)",
+    "mtproto_listener_start_failed",
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto listener lifecycle is missing: {item}")
+if "if (!running.compareAndSet(true, false)) return" in server:
+    raise SystemExit("MTProto close must release the socket even after running was cleared")
+
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
