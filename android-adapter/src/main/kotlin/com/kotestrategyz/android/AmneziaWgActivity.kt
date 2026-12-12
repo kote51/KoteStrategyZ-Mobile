@@ -164,8 +164,8 @@ class AmneziaWgActivity : AppCompatActivity() {
             background = roundedBackground(Color.rgb(13, 29, 49), dp(15), Color.rgb(35, 65, 91), dp(1))
             isClickable = true
             isFocusable = true
-            contentDescription = "Настроить внешний MTProxy"
-            setOnClickListener { showMtProxyDialog() }
+            contentDescription = "Добавить локальный MTProto-прокси в Telegram"
+            setOnClickListener { openLocalMtProtoInTelegram() }
         }
         telegramCard.addView(TextView(this).apply {
             text = "TELEGRAM  ·  MTProto"
@@ -254,6 +254,33 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
     private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+
+    /**
+     * Adds the KSZ loopback relay directly to Telegram. The same encrypted
+     * secret is used by AmneziaMtProtoRelayService; users must not copy it by hand.
+     */
+    private fun openLocalMtProtoInTelegram() {
+        runCatching {
+            val prefs = mainPreferences()
+            val secret = MtProtoSecretStore(prefs).loadOrCreate()
+            val settings = MtProtoProxySettings(secretHex = secret)
+            val state = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
+            check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING") {
+                "Сначала подключи AmneziaWG и дождись запуска локального MTProto-релея."
+            }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(settings.telegramDeepLink()))
+            startActivity(intent)
+            showStatus("Открываю Telegram: локальный MTProto 127.0.0.1:${settings.port}. Подтверди добавление прокси в Telegram.")
+        }.onFailure { error ->
+            showStatus(
+                if (error is android.content.ActivityNotFoundException) {
+                    "Telegram не найден. Установи Telegram, затем повтори добавление локального MTProto."
+                } else {
+                    error.message ?: "Не удалось открыть локальный MTProto в Telegram."
+                }
+            )
+        }
+    }
 
     private fun showMtProxyDialog() {
         val store = MtProxyEndpointStore(mainPreferences())
