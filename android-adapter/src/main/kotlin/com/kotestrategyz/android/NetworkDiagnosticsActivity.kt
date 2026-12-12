@@ -31,6 +31,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var modeGroup: RadioGroup
     private lateinit var runButton: Button
+    private lateinit var tlsButton: Button
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
     private val settings by lazy {
@@ -99,6 +100,18 @@ class NetworkDiagnosticsActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
         ).apply { topMargin = dp(18) })
 
+        tlsButton = Button(this).apply {
+            text = "TLS Telegram через AmneziaWG"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(24, 49, 73))
+            setOnClickListener { runTelegramTlsMatrix() }
+        }
+        root.addView(tlsButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        ).apply { topMargin = dp(8) })
+
         val logActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, 0)
@@ -152,6 +165,7 @@ class NetworkDiagnosticsActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun runDiagnostics() {
         runButton.isEnabled = false
+        tlsButton.isEnabled = false
         runButton.text = "Проверяю…"
         KszEventLog.record(this, "network_diagnostics_started")
         latestReport = ""
@@ -235,6 +249,50 @@ class NetworkDiagnosticsActivity : Activity() {
         }
     }
 
+    private fun runTelegramTlsMatrix() {
+        if (!AmneziaWgController.isRunning()) {
+            output.text = "Для TLS-диагностики Telegram сначала подключи AmneziaWG."
+            Toast.makeText(this, "AmneziaWG не подключён", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val previousReport = latestReport.ifBlank { KszEventLog.readLatestReport(this) }
+        runButton.isEnabled = false
+        tlsButton.isEnabled = false
+        tlsButton.text = "Проверяю TLS…"
+        output.text = "Проверяю Telegram WSS, TLS и альтернативные адреса через AWG. Это может занять до минуты."
+        KszEventLog.record(this, "diagnostics_tls_matrix_started")
+        executor.execute {
+            val results = runCatching { TelegramTlsMatrixProbe.run(applicationContext) }
+                .getOrElse { listOf("Ошибка TLS-диагностики: ${it.javaClass.simpleName}: ${it.message ?: "без подробностей"}") }
+            val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+                .format(java.util.Date())
+            val section = buildString {
+                append("TELEGRAM TLS / WSS ЧЕРЕЗ AMNEZIAWG\n")
+                append("Время: ").append(timestamp).append("\n")
+                results.forEach { append(it).append("\n") }
+            }
+            val updatedReport = buildString {
+                if (previousReport.isNotBlank()) {
+                    append(previousReport.trimEnd()).append("\n\n")
+                } else {
+                    append("KOTESTRATEGYZ — NETWORK LAB\n")
+                }
+                append(section)
+            }
+            KszEventLog.record(this, "diagnostics_tls_matrix_completed", details = mapOf(
+                "result" to if (results.any { it.contains("FAIL") }) "completed_with_failures" else "completed"
+            ))
+            KszEventLog.writeLatestReport(this, updatedReport)
+            runOnUiThread {
+                latestReport = updatedReport
+                output.text = section
+                tlsButton.isEnabled = true
+                tlsButton.text = "Повторить TLS-диагностику Telegram"
+                runButton.isEnabled = true
+            }
+        }
+    }
+
     private fun publish(value: String) {
         val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
             .format(java.util.Date())
@@ -254,6 +312,7 @@ class NetworkDiagnosticsActivity : Activity() {
         runOnUiThread {
             output.text = value
             runButton.isEnabled = true
+            tlsButton.isEnabled = true
             runButton.text = "Повторить диагностику"
         }
     }
