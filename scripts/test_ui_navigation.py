@@ -27,5 +27,7 @@ if "setOnClickListener { runTelegramTlsMatrix() }" not in diagnostics:
     raise SystemExit("TLS diagnostics button is not wired to its handler")
 if "dpi_action_clicked" not in generator or "AppStatus.Halted -> start()" not in generator or "AppStatus.Running -> stop()" not in generator:
     raise SystemExit("DPI main action must start/stop the engine and log each click")
+if "dpi_action_blocked" not in generator or "awg_owns_android_vpn_slot" not in generator:
+    raise SystemExit("DPI must explain and log the Android VPN-slot conflict with AmneziaWG")
 
 print("UI navigation contract OK: Amnezia is compact; TLS is in Diagnostics; DPI action is wired.")
