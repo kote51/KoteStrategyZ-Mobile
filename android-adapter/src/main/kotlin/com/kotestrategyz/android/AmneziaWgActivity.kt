@@ -72,7 +72,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(16), dp(16), dp(16), dp(18))
+            setPadding(dp(12), dp(10), dp(12), dp(12))
             setBackgroundColor(Color.rgb(7, 17, 31))
         }
         val scroll = ScrollView(this).apply {
@@ -95,7 +95,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         headingRow.addView(TextView(this).apply {
             text = "AmneziaWG"
-            textSize = 24f
+            textSize = 21f
             typeface = Typeface.create("sans-serif-rounded", Typeface.NORMAL)
             setTextColor(Color.rgb(232, 241, 250))
             setPadding(0, dp(2), 0, dp(2))
@@ -123,7 +123,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             setTextColor(Color.rgb(220, 232, 245))
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            minHeight = dp(76)
+            minHeight = dp(62)
             background = roundedBackground(Color.rgb(13, 29, 49), dp(22), Color.rgb(35, 65, 91), dp(1))
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
@@ -131,7 +131,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val metricsTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         handshakeValue = metricValue("—")
         networkValue = metricValue("—")
-        metricsTop.addView(metricCard("Handshake", handshakeValue), LinearLayout.LayoutParams(0, dp(82), 1f).apply {
+        metricsTop.addView(metricCard("Handshake", handshakeValue), LinearLayout.LayoutParams(0, dp(70), 1f).apply {
             topMargin = dp(8); marginEnd = dp(5)
         })
         metricsTop.addView(metricCard("Сеть", networkValue), LinearLayout.LayoutParams(0, dp(82), 1f).apply {
@@ -228,7 +228,8 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     private fun metricValue(initial: String) = TextView(this).apply {
         text = initial
-        textSize = 23f
+        textSize = 20f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setTextColor(Color.rgb(220, 235, 248))
         setPadding(0, dp(5), 0, 0)
         maxLines = 1
@@ -236,11 +237,12 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     private fun metricCard(caption: String, value: TextView) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(13), dp(12), dp(12))
+        setPadding(dp(12), dp(9), dp(10), dp(8))
         background = roundedBackground(Color.rgb(17, 39, 62), dp(20))
         addView(TextView(this@AmneziaWgActivity).apply {
             text = caption
-            textSize = 13f
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(Color.rgb(145, 171, 195))
         })
         addView(value)
@@ -317,20 +319,10 @@ class AmneziaWgActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Telegram через AmneziaWG")
             .setMessage(
-                "Зачем нужна эта связка\n" +
-                    "Локальный MTProto-прокси помогает подключать Telegram, а AmneziaWG проводит его внешний трафик через VPN-туннель.\n\n" +
-                    "Почему именно так\n" +
-                    "Android обычно разрешает только один активный VPN на профиль. Поэтому AmneziaWG занимает VPN-слот, а MTProto работает как локальный прокси внутри этой схемы.\n\n" +
-                    "Почему используется IPv4\n" +
-                    "Текущий маршрут AmneziaWG проверяется как IPv4-маршрут. В некоторых Wi-Fi-сетях выбор IPv6-адреса может привести к обходу этого маршрута. Для MTProto мы пробуем IPv4, сохраняя имя сервера для TLS. Это мера совместимости, которую ещё проверяем, а не доказанная причина всех сбоев.\n\n" +
-                    "Важно\n" +
-                    "Работа связки зависит от сети и доступности сервера. Если Telegram не подключается, проверь, что в самом Telegram выбран локальный MTProto-прокси."
+                "AmneziaWG создаёт VPN-туннель, а локальный MTProto-прокси KSZ направляет через него Telegram. " +
+                    "Для работы выбери прокси KSZ в настройках Telegram. Доступность зависит от сети и маршрутов конфига."
             )
-            .setNeutralButton(
-                if (MtProxyEndpointStore(mainPreferences()).load() == null) "Настроить внешний MTProxy"
-                else "Изменить внешний MTProxy",
-            ) { _, _ -> showMtProxyDialog() }
-            .setPositiveButton("Понятно", null)
+            .setPositiveButton("ОК", null)
             .show()
     }
 
