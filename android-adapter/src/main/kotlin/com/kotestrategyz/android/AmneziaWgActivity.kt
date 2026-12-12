@@ -2,6 +2,7 @@ package com.kotestrategyz.android
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -95,6 +96,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         headingRow.addView(TextView(this).apply {
             text = "AmneziaWG"
             textSize = 24f
+            typeface = Typeface.create("sans-serif-rounded", Typeface.NORMAL)
             setTextColor(Color.rgb(232, 241, 250))
             setPadding(0, dp(2), 0, dp(2))
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -170,6 +172,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         telegramState = TextView(this).apply {
             text = "Релей не запущен"
             textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(Color.rgb(220, 232, 245))
             setPadding(0, dp(4), 0, dp(2))
         }
@@ -251,7 +254,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val saved = store.load()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
+            setPadding(dp(16), dp(6), dp(16), dp(2))
         }
         val hostInput = android.widget.EditText(this).apply {
             hint = "Сервер, например proxy.example.com"
@@ -270,12 +273,12 @@ class AmneziaWgActivity : AppCompatActivity() {
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        panel.addView(hostInput, LinearLayout.LayoutParams(-1, dp(54)))
+        panel.addView(hostInput, LinearLayout.LayoutParams(-1, dp(46)))
         panel.addView(portInput, LinearLayout.LayoutParams(-1, dp(54)))
         panel.addView(secretInput, LinearLayout.LayoutParams(-1, dp(54)))
         panel.addView(TextView(this).apply {
             text = "Используется только указанный тобой сервер. Secret хранится зашифрованно в Android Keystore и не попадает в логи. Владелец MTProxy видит IP и время соединений — добавляй только доверенный сервер. Fake-TLS secret с ee пока не поддерживается. После сохранения переподключи AmneziaWG."
-            textSize = 12f
+            textSize = 11f
             setTextColor(Color.rgb(160, 184, 205))
             setPadding(0, dp(10), 0, 0)
         }, LinearLayout.LayoutParams(-1, -2))
