@@ -52,7 +52,7 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
             android:textSize="12sp" />
     </LinearLayout>
 
-    <androidx.fragment.app.FragmentContainerView
+    <FrameLayout
         android:id="@+id/settings"
         android:layout_width="match_parent"
         android:layout_height="0dp"
