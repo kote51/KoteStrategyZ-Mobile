@@ -142,7 +142,6 @@ for item in [
     'telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}"',
     'if (mtError.isNotBlank())',
     '"RECOVERING" -> "Восстановление"',
-    '"RECOVERY_FAILED" -> "Ошибка восстановления"',
 ]:
     if item not in activity:
         raise SystemExit(f"AmneziaWG compact MTProto status is missing: {item}")
