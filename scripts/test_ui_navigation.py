@@ -45,6 +45,10 @@ if 'isMinifyEnabled = true' not in generator or 'isShrinkResources = true' not i
     raise SystemExit("Release APK must use R8 code and resource shrinking")
 if '-keepclasseswithmembers class * { native <methods>; }' not in generator:
     raise SystemExit("R8 rules must preserve JNI native methods")
+if "onCreateOptionsMenu(menu" in generator or "R.id.action_reset_settings" in generator:
+    raise SystemExit("DPI settings screen must not have a three-dot overflow menu; reset lives in Diagnostics")
+if "-keep class com.kotestrategyz.android.** { *; }" in generator:
+    raise SystemExit("R8 must be allowed to shrink KSZ adapter code")
 if "Настройки DPI" not in generator:
     raise SystemExit("Settings gear must open the unified DPI settings screen")
 diagnostics_text = diagnostics
