@@ -39,8 +39,7 @@ assert any(value.endswith("/title") for value in category_ids)
 assert any(value.endswith("/summary") for value in category_ids)
 for filename in ("main_settings.xml", "byedpi_ui_settings.xml", "byedpi_cmd_settings.xml"):
     screen = ET.parse(root / "app/src/main/res/xml" / filename).getroot()
-    categories = [node for node in screen.iter() if node.tag.rsplit("}", 1)[-1] == "PreferenceCategory"]
+    categories = [node for node in screen.iter() if node.tag.rsplit("}", 1)[-1].endswith("PreferenceCategory")]
     assert categories and all(node.attrib.get(app_layout) == "@layout/ksz_preference_category" for node in categories), f"Unstyled category header in {filename}"
 
 print("KSZ DPI visual contract OK: branded shell, card-based DPI rows, AndroidX binding IDs and original navigation ID")
-
