@@ -11,7 +11,7 @@ per-service ByeDPI strategy tester:
 - The last-known-good profile is placed first for revalidation, not treated as a permanent guarantee.
 - Untested candidates are tried before candidates with a prior failed result.
 - Candidates remain excluded until their cooldown deadline.
-- Previously successful candidates can be ordered by complete probe latency.
+- Previously successful candidates can be ordered by complete probe latency; missing stage timings never count as zero and rank behind fully measured results.
 - Duplicate candidate IDs are removed deterministically.
 
 ## Safety boundary
