@@ -6,9 +6,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class NetworkProfilePolicyTest {
-    private val default = NetworkProfile("balanced", IpFamilyMode.AUTO)
-    private val wifi = NetworkProfile("wifi-fast", IpFamilyMode.AUTO_FAILOVER)
-    private val cellular = NetworkProfile("mobile-safe", IpFamilyMode.IPV4_ONLY)
+    private val default = NetworkProfile("bbdpi-v013-1", IpFamilyMode.AUTO)
+    private val wifi = NetworkProfile("bbdpi-v013-2", IpFamilyMode.AUTO_FAILOVER)
+    private val cellular = NetworkProfile("bbdpi-v013-3", IpFamilyMode.IPV4_ONLY)
 
     @Test
     fun `selects a dedicated profile for each network kind`() {
