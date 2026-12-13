@@ -235,7 +235,7 @@ class NetworkDiagnosticsActivity : Activity() {
                     ))
                 }
                 profileStatus.post {
-                    profileStatus.text = "Профиль сети: ${decision.profile.strategyProfileId} · ${decision.profile.ipFamilyMode}\\n${decision.reason}. Маршруты не менялись."
+                    profileStatus.text = "Профиль сети: ${decision.profile.strategyProfileId} · ${decision.profile.ipFamilyMode}\n${decision.reason}. Маршруты не менялись."
                 }
             } else if (snapshots.isEmpty()) {
                 profileStatus.post { profileStatus.text = "Профиль сети: нет подтверждённой физической сети." }
