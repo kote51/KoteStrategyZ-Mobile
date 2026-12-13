@@ -88,6 +88,9 @@ jobs:
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
+
+      - name: Apply KSZ Cyber Cat launcher icon
+        run: python3 scripts/apply-cyber-cat-icon.py engine/ByeDPIAndroid && python3 scripts/test_cyber_cat_icon.py engine/ByeDPIAndroid
       - name: Verify DPI startup readiness and cleanup
         run: python3 scripts/test_dpi_startup_recovery.py engine/ByeDPIAndroid
 
