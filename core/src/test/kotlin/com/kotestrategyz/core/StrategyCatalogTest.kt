@@ -36,6 +36,15 @@ class StrategyCatalogTest {
     }
 
     @Test
+    fun exposesOnlyEightStableAndroidV013FamilyIds() {
+        val ids = StrategyCatalog.androidV013FamilyIds()
+        assertEquals((1..8).map { "bbdpi-v013-$it" }, ids)
+        assertTrue(ids.all(StrategyCatalog::isAndroidV013FamilyId))
+        assertTrue(!StrategyCatalog.isAndroidV013FamilyId("balanced"))
+        assertTrue(!StrategyCatalog.isAndroidV013FamilyId("bbdpi-v014-1"))
+    }
+
+    @Test
     fun rejectsMissingCatalogInsteadOfSilentlyStartingWithoutStrategies() {
         kotlin.test.assertFailsWith<IllegalArgumentException> {
             StrategyCatalog.parseByeByeDpi(emptyList())
