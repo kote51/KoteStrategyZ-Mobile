@@ -88,6 +88,33 @@ jobs:
       - name: Verify DPI startup readiness and cleanup
         run: python3 scripts/test_dpi_startup_recovery.py engine/ByeDPIAndroid
 
+      - name: Enforce compatible APK signing schemes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("engine/ByeDPIAndroid/app/build.gradle.kts")
+          s = p.read_text()
+          old = '''        create("kszRelease") {
+                    storeFile = file(System.getenv("KSZ_STORE_FILE") ?: "ksz-release.jks")
+                    storePassword = System.getenv("KSZ_STORE_PASSWORD") ?: ""
+                    keyAlias = System.getenv("KSZ_KEY_ALIAS") ?: ""
+                    keyPassword = System.getenv("KSZ_KEY_PASSWORD") ?: ""
+                }'''
+          new = '''        create("kszRelease") {
+                    storeFile = file(System.getenv("KSZ_STORE_FILE") ?: "ksz-release.jks")
+                    storePassword = System.getenv("KSZ_STORE_PASSWORD") ?: ""
+                    keyAlias = System.getenv("KSZ_KEY_ALIAS") ?: ""
+                    keyPassword = System.getenv("KSZ_KEY_PASSWORD") ?: ""
+                    enableV1Signing = true
+                    enableV2Signing = true
+                    enableV3Signing = true
+                }'''
+          if old not in s:
+              raise SystemExit("Could not locate expected kszRelease signing config; refusing an unverified patch.")
+          p.write_text(s.replace(old, new, 1))
+          print("Enabled APK Signature Schemes v1, v2 and v3 for release APKs.")
+          PY
+
       - name: Verify release build has R8 and resource shrinking disabled
         run: python3 scripts/test_release_no_r8.py
 
@@ -193,6 +220,20 @@ jobs:
               raise SystemExit(f"{apk_path}: expected only {expected}, found {sorted(abis)}")
           print(f"Verified {apk_path}: {expected} only")
           PY_CHECK
+          done
+
+      - name: Verify every APK signature and alignment
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
+          test -x "$APKSIGNER"
+          test -x "$ZIPALIGN"
+          for apk in dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do
+            test -s "$apk"
+            echo "Verifying $apk"
+            "$APKSIGNER" verify --verbose --print-certs "$apk"
+            "$ZIPALIGN" -c -v 4 "$apk"
           done
 
       - name: Stage APK and source
