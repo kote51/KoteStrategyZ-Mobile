@@ -1,3 +1,4 @@
+import re
 #!/usr/bin/env python3
 """Contract tests for the MTProto low-latency upstream path."""
 from pathlib import Path
@@ -20,7 +21,10 @@ for forbidden in ("probeCandidate(", "probeWebSocketTargetsSequential(", "probeW
 for required in (
     "MtProtoLastGoodRouteStore.load(eventContext, route.dcId)",
     "openLastGood(cached)",
-    "raceWebSocketCandidates(route, targets)",
+    "preconnectedTransport = winner.transport",
+    "MtProtoLastGoodRouteStore.save(",
+    '"stage" to "last_good_cache"',
+    '"stage" to "websocket_upgrade"',
     "preconnectedTransport = winner.transport",
     "MtProtoLastGoodRouteStore.save(",
     '"stage" to "last_good_cache"',
@@ -29,6 +33,8 @@ for required in (
     if required not in client_path:
         raise SystemExit(f"Fast upstream path missing: {required}")
 
+if not re.search(r"raceWebSocketCandidates\(\s*route,\s*targets,\s*bypassNegativeCache\s*=\s*admission\.halfOpen", client_path):
+    raise SystemExit("Fast upstream path must retain the bounded half-open WSS cache bypass")
 race_start = server.index("private fun raceWebSocketCandidates(")
 race_end = server.index("private fun openCandidateSession(", race_start)
 race = server[race_start:race_end]
