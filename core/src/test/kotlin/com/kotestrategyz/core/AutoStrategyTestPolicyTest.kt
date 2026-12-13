@@ -99,6 +99,20 @@ class AutoStrategyTestPolicyTest {
         assertEquals(listOf("fast", "slow"), order.map { it.id })
     }
 
+    @Test fun missingLatencyNeverWinsAsZeroLatency() {
+        val candidates = listOf(profile("incomplete"), profile("measured"))
+        val incomplete = success("incomplete", latencyMs = 10).copy(
+            steps = success("incomplete", latencyMs = 10).steps.mapIndexed { index, step ->
+                if (index == 0) step.copy(latencyMs = null) else step
+            },
+        )
+        val measured = success("measured", latencyMs = 500)
+        val order = AutoStrategyTestPolicy.probeOrder(
+            candidates, ServiceId.YOUTUBE, listOf(incomplete, measured), nowMs = 2_000,
+        )
+        assertEquals(listOf("measured", "incomplete"), order.map { it.id })
+    }
+
     @Test fun candidatesFromOtherServicesAreNeverMixed() {
         val candidates = listOf(profile("yt"), profile("discord", ServiceId.DISCORD))
         val order = AutoStrategyTestPolicy.probeOrder(
