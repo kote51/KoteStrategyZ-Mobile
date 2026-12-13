@@ -13,12 +13,12 @@ manifest_text=manifest.read_text(encoding="utf-8")
 # Upstream manifest formatting can vary between tags. Patch the actual
 # application element instead of requiring pre-existing icon attributes.
 import re
-app_match=re.search(r"<application\\b[^>]*>", manifest_text, flags=re.S)
+app_match=re.search(r"<application\b[^>]*>", manifest_text, flags=re.S)
 if not app_match:
     raise SystemExit("AndroidManifest.xml has no application element")
 app_tag=app_match.group(0)
 for attr, value in (("icon", "@mipmap/ic_launcher"), ("roundIcon", "@mipmap/ic_launcher_round")):
-    pattern=rf'android:{attr}\\s*=\\s*"[^"]*"'
+    pattern=rf'android:{attr}\s*=\s*"[^"]*"'
     if re.search(pattern, app_tag):
         app_tag=re.sub(pattern, f'android:{attr}="{value}"', app_tag, count=1)
     else:
@@ -47,7 +47,7 @@ def vector(bg, safe=False):
 (drawable/"ksz_cyber_cat_foreground.xml").write_text(vector("", safe=True),encoding="utf-8")
 (drawable/"ksz_cyber_cat_full.xml").write_text(vector('<path android:fillColor="#030817" android:pathData="M0,0h108v108h-108z"/>\n<path android:fillColor="#10203C" android:pathData="M54,4 A50,50 0,1 0,54 104 A50,50 0,1 0,54 4"/>\n'),encoding="utf-8")
 mipmap=res/"mipmap"; mipmap.mkdir(parents=True,exist_ok=True)
-for n in ("ic_launcher.xml","ic_launcher_round.xml"): (mipmap/n).write_text(vector('<path android:fillColor="#030817" android:pathData="M0,0h108v108h-108z"/>\\n<path android:fillColor="#10203C" android:pathData="M54,4 A50,50 0,1 0,54 104 A50,50 0,1 0,54 4"/>\\n'),encoding="utf-8")
+for n in ("ic_launcher.xml","ic_launcher_round.xml"): (mipmap/n).write_text(vector('<path android:fillColor="#030817" android:pathData="M0,0h108v108h-108z"/>\n<path android:fillColor="#10203C" android:pathData="M54,4 A50,50 0,1 0,54 104 A50,50 0,1 0,54 4"/>\\n'),encoding="utf-8")
 adaptive=res/"mipmap-anydpi-v26"; adaptive.mkdir(parents=True,exist_ok=True)
 xml='''<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
