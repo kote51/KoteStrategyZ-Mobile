@@ -223,7 +223,7 @@ jobs:
             VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$apk")"
             printf '%s\\n' "$VERIFY_OUTPUT"
             if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
-              printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v1 scheme (JAR signing): true'
+              # minSdk is Android 7 (API 24): V2 is the minimum required scheme.
               printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
               printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true'
             fi
