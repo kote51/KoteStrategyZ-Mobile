@@ -59,6 +59,9 @@ runtime_required = [
     "fun pinProfile(slot: NetworkProfileSlot): Boolean",
     "fun clearPinAndEnableAutomaticSelection(): Boolean",
     "fun updateProfilePolicy(",
+    "fun resolveServiceProfiles(",
+    "StrategyCatalog.resolveAndroidV013Family(family, service)",
+    "fallbackByService[service]",
 ]
 missing_runtime = [token for token in runtime_required if token not in runtime]
 if missing_runtime:
@@ -90,5 +93,22 @@ activity_required = [
 missing_activity = [token for token in activity_required if token not in activity]
 if missing_activity:
     raise SystemExit("Network profile activity integration missing: " + ", ".join(missing_activity))
+
+
+
+engine_patch = Path("scripts/prepare-native-routing.py").read_text(encoding="utf-8")
+engine_required = [
+    "NetworkProfileRuntime(this)",
+    "NetworkProfileRuntime.resolveServiceProfiles",
+    "NetworkSnapshot.from(network, capabilities, connectivity.getLinkProperties(network))",
+    "KSZServiceEngineManager.startAndVerify(this, profiles)",
+    "network_profile_startup_rollback_started",
+    "KSZServiceEngineManager.startAndVerify(this, rollbackProfiles)",
+    "network_profile_startup_rollback_verified",
+    "return verified + restored",
+]
+missing_engine = [token for token in engine_required if token not in engine_patch]
+if missing_engine:
+    raise SystemExit("Engine startup profile application/rollback missing: " + ", ".join(missing_engine))
 
 print("KSZ versioned profile persistence, supported ByeDPI strategy selection and safe UI wiring: OK")
