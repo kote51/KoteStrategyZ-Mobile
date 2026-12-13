@@ -335,6 +335,10 @@ if notice.is_file():
         "ByeDPI engine: https://github.com/hufrea/byedpi (author: hufrea)",
         "ByeDPI engine: https://github.com/hufrea/byedpi v0.17.3, pinned by romanvht/ByeByeDPI v1.8.3 (author: hufrea)",
     )
+    n = n.replace(
+        "KSZ (KoteStrategyZ) 0.7.0-ksz-alpha",
+        "KSZ (KoteStrategyZ) 0.7.2-ksz-alpha",
+    )
     notice.write_text(n, encoding="utf-8")
 
 print("KSZ native DPI core upgraded to ByeDPI 0.17.3; JNI lifecycle and IP-family modes patched")
