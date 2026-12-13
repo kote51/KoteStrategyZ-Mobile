@@ -244,8 +244,11 @@ class MtProtoProxyServer(
             client.soTimeout = 10_000
             val handshake = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
             DataInputStream(client.getInputStream()).readFully(handshake)
-            val parsed = MtProtoHandshakeInspector.inspect(handshake, settings.secretBytes())
-                ?: throw IOException("INVALID_MTPROTO_HANDSHAKE")
+            val localSecret = settings.secretBytes()
+            val parsed = MtProtoHandshakeInspector.inspect(handshake, localSecret)
+                ?: throw IOException(
+                    "INVALID_MTPROTO_HANDSHAKE:${MtProtoHandshakeInspector.failureReason(handshake, localSecret)}"
+                )
             clientDcId = parsed.dcId
             clientConnectedAtMs = android.os.SystemClock.elapsedRealtime()
             record("mtproto_client_connected", details = mapOf("dc" to parsed.dcId.toString()))
