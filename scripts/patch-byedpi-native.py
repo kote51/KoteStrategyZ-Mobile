@@ -39,6 +39,9 @@ once(main, "    if (!ipv6_support()) {\n        params.baddr.sa.sa_family = AF_I
 once(main, "    if (params.baddr.sa.sa_family != AF_INET6) {\n        params.ipv6 = 0;\n    }",
      "    if (params.baddr.sa.sa_family != AF_INET6 && params.ip_family == 0) {\n        params.ip_family = 4;\n    }",
      "listener family fallback")
+once(main, "    params.need_free_n = 0;\n",
+     "    params.need_free_n = 0;\n    free(params.need_free);\n    params.need_free = 0;\n",
+     "release native argument allocation table")
 once(main, "int main(int argc, char **argv) \n{\n",
      "int ksz_native_stage = 0;\n\nint main(int argc, char **argv) \n{\n    ksz_native_stage = 1;\n",
      "native failure stage tracking")
