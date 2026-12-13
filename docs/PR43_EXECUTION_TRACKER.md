@@ -33,7 +33,8 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 
 ### 7. Engine reliability and application lifecycle — [~]
 - [x] Independent worker launch/stop and bounded engine recovery foundations exist.
-- [x] Add a 10-second SOCKS readiness watchdog: a live worker without a usable listener is stopped and enters the existing bounded recovery path; manual stop/profile replacement is guarded.
+- [x] Add a shared 10-second elapsed-time SOCKS readiness watchdog for initial and duplicate starts: a live worker without a usable listener is stopped and enters the existing bounded recovery path; manual stop/profile replacement is guarded. Connect and handshake reads are bounded by the remaining deadline.
+- [x] Add source-contract regression coverage for both readiness call sites, timeout guards, and the elapsed-time deadline (device/fault-injection acceptance remains pending).
 - [ ] Add watchdog coverage for stalled/exited engines and deterministic cleanup of all worker/socket/listener resources.
 - [ ] Verify idempotent rapid start/stop, cancellation, process death, sleep/wake, permission changes, and network handover.
 - [ ] Prove no orphan workers, port conflicts, restart storms, or stale CONNECTED state.
