@@ -177,3 +177,16 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 7. Finish sections 24/25 with required test gates, architecture/ownership contracts, reproducible artifact hashes and known-issues evidence.
 
 All unverified packet routing, device lifecycle, performance, compatibility and UI acceptance items remain `[~]` or `[ ]`; no checkbox is promoted based only on CI.
+
+## Update 2026-12-13 — Settings backup UI and build #1722
+
+- Android workflow #1722 (run `49125488804`) completed successfully for commit `585093e7501c15029e8cb4f302db4f9d386eb1a0`; portable core #804 (run `49125491345`) also succeeded.
+- Artifact `16681960692` downloaded. All five APK ZIP payloads passed local `unzip -t`; APK SHA-256 values match the artifact's `SHA256SUMS.txt`. CI's `Verify every APK signature and alignment` step passed.
+- Added user-visible Settings Backup controls to Network Lab:
+  - Export uses Android Storage Access Framework and JSON MIME type.
+  - Import uses Android Storage Access Framework and bounded read (1 MiB maximum).
+  - Restore is gated by a confirmation dialog and uses the existing versioned/sensitive-key-filtered `KszSettingsBackup.restore`.
+  - Import/export failures are reported without writing raw file contents to the event log.
+- Extended `scripts/test_backup_event_log_privacy.py` to enforce the UI controls, bounded input, and explicit restore confirmation.
+- These changes are under validation in Android workflow #1724 (run `49129015498`). Do not call them build-verified until that run passes.
+- Backup export covers the existing default shared-preferences contract only; it does not yet include every adapter-owned preference namespace or the separate network-profile store. Do not describe this as a full-device/config backup.
