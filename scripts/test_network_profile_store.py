@@ -89,6 +89,12 @@ activity_required = [
     "profileRuntime.pinProfile(slot)",
     "profileRuntime.updateProfilePolicy(",
     "networkMonitor?.close()",
+    "val diagnosticProfileRuntime = NetworkProfileRuntime(this)",
+    "val profileDecision = diagnosticProfileRuntime.evaluate(snapshot)",
+    "val mode = profileDecision?.profile?.ipFamilyMode ?: fallbackMode",
+    '"network_diagnostics_profile_mode"',
+    '"diagnostics_only_no_route_change"',
+    '"source" to modeSource',
 ]
 missing_activity = [token for token in activity_required if token not in activity]
 if missing_activity:
