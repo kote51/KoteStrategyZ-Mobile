@@ -34,13 +34,16 @@ object NetworkProfileSelector {
         currentNetworkIdentity: String? = null,
         previousProfile: NetworkProfile? = null,
     ): NetworkProfileDecision {
-        val selected = profiles[networkKind] ?: defaultProfile
+        val configured = profiles[networkKind]
+        val selected = configured?.takeIf { it.enabled } ?: defaultProfile
         val identityChanged = previousNetworkIdentity != currentNetworkIdentity
         val profileChanged = previousProfile != selected
         val reconnect = previousNetworkIdentity == null || identityChanged || profileChanged
 
         val reason = when {
+            previousNetworkIdentity == null && configured != null && !configured.enabled -> "Network profile disabled; using default"
             previousNetworkIdentity == null -> "Initial network profile selection"
+            configured != null && !configured.enabled -> "Network profile disabled; using default"
             identityChanged && profileChanged -> "Network and profile changed"
             identityChanged -> "Active network changed"
             profileChanged -> "Network profile changed"
