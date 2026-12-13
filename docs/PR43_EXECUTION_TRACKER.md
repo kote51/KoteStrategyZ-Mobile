@@ -1,0 +1,148 @@
+# PR #43 — Extended roadmap execution tracker
+
+Target branch: `fix/dpi-probe-recovery-preserve-ui`  
+Protected baseline: build 42 / `integration/ksz-premium-r8-off` remains unchanged.  
+Scope requested: roadmap sections 4, 7, 8, and 13–25.
+
+## Tracking rules
+
+- `[ ]` Not implemented.
+- `[~]` Existing foundation or implementation started; acceptance is incomplete.
+- `[x]` Fully implemented and verified against the acceptance criteria.
+- CI/source-contract checks do not prove real packet routing, leak prevention, device lifecycle behavior, security, or service availability.
+- No MTProto relay redesign and no second Android VPN/TUN owner.
+- Do not mark a feature complete without a commit, named test(s), CI run, and device/network evidence where applicable.
+
+## Current baseline evidence
+
+- PR #43 head at tracker creation: `ad35cfec1f9c9dac18b49a9e56185429979d8d83`.
+- GitHub Actions run #1693 (`49107994947`): successful.
+- Build job passed core/MTProto tests, native per-service routing classifier, QUIC classification, service failover wiring, DNS policy/IPv4-IPv6 diagnostic contracts, DPI startup contract, UI contracts, AWG DNS observer tests, APK build, per-ABI packaging, signing and alignment verification.
+- Artifact: `KSZ-Android-0.7.1-ksz-alpha`, artifact ID `16674127588`.
+- This CI run is evidence for the code at the above SHA only; it is not device acceptance.
+
+## Per-section execution ledger
+
+### 4. DNS/IP leak protection and fail-safe behavior — [~]
+- [x] Portable fail-closed/fail-open route policy exists, with explicit block/forward/degraded actions and unit-test contract.
+- [ ] Connect policy to the actual packet boundary in the existing AWG TUN path.
+- [ ] Verify resolver bootstrap and DNS packets actually traverse AWG; prove no physical-network leakage.
+- [ ] Verify IPv4 and IPv6 independently during startup, reconnect, tunnel loss, handover, and shutdown.
+- [ ] Add packet-level leak tests and real-device evidence.
+- Acceptance: captured route/interface evidence demonstrates expected AWG path and blocked leakage; policy-only tests are insufficient.
+
+### 7. Engine reliability and application lifecycle — [~]
+- [x] Independent worker launch/stop and bounded engine recovery foundations exist.
+- [ ] Add watchdog coverage for stalled/exited engines and deterministic cleanup of all worker/socket/listener resources.
+- [ ] Verify idempotent rapid start/stop, cancellation, process death, sleep/wake, permission changes, and network handover.
+- [ ] Prove no orphan workers, port conflicts, restart storms, or stale CONNECTED state.
+- Acceptance: lifecycle/fault-injection suite plus device tests for repeated actions and process/network transitions.
+
+### 8. Configuration, data safety, and diagnostics — [~]
+- [x] Versioned preferences backup/restore exists and excludes sensitive-key classes.
+- [x] Persistent event journal exists with allow-listed metadata, redaction, bounded 128 KiB retention, and atomic latest diagnostic snapshot.
+- [ ] Add backup/restore compatibility, malformed-input, rollback, and migration tests; audit key filtering for false negatives.
+- [ ] Verify event-log crash safety, concurrent writers, rotation boundaries, export/copy UX, and secret redaction.
+- [ ] Add a redacted diagnostic bundle with build/network/device context and explicit limitations.
+- Acceptance: adversarial backup tests, log rotation/redaction tests, and export inspection with synthetic secrets.
+
+### 13. Visual identity and UX — [~]
+- [x] Branded dashboard, motion, DPI visual shell, and corresponding CI contract checks exist.
+- [ ] Audit all screens for consistent design tokens, dark/light contrast, accessibility, and reduced-motion behavior.
+- [ ] Verify real dashboard states are sourced from observed component state, not decorative/inferred status.
+- [ ] Add/verify Network Intelligence and route topology only where measured evidence exists.
+- Acceptance: generated Android UI tests/screenshots plus state-source audit; conceptual topology must be labelled.
+
+### 14. Security Center — [ ]
+- [ ] Threat model and security boundaries for configs, keys, logs, backups, binaries, and local IPC.
+- [ ] Verify Android secure storage for secrets and prevent secrets in logs/backups/diagnostic exports.
+- [ ] Add component/binary integrity and TLS/certificate validation reporting.
+- [ ] Add structured security events and safe rollback/reporting.
+- Acceptance: security-focused tests with synthetic credentials, tampered artifacts/configs, and documented limitations.
+
+### 15. Smart Network Intelligence — [ ]
+- [ ] Build explainable orchestration over measured DNS, TCP, TLS, WSS, MTProto, UDP, IPv4/IPv6 and stability.
+- [ ] Add bounded adaptive selection/recovery and deterministic manual override.
+- [ ] Keep learning local and provide reset/disable controls.
+- Acceptance: deterministic policy tests and network-transition device tests; no decisions from unverified socket state.
+
+### 16. Network Profiles — [ ]
+- [ ] Home Wi-Fi, Mobile, Public Wi-Fi, and Custom profile model.
+- [ ] Per-profile resolver/transport/probe/fail-safe policy and Auto/manual pinning.
+- [ ] Safe profile switching and privacy-preserving network identity.
+- Acceptance: persistence/migration tests and active-session handover tests.
+
+### 17. Self-Diagnostics and Repair — [ ]
+- [ ] Self-check for TUN, AWG, DNS, resolver routes, MTProto listener and service engines.
+- [ ] Safe isolated repair actions, confirmation for disruptive actions, and last-known-good preservation.
+- [ ] Structured repair report with action/result/limitations.
+- Acceptance: fault-injection matrix proving detection and bounded repair without collateral restart.
+
+### 18. Update and Recovery Center — [ ]
+- [ ] Component/app version and compatibility inventory.
+- [ ] Update integrity verification, settings backup, restore validation and recovery history.
+- [ ] Safe recovery from interrupted/failed updates within Android signing/package constraints.
+- Acceptance: interrupted-update and rollback tests; verify signing identity and settings compatibility.
+
+### 19. Performance Lab — [~]
+- [x] Performance-aware animation policy and CI contract exist.
+- [ ] Measure startup, CPU, memory, battery, latency, throughput and probe overhead under documented conditions.
+- [ ] Detect resource leaks, retry storms and sustained pressure; adapt probes safely.
+- Acceptance: repeatable before/after measurements on device; no unmeasured performance claims.
+
+### 20. Compatibility and Device Intelligence — [~]
+- [x] Build preparation enforces minSdk 24 (Android 7.0) and builds ABI-specific APKs.
+- [ ] Maintain verified Android/API/ABI/device compatibility matrix.
+- [ ] Test Xiaomi 15T/Android 16 and available secondary devices, background restrictions and VPN lifecycle.
+- Acceptance: install/launch/upgrade and network tests on each claimed device/API/ABI combination.
+
+### 21. Privacy Center — [~]
+- [x] Event journal uses allow-listed fields and redaction foundations; backup excludes sensitive-key patterns.
+- [ ] Add user-visible data inventory, inspect/export/erase controls, retention settings and clear local-only policy.
+- [ ] Audit all exports and identifiers for minimization/redaction.
+- Acceptance: export/privacy review using synthetic personal identifiers and secrets.
+
+### 22. Developer and Experimental Lab — [ ]
+- [ ] Add opt-in isolated experimental settings for DNS/transports/routes/probes.
+- [ ] Clearly label stable/experimental/unsupported capabilities and prerequisites.
+- [ ] Add automatic safe disable/rollback after bounded failures.
+- Acceptance: experiments cannot alter stable path unless explicitly enabled; fault tests prove isolation.
+
+### 23. Network Radar / Adaptive Core / Health Score — [ ]
+- [ ] Network Radar displays only verified measured paths and clearly labels unknown/inferred links.
+- [ ] Adaptive Core coordinates independently verified subsystems without becoming a second VPN.
+- [ ] Health Score exposes measured factors and missing evidence; never treats socket-open as service success.
+- Acceptance: UI data provenance tests and scenarios with intentionally missing/failed measurements.
+
+### 24. Priority and delivery gates — [~]
+- [x] Dependency-aware roadmap and CI release workflow exist.
+- [ ] Define mandatory feature-specific test gates and real-device evidence for routing/security/lifecycle changes.
+- [ ] Publish release evidence with source SHA, workflow, signing identity, artifact hashes and compatibility results.
+- Acceptance: release checklist blocks incomplete critical gates and links every claim to evidence.
+
+### 25. Engineering guarantees — [~]
+- [x] TUN ownership audit, regression scripts, bounded event journal, and APK signing/alignment checks exist.
+- [ ] Document canonical architecture and single-owner contracts for TUN, routes, sockets, workers, listeners and state.
+- [ ] Add observed-route evidence, packet-level fault injection, protocol conformance and Safe Mode.
+- [ ] Add reproducible release metadata/SBOM where feasible and complete artifact verification.
+- [ ] Add correlated event timeline and known-issues register.
+- Acceptance: architecture review, fault-injection suite, protocol tests, recovery tests and release evidence; green CI alone is not sufficient.
+
+## Immediate execution order in PR #43
+
+1. Finish section 4 enforcement design only after tracing the actual AWG TUN packet boundary; do not create another VPN service.
+2. Extend section 7 lifecycle/fault tests around existing worker recovery.
+3. Harden section 8 backup/logging with adversarial tests and export inspection.
+4. Audit section 13 state binding/accessibility and retain current AndroidX preference implementation.
+5. Implement sections 14, 16–18 and 21 as isolated, testable foundations; do not claim end-to-end security/recovery until device evidence exists.
+6. Add measurement harness for section 19 and compatibility matrix for section 20.
+7. Keep sections 15, 22, 23 behind verified foundations; do not introduce an unverified central orchestrator.
+8. Complete section 24/25 gates and publish evidence before any release claim.
+
+## Protected boundaries
+
+- Build 42 and its branch are not modified by this work.
+- Do not rewrite or restructure the MTProto relay as part of DPI work.
+- Do not create a parallel Android VPN/TUN service.
+- Do not silently bypass AmneziaWG.
+- Do not mark sections complete solely because a source-contract test or APK build passes.
