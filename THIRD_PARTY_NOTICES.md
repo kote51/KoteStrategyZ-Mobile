@@ -19,9 +19,11 @@ the upstream projects reviewed and the components actually included.
 - License: GNU GPL v3.0
 - Included: the community proxy-test strategy list, copied as data to
   strategy-catalog/bye-bye-dpi-proxytest.list and bundled into the app as
-  ksz-bye-bye-dpi-strategies.list. The catalog loader filters options known to
-  be unsupported on Android. The strategy-testing workflow is independently
-  implemented in KSZ; the original ByeByeDPI UI and service code are not copied.
+  ksz-bye-bye-dpi-strategies.list. The native engine pin is the exact
+  hufrea/byedpi submodule revision used by ByeByeDPI v1.8.3:
+  ba532298de7b28cfe854aea83d061369d13ca290 (ByeDPI 0.17.3).
+- The strategy-testing workflow is independently implemented in KSZ; the
+  original ByeByeDPI UI, Android service lifecycle and VPN/TUN service are not copied.
 - Author credit: romanvht and ByeByeDPI contributors.
 - License text: LICENSES/ByeByeDPI-GPL-3.0.txt.
 
