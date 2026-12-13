@@ -33,6 +33,10 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var modeGroup: RadioGroup
     private lateinit var runButton: Button
     private lateinit var autoApplyToggle: CheckBox
+    private lateinit var profileStatus: TextView
+    private var networkMonitor: KoteNetworkMonitor? = null
+    private val profileRuntime by lazy { NetworkProfileRuntime(this) }
+    private var lastProfileEvent: String? = null
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
     private val exportBackupRequestCode = 7413
@@ -63,6 +67,10 @@ class NetworkDiagnosticsActivity : Activity() {
             "DNS · TCP · TLS отдельно по IPv4 и IPv6. Проверяем физическую сеть; эти режимы не меняют маршруты AWG.",
             14, Color.rgb(159, 178, 200), false
         ))
+        profileStatus = label("Профиль сети: ожидаю подтверждённую физическую сеть…", 13, Color.rgb(159, 178, 200), false).apply {
+            setPadding(0, dp(12), 0, 0)
+        }
+        root.addView(profileStatus)
 
         root.addView(label("РЕЖИМ IP-СЕМЕЙСТВА", 11, Color.rgb(255, 181, 71), true).apply {
             setPadding(0, dp(22), 0, dp(8))
@@ -184,6 +192,7 @@ class NetworkDiagnosticsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        startNetworkProfileMonitor()
         if (::modeGroup.isInitialized) {
             val current = settings.getString("ksz_ip_family_mode", "auto_failover")
             autoApplyToggle.isChecked = settings.getBoolean("ksz_ip_family_apply_automatically", false)
@@ -191,6 +200,41 @@ class NetworkDiagnosticsActivity : Activity() {
                 val button = modeGroup.getChildAt(index) as? RadioButton ?: continue
                 button.isChecked = button.tag == current
             }
+        }
+    }
+
+    private fun startNetworkProfileMonitor() {
+        if (networkMonitor != null) return
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        networkMonitor = KoteNetworkMonitor(connectivity, onChanged = { snapshots ->
+            val active = snapshots.filter { it.validated && it.hasInternetCapability }
+                .maxByOrNull { it.networkId }
+            val decision = active?.let(profileRuntime::evaluate)
+            if (decision != null) {
+                val signature = "${decision.networkKind}|${decision.profile.strategyProfileId}|${decision.profile.ipFamilyMode}|${decision.reason}"
+                if (signature != lastProfileEvent) {
+                    lastProfileEvent = signature
+                    KszEventLog.record(this, "network_profile_selected", details = mapOf(
+                        "network_kind" to decision.networkKind.name,
+                        "strategy_profile" to decision.profile.strategyProfileId,
+                        "ip_family_mode" to decision.profile.ipFamilyMode.name,
+                        "reconnect_required" to decision.reconnectRequired.toString(),
+                        "reason" to decision.reason,
+                        "apply" to "selection_only_no_route_change",
+                    ))
+                }
+                profileStatus.post {
+                    profileStatus.text = "Профиль сети: ${decision.profile.strategyProfileId} · ${decision.profile.ipFamilyMode}\\n${decision.reason}. Маршруты не менялись."
+                }
+            } else if (snapshots.isEmpty()) {
+                profileStatus.post { profileStatus.text = "Профиль сети: нет подтверждённой физической сети." }
+            }
+        }).also { monitor ->
+            runCatching { monitor.start(); monitor.refreshAll() }
+                .onFailure {
+                    networkMonitor = null
+                    profileStatus.text = "Профиль сети: монитор недоступен (${it.javaClass.simpleName})."
+                }
         }
     }
 
@@ -488,7 +532,15 @@ class NetworkDiagnosticsActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    override fun onPause() {
+        networkMonitor?.close()
+        networkMonitor = null
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        networkMonitor?.close()
+        networkMonitor = null
         executor.shutdownNow()
         super.onDestroy()
     }
