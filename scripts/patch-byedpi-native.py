@@ -37,8 +37,8 @@ once(main, "    if (!ipv6_support()) {\n        params.baddr.sa.sa_family = AF_I
      "    if (!ipv6_support()) {\n        params.baddr.sa.sa_family = AF_INET;\n        if (params.ip_family == 0) params.ip_family = 4;\n    }",
      "IPv6 unavailable fallback")
 once(main, "    if (params.baddr.sa.sa_family != AF_INET6) {\n        params.ipv6 = 0;\n    }",
-     "    if (params.baddr.sa.sa_family != AF_INET6 && params.ip_family == 0) {\n        params.ip_family = 4;\n    }",
-     "listener family fallback")
+     "    if (params.ip_family == 4) {\n        params.baddr.sa.sa_family = AF_INET;\n    } else if (params.ip_family == 6) {\n        params.baddr.sa.sa_family = AF_INET6;\n    } else if (params.baddr.sa.sa_family != AF_INET6) {\n        params.ip_family = 4;\n    }",
+     "listener and outbound bind family policy")
 once(main, "    params.need_free_n = 0;\n",
      "    params.need_free_n = 0;\n    free(params.need_free);\n    params.need_free = 0;\n",
      "release native argument allocation table")
