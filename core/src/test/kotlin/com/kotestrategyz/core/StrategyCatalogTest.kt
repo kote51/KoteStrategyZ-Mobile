@@ -42,6 +42,10 @@ class StrategyCatalogTest {
         assertTrue(ids.all(StrategyCatalog::isAndroidV013FamilyId))
         assertTrue(!StrategyCatalog.isAndroidV013FamilyId("balanced"))
         assertTrue(!StrategyCatalog.isAndroidV013FamilyId("bbdpi-v014-1"))
+        val resolved = StrategyCatalog.resolveAndroidV013Family("bbdpi-v013-6", ServiceId.TELEGRAM)
+        assertEquals("bbdpi-v013-6-telegram", resolved?.id)
+        assertEquals(listOf("ciadpi", "-s1", "-r1+s"), resolved?.engineArgs)
+        assertEquals(null, StrategyCatalog.resolveAndroidV013Family("balanced", ServiceId.TELEGRAM))
     }
 
     @Test
