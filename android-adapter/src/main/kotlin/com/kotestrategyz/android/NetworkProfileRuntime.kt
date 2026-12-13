@@ -5,6 +5,7 @@ import com.kotestrategyz.core.NetworkKind
 import com.kotestrategyz.core.NetworkProfile
 import com.kotestrategyz.core.NetworkProfileDecision
 import com.kotestrategyz.core.NetworkProfileSelector
+import com.kotestrategyz.core.NetworkProfileSettings
 import java.security.MessageDigest
 
 /**
@@ -52,7 +53,7 @@ class NetworkProfileRuntime(context: Context) {
             (!snapshot.hasIpv4 && !snapshot.hasIpv6)
         ) return null
 
-        val settings = store.load() ?: return null
+        val settings = store.load() ?: NetworkProfileSettings()
         val identity = identityHash(snapshot)
         val kind = when (snapshot.kind) {
             AndroidNetworkKind.WIFI -> NetworkKind.WIFI
