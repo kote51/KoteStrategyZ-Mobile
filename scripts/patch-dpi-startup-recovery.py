@@ -143,10 +143,8 @@ start_replacement = r'''    private suspend fun start() {
 
                     startupPhase = "proxy_and_tun"
                     KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
-                    mutex.withLock {
-                        startProxy()
-                        startTun2Socks()
-                    }
+                    startProxy()
+                    startTun2Socks()
 
                     updateStatus(ServiceStatus.Connected)
                     KszEventLog.record(this, "dpi_start_succeeded", details = mapOf("phase" to "connected"))
