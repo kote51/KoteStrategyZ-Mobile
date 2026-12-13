@@ -38,7 +38,9 @@ object Socks5ServiceProbe {
             it in 200..399
         },
         ServiceId.DISCORD to ProbeEndpoint("discord.com", "/api/v10/gateway") {
-            it == 200
+            // Any final 2xx-4xx response proves the TLS/HTTP route reached Discord.
+            // Auth/rate-limit/region responses are not SOCKS or DPI-worker failures.
+            it in 200..499
         },
         ServiceId.TELEGRAM to ProbeEndpoint("telegram.org", "/") {
             it in 200..499
