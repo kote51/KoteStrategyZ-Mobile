@@ -20,6 +20,9 @@ required = [
     "fun load(): NetworkProfileSettings?",
     "fun save(settings: NetworkProfileSettings): Boolean",
     "fun clear(): Boolean",
+    "StrategyCatalog.isAndroidV013FamilyId(strategyId)",
+    'storedId == "balanced"',
+    'NetworkProfile("bbdpi-v013-1", IpFamilyMode.AUTO)',
     "}.getOrNull()",
     "}.getOrDefault(false)",
     "NetworkProfileSlot.HOME_WIFI",
@@ -71,6 +74,9 @@ activity_required = [
     "saveCurrentNetworkProfile()",
     "profileRuntime.rememberCurrentNetwork(snapshot, slot)",
     '"apply" to "selection_only_no_route_change"',
+    "StrategyCatalog.androidV013FamilyIds()",
+    '"Стратегия ByeDPI · ${slotLabel(slot)}"',
+    '"apply" to "selection_only_no_engine_restart"',
     'text = "Автоматически выбирать профиль по активной сети"',
     'text = "Закрепить профиль вручную"',
     'text = "Настроить IP-режим профиля"',
@@ -85,4 +91,4 @@ missing_activity = [token for token in activity_required if token not in activit
 if missing_activity:
     raise SystemExit("Network profile activity integration missing: " + ", ".join(missing_activity))
 
-print("KSZ versioned profile persistence, physical-network selection and safe UI wiring: OK")
+print("KSZ versioned profile persistence, supported ByeDPI strategy selection and safe UI wiring: OK")
