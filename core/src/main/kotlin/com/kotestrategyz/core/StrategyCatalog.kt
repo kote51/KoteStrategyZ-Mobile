@@ -27,6 +27,19 @@ object StrategyCatalog {
     fun isAndroidV013FamilyId(id: String): Boolean =
         id in androidV013FamilyIds()
 
+    /** Resolves a persisted family choice to the concrete per-service engine profile. */
+    fun resolveAndroidV013Family(familyId: String, service: ServiceId): StrategyProfile? {
+        val index = androidV013FamilyIds().indexOf(familyId)
+        if (index < 0) return null
+        val args = androidV013Presets[index]
+        return StrategyProfile(
+            id = "$familyId-${service.name.lowercase()}",
+            service = service,
+            engineArgs = listOf("ciadpi") + args,
+            description = "ByeDPI v0.13 Android-safe preset #${index + 1}",
+        )
+    }
+
     fun parseByeByeDpi(
         lines: Iterable<String>,
         services: List<ServiceId> = ServiceId.values().toList(),
@@ -41,13 +54,8 @@ object StrategyCatalog {
         val candidates = androidV013Presets.take(maxProfilesPerService)
 
         return services.flatMap { service ->
-            candidates.mapIndexed { index, args ->
-                StrategyProfile(
-                    id = "bbdpi-v013-${index + 1}-${service.name.lowercase()}",
-                    service = service,
-                    engineArgs = listOf("ciadpi") + args,
-                    description = "ByeDPI v0.13 Android-safe preset #${index + 1}",
-                )
+            candidates.indices.mapNotNull { index ->
+                resolveAndroidV013Family("bbdpi-v013-${index + 1}", service)
             }
         }
     }
