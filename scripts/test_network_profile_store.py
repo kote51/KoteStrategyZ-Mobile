@@ -51,6 +51,11 @@ runtime_required = [
     "settings.pinnedSlot",
     "settings.autoSwitchEnabled",
     "singleOrNull()",
+    "fun currentSettings(): NetworkProfileSettings",
+    "fun setAutomaticSelection(enabled: Boolean): Boolean",
+    "fun pinProfile(slot: NetworkProfileSlot): Boolean",
+    "fun clearPinAndEnableAutomaticSelection(): Boolean",
+    "fun updateProfilePolicy(",
 ]
 missing_runtime = [token for token in runtime_required if token not in runtime]
 if missing_runtime:
@@ -66,6 +71,14 @@ activity_required = [
     "saveCurrentNetworkProfile()",
     "profileRuntime.rememberCurrentNetwork(snapshot, slot)",
     '"apply" to "selection_only_no_route_change"',
+    'text = "Автоматически выбирать профиль по активной сети"',
+    'text = "Закрепить профиль вручную"',
+    'text = "Настроить IP-режим профиля"',
+    'text = "Снять закрепление · включить Авто"',
+    "choosePinnedNetworkProfile()",
+    "editNetworkProfilePolicy()",
+    "profileRuntime.pinProfile(slot)",
+    "profileRuntime.updateProfilePolicy(",
     "networkMonitor?.close()",
 ]
 missing_activity = [token for token in activity_required if token not in activity]
