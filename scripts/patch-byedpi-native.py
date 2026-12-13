@@ -60,9 +60,12 @@ once(proxy, "        case S_ATP_I6:\n            if (!params.ipv6)",
 once(proxy, "    server_fd = srvfd;",
      "    pthread_mutex_lock(&ksz_proxy_mutex);\n    server_fd = srvfd;\n    pthread_mutex_unlock(&ksz_proxy_mutex);",
      "synchronized listener publication")
-once(proxy, "int run(const union sockaddr_u *srv)\n{\n    int fd = listen_socket(srv);\n    if (fd < 0) {\n        return -1;\n    }\n    return start_event_loop(fd);\n}",
-     "int run(const union sockaddr_u *srv)\n{\n    ksz_native_stage = 2;\n    int fd = listen_socket(srv);\n    if (fd < 0) {\n        return -1;\n    }\n    ksz_native_stage = 3;\n    return start_event_loop(fd);\n}",
-     "distinct listener and event-loop failure stages")
+once(proxy, "    int fd = listen_socket(srv);",
+     "    ksz_native_stage = 2;\n    int fd = listen_socket(srv);",
+     "native listener failure stage")
+once(proxy, "    return start_event_loop(fd);",
+     "    ksz_native_stage = 3;\n    return start_event_loop(fd);",
+     "native event-loop failure stage")
 
 main_h.write_text(
     "void clear_params(char *line, char **argv);\nint main(int argc, char **argv);\n",
