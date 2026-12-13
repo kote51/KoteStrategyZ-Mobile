@@ -83,6 +83,9 @@ jobs:
       - name: Test DNS health, leak policy, and IPv4/IPv6 diagnostics
         run: python3 scripts/test_dns_network_foundation.py
 
+      - name: Test network profile persistence and privacy
+        run: python3 scripts/test_network_profile_store.py
+
       - name: Test settings backup and event-log privacy
         run: python3 scripts/test_backup_event_log_privacy.py
 
