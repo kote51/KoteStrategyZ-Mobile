@@ -203,3 +203,11 @@ All unverified packet routing, device lifecycle, performance, compatibility and 
 - This is selection and persistence only. It does **not** apply engine arguments, reconnect DPI/AWG, alter routes, or start a VPN. A future step must add a validated strategy-ID catalogue and explicit apply/confirmation flow before any engine change.
 - Extended `scripts/test_network_profile_store.py` to enforce persistence, privacy, validated-network gating, active-network resolution, and no-route-change integration.
 - Pending: run the updated portable and Android CI workflows; add Android SharedPreferences migration/round-trip tests and device handover tests. No real-device acceptance is claimed.
+
+
+### Section 16 implementation refinement — 2026-12-13
+
+- Added a safe default-profile decision even before any named network slot is saved; malformed stored JSON still falls back in memory and is never overwritten automatically.
+- Added explicit profile enrollment for the currently validated network. Wi-Fi enrollment is refused when Android has not supplied a usable link fingerprint; no shared empty-hash identity is generated.
+- Saving a slot preserves an existing manual pin. Runtime resolves Android's active physical network when identifiable; if VPN ownership or multiple physical candidates make it ambiguous, it does not guess.
+- The profile runtime is intentionally selection-only. It does not interpret opaque strategy IDs as validated engine arguments; applying an engine strategy remains a separate gated task.
