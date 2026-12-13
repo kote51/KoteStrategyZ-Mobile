@@ -6,9 +6,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import com.kotestrategyz.core.ServiceId
+import com.kotestrategyz.core.ProbeResult
 import com.kotestrategyz.core.StrategyProfile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -65,15 +67,13 @@ object KSZServiceEngineManager {
                     stop(context, service)
                     continue
                 }
-                val probe = withContext(Dispatchers.IO) {
-                    Socks5ServiceProbe.probe(
-                        service = service,
-                        profileId = profile.id,
-                        proxyHost = "127.0.0.1",
-                        proxyPort = state.port,
-                        timeoutMillis = 8_000,
-                    )
-                }
+                val probe = probeWithRetry(
+                    context = context,
+                    service = service,
+                    profileId = profile.id,
+                    proxyPort = state.port,
+                    timeoutMillis = 8_000,
+                )
                 if (probe.passed) {
                     verified[service] = state.port
                     KszEventLog.record(context, "engine_route_verified", details = mapOf("service" to service.name, "port" to state.port.toString()))
@@ -138,15 +138,13 @@ object KSZServiceEngineManager {
                 if (stopOnFailure) stop(context, profile.service)
                 return false
             }
-            val probe = withContext(Dispatchers.IO) {
-                Socks5ServiceProbe.probe(
-                    service = profile.service,
-                    profileId = profile.id,
-                    proxyHost = "127.0.0.1",
-                    proxyPort = state.port,
-                    timeoutMillis = 8_000,
-                )
-            }
+            val probe = probeWithRetry(
+                context = context,
+                service = profile.service,
+                profileId = profile.id,
+                proxyPort = state.port,
+                timeoutMillis = 8_000,
+            )
             if (!probe.passed) {
                 KszEventLog.record(
                     context,
@@ -167,6 +165,44 @@ object KSZServiceEngineManager {
         } finally {
             unregisterStateReceiver(context, receiver)
         }
+    }
+
+    private suspend fun probeWithRetry(
+        context: Context,
+        service: ServiceId,
+        profileId: String,
+        proxyPort: Int,
+        timeoutMillis: Int,
+    ): ProbeResult {
+        var lastResult: ProbeResult? = null
+        repeat(3) { index ->
+            val attempt = index + 1
+            val result = withContext(Dispatchers.IO) {
+                Socks5ServiceProbe.probe(
+                    service = service,
+                    profileId = profileId,
+                    proxyHost = "127.0.0.1",
+                    proxyPort = proxyPort,
+                    timeoutMillis = timeoutMillis,
+                )
+            }
+            if (result.passed) return result
+            lastResult = result
+            KszEventLog.record(
+                context,
+                "engine_route_probe_retry",
+                "WARN",
+                mapOf(
+                    "service" to service.name,
+                    "attempt" to attempt.toString(),
+                    "max_attempts" to "3",
+                    "probe_detail" to (result.detail ?: "NO_DETAIL").take(160),
+                    "latency_ms" to result.latencyMs.toString(),
+                ),
+            )
+            if (attempt < 3) delay(650L * attempt)
+        }
+        return requireNotNull(lastResult) { "SERVICE_PROBE_NO_RESULT" }
     }
 
     data class EngineState(
