@@ -101,7 +101,9 @@ class NetworkProfileStore(private val preferences: SharedPreferences) {
             .put("enabled", profile.enabled)
 
     private fun decodeProfile(value: JSONObject): NetworkProfile {
-        val strategyId = value.getString("strategy_profile_id")
+        val storedId = value.getString("strategy_profile_id")
+        // Migrate the former generic default without losing saved network slots.
+        val strategyId = if (storedId == "balanced") "bbdpi-v013-1" else storedId
         require(StrategyCatalog.isAndroidV013FamilyId(strategyId)) { "NETWORK_PROFILE_STRATEGY_UNSUPPORTED" }
         return NetworkProfile(
             strategyProfileId = strategyId,
