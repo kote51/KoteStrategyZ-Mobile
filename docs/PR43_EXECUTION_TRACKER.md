@@ -71,11 +71,16 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 - Acceptance: deterministic policy tests and network-transition device tests; no decisions from unverified socket state.
 
 ### 16. Network Profiles — [~]
-- [x] Pure network-kind profile selector exists; disabled network-specific profiles now safely fall back to the default profile with an explicit decision reason.
-- [x] Add core regression coverage for Wi-Fi/Cellular selection, unchanged network identity, profile changes, and disabled-profile fallback.
-- [ ] Persist Home Wi-Fi, Mobile, Public Wi-Fi, and Custom profile model in Android settings.
-- [ ] Per-profile resolver/transport/probe/fail-safe policy and Auto/manual pinning.
-- [ ] Safe profile switching and privacy-preserving network identity.
+- [x] Pure network-kind selector and regression coverage for Wi-Fi/Cellular, identity changes, profile changes, and disabled-profile fallback.
+- [x] Versioned Android SharedPreferences store for Home Wi-Fi, Mobile, Public Wi-Fi, and Custom slots; malformed/unknown data is rejected without overwriting the stored value.
+- [x] Observe validated non-VPN physical networks and resolve the active default network without guessing when multiple candidates are ambiguous.
+- [x] Store Wi-Fi link identity only as an opaque SHA-256 digest; never persist SSID/BSSID/raw network names. Matching is conservative and may not survive DHCP/DNS/link changes.
+- [x] UI controls for automatic selection, manual profile pinning/unpinning, and per-profile IP-family mode.
+- [x] Selection decisions and profile changes are recorded as safe metadata only; no automatic route change or VPN reconnect.
+- [ ] Select strategy IDs from a validated engine-supported catalogue; current saved strategy IDs are metadata and are not translated into engine arguments.
+- [ ] Apply selected strategy/IP-family policy to the DPI engine behind explicit opt-in, confirmation, and bounded recovery; do not touch AWG or create a second TUN.
+- [ ] Per-profile resolver/transport/probe/fail-safe policies and Android preference migration/round-trip tests.
+- [ ] Device validation for Wi-Fi/mobile handover, profile pinning, DHCP changes, and ambiguous/missing network identity.
 - Acceptance: persistence/migration tests and active-session handover tests.
 
 ### 17. Self-Diagnostics and Repair — [ ]
@@ -171,7 +176,7 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 1. Continue section 4 only through a supported existing-AWG packet boundary; no second TUN and no physical-network DNS fallback.
 2. Extend section 7 with lifecycle/fault-injection tests and verify cleanup under cancellation/repeated start-stop.
 3. Extend section 8/21 with adversarial backup, log-redaction, bounded rotation, export and privacy checks.
-4. Persist section 16 network profiles, then wire selection to a validated active-network identity and safe reconnect policy.
+4. Finish section 16 by validating strategy IDs, adding an explicit DPI-only apply/confirmation path, and testing network handovers; keep AWG routing untouched.
 5. Audit sections 13/14/17/18 for measured UI state, security boundaries, repair isolation, update integrity and rollback.
 6. Build sections 15/19/20/22/23 only on measured signals, with bounded policies, device measurements, compatibility evidence and opt-in experimental isolation.
 7. Finish sections 24/25 with required test gates, architecture/ownership contracts, reproducible artifact hashes and known-issues evidence.
@@ -211,3 +216,12 @@ All unverified packet routing, device lifecycle, performance, compatibility and 
 - Added explicit profile enrollment for the currently validated network. Wi-Fi enrollment is refused when Android has not supplied a usable link fingerprint; no shared empty-hash identity is generated.
 - Saving a slot preserves an existing manual pin. Runtime resolves Android's active physical network when identifiable; if VPN ownership or multiple physical candidates make it ambiguous, it does not guess.
 - The profile runtime is intentionally selection-only. It does not interpret opaque strategy IDs as validated engine arguments; applying an engine strategy remains a separate gated task.
+
+
+### Section 16 implementation refinement — 2026-12-13 (profile controls)
+
+- Added explicit Auto/manual selection controls in Network Lab. Auto mode clears a manual pin; pinning is allowed only for a saved, enabled profile; “Снять закрепление · включить Авто” restores automatic selection.
+- Added per-profile IP-family mode editing. Existing strategy ID and opaque network identity are preserved when the IP mode changes.
+- Runtime APIs reject pinning missing/disabled profiles and clear a pin if its profile is disabled.
+- Added portable source-contract assertions for all new runtime methods and visible controls.
+- This remains selection-only: controls do not reconnect a VPN or change routes. Per-profile DNS/transport/probe/fail-safe, validated strategy selection, and DPI-only apply remain outstanding.
