@@ -59,16 +59,28 @@ if missing_recovery:
 if "ENGINE_RECOVERING" not in manager or "timeoutMillis: Long = 45_000" not in manager:
     raise SystemExit("Engine manager does not wait for bounded automatic recovery")
 
-readiness_start = host.index("val ready = waitForSocksReady(engineJob)")
-readiness_end = host.index("private fun serviceSni()", readiness_start)
-readiness_block = host[readiness_start:readiness_end]
-if "engine_readiness_timeout" not in readiness_block or "engine?.stopProxy()" not in readiness_block:
-    raise SystemExit("A worker that never opens SOCKS must be stopped to enter bounded recovery")
-if readiness_block.index("engine_readiness_timeout") > readiness_block.index("engine?.stopProxy()"):
-    raise SystemExit("Readiness timeout must be recorded before stopping the native worker")
-if "activeProfileId == profileId && !manualStopRequested" not in readiness_block:
-    raise SystemExit("Readiness watchdog must not stop a replaced or manually stopped worker")
-if "engine_socks_not_ready" not in readiness_block:
-    raise SystemExit("A worker that exits before SOCKS readiness must be recorded")
+if host.count("awaitSocksReadyOrStop(profileId, engineJob)") < 2:
+    raise SystemExit("Both initial and duplicate starts must share the SOCKS readiness watchdog")
+watchdog_start = host.index("private suspend fun awaitSocksReadyOrStop(")
+watchdog_end = host.index("private suspend fun waitForSocksReady(", watchdog_start)
+watchdog = host[watchdog_start:watchdog_end]
+required_watchdog = [
+    "engine_readiness_timeout",
+    "engine?.stopProxy()",
+    "activeProfileId == profileId && !manualStopRequested",
+    "READINESS_TIMEOUT_MS.toString()",
+]
+missing_watchdog = [item for item in required_watchdog if item not in watchdog]
+if missing_watchdog:
+    raise SystemExit("Missing guarded SOCKS readiness watchdog behavior: " + "; ".join(missing_watchdog))
+wait_start = watchdog_end
+wait_end = host.index("private suspend fun stopEngine()", wait_start)
+wait_body = host[wait_start:wait_end]
+if "READINESS_TIMEOUT_MS" not in wait_body or "elapsedRealtime()" not in wait_body:
+    raise SystemExit("SOCKS readiness must use an elapsed-time deadline, not a retry-count approximation")
+if "socket.soTimeout = timeoutMs" not in wait_body or "connect(InetSocketAddress(\"127.0.0.1\", listenPort), timeoutMs)" not in wait_body:
+    raise SystemExit("SOCKS connect and handshake reads must be bounded by the remaining deadline")
+if "private const val READINESS_TIMEOUT_MS = 10_000L" not in host:
+    raise SystemExit("SOCKS readiness deadline must remain bounded to 10 seconds")
 
 print("KSZ generated service-health failover and bounded engine recovery wiring: OK")
