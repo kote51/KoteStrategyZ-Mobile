@@ -195,6 +195,21 @@ jobs:
           PY_CHECK
           done
 
+      - name: Normalize APK signing schemes for Android compatibility
+        if: steps.signing.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
+          for apk in dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do
+            tmp="${apk%.apk}.aligned.apk"
+            "$ZIPALIGN" -f -p 4 "$apk" "$tmp"
+            mv "$tmp" "$apk"
+            "$APKSIGNER" sign --ks "$KSZ_STORE_FILE" --ks-key-alias "$KSZ_KEY_ALIAS" \
+              --ks-pass env:KSZ_STORE_PASSWORD --key-pass env:KSZ_KEY_PASSWORD \
+              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$apk"
+          done
+
       - name: Verify every APK signature and alignment
         run: |
           set -euo pipefail
@@ -205,7 +220,13 @@ jobs:
           for apk in dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do
             test -s "$apk"
             echo "Verifying $apk"
-            "$APKSIGNER" verify --verbose --print-certs "$apk"
+            VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$apk")"
+            printf '%s\\n' "$VERIFY_OUTPUT"
+            if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
+              printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v1 scheme (JAR signing): true'
+              printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
+              printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true'
+            fi
             "$ZIPALIGN" -c -v 4 "$apk"
           done
 
