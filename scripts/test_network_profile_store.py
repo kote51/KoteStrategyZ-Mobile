@@ -105,6 +105,8 @@ engine_required = [
     "network_profile_startup_rollback_started",
     "KSZServiceEngineManager.startAndVerify(this, rollbackProfiles)",
     "network_profile_startup_rollback_verified",
+    "safeStrategyController.adoptVerifiedProfiles(actualProfiles)",
+    "network_profile_controller_baseline_synced",
     "return verified + restored",
 ]
 missing_engine = [token for token in engine_required if token not in engine_patch]
