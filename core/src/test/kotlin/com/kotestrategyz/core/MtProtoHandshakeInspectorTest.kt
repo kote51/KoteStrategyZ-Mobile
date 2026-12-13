@@ -48,6 +48,17 @@ class MtProtoHandshakeInspectorTest {
         )
     }
 
+    @Test
+    fun reportsSafeFailureCategoriesWithoutExposingHandshakeOrSecret() {
+        val valid = fixture(dc = 2, media = false, transport = MtProtoTransport.ABRIDGED)
+        assertEquals("invalid_length", MtProtoHandshakeInspector.failureReason(valid.copyOf(63), secret))
+        assertEquals("invalid_secret_length", MtProtoHandshakeInspector.failureReason(valid, ByteArray(15)))
+        assertEquals("secret_or_header_mismatch", MtProtoHandshakeInspector.failureReason(valid, ByteArray(16)))
+        assertEquals("unsupported_dc", MtProtoHandshakeInspector.failureReason(
+            fixture(dc = 6, media = false, transport = MtProtoTransport.ABRIDGED), secret,
+        ))
+    }
+
     private fun fixture(dc: Int, media: Boolean, transport: MtProtoTransport): ByteArray {
         val random = Random(1000L + dc + if (media) 100 else 0)
         val chosenCipherSeed = ByteArray(48).also { random.nextBytes(it) }
