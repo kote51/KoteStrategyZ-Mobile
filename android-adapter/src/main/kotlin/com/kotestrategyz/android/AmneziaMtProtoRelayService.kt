@@ -125,6 +125,9 @@ class AmneziaMtProtoRelayService : Service() {
                     eventContext = applicationContext,
                     mtProxyEndpoint = mtProxyEndpoint,
                     awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
+                    // Existing AWG mode has an explicitly bound VPN socket; keep its
+                    // established native-TCP fallback. Physical mode must leave this false.
+                    allowDirectTcpFallback = true,
                 )
                 server.start()
                 server.resetUpstreamCircuitBreaker("awg_connected")
