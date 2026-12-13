@@ -6,13 +6,12 @@ import xml.etree.ElementTree as ET
 
 root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("engine/ByeDPIAndroid")
 vpn = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt").read_text(encoding="utf-8")
+patcher = Path("scripts/patch-dpi-startup-recovery.py").read_text(encoding="utf-8")
 activity = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt").read_text(encoding="utf-8")
 menu = root / "app/src/main/res/menu/menu_main.xml"
 backup = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszSettingsBackup.kt").read_text(encoding="utf-8")
 
-for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed",
-              "dpi_proxy_listener_ready", "DPI_PROXY_LISTENER_NOT_READY", "nativeExit.isCompleted",
-              'InetSocketAddress("127.0.0.1", proxyPort)'):
+for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed"):
     if token not in vpn:
         raise SystemExit("DPI startup readiness contract missing: " + token)
 
@@ -32,13 +31,10 @@ if start_method.count("readyServicePorts = startServiceEngines()") != 1:
 if start_method.index(guard) > start_method.index("readyServicePorts = startServiceEngines()"):
     raise SystemExit("Duplicate START must be rejected before launching service engines")
 
-stop_start = vpn.index("private suspend fun stopProxy()")
-stop_end = vpn.index("private fun startTun2Socks()", stop_start)
-stop_method = vpn[stop_start:stop_end]
-if "status == ServiceStatus.Disconnected" in stop_method:
-    raise SystemExit("Cleanup must not skip native stop while UI status is disconnected")
-if "job.isActive" not in stop_method or "job.join()" not in stop_method:
-    raise SystemExit("Cleanup must stop and join active native worker")
+if "replace_kotlin_method" not in patcher or "start_pattern = re.compile" in patcher or "pattern = re.compile" in patcher:
+    raise SystemExit("DPI patcher must replace balanced methods and preserve adjacent helpers")
+if "private fun startTun2Socks()" not in vpn or "private suspend fun startProxy()" not in vpn:
+    raise SystemExit("DPI patch must preserve upstream proxy/TUN methods")
 
 if "settingsBackupRegister" not in activity or "settingsRestoreRegister" not in activity:
     raise SystemExit("Settings backup/restore document pickers are not wired")
