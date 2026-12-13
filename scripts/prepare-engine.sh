@@ -17,6 +17,12 @@ else
   git -C "$ENGINE_DIR" submodule update --init --recursive
 fi
 
+# Pin the native core to the exact ByeDPI 0.17.3 revision used by ByeByeDPI v1.8.3.
+BYEDPI_REF="ba532298de7b28cfe854aea83d061369d13ca290"
+BYEDPI_SOURCE="$ENGINE_DIR/app/src/main/cpp/byedpi"
+git -C "$BYEDPI_SOURCE" fetch --depth 1 origin "$BYEDPI_REF"
+git -C "$BYEDPI_SOURCE" checkout --detach "$BYEDPI_REF"
+
 # Official AmneziaWG 3.1 Android userspace engine (Apache-2.0), pinned to a release tag.
 AWG_REF="v3.1.20260814"
 AWG_SOURCE="${ENGINE_DIR}/awg-upstream"
@@ -235,76 +241,7 @@ def patch_once(relative_path, replacements):
         source = source.replace(old, new, 1)
     target.write_text(source, encoding='utf-8')
 
-# Extend the pinned ByeDPI native resolver with explicit IPv4 / IPv6 / auto modes.
-patch_once('app/src/main/cpp/byedpi/params.h', [
-    ('    char ipv6;\n', '    int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */\n', 'native IP family field'),
-])
-patch_once('app/src/main/cpp/utils.c', [
-    ("                params.ipv6 = 0;", "                params.ip_family = 4;", 'application IP family option'),
-    ("        params.ipv6 = 0;", "        if (params.ip_family == 0) params.ip_family = 4;", 'application IP family bind fallback'),
-])
-patch_once('app/src/main/cpp/byedpi/main.c', [
-    ('    .ipv6 = 1,\n', '    .ip_family = 0,\n', 'native IP family default'),
-    ('    {"no-ipv6",       0, 0, \'X\'},\n', '    {"no-ipv6",       0, 0, \'X\'},\n    {"ipv6-only",     0, 0, \'6\'},\n', 'IPv6-only option'),
-    ("        case 'X':\n            params.ipv6 = 0;\n            break;", "        case 'X':\n            params.ip_family = 4;\n            break;\n        case '6':\n            params.ip_family = 6;\n            break;", 'IP family command line options'),
-    ('    if (params.baddr.sin6_family != AF_INET6) {\n        params.ipv6 = 0;\n    }', '    if (params.ip_family == 0 && params.baddr.sin6_family != AF_INET6) {\n        params.ip_family = 4;\n    }', 'native family default bind handling'),
-])
-patch_once('app/src/main/cpp/byedpi/proxy.c', [
-    ('    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;', '    hints.ai_family = params.ip_family == 4 ? AF_INET : (params.ip_family == 6 ? AF_INET6 : AF_UNSPEC);', 'resolver address family'),
-    ('        case S_ATP_I4:\n            addr->in.sin_family = AF_INET;', '        case S_ATP_I4:\n            if (params.ip_family == 6) return -S_ER_ATP;\n            addr->in.sin_family = AF_INET;', 'IPv4 literal policy'),
-    ('            if (!params.ipv6)\n                return -S_ER_ATP;', '            if (params.ip_family == 4)\n                return -S_ER_ATP;', 'IPv6 literal policy'),
-])
-patch_once('app/src/main/cpp/native-lib.c', [
-    ('        jint fake_offset) {', '        jint fake_offset,\n        jint ip_family) {', 'JNI IP family parameter'),
-    ('    params.tfo = tfo;\n', '    params.tfo = tfo;\n    params.ip_family = ip_family;\n', 'JNI IP family assignment'),
-])
-
-# Preserve distinct native creation failures across JNI. The Kotlin wrapper
-# must not collapse parse and listen failures into the same generic -1.
-patch_once('app/src/main/cpp/native-lib.c', [
-    ('#include <string.h>', '#include <string.h>\n#include <errno.h>', 'native errno diagnostics include'),
-    ('    int argc = (*env)->GetArrayLength(env, args);',
-     '    int argc = (*env)->GetArrayLength(env, args);\n    LOG(LOG_S, "KSZ native create begin argc=%d", argc);',
-     'native command argument count diagnostic'),
-    ('    int res = parse_args(argc, argv);\n    if (res < 0) {\n        uniperror("parse_args");',
-     '    int res = parse_args(argc, argv);\n    if (res < 0) {\n        LOG(LOG_E, "KSZ native parse_args failed result=%d errno=%d", res, errno);\n        uniperror("parse_args");',
-     'native argument parser diagnostic'),
-    ('    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        uniperror("listen_socket");',
-     '    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        LOG(LOG_E, "KSZ native listen_socket failed errno=%d", errno);\n        uniperror("listen_socket");',
-     'native listener diagnostic'),
-    ('    LOG(LOG_S, "listen_socket, fd: %d", fd);',
-     '    LOG(LOG_S, "KSZ native listener ready fd=%d", fd);',
-     'native listener ready diagnostic'),
-    ('    if (event_loop(fd) < 0) {\n        uniperror("event_loop");\n        return get_e();\n    }',
-     '    int loop_result = event_loop(fd);\n    if (loop_result < 0) {\n        int native_error = get_e();\n        LOG(LOG_E, "KSZ native event_loop failed result=%d error=%d errno=%d", loop_result, native_error, errno);\n        uniperror("event_loop");\n        return native_error;\n    }\n    LOG(LOG_S, "KSZ native event_loop exited normally");',
-     'native event loop diagnostic'),
-])
-patch_once('app/src/main/cpp/native-lib.c', [
-    ('    int res = parse_args(argc, argv);\n    if (res < 0) {\n        LOG(LOG_E, "KSZ native parse_args failed result=%d errno=%d", res, errno);\n        uniperror("parse_args");\n        return -1;\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        LOG(LOG_E, "KSZ native listen_socket failed errno=%d", errno);\n        uniperror("listen_socket");\n        return -1;\n    }',
-     '    int res = parse_args(argc, argv);\n    if (res < 0) {\n        LOG(LOG_E, "KSZ native parse_args failed result=%d errno=%d", res, errno);\n        uniperror("parse_args");\n        return -1001; /* KSZ: command-line parsing failed */\n    }\n\n    int fd = listen_socket((struct sockaddr_ina *)&params.laddr);\n    if (fd < 0) {\n        LOG(LOG_E, "KSZ native listen_socket failed errno=%d", errno);\n        uniperror("listen_socket");\n        return -1002; /* KSZ: listener creation/bind failed */\n    }',
-     'distinct JNI command-line parse and listener errors'),
-])
-
-# Carry the selected family through both the UI-preferences and custom-command paths.
-proxy_preferences = 'app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxyPreferences.kt'
-patch_once(proxy_preferences, [
-    ('    constructor(cmd: String) : this(cmdToArgs(cmd))', '    constructor(cmd: String) : this(cmdToArgs(cmd, 0))', 'custom command default IP family'),
-    ('    constructor(preferences: SharedPreferences) : this(\n        preferences.getStringNotNull(\n            "byedpi_cmd_args",\n            ""\n        )\n    )', '    constructor(preferences: SharedPreferences) : this(\n        cmdToArgs(\n            preferences.getStringNotNull("byedpi_cmd_args", ""),\n            when (preferences.getString("ksz_auto_ip_family", "auto")) { "ipv4" -> 4; "ipv6" -> 6; else -> 0 }\n        )\n    )', 'custom command IP family'),
-    ('        private fun cmdToArgs(cmd: String): Array<String> {\n            val firstArgIndex = cmd.indexOf("-")\n            val argsStr = (if (firstArgIndex > 0) cmd.substring(firstArgIndex) else cmd).trim()\n            return arrayOf("ciadpi") + shellSplit(argsStr)\n        }', '        private fun cmdToArgs(cmd: String, ipFamily: Int): Array<String> {\n            val firstArgIndex = cmd.indexOf("-")\n            val argsStr = (if (firstArgIndex > 0) cmd.substring(firstArgIndex) else cmd).trim()\n            val args = shellSplit(argsStr).toMutableList()\n            if (ipFamily != 0) {\n                args.removeAll { it == "--no-ipv6" || it == "--ipv6-only" }\n                args += if (ipFamily == 6) "--ipv6-only" else "--no-ipv6"\n            }\n            return arrayOf("ciadpi") + args\n        }', 'custom command family override'),
-    ('    byedpiFakeOffset: Int? = null,\n) : ByeDpiProxyPreferences {', '    byedpiFakeOffset: Int? = null,\n    ipFamily: Int? = null,\n) : ByeDpiProxyPreferences {', 'UI preferences IP family argument'),
-    ('    val fakeOffset: Int = byedpiFakeOffset ?: 0\n', '    val fakeOffset: Int = byedpiFakeOffset ?: 0\n    val ipFamily: Int = ipFamily ?: 0\n', 'UI preferences IP family value'),
-    ('        byedpiFakeOffset = preferences.getString("byedpi_fake_offset", null)?.toIntOrNull(),\n', '        byedpiFakeOffset = preferences.getString("byedpi_fake_offset", null)?.toIntOrNull(),\n        ipFamily = when (preferences.getString("ksz_auto_ip_family", "auto")) { "ipv4" -> 4; "ipv6" -> 6; else -> 0 },\n', 'UI preferences IP family mapping'),
-])
-patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
-    ('                fakeOffset = preferences.fakeOffset,\n', '                fakeOffset = preferences.fakeOffset,\n                ipFamily = preferences.ipFamily,\n', 'JNI call IP family argument'),
-    ('        fakeOffset: Int,\n    ): Int', '        fakeOffset: Int,\n        ipFamily: Int,\n    ): Int', 'JNI declaration IP family argument'),
-])
-
-patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
-    ('        if (fd < 0) {\n            return -1 // TODO: should be error code\n        }',
-     '        if (fd < 0) {\n            return fd // Preserve native parse/listener failure codes for diagnostics.\n        }',
-     'preserve native socket creation failure code'),
-])
+# Native ByeDPI 0.17.3/JNI/IP-family adaptation is applied after generated app resources.
 
 strings = root / 'app/src/main/res/values/strings.xml'
 s = strings.read_text(encoding='utf-8')
@@ -1465,3 +1402,7 @@ Corresponding source and all required upstream submodules must accompany
 binary distribution under the applicable licenses, including GPL-3.0.
 NOTICE
 python3 scripts/patch-native-health-monitor.py "$ENGINE_DIR"
+python3 scripts/patch-byedpi-native.py "$ENGINE_DIR"
+python3 scripts/apply-ksz-dpi-visuals.py "$ENGINE_DIR"
+python3 scripts/test_byedpi_native.py "$ENGINE_DIR"
+python3 scripts/test_ksz_dpi_visuals.py "$ENGINE_DIR"
