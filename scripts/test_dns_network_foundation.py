@@ -49,6 +49,11 @@ if '"failure_stage" to (item.failedStage?.name ?: "NONE")' not in activity:
 for item in ["AddressFamily.IPV4", "AddressFamily.IPV6", "ipv4.count { it.tcp.success }", "ipv6.count { it.tcp.success }"]:
     if item not in family:
         raise SystemExit(f"IPv4/IPv6 family diagnostics missing: {item}")
+for item in ["Executors.newFixedThreadPool", "executor.invokeAll(probeTasks)", "executor.shutdownNow()"]:
+    if item not in family:
+        raise SystemExit(f"Parallel bounded IPv4/IPv6 probing missing: {item}")
+if "SystemClock.elapsedRealtime() - tcpStart, lastTcpError" not in diagnostics:
+    raise SystemExit("Failed TCP probes must retain elapsed latency")
 
 # Network Lab deliberately probes the physical underlay. Do not silently relabel
 # this evidence as proof of the active AWG route.

@@ -83,9 +83,9 @@ object NetworkDiagnostics {
         val dns = DiagnosticStep(true, dnsElapsed, "RESOLVED_${resolved.size}")
 
         var lastTcpError = "CONNECT_FAILED"
+        val tcpStart = SystemClock.elapsedRealtime()
         for (address in resolved) {
             val raw = network.socketFactory.createSocket()
-            val tcpStart = SystemClock.elapsedRealtime()
             try {
                 raw.connect(InetSocketAddress(address, port), timeoutMillis)
                 val tcpElapsed = SystemClock.elapsedRealtime() - tcpStart
@@ -100,7 +100,7 @@ object NetworkDiagnostics {
         return failed(
             host, family, addresses, dns,
             "TCP_$lastTcpError",
-            tcp = DiagnosticStep(false, null, lastTcpError),
+            tcp = DiagnosticStep(false, SystemClock.elapsedRealtime() - tcpStart, lastTcpError),
         )
     }
 

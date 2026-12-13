@@ -6,6 +6,8 @@ import com.kotestrategyz.core.IpFamilyAutoController
 import com.kotestrategyz.core.IpFamilyDecision
 import com.kotestrategyz.core.IpFamilyMode
 import com.kotestrategyz.core.IpFamilyProbe
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 data class NetworkFamilyAutoResult(
     val ipv4: List<NetworkHostDiagnostic>,
@@ -33,12 +35,23 @@ object NetworkFamilyAutoProbe {
         require(minimumSuccessfulHosts in 1..hosts.size) {
             "minimumSuccessfulHosts must be between 1 and hosts.size"
         }
-        val ipv4 = hosts.map { host ->
-            NetworkDiagnostics.probe(network, host, AddressFamily.IPV4, timeoutMillis = timeoutMillis)
+        // Probe both address families and all service endpoints concurrently.
+        // Keep the worker pool bounded; invokeAll preserves input ordering.
+        val probeTasks = hosts.flatMap { host ->
+            listOf(AddressFamily.IPV4, AddressFamily.IPV6).map { family ->
+                Callable {
+                    NetworkDiagnostics.probe(network, host, family, timeoutMillis = timeoutMillis)
+                }
+            }
         }
-        val ipv6 = hosts.map { host ->
-            NetworkDiagnostics.probe(network, host, AddressFamily.IPV6, timeoutMillis = timeoutMillis)
+        val executor = Executors.newFixedThreadPool(minOf(hosts.size * 2, 6).coerceAtLeast(2))
+        val results = try {
+            executor.invokeAll(probeTasks).map { it.get() }
+        } finally {
+            executor.shutdownNow()
         }
+        val ipv4 = results.filterIndexed { index, _ -> index % 2 == 0 }
+        val ipv6 = results.filterIndexed { index, _ -> index % 2 == 1 }
         fun averageLatency(results: List<NetworkHostDiagnostic>): Long? {
             val values = results.filter { it.tcp.success }.mapNotNull { it.tcp.elapsedMillis }
             return values.takeIf { it.isNotEmpty() }?.average()?.toLong()

@@ -58,22 +58,41 @@ class IpFamilyAutoController(
 
     private fun autoLatency(probes: Map<IpFamily, IpFamilyProbe>): IpFamilyDecision {
         val reachable = probes.values.filter { it.reachable }
-        if (reachable.isEmpty()) return IpFamilyDecision(null, false, "NO_FAMILY_REACHABLE")
+        if (reachable.isEmpty()) {
+            currentFailures = 0
+            preferredWins = 0
+            return IpFamilyDecision(null, false, "NO_FAMILY_REACHABLE")
+        }
         val best = reachable.minBy { it.latencyMs ?: Long.MAX_VALUE }
         val active = current?.let(probes::get)
-        if (active?.reachable == true && best.family != current) {
-            val currentLatency = active.latencyMs
-            val bestLatency = best.latencyMs
-            if (currentLatency != null && bestLatency != null) {
-                val required = currentLatency * (100 - minimumLatencyImprovementPercent) / 100
-                if (bestLatency >= required) {
-                    return IpFamilyDecision(current, false, "CURRENT_FAMILY_WITHIN_LATENCY_MARGIN")
-                }
-            }
-        }
         currentFailures = 0
+
+        // AUTO may fail over immediately when the active family is unreachable.
+        if (active?.reachable != true) {
+            preferredWins = 0
+            return IpFamilyDecision(best.family, false,
+                if (current == null) "LOWEST_MEASURED_LATENCY" else "CURRENT_UNREACHABLE_FALLBACK")
+        }
+        if (best.family == current) {
+            preferredWins = 0
+            return IpFamilyDecision(current, false, "CURRENT_FAMILY_LOWEST_LATENCY")
+        }
+
+        val currentLatency = active.latencyMs
+        val bestLatency = best.latencyMs
+        val clearlyBetter = currentLatency != null && bestLatency != null &&
+            bestLatency * 100L < currentLatency * (100 - minimumLatencyImprovementPercent)
+        if (!clearlyBetter) {
+            preferredWins = 0
+            return IpFamilyDecision(current, false, "CURRENT_FAMILY_WITHIN_LATENCY_MARGIN")
+        }
+
+        preferredWins++
+        if (preferredWins < preferredRecoverySamples) {
+            return IpFamilyDecision(current, false, "WAITING_FOR_PREFERRED_LATENCY_CONFIRMATION")
+        }
         preferredWins = 0
-        return IpFamilyDecision(best.family, false, "LOWEST_MEASURED_LATENCY")
+        return IpFamilyDecision(best.family, false, "PREFERRED_LATENCY_CONFIRMED")
     }
 
     private fun failover(probes: Map<IpFamily, IpFamilyProbe>): IpFamilyDecision {
