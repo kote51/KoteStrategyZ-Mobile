@@ -451,13 +451,15 @@ class MtProtoProxyServer(
                 ))
             }
             if (!admission.allowed) {
-                // A stale breaker must not prevent a fresh route race. Keep the
-                // diagnostic, but let the bounded WSS candidates recover the DC.
+                // An OPEN circuit must suppress all network work until its
+                // bounded half-open window. Do not turn each new local client
+                // connection into another WSS race.
                 record("mtproto_dc_skipped", "WARN", mapOf(
                     "dc" to route.dcId.toString(),
                     "reason" to (admission.reason ?: "circuit_open"),
                     "remaining_ms" to admission.remainingMs.toString(),
                 ))
+                throw IOException("MTPROTO_CIRCUIT_OPEN")
             }
 
             val targets = buildList {
@@ -480,7 +482,11 @@ class MtProtoProxyServer(
                     "transport" to "wss", "dc" to route.dcId.toString(),
                     "stage" to "websocket_upgrade_race",
                 ))
-                val winner = raceWebSocketCandidates(route, targets)
+                val winner = raceWebSocketCandidates(
+                    route,
+                    targets,
+                    bypassNegativeCache = admission.halfOpen,
+                )
                 if (winner != null) {
                     try {
                         // Reuse the exact socket that won HTTP 101. Do not close it
@@ -568,9 +574,14 @@ class MtProtoProxyServer(
     private fun raceWebSocketCandidates(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         targets: List<ProbeTarget>,
+        bypassNegativeCache: Boolean = false,
     ): ConnectedWebSocketCandidate? {
+        // The single half-open attempt is allowed to re-check candidates that
+        // were cached during the previous outage; otherwise a 10-minute
+        // negative cache can outlive the 30-second circuit and prevent recovery.
         val eligible = targets.filterNot { target ->
-            val failed = MtProtoWsFailureCache.isFailed(eventContext, target.host, target.address)
+            val failed = !bypassNegativeCache &&
+                MtProtoWsFailureCache.isFailed(eventContext, target.host, target.address)
             if (failed) record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                 "endpoint" to target.host, "address" to target.address,
                 "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, target.host, target.address).toString(),
@@ -593,7 +604,7 @@ class MtProtoProxyServer(
                         eventContext = eventContext,
                         verifyConnected = verifyConnected,
                         resolveHost = resolveHost,
-                        useNegativeCache = true,
+                        useNegativeCache = !bypassNegativeCache,
                     )
                     try {
                         val connection = connector.connect(host = target.host, path = route.websocketPath, connectAddress = target.address)
