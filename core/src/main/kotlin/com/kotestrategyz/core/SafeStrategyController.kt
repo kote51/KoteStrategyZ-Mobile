@@ -62,6 +62,25 @@ class SafeStrategyController(
     fun activeProfile(service: ServiceId): StrategyProfile? =
         byService[service].orEmpty().firstOrNull { it.id == active[service] }
 
+    /**
+     * Aligns the controller baseline with profiles that actually passed live startup verification.
+     * Unknown or mismatched profiles are ignored; unverified services retain their last-known-good state.
+     */
+    @Synchronized
+    fun adoptVerifiedProfiles(profiles: Map<ServiceId, StrategyProfile>): Set<ServiceId> {
+        val adopted = LinkedHashSet<ServiceId>()
+        profiles.forEach { (service, profile) ->
+            val known = byService[service].orEmpty().firstOrNull {
+                it.id == profile.id && it.engineArgs == profile.engineArgs
+            } ?: return@forEach
+            active[service] = known.id
+            lastKnownGood[service] = known.id
+            trials.remove(service)
+            adopted += service
+        }
+        return adopted
+    }
+
     @Synchronized
     fun beginTrial(
         service: ServiceId,
