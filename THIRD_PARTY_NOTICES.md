@@ -33,16 +33,16 @@ the upstream projects reviewed and the components actually included.
 - Reviewed for strategy architecture and service-specific ideas. The Windows
   nfqws / WinDivert runtime and zapret2 Lua scripts are not included in KSZ:
   they are not a drop-in Android VpnService/ByeDPI transport.
-- No Flowseal or bol-van source code is copied into this repository at this stage.
+- No Flowseal or bol-van source code is copied into this repository.
 
 ### tg-ws-proxy — Flowseal
 - Source: https://github.com/Flowseal/tg-ws-proxy
 - License: MIT, copyright Flowseal.
 - Source reviewed for local MTProto-over-WebSocket architecture and protocol behavior.
-- KSZ now contains independently authored Kotlin components: a bounded
-  obfuscated-init parser, per-session AES-CTR stream handling, DC/media route
-  catalog, bounded MTProto packet splitter, RFC 6455 frame codec, TLS WebSocket
-  connector and an optional loopback relay implementation.
+- KSZ contains independently authored Kotlin components: a bounded obfuscated-init
+  parser, per-session AES-CTR stream handling, DC/media route catalog, bounded
+  MTProto packet splitter, RFC 6455 frame codec, TLS WebSocket connector and an
+  optional loopback relay implementation.
 - No Python source from tg-ws-proxy is copied or bundled. The Kotlin code is a
   clean implementation based on protocol behavior and interoperability review,
   not a direct port. The upstream Python runtime, worker pools, Cloudflare
@@ -51,9 +51,17 @@ the upstream projects reviewed and the components actually included.
   Telegram import action is exposed in MainActivity. It has not been verified
   against live Telegram accounts or physical devices. It remains experimental
   and must not be presented as a working Telegram feature until end-to-end tests pass.
-- Flowseal's MIT license is retained as a review/attribution notice in
-  LICENSES/tg-ws-proxy-MIT.txt. This does not imply that upstream Python code
-  is bundled.
+- Flowseal's MIT license is retained in LICENSES/tg-ws-proxy-MIT.txt.
+
+### tg-ws-proxy-android — ihtfw
+- Source: https://github.com/ihtfw/tg-ws-proxy-android
+- License: MIT (as identified by the upstream repository).
+- Reviewed for WebSocket pooling, Cloudflare Worker/Proxy fallback, route
+  diagnostics, and MTProto packet/handshake test ideas.
+- No ihtfw source code is copied or bundled in KSZ 44 at this stage. The
+  fallback admission policy is independently authored in Kotlin. If upstream
+  implementation code is later copied or adapted, preserve the exact upstream
+  copyright notice and MIT license text, including applicable Flowseal credits.
 
 ## Other upstream dependencies
 - ByeDPI — hufrea, included through ByeDPIAndroid's submodule.
