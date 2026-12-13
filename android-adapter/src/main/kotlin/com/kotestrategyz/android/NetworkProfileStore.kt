@@ -5,6 +5,7 @@ import org.json.JSONObject
 import com.kotestrategyz.core.IpFamilyMode
 import com.kotestrategyz.core.NetworkKind
 import com.kotestrategyz.core.NetworkProfile
+import com.kotestrategyz.core.StrategyCatalog
 
 /** User-visible profile slots. Wi-Fi slots are distinct; matching a device network is a later adapter step. */
 enum class NetworkProfileSlot { HOME_WIFI, MOBILE, PUBLIC_WIFI, CUSTOM }
@@ -21,7 +22,7 @@ data class StoredNetworkProfile(
 }
 
 data class NetworkProfileSettings(
-    val defaultProfile: NetworkProfile = NetworkProfile("balanced", IpFamilyMode.AUTO),
+    val defaultProfile: NetworkProfile = NetworkProfile("bbdpi-v013-1", IpFamilyMode.AUTO),
     val profiles: Map<NetworkProfileSlot, StoredNetworkProfile> = emptyMap(),
     val autoSwitchEnabled: Boolean = true,
     val pinnedSlot: NetworkProfileSlot? = null,
@@ -99,10 +100,13 @@ class NetworkProfileStore(private val preferences: SharedPreferences) {
             .put("ip_family_mode", profile.ipFamilyMode.name)
             .put("enabled", profile.enabled)
 
-    private fun decodeProfile(value: JSONObject): NetworkProfile =
-        NetworkProfile(
-            strategyProfileId = value.getString("strategy_profile_id"),
+    private fun decodeProfile(value: JSONObject): NetworkProfile {
+        val strategyId = value.getString("strategy_profile_id")
+        require(StrategyCatalog.isAndroidV013FamilyId(strategyId)) { "NETWORK_PROFILE_STRATEGY_UNSUPPORTED" }
+        return NetworkProfile(
+            strategyProfileId = strategyId,
             ipFamilyMode = IpFamilyMode.valueOf(value.getString("ip_family_mode")),
             enabled = value.optBoolean("enabled", true),
         )
+    }
 }
