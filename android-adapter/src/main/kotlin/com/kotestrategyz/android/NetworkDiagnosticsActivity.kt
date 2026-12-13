@@ -379,29 +379,49 @@ class NetworkDiagnosticsActivity : Activity() {
             Toast.makeText(this, "Сначала сохрани профиль сети", Toast.LENGTH_LONG).show()
             return
         }
+        val strategyIds = com.kotestrategyz.core.StrategyCatalog.androidV013FamilyIds()
+        val strategyLabels = listOf(
+            "1 · SYN split", "2 · DELAY", "3 · QUIC", "4 · OOB + split",
+            "5 · RST + split", "6 · SYN + RST", "7 · DELAY + RST", "8 · SYN + QUIC",
+        )
         AlertDialog.Builder(this)
-            .setTitle("Выбери профиль")
+            .setTitle("Выбери профиль сети")
             .setItems(slots.map(::slotLabel).toTypedArray()) { _, which ->
                 val slot = slots[which]
                 val stored = profiles[slot] ?: return@setItems
-                val modes = IpFamilyMode.values()
+                val currentIndex = strategyIds.indexOf(stored.profile.strategyProfileId).coerceAtLeast(0)
                 AlertDialog.Builder(this)
-                    .setTitle("IP-режим · ${slotLabel(slot)}")
-                    .setItems(modes.map { it.name }.toTypedArray()) { _, modeIndex ->
-                        val mode = modes[modeIndex]
-                        if (profileRuntime.updateProfilePolicy(
-                                slot,
-                                stored.profile.strategyProfileId,
-                                mode,
-                                stored.profile.enabled,
-                            )
-                        ) {
-                            KszEventLog.record(this, "network_profile_policy_updated",
-                                details = mapOf("slot" to slot.name, "ip_family_mode" to mode.name))
-                            networkMonitor?.refreshAll()
-                        } else {
-                            Toast.makeText(this, "Не удалось сохранить политику профиля", Toast.LENGTH_LONG).show()
-                        }
+                    .setTitle("Стратегия ByeDPI · ${slotLabel(slot)}")
+                    .setSingleChoiceItems(strategyLabels.toTypedArray(), currentIndex) { dialog, strategyIndex ->
+                        val strategyId = strategyIds[strategyIndex]
+                        val modes = IpFamilyMode.values()
+                        AlertDialog.Builder(this)
+                            .setTitle("IP-режим · ${slotLabel(slot)}")
+                            .setItems(modes.map { it.name }.toTypedArray()) { _, modeIndex ->
+                                val mode = modes[modeIndex]
+                                if (profileRuntime.updateProfilePolicy(
+                                        slot,
+                                        strategyId,
+                                        mode,
+                                        stored.profile.enabled,
+                                    )
+                                ) {
+                                    KszEventLog.record(this, "network_profile_policy_updated",
+                                        details = mapOf(
+                                            "slot" to slot.name,
+                                            "strategy_profile" to strategyId,
+                                            "ip_family_mode" to mode.name,
+                                            "apply" to "selection_only_no_engine_restart",
+                                        ))
+                                    networkMonitor?.refreshAll()
+                                } else {
+                                    Toast.makeText(this, "Стратегия не поддерживается или профиль не сохранён",
+                                        Toast.LENGTH_LONG).show()
+                                }
+                            }
+                            .setNegativeButton("Отмена", null)
+                            .show()
+                        dialog.dismiss()
                     }
                     .setNegativeButton("Отмена", null)
                     .show()
