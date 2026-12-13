@@ -48,6 +48,20 @@ class AutoStrategyTestPolicyTest {
         assertEquals(listOf("b", "a"), order.map { it.id })
     }
 
+    @Test fun failedLastKnownGoodDoesNotJumpAheadOfUntestedCandidate() {
+        val candidates = listOf(profile("old-good"), profile("untested"))
+        val failed = success("old-good").copy(
+            steps = success("old-good").steps.map {
+                if (it.stage == StrategyProbeStage.HTTP) it.copy(status = StrategyProbeStatus.FAIL) else it
+            },
+        )
+        val order = AutoStrategyTestPolicy.probeOrder(
+            candidates, ServiceId.YOUTUBE, listOf(failed), nowMs = 2_000,
+            lastKnownGoodProfileId = "old-good",
+        )
+        assertEquals(listOf("untested", "old-good"), order.map { it.id })
+    }
+
     @Test fun untestedCandidatesPrecedePreviouslyFailedCandidates() {
         val candidates = listOf(profile("failed"), profile("new"))
         val failed = success("failed").copy(
