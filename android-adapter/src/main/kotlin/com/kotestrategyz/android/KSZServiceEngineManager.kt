@@ -79,7 +79,8 @@ object KSZServiceEngineManager {
                             service = service,
                             profileId = profile.id,
                             proxyPort = state.port,
-                            timeoutMillis = 8_000,
+                            timeoutMillis = 2_500,
+                            maxAttempts = 1,
                         )
                         if (probe.passed) {
                             KszEventLog.record(context, "engine_route_verified", details = mapOf("service" to service.name, "port" to state.port.toString()))
@@ -183,9 +184,11 @@ object KSZServiceEngineManager {
         profileId: String,
         proxyPort: Int,
         timeoutMillis: Int,
+        maxAttempts: Int = 3,
     ): ProbeResult {
+        require(maxAttempts > 0)
         var lastResult: ProbeResult? = null
-        repeat(3) { index ->
+        repeat(maxAttempts) { index ->
             val attempt = index + 1
             val result = withContext(Dispatchers.IO) {
                 Socks5ServiceProbe.probe(
@@ -205,12 +208,12 @@ object KSZServiceEngineManager {
                 mapOf(
                     "service" to service.name,
                     "attempt" to attempt.toString(),
-                    "max_attempts" to "3",
+                    "max_attempts" to maxAttempts.toString(),
                     "probe_detail" to (result.detail ?: "NO_DETAIL").take(160),
                     "latency_ms" to result.latencyMs.toString(),
                 ),
             )
-            if (attempt < 3) delay(650L * attempt)
+            if (attempt < maxAttempts) delay(650L * attempt)
         }
         return requireNotNull(lastResult) { "SERVICE_PROBE_NO_RESULT" }
     }
