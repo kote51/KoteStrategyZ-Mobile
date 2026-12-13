@@ -33,17 +33,25 @@ object NetworkProfileSelector {
         previousNetworkIdentity: String? = null,
         currentNetworkIdentity: String? = null,
         previousProfile: NetworkProfile? = null,
+        previousNetworkKind: NetworkKind? = null,
     ): NetworkProfileDecision {
         val configured = profiles[networkKind]
         val selected = configured?.takeIf { it.enabled } ?: defaultProfile
-        val identityChanged = previousNetworkIdentity != currentNetworkIdentity
+        // Missing identity is normal on some Android transports. Treating null != null
+        // as a network change caused every connectivity callback to request a rebind.
+        val identityChanged = previousNetworkIdentity != null && currentNetworkIdentity != null &&
+            previousNetworkIdentity != currentNetworkIdentity
+        val networkKindChanged = previousNetworkKind != null && previousNetworkKind != networkKind
+        val firstSelection = previousProfile == null
         val profileChanged = previousProfile != selected
-        val reconnect = previousNetworkIdentity == null || identityChanged || profileChanged
+        val reconnect = firstSelection || networkKindChanged || identityChanged || profileChanged
 
         val reason = when {
-            previousNetworkIdentity == null && configured != null && !configured.enabled -> "Network profile disabled; using default"
-            previousNetworkIdentity == null -> "Initial network profile selection"
+            firstSelection && configured != null && !configured.enabled -> "Network profile disabled; using default"
+            firstSelection -> "Initial network profile selection"
             configured != null && !configured.enabled -> "Network profile disabled; using default"
+            networkKindChanged && profileChanged -> "Network kind and profile changed"
+            networkKindChanged -> "Network kind changed"
             identityChanged && profileChanged -> "Network and profile changed"
             identityChanged -> "Active network changed"
             profileChanged -> "Network profile changed"
