@@ -20,6 +20,13 @@ object StrategyCatalog {
         listOf("-s1", "-q1"),
     )
 
+    /** Stable family IDs persisted by Android network profiles (service suffix is added at resolution). */
+    fun androidV013FamilyIds(): List<String> =
+        androidV013Presets.indices.map { "bbdpi-v013-${it + 1}" }
+
+    fun isAndroidV013FamilyId(id: String): Boolean =
+        id in androidV013FamilyIds()
+
     fun parseByeByeDpi(
         lines: Iterable<String>,
         services: List<ServiceId> = ServiceId.values().toList(),
