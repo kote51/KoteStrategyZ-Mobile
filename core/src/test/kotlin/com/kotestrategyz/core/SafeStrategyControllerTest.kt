@@ -124,4 +124,43 @@ class SafeStrategyControllerTest {
         assertTrue(controller.activeProfile(ServiceId.TELEGRAM)!!.id.startsWith("bbdpi-001"))
     }
 
+    @Test
+    fun verifiedStartupProfileBecomesActiveAndLastKnownGoodBaseline() {
+        val controller = SafeStrategyController(
+            listOf(
+                profile("yt-default", ServiceId.YOUTUBE),
+                profile("yt-selected", ServiceId.YOUTUBE),
+                profile("dc-default", ServiceId.DISCORD),
+            )
+        )
+        val adopted = controller.adoptVerifiedProfiles(
+            mapOf(ServiceId.YOUTUBE to profile("yt-selected", ServiceId.YOUTUBE))
+        )
+        assertEquals(setOf(ServiceId.YOUTUBE), adopted)
+        assertEquals("yt-selected", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+
+        val trial = controller.beginTrial(
+            ServiceId.YOUTUBE, ServiceHealth.DEGRADED, emptySet(), 10
+        )
+        assertEquals("yt-default", trial.candidateProfile?.id)
+        val evidence = mapOf(ServiceId.YOUTUBE to true)
+        controller.recordCandidateEvidence(ServiceId.YOUTUBE, "yt-default", evidence, 11)
+        controller.recordCandidateEvidence(ServiceId.YOUTUBE, "yt-default", evidence, 12)
+        val rollback = controller.rollbackAfterLiveFailure(ServiceId.YOUTUBE, 13)
+        assertEquals("yt-selected", rollback.activeProfile?.id)
+        assertEquals("yt-selected", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+    }
+
+    @Test
+    fun unknownStartupProfileCannotReplaceControllerBaseline() {
+        val controller = SafeStrategyController(
+            listOf(profile("yt-default", ServiceId.YOUTUBE))
+        )
+        val adopted = controller.adoptVerifiedProfiles(
+            mapOf(ServiceId.YOUTUBE to profile("not-in-catalog", ServiceId.YOUTUBE))
+        )
+        assertTrue(adopted.isEmpty())
+        assertEquals("yt-default", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+    }
+
 }
