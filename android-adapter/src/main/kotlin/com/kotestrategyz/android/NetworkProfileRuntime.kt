@@ -5,6 +5,7 @@ import com.kotestrategyz.core.NetworkKind
 import com.kotestrategyz.core.NetworkProfile
 import com.kotestrategyz.core.NetworkProfileDecision
 import com.kotestrategyz.core.NetworkProfileSelector
+import com.kotestrategyz.core.StrategyCatalog
 import java.security.MessageDigest
 
 /**
@@ -129,7 +130,7 @@ class NetworkProfileRuntime(context: Context) {
         ipFamilyMode: com.kotestrategyz.core.IpFamilyMode,
         enabled: Boolean,
     ): Boolean {
-        if (strategyProfileId.isBlank()) return false
+        if (!StrategyCatalog.isAndroidV013FamilyId(strategyProfileId.trim())) return false
         val current = currentSettings()
         val stored = current.profiles[slot] ?: return false
         val updated = stored.copy(
