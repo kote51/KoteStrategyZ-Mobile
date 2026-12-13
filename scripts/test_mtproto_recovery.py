@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import re
 """Regression checks for MTProto listener recovery and dynamic TUN route recovery."""
 from pathlib import Path
 
