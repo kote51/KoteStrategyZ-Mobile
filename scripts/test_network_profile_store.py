@@ -51,6 +51,7 @@ runtime_required = [
     "identityHash(snapshot)",
     "MessageDigest.getInstance(\"SHA-256\")",
     "NetworkProfileSelector.select(",
+    "previousNetworkKind = previousNetworkKind",
     "settings.pinnedSlot",
     "settings.autoSwitchEnabled",
     "singleOrNull()",
