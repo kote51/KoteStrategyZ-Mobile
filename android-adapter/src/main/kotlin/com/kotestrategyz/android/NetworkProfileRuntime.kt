@@ -1,0 +1,80 @@
+package com.kotestrategyz.android
+
+import android.content.Context
+import com.kotestrategyz.core.NetworkKind
+import com.kotestrategyz.core.NetworkProfile
+import com.kotestrategyz.core.NetworkProfileDecision
+import com.kotestrategyz.core.NetworkProfileSelector
+import java.security.MessageDigest
+
+/**
+ * Resolves a validated physical network to a persisted KSZ profile.
+ *
+ * It only selects and reports policy. It never reconnects AWG, starts/stops a
+ * VpnService, or changes routes. Wi-Fi slots require an exact opaque identity
+ * hash match; an unknown Wi-Fi is never guessed to be Home or Public Wi-Fi.
+ */
+class NetworkProfileRuntime(context: Context) {
+    private val store = NetworkProfileStore(
+        context.getSharedPreferences("ksz_network_profiles", Context.MODE_PRIVATE)
+    )
+    private var previousIdentity: String? = null
+    private var previousProfile: NetworkProfile? = null
+
+    @Synchronized
+    fun evaluate(snapshot: NetworkSnapshot): NetworkProfileDecision? {
+        if (!snapshot.validated || !snapshot.hasInternetCapability ||
+            (!snapshot.hasIpv4 && !snapshot.hasIpv6)
+        ) return null
+
+        val settings = store.load() ?: return null
+        val identity = identityHash(snapshot)
+        val kind = when (snapshot.kind) {
+            AndroidNetworkKind.WIFI -> NetworkKind.WIFI
+            AndroidNetworkKind.CELLULAR -> NetworkKind.CELLULAR
+            AndroidNetworkKind.ETHERNET -> NetworkKind.ETHERNET
+            AndroidNetworkKind.OTHER -> NetworkKind.OTHER
+        }
+
+        val selectedStored = when {
+            settings.pinnedSlot != null ->
+                settings.profiles[settings.pinnedSlot]
+            !settings.autoSwitchEnabled -> null
+            kind == NetworkKind.WIFI -> settings.profiles.entries
+                .filter { (slot, stored) ->
+                    slot in setOf(NetworkProfileSlot.HOME_WIFI, NetworkProfileSlot.PUBLIC_WIFI, NetworkProfileSlot.CUSTOM) &&
+                        stored.networkKind == NetworkKind.WIFI &&
+                        stored.profile.enabled &&
+                        stored.networkIdentityHash != null &&
+                        stored.networkIdentityHash.equals(identity, ignoreCase = true)
+                }
+                .map { it.value }
+                .singleOrNull()
+            kind == NetworkKind.CELLULAR ->
+                settings.profiles[NetworkProfileSlot.MOBILE]
+                    ?.takeIf { it.networkKind == NetworkKind.CELLULAR && it.profile.enabled }
+            else -> settings.profiles[NetworkProfileSlot.CUSTOM]
+                ?.takeIf { it.networkKind == kind && it.profile.enabled }
+        }
+
+        val configured = selectedStored?.let { mapOf(kind to it.profile) }.orEmpty()
+        val decision = NetworkProfileSelector.select(
+            networkKind = kind,
+            profiles = configured,
+            defaultProfile = settings.defaultProfile,
+            previousNetworkIdentity = previousIdentity,
+            currentNetworkIdentity = identity,
+            previousProfile = previousProfile,
+        )
+        previousIdentity = identity
+        previousProfile = decision.profile
+        return decision
+    }
+
+    private fun identityHash(snapshot: NetworkSnapshot): String {
+        val material = "${snapshot.kind.name}|${snapshot.linkFingerprint}"
+        return MessageDigest.getInstance("SHA-256")
+            .digest(material.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+}
