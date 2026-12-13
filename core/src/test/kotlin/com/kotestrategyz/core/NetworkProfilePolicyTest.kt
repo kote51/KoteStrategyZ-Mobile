@@ -57,6 +57,36 @@ class NetworkProfilePolicyTest {
     }
 
     @Test
+    fun `unknown network identity does not cause repeated reconnect requests`() {
+        val decision = NetworkProfileSelector.select(
+            NetworkKind.CELLULAR,
+            mapOf(NetworkKind.CELLULAR to cellular),
+            default,
+            previousNetworkIdentity = null,
+            currentNetworkIdentity = null,
+            previousProfile = cellular,
+            previousNetworkKind = NetworkKind.CELLULAR,
+        )
+        assertFalse(decision.reconnectRequired)
+        assertEquals("Network and profile unchanged", decision.reason)
+    }
+
+    @Test
+    fun `network kind change requires reconnect even when identities are unavailable`() {
+        val decision = NetworkProfileSelector.select(
+            NetworkKind.CELLULAR,
+            mapOf(NetworkKind.CELLULAR to cellular),
+            default,
+            previousNetworkIdentity = null,
+            currentNetworkIdentity = null,
+            previousProfile = wifi,
+            previousNetworkKind = NetworkKind.WIFI,
+        )
+        assertTrue(decision.reconnectRequired)
+        assertEquals("Network kind and profile changed", decision.reason)
+    }
+
+    @Test
     fun `profile change requires reconnect even on same network`() {
         val decision = NetworkProfileSelector.select(
             NetworkKind.WIFI, mapOf(NetworkKind.WIFI to wifi), default,
