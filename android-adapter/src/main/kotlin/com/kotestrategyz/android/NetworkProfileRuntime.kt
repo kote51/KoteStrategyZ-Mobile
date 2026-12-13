@@ -5,6 +5,8 @@ import com.kotestrategyz.core.NetworkKind
 import com.kotestrategyz.core.NetworkProfile
 import com.kotestrategyz.core.NetworkProfileDecision
 import com.kotestrategyz.core.NetworkProfileSelector
+import com.kotestrategyz.core.ServiceId
+import com.kotestrategyz.core.StrategyProfile
 import com.kotestrategyz.core.StrategyCatalog
 import java.security.MessageDigest
 
@@ -94,6 +96,28 @@ class NetworkProfileRuntime(context: Context) {
         previousIdentity = identity
         previousProfile = decision.profile
         return decision
+    }
+
+    /**
+     * Resolves the selected network policy to concrete, service-specific ByeDPI profiles.
+     * A missing/unvalidated physical snapshot leaves the caller's known-good fallback intact.
+     */
+    @Synchronized
+    fun resolveServiceProfiles(
+        snapshot: NetworkSnapshot?,
+        services: List<ServiceId>,
+        fallbackProfiles: List<StrategyProfile>,
+    ): Map<ServiceId, StrategyProfile> {
+        val selectedFamily = snapshot?.let(::evaluate)
+            ?.profile?.strategyProfileId
+            ?.takeIf(StrategyCatalog::isAndroidV013FamilyId)
+        val fallbackByService = fallbackProfiles.associateBy { it.service }
+        return services.mapNotNull { service ->
+            val selected = selectedFamily?.let { family ->
+                StrategyCatalog.resolveAndroidV013Family(family, service)
+            }
+            (selected ?: fallbackByService[service])?.let { service to it }
+        }.toMap()
     }
 
     @Synchronized
