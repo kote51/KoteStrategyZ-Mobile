@@ -168,12 +168,13 @@ abstract class KSZServiceEngineHost : Service() {
                 result == -1001 -> "native_args_rejected"
                 result == -1002 && !portFree -> "native_listen_port_busy_or_unavailable"
                 result == -1002 -> "native_listen_failed"
+                result == -1003 -> "native_event_loop_failed"
                 result < 0 && jniException.isNotBlank() -> "jni_exception"
                 result < 0 && !portFree -> "port_busy_or_bind_unavailable"
                 result < 0 -> "native_failure_unclassified"
                 else -> "engine_stopped"
             }
-            if (result == -1001 || result == -1002) {
+            if (result == -1001 || result == -1002 || result == -1003) {
                 KszEventLog.record(
                     this@KSZServiceEngineHost,
                     "engine_native_create_failed",
@@ -182,7 +183,11 @@ abstract class KSZServiceEngineHost : Service() {
                         "service" to serviceId.name,
                         "result" to result.toString(),
                         "cause" to failureCause,
-                        "stage" to if (result == -1001) "argument_parse" else "listener_create",
+                        "stage" to when (result) {
+                            -1001 -> "argument_parse"
+                            -1002 -> "listener_create"
+                            else -> "event_loop"
+                        },
                         "port" to listenPort.toString(),
                         "argument_count" to commandArgs.size.toString(),
                     ),
