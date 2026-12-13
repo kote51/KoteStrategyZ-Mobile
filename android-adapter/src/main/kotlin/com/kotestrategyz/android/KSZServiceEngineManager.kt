@@ -9,6 +9,9 @@ import com.kotestrategyz.core.ServiceId
 import com.kotestrategyz.core.ProbeResult
 import com.kotestrategyz.core.StrategyProfile
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -52,45 +55,52 @@ object KSZServiceEngineManager {
             val launched = profiles.mapValues { (_, profile) -> start(context, profile) }
             launched.forEach { (service, ok) -> KszEventLog.record(context, "engine_launch_dispatched", if (ok) "INFO" else "ERROR", mapOf("service" to service.name, "result" to ok.toString())) }
 
-            val verified = LinkedHashMap<ServiceId, Int>()
-            for ((service, profile) in profiles) {
-                if (launched[service] != true) {
-                    KszEventLog.record(context, "engine_launch_failed", "ERROR", mapOf("service" to service.name, "reason" to "start_service_rejected"))
-                    stop(context, service)
-                    continue
-                }
-                val state = runCatching {
-                    withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
-                }.getOrNull()
-                if (state == null) {
-                    KszEventLog.record(context, "engine_ready_timeout", "ERROR", mapOf("service" to service.name, "reason" to "timeout_or_worker_exit"))
-                    stop(context, service)
-                    continue
-                }
-                val probe = probeWithRetry(
-                    context = context,
-                    service = service,
-                    profileId = profile.id,
-                    proxyPort = state.port,
-                    timeoutMillis = 8_000,
-                )
-                if (probe.passed) {
-                    verified[service] = state.port
-                    KszEventLog.record(context, "engine_route_verified", details = mapOf("service" to service.name, "port" to state.port.toString()))
-                } else {
-                    KszEventLog.record(
-                        context,
-                        "engine_route_probe_failed",
-                        "ERROR",
-                        mapOf(
-                            "service" to service.name,
-                            "reason" to "service_probe_failed",
-                            "probe_detail" to (probe.detail ?: "NO_DETAIL").take(160),
-                            "latency_ms" to probe.latencyMs.toString(),
-                        ),
-                    )
-                    stop(context, service)
-                }
+            // Await readiness and verify each service concurrently. The previous
+            // sequential loop could spend up to timeoutMillis per worker and then
+            // perform several blocking TLS/MTProto probes one after another.
+            val verified = coroutineScope {
+                profiles.map { (service, profile) ->
+                    async {
+                        if (launched[service] != true) {
+                            KszEventLog.record(context, "engine_launch_failed", "ERROR", mapOf("service" to service.name, "reason" to "start_service_rejected"))
+                            stop(context, service)
+                            return@async null
+                        }
+                        val state = runCatching {
+                            withTimeoutOrNull(timeoutMillis) { pending.getValue(service).await() }
+                        }.getOrNull()
+                        if (state == null) {
+                            KszEventLog.record(context, "engine_ready_timeout", "ERROR", mapOf("service" to service.name, "reason" to "timeout_or_worker_exit"))
+                            stop(context, service)
+                            return@async null
+                        }
+                        val probe = probeWithRetry(
+                            context = context,
+                            service = service,
+                            profileId = profile.id,
+                            proxyPort = state.port,
+                            timeoutMillis = 8_000,
+                        )
+                        if (probe.passed) {
+                            KszEventLog.record(context, "engine_route_verified", details = mapOf("service" to service.name, "port" to state.port.toString()))
+                            service to state.port
+                        } else {
+                            KszEventLog.record(
+                                context,
+                                "engine_route_probe_failed",
+                                "ERROR",
+                                mapOf(
+                                    "service" to service.name,
+                                    "reason" to "service_probe_failed",
+                                    "probe_detail" to (probe.detail ?: "NO_DETAIL").take(160),
+                                    "latency_ms" to probe.latencyMs.toString(),
+                                ),
+                            )
+                            stop(context, service)
+                            null
+                        }
+                    }
+                }.awaitAll().filterNotNull().toMap(LinkedHashMap())
             }
             return verified
         } finally {
