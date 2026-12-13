@@ -118,8 +118,10 @@ if "simpleUpstreamMode: Boolean = true" not in settings:
     raise SystemExit("Simple upstream mode must be enabled by default")
 if "rejectClientDuringCooldown()" in server:
     raise SystemExit("Legacy accept-loop half-open admission is still present")
-if "MtProtoLastGoodRouteStore.load(eventContext, route.dcId)" not in server or "raceWebSocketCandidates(route, targets)" not in server:
-    raise SystemExit("MTProto client path must use the persistent lastGood fast path and bounded upgrade race")
+if "MtProtoLastGoodRouteStore.load(eventContext, route.dcId)" not in server:
+    raise SystemExit("MTProto client path must use the persistent lastGood fast path")
+if not re.search(r"raceWebSocketCandidates\\(\\s*route,\\s*targets,\\s*bypassNegativeCache\\s*=\\s*admission\\.halfOpen", server):
+    raise SystemExit("MTProto client path must use the bounded WSS race with single half-open cache bypass")
 if "probeCandidate(" in server[server.index("private fun connectRelay("):server.index("private fun openCandidateSession(")]:
     raise SystemExit("Per-client upstream selection must not run a req_pq/resPQ candidate probe")
 if "probeWebSocketTargetsStaggered(" not in server or "MTPROTO_STAGGERED_DISABLED_IN_SIMPLE_MODE" not in server:
