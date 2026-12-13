@@ -96,6 +96,55 @@ class NetworkProfileRuntime(context: Context) {
         return decision
     }
 
+    @Synchronized
+    fun currentSettings(): NetworkProfileSettings =
+        store.load() ?: NetworkProfileSettings()
+
+    /** Auto mode clears a manual pin; it never triggers a VPN reconnect. */
+    @Synchronized
+    fun setAutomaticSelection(enabled: Boolean): Boolean {
+        val current = currentSettings()
+        return store.save(current.copy(
+            autoSwitchEnabled = enabled,
+            pinnedSlot = if (enabled) null else current.pinnedSlot,
+        ))
+    }
+
+    /** Manual pinning is accepted only for an existing, enabled profile. */
+    @Synchronized
+    fun pinProfile(slot: NetworkProfileSlot): Boolean {
+        val current = currentSettings()
+        if (current.profiles[slot]?.profile?.enabled != true) return false
+        return store.save(current.copy(autoSwitchEnabled = false, pinnedSlot = slot))
+    }
+
+    @Synchronized
+    fun clearPinAndEnableAutomaticSelection(): Boolean =
+        store.save(currentSettings().copy(autoSwitchEnabled = true, pinnedSlot = null))
+
+    /** Updates only the policy fields; network identity remains unchanged. */
+    @Synchronized
+    fun updateProfilePolicy(
+        slot: NetworkProfileSlot,
+        strategyProfileId: String,
+        ipFamilyMode: com.kotestrategyz.core.IpFamilyMode,
+        enabled: Boolean,
+    ): Boolean {
+        if (strategyProfileId.isBlank()) return false
+        val current = currentSettings()
+        val stored = current.profiles[slot] ?: return false
+        val updated = stored.copy(
+            profile = stored.profile.copy(
+                strategyProfileId = strategyProfileId.trim(),
+                ipFamilyMode = ipFamilyMode,
+                enabled = enabled,
+            )
+        )
+        val nextProfiles = current.profiles + (slot to updated)
+        val nextPin = current.pinnedSlot?.takeUnless { it == slot && !enabled }
+        return store.save(current.copy(profiles = nextProfiles, pinnedSlot = nextPin))
+    }
+
     private fun identityHash(snapshot: NetworkSnapshot): String? {
         val fingerprint = snapshot.linkFingerprint.takeIf { it.isNotBlank() && it != "|dns:" } ?: return null
         val material = "${snapshot.kind.name}|$fingerprint"
