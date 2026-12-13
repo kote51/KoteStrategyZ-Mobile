@@ -7,6 +7,9 @@ on:
       - 'core/**'
       - '*.gradle.kts'
       - 'gradle.properties'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt'
+      - 'scripts/test_mtproto_fallback_runtime.py'
       - '.github/workflows/core-tests.yml'
   pull_request:
     paths:
@@ -33,3 +36,5 @@ jobs:
           gradle-version: '8.10.2'
       - name: Run portable core tests
         run: gradle --no-daemon clean :core:test
+      - name: Check MTProto route admission contract
+        run: python3 scripts/test_mtproto_fallback_runtime.py
