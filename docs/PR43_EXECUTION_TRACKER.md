@@ -190,3 +190,16 @@ All unverified packet routing, device lifecycle, performance, compatibility and 
 - Extended `scripts/test_backup_event_log_privacy.py` to enforce the UI controls, bounded input, and explicit restore confirmation.
 - These changes are under validation in Android workflow #1724 (run `49129015498`). Do not call them build-verified until that run passes.
 - Backup export covers the existing default shared-preferences contract only; it does not yet include every adapter-owned preference namespace or the separate network-profile store. Do not describe this as a full-device/config backup.
+
+
+## Update 2026-12-13 — Section 16 physical-network profile selection
+
+- Android workflow #1725 (run `49129059064`) completed successfully for the settings-backup UI revision; the Android build job conclusion is `success`.
+- Added `NetworkProfileRuntime`: loads versioned profiles from the dedicated `ksz_network_profiles` preferences namespace and resolves a validated physical network through `NetworkProfileSelector`.
+- Wi-Fi Home/Public/Custom slots require an exact SHA-256 opaque identity match. Raw SSID/BSSID/network names are neither read nor persisted. An unrecognized Wi-Fi safely uses the default profile rather than being guessed as Home or Public.
+- Cellular selects the Mobile slot; Ethernet/Other can use Custom. Explicit pinning takes precedence; disabling automatic switching falls back to the default profile.
+- Network Lab now observes validated physical networks through `KoteNetworkMonitor`, resolves only Android's active physical network (or a sole unambiguous candidate), displays the selected profile, and records only safe decision metadata.
+- Added an explicit “Сохранить профиль текущей сети” action. It stores the current default strategy in the selected Home Wi-Fi/Public Wi-Fi/Mobile/Custom slot; Wi-Fi identity is stored only as an opaque SHA-256 digest.
+- This is selection and persistence only. It does **not** apply engine arguments, reconnect DPI/AWG, alter routes, or start a VPN. A future step must add a validated strategy-ID catalogue and explicit apply/confirmation flow before any engine change.
+- Extended `scripts/test_network_profile_store.py` to enforce persistence, privacy, validated-network gating, active-network resolution, and no-route-change integration.
+- Pending: run the updated portable and Android CI workflows; add Android SharedPreferences migration/round-trip tests and device handover tests. No real-device acceptance is claimed.
