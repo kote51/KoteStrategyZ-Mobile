@@ -152,3 +152,28 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 - Do not create a parallel Android VPN/TUN service.
 - Do not silently bypass AmneziaWG.
 - Do not mark sections complete solely because a source-contract test or APK build passes.
+
+## Update 2026-12-13 — MTProto client-init diagnostics and continued execution
+
+- Current PR head before this note: `ad59616835b1092f07f579734aa3c14ca1dc60b2`.
+- Added `MtProtoHandshakeInspector.failureReason()` to classify rejected local client init without recording handshake bytes or secret material.
+- `MtProtoProxyServer.handleClient()` now reports a bounded diagnostic category for `INVALID_MTPROTO_HANDSHAKE`; it does not change upstream routing, WSS, probe, crypto-session, or AWG socket behavior.
+- Added portable regression coverage for invalid length, invalid secret length, secret/header mismatch, and unsupported DC.
+- Validation in progress at note creation:
+  - Portable core run `49125230847` (#801).
+  - Android engine/APK run `49125228700` (#1718).
+- User-provided device logs prove AWG DNS resolution, VPN source address verification, TCP, TLS, WebSocket HTTP 101, and upstream `resPQ_nonce_matched`. They do not prove the incoming Telegram-to-local-KSZ handshake succeeds.
+- Source audit located `INVALID_MTPROTO_HANDSHAKE` at the local 64-byte client-init parser (`MtProtoHandshakeInspector.inspect`), before `connectRelay()`. The new diagnostic separates invalid length, invalid secret/header, and unsupported DC without exposing secrets.
+- No claim of end-to-end Telegram connectivity is made until the next device log shows `mtproto_client_connected` / `mtproto_client_session_started` and sustained bidirectional data.
+
+### Remaining execution sequence
+
+1. Continue section 4 only through a supported existing-AWG packet boundary; no second TUN and no physical-network DNS fallback.
+2. Extend section 7 with lifecycle/fault-injection tests and verify cleanup under cancellation/repeated start-stop.
+3. Extend section 8/21 with adversarial backup, log-redaction, bounded rotation, export and privacy checks.
+4. Persist section 16 network profiles, then wire selection to a validated active-network identity and safe reconnect policy.
+5. Audit sections 13/14/17/18 for measured UI state, security boundaries, repair isolation, update integrity and rollback.
+6. Build sections 15/19/20/22/23 only on measured signals, with bounded policies, device measurements, compatibility evidence and opt-in experimental isolation.
+7. Finish sections 24/25 with required test gates, architecture/ownership contracts, reproducible artifact hashes and known-issues evidence.
+
+All unverified packet routing, device lifecycle, performance, compatibility and UI acceptance items remain `[~]` or `[ ]`; no checkbox is promoted based only on CI.
