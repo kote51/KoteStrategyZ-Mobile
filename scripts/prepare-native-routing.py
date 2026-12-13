@@ -368,6 +368,19 @@ if "private suspend fun startServiceEngines()" not in text:
                 details = mapOf("service" to service.name),
             )
         }
+        val actualProfiles = buildMap {
+            verified.keys.forEach { service -> profiles[service]?.let { put(service, it) } }
+            restored.keys.forEach { service -> rollbackProfiles[service]?.let { put(service, it) } }
+        }
+        val adopted = safeStrategyController.adoptVerifiedProfiles(actualProfiles)
+        if (adopted.size != actualProfiles.size) {
+            Log.w(TAG, "Strategy controller baseline sync incomplete: adopted=${adopted.size} verified=${actualProfiles.size}")
+        }
+        KszEventLog.record(
+            this,
+            "network_profile_controller_baseline_synced",
+            details = mapOf("service_count" to adopted.size.toString()),
+        )
         return verified + restored
     }
 
