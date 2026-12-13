@@ -34,6 +34,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var runButton: Button
     private lateinit var autoApplyToggle: CheckBox
     private lateinit var profileStatus: TextView
+    private lateinit var profileAutoToggle: CheckBox
     private var networkMonitor: KoteNetworkMonitor? = null
     private val profileRuntime by lazy { NetworkProfileRuntime(this) }
     private var lastProfileEvent: String? = null
@@ -80,6 +81,63 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(saveNetworkProfileButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
         ).apply { topMargin = dp(6) })
+
+        profileAutoToggle = CheckBox(this).apply {
+            text = "Автоматически выбирать профиль по активной сети"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(50, 216, 244))
+            isChecked = profileRuntime.currentSettings().autoSwitchEnabled &&
+                profileRuntime.currentSettings().pinnedSlot == null
+            setOnCheckedChangeListener { _, checked ->
+                if (profileRuntime.setAutomaticSelection(checked)) {
+                    KszEventLog.record(this@NetworkDiagnosticsActivity, "network_profile_auto_selection_changed",
+                        details = mapOf("enabled" to checked.toString(), "apply" to "selection_only"))
+                    networkMonitor?.refreshAll()
+                } else {
+                    Toast.makeText(this@NetworkDiagnosticsActivity, "Не удалось сохранить режим профилей",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        root.addView(profileAutoToggle)
+
+        val pinProfileButton = Button(this).apply {
+            text = "Закрепить профиль вручную"
+            isAllCaps = false
+            setOnClickListener { choosePinnedNetworkProfile() }
+        }
+        root.addView(pinProfileButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        ))
+
+        val editProfileButton = Button(this).apply {
+            text = "Настроить IP-режим профиля"
+            isAllCaps = false
+            setOnClickListener { editNetworkProfilePolicy() }
+        }
+        root.addView(editProfileButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        ))
+
+        val clearPinButton = Button(this).apply {
+            text = "Снять закрепление · включить Авто"
+            isAllCaps = false
+            setOnClickListener {
+                if (profileRuntime.clearPinAndEnableAutomaticSelection()) {
+                    profileAutoToggle.isChecked = true
+                    KszEventLog.record(this@NetworkDiagnosticsActivity, "network_profile_pin_cleared",
+                        details = mapOf("auto_selection" to "enabled"))
+                    networkMonitor?.refreshAll()
+                } else {
+                    Toast.makeText(this@NetworkDiagnosticsActivity, "Не удалось изменить режим профилей",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        root.addView(clearPinButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        ))
 
         root.addView(label("РЕЖИМ IP-СЕМЕЙСТВА", 11, Color.rgb(255, 181, 71), true).apply {
             setPadding(0, dp(22), 0, dp(8))
@@ -205,6 +263,8 @@ class NetworkDiagnosticsActivity : Activity() {
         if (::modeGroup.isInitialized) {
             val current = settings.getString("ksz_ip_family_mode", "auto_failover")
             autoApplyToggle.isChecked = settings.getBoolean("ksz_ip_family_apply_automatically", false)
+            val profileSettings = profileRuntime.currentSettings()
+            profileAutoToggle.isChecked = profileSettings.autoSwitchEnabled && profileSettings.pinnedSlot == null
             for (index in 0 until modeGroup.childCount) {
                 val button = modeGroup.getChildAt(index) as? RadioButton ?: continue
                 button.isChecked = button.tag == current
@@ -282,6 +342,79 @@ class NetworkDiagnosticsActivity : Activity() {
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    private fun choosePinnedNetworkProfile() {
+        val profiles = profileRuntime.currentSettings().profiles
+        val slots = NetworkProfileSlot.values().filter { profiles[it]?.profile?.enabled == true }
+        if (slots.isEmpty()) {
+            Toast.makeText(this, "Сначала сохрани хотя бы один профиль сети", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = slots.map { slot ->
+            val stored = profiles.getValue(slot)
+            "${slotLabel(slot)} · ${stored.profile.strategyProfileId}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Закрепить профиль до ручной отмены")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val slot = slots[which]
+                if (profileRuntime.pinProfile(slot)) {
+                    profileAutoToggle.isChecked = false
+                    KszEventLog.record(this, "network_profile_pinned",
+                        details = mapOf("slot" to slot.name, "apply" to "selection_only_no_route_change"))
+                    networkMonitor?.refreshAll()
+                } else {
+                    Toast.makeText(this, "Профиль недоступен или отключён", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun editNetworkProfilePolicy() {
+        val profiles = profileRuntime.currentSettings().profiles
+        val slots = NetworkProfileSlot.values().filter { profiles[it] != null }
+        if (slots.isEmpty()) {
+            Toast.makeText(this, "Сначала сохрани профиль сети", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Выбери профиль")
+            .setItems(slots.map(::slotLabel).toTypedArray()) { _, which ->
+                val slot = slots[which]
+                val stored = profiles[slot] ?: return@setItems
+                val modes = IpFamilyMode.values()
+                AlertDialog.Builder(this)
+                    .setTitle("IP-режим · ${slotLabel(slot)}")
+                    .setItems(modes.map { it.name }.toTypedArray()) { _, modeIndex ->
+                        val mode = modes[modeIndex]
+                        if (profileRuntime.updateProfilePolicy(
+                                slot,
+                                stored.profile.strategyProfileId,
+                                mode,
+                                stored.profile.enabled,
+                            )
+                        ) {
+                            KszEventLog.record(this, "network_profile_policy_updated",
+                                details = mapOf("slot" to slot.name, "ip_family_mode" to mode.name))
+                            networkMonitor?.refreshAll()
+                        } else {
+                            Toast.makeText(this, "Не удалось сохранить политику профиля", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun slotLabel(slot: NetworkProfileSlot): String = when (slot) {
+        NetworkProfileSlot.HOME_WIFI -> "Домашний Wi-Fi"
+        NetworkProfileSlot.MOBILE -> "Мобильная сеть"
+        NetworkProfileSlot.PUBLIC_WIFI -> "Публичный Wi-Fi"
+        NetworkProfileSlot.CUSTOM -> "Пользовательская сеть"
     }
 
     @Suppress("DEPRECATION")
