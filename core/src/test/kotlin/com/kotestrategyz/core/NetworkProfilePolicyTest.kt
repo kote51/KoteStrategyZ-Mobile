@@ -22,6 +22,17 @@ class NetworkProfilePolicyTest {
     }
 
     @Test
+    fun `disabled network profile falls back to default`() {
+        val disabledWifi = wifi.copy(enabled = false)
+        val decision = NetworkProfileSelector.select(
+            NetworkKind.WIFI, mapOf(NetworkKind.WIFI to disabledWifi), default,
+        )
+        assertEquals(default, decision.profile)
+        assertEquals("Network profile disabled; using default", decision.reason)
+        assertTrue(decision.reconnectRequired)
+    }
+
+    @Test
     fun `requires rebind when active network identity changes`() {
         val decision = NetworkProfileSelector.select(
             NetworkKind.WIFI, mapOf(NetworkKind.WIFI to wifi), default,
