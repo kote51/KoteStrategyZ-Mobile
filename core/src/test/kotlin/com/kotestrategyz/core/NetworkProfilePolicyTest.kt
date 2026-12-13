@@ -96,4 +96,76 @@ class NetworkProfilePolicyTest {
         )
         assertTrue(decision.reconnectRequired)
     }
+
+    @Test
+    fun `first observation requests exactly one initial selection`() {
+        val first = NetworkProfileSelector.select(
+            NetworkKind.WIFI,
+            mapOf(NetworkKind.WIFI to wifi),
+            default,
+            previousNetworkIdentity = null,
+            currentNetworkIdentity = null,
+            previousProfile = null,
+            previousNetworkKind = null,
+        )
+        assertTrue(first.reconnectRequired)
+        assertEquals("Initial network profile selection", first.reason)
+
+        val repeated = NetworkProfileSelector.select(
+            NetworkKind.WIFI,
+            mapOf(NetworkKind.WIFI to wifi),
+            default,
+            previousNetworkIdentity = null,
+            currentNetworkIdentity = null,
+            previousProfile = first.profile,
+            previousNetworkKind = NetworkKind.WIFI,
+        )
+        assertFalse(repeated.reconnectRequired)
+        assertEquals("Network and profile unchanged", repeated.reason)
+    }
+
+    @Test
+    fun `partial identity information is not treated as proof of network change`() {
+        val decision = NetworkProfileSelector.select(
+            NetworkKind.WIFI,
+            mapOf(NetworkKind.WIFI to wifi),
+            default,
+            previousNetworkIdentity = "wifi-a",
+            currentNetworkIdentity = null,
+            previousProfile = wifi,
+            previousNetworkKind = NetworkKind.WIFI,
+        )
+        assertFalse(decision.reconnectRequired)
+    }
+
+    @Test
+    fun `transport change requires rebind even when selected profile is identical`() {
+        val decision = NetworkProfileSelector.select(
+            NetworkKind.CELLULAR,
+            mapOf(NetworkKind.CELLULAR to wifi),
+            default,
+            previousNetworkIdentity = null,
+            currentNetworkIdentity = null,
+            previousProfile = wifi,
+            previousNetworkKind = NetworkKind.WIFI,
+        )
+        assertTrue(decision.reconnectRequired)
+        assertEquals("Network kind changed", decision.reason)
+    }
+
+    @Test
+    fun `same identity with a newly selected profile requests one rebind`() {
+        val decision = NetworkProfileSelector.select(
+            NetworkKind.WIFI,
+            mapOf(NetworkKind.WIFI to wifi.copy(ipFamilyMode = IpFamilyMode.IPV4_ONLY)),
+            default,
+            previousNetworkIdentity = "wifi-a",
+            currentNetworkIdentity = "wifi-a",
+            previousProfile = wifi,
+            previousNetworkKind = NetworkKind.WIFI,
+        )
+        assertTrue(decision.reconnectRequired)
+        assertEquals("Network profile changed", decision.reason)
+    }
+
 }
