@@ -33,10 +33,7 @@ def vector(bg):
 (drawable/"ksz_cyber_cat_foreground.xml").write_text(vector(""),encoding="utf-8")
 (drawable/"ksz_cyber_cat_full.xml").write_text(vector('<path android:fillColor="#030817" android:pathData="M0,0h108v108h-108z"/>\n<path android:fillColor="#10203C" android:pathData="M54,4 A50,50 0,1 0,54 104 A50,50 0,1 0,54 4"/>\n'),encoding="utf-8")
 mipmap=res/"mipmap"; mipmap.mkdir(parents=True,exist_ok=True)
-legacy='''<?xml version="1.0" encoding="utf-8"?>
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ksz_cyber_cat_full"/>
-'''
-for n in ("ic_launcher.xml","ic_launcher_round.xml"): (mipmap/n).write_text(legacy,encoding="utf-8")
+for n in ("ic_launcher.xml","ic_launcher_round.xml"): (mipmap/n).write_text(vector('<path android:fillColor="#030817" android:pathData="M0,0h108v108h-108z"/>\\n<path android:fillColor="#10203C" android:pathData="M54,4 A50,50 0,1 0,54 104 A50,50 0,1 0,54 4"/>\\n'),encoding="utf-8")
 adaptive=res/"mipmap-anydpi-v26"; adaptive.mkdir(parents=True,exist_ok=True)
 xml='''<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">

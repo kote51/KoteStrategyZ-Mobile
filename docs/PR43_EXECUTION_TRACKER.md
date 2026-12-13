@@ -50,7 +50,7 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 - Acceptance: adversarial backup tests, log rotation/redaction tests, and export inspection with synthetic secrets.
 
 ### 13. Visual identity and UX — [~]
-- [x] Add KSZ Cyber Cat vector launcher icon for legacy and adaptive Android launchers (API 24+); CI contract verifies manifest/resource wiring.
+- [~] Add KSZ Cyber Cat vector launcher icon for legacy and adaptive Android launchers (API 24+); CI contract verifies manifest/resource wiring.
 - [x] Branded dashboard, motion, DPI visual shell, and corresponding CI contract checks exist.
 - [ ] Audit all screens for consistent design tokens, dark/light contrast, accessibility, and reduced-motion behavior.
 - [ ] Verify real dashboard states are sourced from observed component state, not decorative/inferred status.
