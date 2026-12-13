@@ -71,6 +71,7 @@ main_h.write_text(
 
 native.write_text(r'''#include <errno.h>
 #include <jni.h>
+#include <getopt.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -136,6 +137,7 @@ Java_io_github_dovecoteescapee_byedpi_core_ByeDpiProxy_jniStartProxy(
     }
 
     LOG(LOG_S, "KSZ ByeDPI 0.17.3 start argc=%d", argc);
+    optind = 1;
     result = main(argc, argv);
     if (result < 0) {
         int stage = ksz_native_stage;
@@ -202,6 +204,9 @@ set(CMAKE_SHARED_LINKER_FLAGS "\${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-siz
 proxy_kt = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt"
 proxy_kt.write_text('''package io.github.dovecoteescapee.byedpi.core
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 class ByeDpiProxy {
     companion object {
         init {
@@ -214,10 +219,10 @@ class ByeDpiProxy {
             is ByeDpiProxyCmdPreferences -> preferences.args
             is ByeDpiProxyUIPreferences -> preferences.uiargs
         }
-        return jniStartProxy(args)
+        return withContext(Dispatchers.IO) { jniStartProxy(args) }
     }
 
-    suspend fun stopProxy(): Int = jniStopProxy()
+    suspend fun stopProxy(): Int = withContext(Dispatchers.IO) { jniStopProxy() }
 
     private external fun jniStartProxy(args: Array<String>): Int
     private external fun jniStopProxy(): Int
@@ -309,9 +314,13 @@ uiargs = r'''
         }
 
 '''
-once(prefs, "    constructor(preferences: SharedPreferences) : this(\n",
-     uiargs + "    constructor(preferences: SharedPreferences) : this(\n",
-     "UI preferences command-line adapter")
+prefs_source = prefs.read_text(encoding="utf-8")
+ui_class_start = prefs_source.find("class ByeDpiProxyUIPreferences(")
+ui_constructor = prefs_source.find("    constructor(preferences: SharedPreferences) : this(\n", ui_class_start)
+if ui_class_start < 0 or ui_constructor < 0:
+    raise SystemExit("Could not locate UI preference constructor for the command-line adapter")
+prefs_source = prefs_source[:ui_constructor] + uiargs + prefs_source[ui_constructor:]
+prefs.write_text(prefs_source, encoding="utf-8")
 
 notice = root / "KOTESTRATEGYZ-ENGINE-NOTICE.txt"
 if notice.is_file():
