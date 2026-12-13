@@ -10,8 +10,21 @@ manifest=root/"app/src/main/AndroidManifest.xml"
 if not manifest.is_file():
     raise SystemExit(f"Generated manifest not found: {manifest}")
 manifest_text=manifest.read_text(encoding="utf-8")
-for marker in ('android:icon="@mipmap/ic_launcher"','android:roundIcon="@mipmap/ic_launcher_round"'):
-    if marker not in manifest_text: raise SystemExit(f"Unexpected launcher manifest contract: {marker}")
+# Upstream manifest formatting can vary between tags. Patch the actual
+# application element instead of requiring pre-existing icon attributes.
+import re
+app_match=re.search(r"<application\\b[^>]*>", manifest_text, flags=re.S)
+if not app_match:
+    raise SystemExit("AndroidManifest.xml has no application element")
+app_tag=app_match.group(0)
+for attr, value in (("icon", "@mipmap/ic_launcher"), ("roundIcon", "@mipmap/ic_launcher_round")):
+    pattern=rf'android:{attr}\\s*=\\s*"[^"]*"'
+    if re.search(pattern, app_tag):
+        app_tag=re.sub(pattern, f'android:{attr}="{value}"', app_tag, count=1)
+    else:
+        app_tag=app_tag[:-1] + f' android:{attr}="{value}">'
+manifest_text=manifest_text[:app_match.start()] + app_tag + manifest_text[app_match.end():]
+manifest.write_text(manifest_text, encoding="utf-8")
 drawable=res/"drawable"; drawable.mkdir(parents=True,exist_ok=True)
 shape='''<path android:fillColor="#111B35" android:pathData="M8,45 L17,12 L39,27 Q54,19 69,27 L91,12 L100,45 Q104,68 91,83 Q77,98 54,99 Q31,98 17,83 Q4,68 8,45Z"/>
 <path android:fillColor="#263B63" android:pathData="M14,44 L20,20 L39,34 Q54,27 69,34 L88,20 L94,44 Q97,65 84,78 Q71,91 54,92 Q37,91 24,78 Q11,65 14,44Z"/>
