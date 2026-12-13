@@ -39,10 +39,9 @@ class NetworkProfileRuntime(context: Context) {
         if (!compatible) return false
         val settings = store.load() ?: com.kotestrategyz.core.NetworkProfileSettings()
         val profile = settings.defaultProfile
-        val identity = if (kind == NetworkKind.WIFI) identityHash(snapshot) else null
+        val identity = if (kind == NetworkKind.WIFI) identityHash(snapshot) ?: return false else null
         val updated = settings.copy(
             profiles = settings.profiles + (slot to StoredNetworkProfile(kind, profile, identity)),
-            pinnedSlot = if (settings.pinnedSlot == slot) null else settings.pinnedSlot,
         )
         return store.save(updated)
     }
@@ -97,8 +96,9 @@ class NetworkProfileRuntime(context: Context) {
         return decision
     }
 
-    private fun identityHash(snapshot: NetworkSnapshot): String {
-        val material = "${snapshot.kind.name}|${snapshot.linkFingerprint}"
+    private fun identityHash(snapshot: NetworkSnapshot): String? {
+        val fingerprint = snapshot.linkFingerprint.takeIf { it.isNotBlank() && it != "|dns:" } ?: return null
+        val material = "${snapshot.kind.name}|$fingerprint"
         return MessageDigest.getInstance("SHA-256")
             .digest(material.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
