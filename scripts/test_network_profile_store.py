@@ -36,4 +36,40 @@ for forbidden in ['.put("ssid"', '.put("bssid"', '.put("network_name"']:
     if forbidden in source.lower():
         raise SystemExit(f"Raw network identifier persistence is forbidden: {forbidden}")
 
-print("KSZ versioned network-profile persistence/privacy contract: OK")
+
+runtime = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkProfileRuntime.kt"
+).read_text(encoding="utf-8")
+runtime_required = [
+    "fun rememberCurrentNetwork(",
+    "fun evaluate(snapshot: NetworkSnapshot)",
+    "snapshot.validated",
+    "snapshot.hasInternetCapability",
+    "identityHash(snapshot)",
+    "MessageDigest.getInstance(\"SHA-256\")",
+    "NetworkProfileSelector.select(",
+    "settings.pinnedSlot",
+    "settings.autoSwitchEnabled",
+    "singleOrNull()",
+]
+missing_runtime = [token for token in runtime_required if token not in runtime]
+if missing_runtime:
+    raise SystemExit("Network profile runtime contract missing: " + ", ".join(missing_runtime))
+
+activity = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt"
+).read_text(encoding="utf-8")
+activity_required = [
+    "KoteNetworkMonitor(",
+    "startNetworkProfileMonitor()",
+    "connectivity.activeNetwork?.hashCode()",
+    "saveCurrentNetworkProfile()",
+    "profileRuntime.rememberCurrentNetwork(snapshot, slot)",
+    '"apply" to "selection_only_no_route_change"',
+    "networkMonitor?.close()",
+]
+missing_activity = [token for token in activity_required if token not in activity]
+if missing_activity:
+    raise SystemExit("Network profile activity integration missing: " + ", ".join(missing_activity))
+
+print("KSZ versioned profile persistence, physical-network selection and safe UI wiring: OK")
