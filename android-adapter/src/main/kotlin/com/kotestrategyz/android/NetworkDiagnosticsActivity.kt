@@ -487,7 +487,7 @@ class NetworkDiagnosticsActivity : Activity() {
                     report.append("IP-режим диагностики: ").append(mode)
                         .append(" · источник: ").append(modeSource)
                         .append(profileDecision?.profile?.strategyProfileId?.let { " · стратегия: $it" } ?: "")
-                        .append("\\n")
+                        .append("\n")
                     KszEventLog.record(this, "network_diagnostics_profile_mode", details = mapOf(
                         "network" to snapshot.kind.name,
                         "mode" to mode.name,
