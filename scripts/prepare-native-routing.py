@@ -204,7 +204,8 @@ patch(adapter, [
     ("import io.github.dovecoteescapee.byedpi.utility.*",
      "import io.github.dovecoteescapee.byedpi.utility.*\n"
      "import com.kotestrategyz.android.KSZServiceEngineManager\n"
-     "import com.kotestrategyz.android.KSZServiceEngineHost\n"\n     "import com.kotestrategyz.android.NetworkSnapshot\n"
+     "import com.kotestrategyz.android.KSZServiceEngineHost\n"
+     "import com.kotestrategyz.android.NetworkSnapshot\n"
      "import com.kotestrategyz.android.NetworkProfileRuntime\n"
      "import android.net.ConnectivityManager\n"
      "import com.kotestrategyz.core.ServiceId\n"
