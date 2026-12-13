@@ -41,6 +41,8 @@ class MtProtoProxyServer(
     private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
     private val mtProxyEndpoint: MtProxyEndpoint? = null,
     private val awaitUpstreamReady: (() -> Boolean)? = null,
+    /** Native Telegram TCP is opt-in; WSS remains the default transport. */
+    private val allowDirectTcpFallback: Boolean = false,
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
@@ -518,20 +520,27 @@ class MtProtoProxyServer(
                 lastError = IOException("MTPROTO_WSS_NO_CANDIDATES")
             }
 
-            // Preserve the established direct TCP fallback, but do not inject a
-            // synthetic req_pq into each client connection.
-            try {
-                val selected = openCandidateSession(
-                    TelegramTransportId.NATIVE_TCP, route, clientHandshake,
-                )
-                circuitBreaker.onSuccess()
-                record("mtproto_relay_transport_selected", details = mapOf(
-                    "transport" to "native_tcp", "dc" to route.dcId.toString(),
-                    "candidate_ip" to route.fallbackIpv4, "stage" to "tcp_connected",
+            // Native TCP is an explicit opt-in. A physical-network fallback must
+            // never inherit an unbound direct route merely because WSS failed.
+            if (allowDirectTcpFallback) {
+                try {
+                    val selected = openCandidateSession(
+                        TelegramTransportId.NATIVE_TCP, route, clientHandshake,
+                    )
+                    circuitBreaker.onSuccess()
+                    record("mtproto_relay_transport_selected", details = mapOf(
+                        "transport" to "native_tcp", "dc" to route.dcId.toString(),
+                        "candidate_ip" to route.fallbackIpv4, "stage" to "tcp_connected",
+                    ))
+                    return selected
+                } catch (error: Exception) {
+                    lastError = error
+                }
+            } else {
+                record("mtproto_direct_tcp_fallback_skipped", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "reason" to "explicit_opt_in_required",
                 ))
-                return selected
-            } catch (error: Exception) {
-                lastError = error
             }
 
             val backoff = circuitBreaker.onFailure()
