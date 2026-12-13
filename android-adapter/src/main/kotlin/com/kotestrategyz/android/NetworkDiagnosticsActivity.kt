@@ -464,12 +464,15 @@ class NetworkDiagnosticsActivity : Activity() {
                     return@execute
                 }
 
-                val mode = when (settings.getString("ksz_ip_family_mode", "auto_failover")) {
+                val fallbackMode = when (settings.getString("ksz_ip_family_mode", "auto_failover")) {
                     "auto" -> IpFamilyMode.AUTO
                     "ipv4" -> IpFamilyMode.IPV4_ONLY
                     "ipv6" -> IpFamilyMode.IPV6_ONLY
                     else -> IpFamilyMode.AUTO_FAILOVER
                 }
+                // Read the saved profile for each physical network. Its IP mode
+                // controls this diagnostic decision only; no VPN route is changed.
+                val diagnosticProfileRuntime = NetworkProfileRuntime(this)
                 val hosts = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                 val report = StringBuilder()
                 networks.forEachIndexed { index, network ->
@@ -478,6 +481,20 @@ class NetworkDiagnosticsActivity : Activity() {
                         ?: return@forEachIndexed
                     report.append("\nСЕТЬ ${index + 1}: ${snapshot.kind}")
                         .append("\nIPv4: ${snapshot.hasIpv4} · IPv6: ${snapshot.hasIpv6} · Android validated: ${snapshot.validated}\n")
+                    val profileDecision = diagnosticProfileRuntime.evaluate(snapshot)
+                    val mode = profileDecision?.profile?.ipFamilyMode ?: fallbackMode
+                    val modeSource = if (profileDecision != null) "saved_network_profile" else "global_diagnostic_setting"
+                    report.append("IP-режим диагностики: ").append(mode)
+                        .append(" · источник: ").append(modeSource)
+                        .append(profileDecision?.profile?.strategyProfileId?.let { " · стратегия: $it" } ?: "")
+                        .append("\\n")
+                    KszEventLog.record(this, "network_diagnostics_profile_mode", details = mapOf(
+                        "network" to snapshot.kind.name,
+                        "mode" to mode.name,
+                        "source" to modeSource,
+                        "strategy_profile" to (profileDecision?.profile?.strategyProfileId ?: "none"),
+                        "apply" to "diagnostics_only_no_route_change",
+                    ))
                     val result = NetworkFamilyAutoProbe.probeServices(
                         network = network,
                         hosts = hosts,
