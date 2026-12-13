@@ -70,15 +70,62 @@ v = once(v, '''        } catch (e: Exception) {
 # Serialize the complete DPI startup transaction. The old code checked the
 # process-wide status before taking the mutex, so queued START commands all
 # passed the check and later attempted to bind the same SOCKS port.
-start_pattern = re.compile(r'    private suspend fun start\(\) \{.*?\n    private fun startForeground\(\)', re.S)
+def replace_kotlin_method(source, signature, replacement, label):
+    """Replace exactly one Kotlin method by balancing its outer braces."""
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit("Could not safely patch " + label + ": method missing")
+    brace = source.find("{", start + len(signature))
+    if brace < 0:
+        raise SystemExit("Could not safely patch " + label + ": body missing")
+    depth = 0
+    in_string = False
+    escaped = False
+    in_line_comment = False
+    in_block_comment = False
+    i = brace
+    while i < len(source):
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < len(source) else ""
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+        elif in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 1
+        elif in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 1
+        elif ch == "/" and nxt == "*":
+            in_block_comment = True
+            i += 1
+        elif ch == '"':
+            in_string = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return source[:start] + replacement + source[i + 1:]
+        i += 1
+    raise SystemExit("Could not safely patch " + label + ": unbalanced method body")
+
+
 start_replacement = r'''    private suspend fun start() {
         Log.i(TAG, "Starting")
         var startupPhase = "foreground"
 
         try {
             mutex.withLock {
-                // Re-check only after acquiring the lock: Android can deliver
-                // several START intents while the first startup is in flight.
+                // Android may deliver multiple START intents while startup is in flight.
                 if (status == ServiceStatus.Connected || proxyJob != null || tunFd != null || startupCleanupPending) {
                     KszEventLog.record(this, "dpi_start_ignored", details = mapOf("reason" to "already_starting_or_connected"))
                     return@withLock
@@ -94,13 +141,12 @@ start_replacement = r'''    private suspend fun start() {
                     registerKszEngineStateReceiver()
                     readyServicePorts = startServiceEngines()
 
-                    startupPhase = "proxy_listener"
+                    startupPhase = "proxy_and_tun"
                     KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
-                    startProxy()
-
-                    startupPhase = "tun2socks"
-                    KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
-                    startTun2Socks()
+                    mutex.withLock {
+                        startProxy()
+                        startTun2Socks()
+                    }
 
                     updateStatus(ServiceStatus.Connected)
                     KszEventLog.record(this, "dpi_start_succeeded", details = mapOf("phase" to "connected"))
@@ -125,124 +171,10 @@ start_replacement = r'''    private suspend fun start() {
                 try { stop() } finally { startupCleanupPending = false }
             }
         }
-    }
-
-    private fun startForeground()'''
-start_v, start_count = start_pattern.subn(start_replacement, v, count=1)
-if start_count != 1:
-    raise SystemExit("Could not safely serialize DPI startup lifecycle")
-v = start_v
-
-pattern = re.compile(r'    private suspend fun startProxy\(\) \{.*?\n    private fun startTun2Socks\(\)', re.S)
-replacement = r'''    private suspend fun startProxy() {
-        Log.i(TAG, "Starting proxy")
-        if (proxyJob != null) {
-            Log.w(TAG, "Proxy fields not null")
-            throw IllegalStateException("Proxy fields not null")
-        }
-
-        val preferences = getByeDpiPreferences()
-        val proxyPort = getPreferences().getStringNotNull("byedpi_proxy_port", "1080")
-            .toIntOrNull()?.takeIf { it in 1..65535 }
-            ?: throw IllegalStateException("DPI_PROXY_PORT_INVALID")
-
-        KszEventLog.record(this, "dpi_proxy_start_requested", details = mapOf("port" to proxyPort.toString()))
-        val nativeExit = kotlinx.coroutines.CompletableDeferred<Int>()
-        proxyJob = lifecycleScope.launch(Dispatchers.IO) {
-            val code = try {
-                byeDpiProxy.startProxy(preferences)
-            } catch (error: Exception) {
-                KszEventLog.record(
-                    this@ByeDpiVpnService,
-                    "dpi_proxy_native_exception",
-                    "ERROR",
-                    mapOf("error_type" to error.javaClass.simpleName),
-                )
-                -1
-            }
-            nativeExit.complete(code)
-            KszEventLog.record(
-                this@ByeDpiVpnService,
-                "dpi_proxy_exited",
-                if (code == 0) "INFO" else "ERROR",
-                mapOf("result" to code.toString()),
-            )
-            withContext(Dispatchers.Main) {
-                if (code != 0) {
-                    Log.e(TAG, "Proxy stopped with code " + code)
-                    updateStatus(ServiceStatus.Failed)
-                } else if (!stopping) {
-                    stop()
-                    updateStatus(ServiceStatus.Disconnected)
-                }
-            }
-        }
-
-        // Do not establish the VPN TUN until the local ByeDPI SOCKS listener
-        // is actually accepting connections. Previously startProxy() only
-        // launched the blocking JNI worker and returned immediately.
-        val listenerReady = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
-            while (proxyJob?.isActive == true && !nativeExit.isCompleted) {
-                val reachable = withContext(Dispatchers.IO) {
-                    runCatching {
-                        Socket().use { socket ->
-                            socket.connect(InetSocketAddress("127.0.0.1", proxyPort), 250)
-                        }
-                        true
-                    }.getOrDefault(false)
-                }
-                if (reachable) return@withTimeoutOrNull true
-                delay(50)
-            }
-            false
-        } ?: false
-
-        if (!listenerReady) {
-            val reason = if (proxyJob?.isActive == true) "listener_not_ready" else "engine_exited_before_listener"
-            KszEventLog.record(
-                this,
-                "dpi_proxy_listener_failed",
-                "ERROR",
-                mapOf("port" to proxyPort.toString(), "reason" to reason),
-            )
-            throw IllegalStateException("DPI_PROXY_LISTENER_NOT_READY")
-        }
-
-        KszEventLog.record(this, "dpi_proxy_listener_ready", details = mapOf("port" to proxyPort.toString()))
-        Log.i(TAG, "ByeDPI SOCKS listener is ready on 127.0.0.1:" + proxyPort)
-    }
-
-    private suspend fun stopProxy() {
-        Log.i(TAG, "Stopping proxy")
-        val job = proxyJob
-        if (job == null) {
-            Log.w(TAG, "Proxy job is not present")
-            return
-        }
-
-        // UI status can still be DISCONNECTED while startup is failing.
-        // Never use that status as proof that the native listener is absent.
-        if (job.isActive) {
-            runCatching { byeDpiProxy.stopProxy() }
-                .onFailure { error ->
-                    KszEventLog.record(
-                        this,
-                        "dpi_proxy_stop_error",
-                        "WARN",
-                        mapOf("error_type" to error.javaClass.simpleName),
-                    )
-                }
-        }
-        job.join()
-        proxyJob = null
-        Log.i(TAG, "Proxy stopped")
-    }
-
-    private fun startTun2Socks()'''
-v2, n = pattern.subn(replacement, v, count=1)
-if n != 1:
-    raise SystemExit("Could not safely replace ByeDPI proxy startup/stop lifecycle")
-vpn_path.write_text(v2, encoding="utf-8")
+    }'''
+v = replace_kotlin_method(v, "    private suspend fun start()", start_replacement, "serialized DPI startup")
+# Keep upstream proxy and MTProto lifecycle methods intact. Only serialize the caller.
+vpn_path.write_text(v, encoding="utf-8")
 
 activity_path = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt"
 m = activity_path.read_text(encoding="utf-8")
