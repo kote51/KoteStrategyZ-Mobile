@@ -23,6 +23,7 @@ class NetworkProfileRuntime(context: Context) {
     )
     private var previousIdentity: String? = null
     private var previousProfile: NetworkProfile? = null
+    private var previousNetworkKind: NetworkKind? = null
 
     @Synchronized
     fun rememberCurrentNetwork(snapshot: NetworkSnapshot, slot: NetworkProfileSlot): Boolean {
@@ -92,9 +93,11 @@ class NetworkProfileRuntime(context: Context) {
             previousNetworkIdentity = previousIdentity,
             currentNetworkIdentity = identity,
             previousProfile = previousProfile,
+            previousNetworkKind = previousNetworkKind,
         )
         previousIdentity = identity
         previousProfile = decision.profile
+        previousNetworkKind = kind
         return decision
     }
 
