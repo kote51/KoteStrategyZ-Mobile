@@ -94,6 +94,17 @@ if missing:
 
 if "MtProtoLastGoodRouteStore.load(eventContext, route.dcId)" not in server or "mtproto_client_closed_before_upstream" not in server:
     raise SystemExit("MTProto fast route selection and pre-upstream closure diagnostics are missing")
+
+# A circuit-open client must not start another DNS/TCP/TLS/HTTP race. The
+# single half-open recovery attempt must bypass stale negative-cache entries.
+admission_gate = server.find('if (!admission.allowed)')
+candidate_scan = server.find('val targets = buildList', admission_gate)
+if admission_gate < 0 or candidate_scan < 0 or 'throw IOException("MTPROTO_CIRCUIT_OPEN")' not in server[admission_gate:candidate_scan]:
+    raise SystemExit("OPEN/cooldown circuit admission must stop before WSS candidate discovery")
+if "bypassNegativeCache = admission.halfOpen" not in server:
+    raise SystemExit("MTProto half-open recovery must explicitly bypass stale WSS negative cache")
+if "useNegativeCache = !bypassNegativeCache" not in server:
+    raise SystemExit("Negative-cache bypass must be limited to the half-open WSS attempt")
 if "MtProtoWsFailureCache.clearAll()" not in server:
     raise SystemExit("AWG recovery does not clear the MTProto negative address cache")
 service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
