@@ -99,7 +99,7 @@ abstract class KSZServiceEngineHost : Service() {
         if (engineJob?.isActive == true) {
             if (activeProfileId == profileId) {
                 scope.launch {
-                    if (waitForSocksReady(engineJob) && engineJob?.isActive == true) {
+                    if (awaitSocksReadyOrStop(profileId, engineJob) && engineJob?.isActive == true) {
                         sendEngineState(profileId, true, ENGINE_READY)
                     }
                 }
@@ -260,22 +260,9 @@ abstract class KSZServiceEngineHost : Service() {
         }
         sendEngineState(profileId, false, ENGINE_STARTING)
         scope.launch {
-            val ready = waitForSocksReady(engineJob)
-            if (ready && engineJob?.isActive == true) {
+            if (awaitSocksReadyOrStop(profileId, engineJob) && engineJob?.isActive == true) {
                 KszEventLog.record(this@KSZServiceEngineHost, "engine_ready", details = mapOf("service" to serviceId.name, "port" to listenPort.toString()))
                 sendEngineState(profileId, true, ENGINE_READY)
-            } else if (engineJob?.isActive == true && activeProfileId == profileId && !manualStopRequested) {
-                // Do not leave a live native worker without a usable SOCKS listener.
-                // Stop the native loop so its normal exit path can schedule bounded recovery.
-                KszEventLog.record(
-                    this@KSZServiceEngineHost,
-                    "engine_readiness_timeout",
-                    "ERROR",
-                    mapOf("service" to serviceId.name, "port" to listenPort.toString(), "timeout_ms" to "10000"),
-                )
-                runCatching { engine?.stopProxy() }
-            } else {
-                KszEventLog.record(this@KSZServiceEngineHost, "engine_socks_not_ready", "WARN", mapOf("service" to serviceId.name, "port" to listenPort.toString()))
             }
         }
     }
@@ -309,14 +296,36 @@ abstract class KSZServiceEngineHost : Service() {
         else -> "www.google.com"
     }
 
+    private suspend fun awaitSocksReadyOrStop(profileId: String, job: Job?): Boolean {
+        val ready = waitForSocksReady(job)
+        if (ready && job?.isActive == true) return true
+        if (job?.isActive == true && activeProfileId == profileId && !manualStopRequested) {
+            // Do not leave a live native worker without a usable SOCKS listener.
+            // Its normal exit path schedules the existing bounded recovery.
+            KszEventLog.record(
+                this,
+                "engine_readiness_timeout",
+                "ERROR",
+                mapOf("service" to serviceId.name, "port" to listenPort.toString(), "timeout_ms" to READINESS_TIMEOUT_MS.toString()),
+            )
+            runCatching { engine?.stopProxy() }
+        } else {
+            KszEventLog.record(this, "engine_socks_not_ready", "WARN", mapOf("service" to serviceId.name, "port" to listenPort.toString()))
+        }
+        return false
+    }
+
     private suspend fun waitForSocksReady(job: Job?): Boolean {
         if (job == null) return false
-        repeat(100) {
-            if (!job.isActive) return false
+        val deadline = android.os.SystemClock.elapsedRealtime() + READINESS_TIMEOUT_MS
+        while (job.isActive) {
+            val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+            if (remaining <= 0L) return false
+            val timeoutMs = minOf(150L, remaining).toInt().coerceAtLeast(1)
             val ready = runCatching {
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress("127.0.0.1", listenPort), 250)
-                    socket.soTimeout = 250
+                    socket.connect(InetSocketAddress("127.0.0.1", listenPort), timeoutMs)
+                    socket.soTimeout = timeoutMs
                     socket.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
                     socket.getOutputStream().flush()
                     val input = socket.getInputStream()
@@ -324,7 +333,8 @@ abstract class KSZServiceEngineHost : Service() {
                 }
             }.getOrDefault(false)
             if (ready) return true
-            delay(100)
+            val pauseMs = minOf(100L, deadline - android.os.SystemClock.elapsedRealtime())
+            if (pauseMs > 0L) delay(pauseMs)
         }
         return false
     }
@@ -408,6 +418,7 @@ abstract class KSZServiceEngineHost : Service() {
         const val ENGINE_STOPPED = -101
         const val ENGINE_RECOVERING = -102
         const val ENGINE_RECOVERY_EXHAUSTED = -103
+        private const val READINESS_TIMEOUT_MS = 10_000L
     }
 }
 
