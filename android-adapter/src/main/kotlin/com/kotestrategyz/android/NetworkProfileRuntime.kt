@@ -5,7 +5,6 @@ import com.kotestrategyz.core.NetworkKind
 import com.kotestrategyz.core.NetworkProfile
 import com.kotestrategyz.core.NetworkProfileDecision
 import com.kotestrategyz.core.NetworkProfileSelector
-import com.kotestrategyz.core.NetworkProfileSettings
 import java.security.MessageDigest
 
 /**
@@ -37,7 +36,7 @@ class NetworkProfileRuntime(context: Context) {
             NetworkProfileSlot.CUSTOM -> kind == NetworkKind.ETHERNET || kind == NetworkKind.OTHER
         }
         if (!compatible) return false
-        val settings = store.load() ?: com.kotestrategyz.core.NetworkProfileSettings()
+        val settings = store.load() ?: NetworkProfileSettings()
         val profile = settings.defaultProfile
         val identity = if (kind == NetworkKind.WIFI) identityHash(snapshot) ?: return false else null
         val updated = settings.copy(
