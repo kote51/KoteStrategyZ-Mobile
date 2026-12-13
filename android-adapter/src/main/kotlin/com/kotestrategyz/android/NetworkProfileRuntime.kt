@@ -22,6 +22,31 @@ class NetworkProfileRuntime(context: Context) {
     private var previousProfile: NetworkProfile? = null
 
     @Synchronized
+    fun rememberCurrentNetwork(snapshot: NetworkSnapshot, slot: NetworkProfileSlot): Boolean {
+        if (!snapshot.validated || !snapshot.hasInternetCapability) return false
+        val kind = when (snapshot.kind) {
+            AndroidNetworkKind.WIFI -> NetworkKind.WIFI
+            AndroidNetworkKind.CELLULAR -> NetworkKind.CELLULAR
+            AndroidNetworkKind.ETHERNET -> NetworkKind.ETHERNET
+            AndroidNetworkKind.OTHER -> NetworkKind.OTHER
+        }
+        val compatible = when (slot) {
+            NetworkProfileSlot.HOME_WIFI, NetworkProfileSlot.PUBLIC_WIFI -> kind == NetworkKind.WIFI
+            NetworkProfileSlot.MOBILE -> kind == NetworkKind.CELLULAR
+            NetworkProfileSlot.CUSTOM -> kind == NetworkKind.ETHERNET || kind == NetworkKind.OTHER
+        }
+        if (!compatible) return false
+        val settings = store.load() ?: com.kotestrategyz.core.NetworkProfileSettings()
+        val profile = settings.defaultProfile
+        val identity = if (kind == NetworkKind.WIFI) identityHash(snapshot) else null
+        val updated = settings.copy(
+            profiles = settings.profiles + (slot to StoredNetworkProfile(kind, profile, identity)),
+            pinnedSlot = if (settings.pinnedSlot == slot) null else settings.pinnedSlot,
+        )
+        return store.save(updated)
+    }
+
+    @Synchronized
     fun evaluate(snapshot: NetworkSnapshot): NetworkProfileDecision? {
         if (!snapshot.validated || !snapshot.hasInternetCapability ||
             (!snapshot.hasIpv4 && !snapshot.hasIpv6)
