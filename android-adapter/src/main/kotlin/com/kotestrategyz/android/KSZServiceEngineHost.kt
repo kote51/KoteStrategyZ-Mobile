@@ -264,6 +264,16 @@ abstract class KSZServiceEngineHost : Service() {
             if (ready && engineJob?.isActive == true) {
                 KszEventLog.record(this@KSZServiceEngineHost, "engine_ready", details = mapOf("service" to serviceId.name, "port" to listenPort.toString()))
                 sendEngineState(profileId, true, ENGINE_READY)
+            } else if (engineJob?.isActive == true && activeProfileId == profileId && !manualStopRequested) {
+                // Do not leave a live native worker without a usable SOCKS listener.
+                // Stop the native loop so its normal exit path can schedule bounded recovery.
+                KszEventLog.record(
+                    this@KSZServiceEngineHost,
+                    "engine_readiness_timeout",
+                    "ERROR",
+                    mapOf("service" to serviceId.name, "port" to listenPort.toString(), "timeout_ms" to "10000"),
+                )
+                runCatching { engine?.stopProxy() }
             } else {
                 KszEventLog.record(this@KSZServiceEngineHost, "engine_socks_not_ready", "WARN", mapOf("service" to serviceId.name, "port" to listenPort.toString()))
             }
