@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Source-contract checks for MTProto route admission and direct-TCP opt-in."""
+from pathlib import Path
+
+proxy = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt"
+).read_text(encoding="utf-8")
+required_proxy = [
+    "private val allowDirectTcpFallback: Boolean = false",
+    "if (allowDirectTcpFallback)",
+    'record("mtproto_direct_tcp_fallback_skipped"',
+    '"reason" to "explicit_opt_in_required"',
+    "openCandidateSession(",
+]
+missing = [token for token in required_proxy if token not in proxy]
+if missing:
+    raise SystemExit("MTProto direct-TCP admission guard missing: " + ", ".join(missing))
+
+service = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt"
+).read_text(encoding="utf-8")
+required_service = [
+    "allowDirectTcpFallback = true",
+    "prepareSocket = { socket -> prepareAwgSocket(socket) }",
+    "verifyConnected = { socket -> verifyAwgSocketSource(socket) }",
+]
+missing = [token for token in required_service if token not in service]
+if missing:
+    raise SystemExit("AWG explicit native-TCP route configuration missing: " + ", ".join(missing))
+
+policy = Path(
+    "core/src/main/kotlin/com/kotestrategyz/core/MtProtoFallbackPolicy.kt"
+).read_text(encoding="utf-8")
+if "allowDirectTcp" not in policy or "MtProtoFallbackRoute.DIRECT_TCP" not in policy:
+    raise SystemExit("Core fallback policy no longer describes explicit direct-TCP opt-in")
+
+print("KSZ MTProto direct TCP fallback is gated; AWG opt-in remains explicit: OK")
