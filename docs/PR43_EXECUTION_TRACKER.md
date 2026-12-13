@@ -25,6 +25,7 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 
 ### 4. DNS/IP leak protection and fail-safe behavior — [~]
 - [x] Portable fail-closed/fail-open route policy exists, with explicit block/forward/degraded actions and unit-test contract.
+- [x] Audited the actual Android boundary: the official GoBackend owns the only AWG TUN; the current DoH transport is network-bound but not wired to DNS interception. Added `docs/PR43_AWG_DNS_ENFORCEMENT_BOUNDARY.md` documenting the safe integration boundary and why policy-only code is not active leak protection.
 - [ ] Connect policy to the actual packet boundary in the existing AWG TUN path.
 - [ ] Verify resolver bootstrap and DNS packets actually traverse AWG; prove no physical-network leakage.
 - [ ] Verify IPv4 and IPv6 independently during startup, reconnect, tunnel loss, handover, and shutdown.
@@ -134,7 +135,7 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 
 ## Immediate execution order in PR #43
 
-1. Finish section 4 enforcement design only after tracing the actual AWG TUN packet boundary; do not create another VPN service.
+1. Section 4 boundary audit is documented. Next, identify a supported packet hook in the upstream AWG backend; do not create another VPN service or claim active DNS enforcement before packet/device evidence.
 2. Extend section 7 lifecycle/fault tests around existing worker recovery.
 3. Harden section 8 backup/logging with adversarial tests and export inspection.
 4. Audit section 13 state binding/accessibility and retain current AndroidX preference implementation.
