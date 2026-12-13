@@ -31,6 +31,15 @@ if start_method.count("readyServicePorts = startServiceEngines()") != 1:
 if start_method.index(guard) > start_method.index("readyServicePorts = startServiceEngines()"):
     raise SystemExit("Duplicate START must be rejected before launching service engines")
 
+manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
+probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Socks5ServiceProbe.kt").read_text(encoding="utf-8")
+if "timeoutMillis = 2_500" not in manager or "maxAttempts = 1" not in manager:
+    raise SystemExit("DPI click-to-connect must use a bounded single startup probe")
+if "probeTelegramMtProto(proxyHost, proxyPort, profileId, timeoutMillis)" in probe:
+    raise SystemExit("DPI Telegram health probe must not depend on MTProto DC availability")
+if "TELEGRAM_WEB_HTTP_OK" not in probe:
+    raise SystemExit("Telegram DPI health must report the independent HTTPS route check")
+
 if "replace_kotlin_method" not in patcher or "start_pattern = re.compile" in patcher or "pattern = re.compile" in patcher:
     raise SystemExit("DPI patcher must replace balanced methods and preserve adjacent helpers")
 if "private fun startTun2Socks()" not in vpn or "private suspend fun startProxy()" not in vpn:
