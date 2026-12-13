@@ -81,11 +81,15 @@ object AutoStrategyTestPolicy {
         eligible.filter { latestFor(it.id) == null }
             .forEach { ordered[it.id] = it }
 
-        // Then retry recently successful candidates, fastest complete path first.
+        // Then retry recently successful candidates, fastest fully measured path first.
+        // Missing timings must never be treated as zero-latency wins.
+        fun latencyScore(candidate: StrategyProfile): Long {
+            val steps = latestFor(candidate.id)!!.steps
+            if (steps.any { it.latencyMs == null }) return Long.MAX_VALUE
+            return steps.sumOf { it.latencyMs!! }
+        }
         eligible.filter { latestFor(it.id)?.let(::isEndToEndSuccess) == true }
-            .sortedWith(compareBy<StrategyProfile> { candidate ->
-                latestFor(candidate.id)!!.steps.sumOf { it.latencyMs ?: 0L }
-            }.thenBy { it.id })
+            .sortedWith(compareBy<StrategyProfile> { latencyScore(it) }.thenBy { it.id })
             .forEach { ordered[it.id] = it }
 
         // Failed candidates are last, after cooldown expiry, with fewer failures first.
