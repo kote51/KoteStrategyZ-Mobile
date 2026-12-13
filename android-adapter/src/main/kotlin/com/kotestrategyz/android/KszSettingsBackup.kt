@@ -14,7 +14,7 @@ object KszSettingsBackup {
     private const val VERSION = 1
     private const val MAX_CHARS = 1_048_576
     private val sensitiveKey = Regex(
-        "(?i)(private.?key|preshared.?key|secret|password|token|credential|authorization|awg|mtproto|config)"
+        "(?i)(private.?key|preshared.?key|api.?key|access.?key|client.?secret|secret|password|token|credential|authorization|cookie|awg|mtproto|config)"
     )
 
     fun export(context: Context): String {
