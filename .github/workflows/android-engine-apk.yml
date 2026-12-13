@@ -3,7 +3,7 @@ name: KSZ Android - engine APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, 'baseline/good-awg-mtproto', 'baseline/ksz-0.7.1-pr32' ]
+    branches: [ main, 'baseline/good-awg-mtproto', 'baseline/ksz-0.7.1-pr32', 'fix/dpi-probe-recovery-preserve-ui' ]
   push:
     branches: [ main, 'fix/**', 'feature/**' ]
     paths:
@@ -85,6 +85,9 @@ jobs:
 
       - name: Test network profile persistence and privacy
         run: python3 scripts/test_network_profile_store.py
+
+      - name: Test MTProto fallback route admission
+        run: python3 scripts/test_mtproto_fallback_runtime.py
 
       - name: Test settings backup and event-log privacy
         run: python3 scripts/test_backup_event_log_privacy.py
