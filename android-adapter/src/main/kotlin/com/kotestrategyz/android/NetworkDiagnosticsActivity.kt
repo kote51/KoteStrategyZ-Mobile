@@ -35,6 +35,9 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var autoApplyToggle: CheckBox
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
+    private val exportBackupRequestCode = 7413
+    private val importBackupRequestCode = 7414
+    private var pendingBackupImport: String? = null
     private val settings by lazy {
         getSharedPreferences("ksz_network_settings", Context.MODE_PRIVATE)
     }
@@ -145,6 +148,28 @@ class NetworkDiagnosticsActivity : Activity() {
         })
         root.addView(logActions)
         root.addView(historyButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+
+        val backupActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        val exportBackupButton = Button(this).apply {
+            text = "Экспорт настроек"
+            isAllCaps = false
+            setOnClickListener { exportSettingsBackup() }
+        }
+        val importBackupButton = Button(this).apply {
+            text = "Импорт настроек"
+            isAllCaps = false
+            setOnClickListener { importSettingsBackup() }
+        }
+        backupActions.addView(exportBackupButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginEnd = dp(6)
+        })
+        backupActions.addView(importBackupButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(6)
+        })
+        root.addView(backupActions)
 
         output = label(
             "Выбери семейство адресов для проверки. Это не переключает маршрут AWG. Telegram здесь проверяется через HTTPS API, не через MTProto.",
@@ -347,19 +372,109 @@ class NetworkDiagnosticsActivity : Activity() {
         }
     }
 
+    private fun exportSettingsBackup() {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "KSZ_Settings_Backup_" + stamp + ".json")
+        }
+        runCatching { startActivityForResult(intent, exportBackupRequestCode) }
+            .onFailure {
+                Toast.makeText(this, "Не удалось открыть экспорт: ${it.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun importSettingsBackup() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+        }
+        runCatching { startActivityForResult(intent, importBackupRequestCode) }
+            .onFailure {
+                Toast.makeText(this, "Не удалось открыть импорт: ${it.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun readBackupPayload(uri: android.net.Uri): String {
+        val result = StringBuilder()
+        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+            val buffer = CharArray(8192)
+            while (true) {
+                val count = reader.read(buffer)
+                if (count < 0) break
+                require(result.length + count <= 1_048_576) { "BACKUP_TOO_LARGE" }
+                result.append(buffer, 0, count)
+            }
+        } ?: throw IllegalStateException("Не удалось открыть файл резервной копии")
+        return result.toString()
+    }
+
+    private fun confirmBackupImport(payload: String) {
+        pendingBackupImport = payload
+        AlertDialog.Builder(this)
+            .setTitle("Восстановить настройки KSZ?")
+            .setMessage(
+                "Файл проверен по формату и версии перед записью. Импорт объединит совместимые несекретные настройки с текущими. " +
+                    "VPN-конфиги, ключи и секреты MTProto не импортируются. Продолжить?"
+            )
+            .setPositiveButton("Восстановить") { _, _ ->
+                val selected = pendingBackupImport
+                pendingBackupImport = null
+                if (selected == null) return@setPositiveButton
+                runCatching { KszSettingsBackup.restore(this, selected) }
+                    .onSuccess { count ->
+                        KszEventLog.record(this, "settings_backup_import_ui_completed",
+                            details = mapOf("settings_count" to count.toString()))
+                        Toast.makeText(this, "Восстановлено настроек: $count. Перезапусти нужные функции для применения.",
+                            Toast.LENGTH_LONG).show()
+                    }
+                    .onFailure { error ->
+                        KszEventLog.record(this, "settings_backup_import_ui_failed", "WARN",
+                            mapOf("reason" to error.javaClass.simpleName))
+                        Toast.makeText(this, "Импорт отклонён: ${error.message ?: error.javaClass.simpleName}",
+                            Toast.LENGTH_LONG).show()
+                    }
+            }
+            .setNegativeButton("Отмена") { _, _ -> pendingBackupImport = null }
+            .setOnCancelListener { pendingBackupImport = null }
+            .show()
+    }
+
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != createLogRequestCode || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        try {
-            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
-                it.write(buildExportText())
-            } ?: throw IllegalStateException("Не удалось открыть файл")
-            Toast.makeText(this, "Лог сохранён", Toast.LENGTH_SHORT).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, "Ошибка сохранения: " + error.javaClass.simpleName,
-                Toast.LENGTH_LONG).show()
+        when (requestCode) {
+            createLogRequestCode -> runCatching {
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                    it.write(buildExportText())
+                } ?: throw IllegalStateException("Не удалось открыть файл")
+            }.onSuccess {
+                Toast.makeText(this, "Лог сохранён", Toast.LENGTH_SHORT).show()
+            }.onFailure { error ->
+                Toast.makeText(this, "Ошибка сохранения: " + error.javaClass.simpleName,
+                    Toast.LENGTH_LONG).show()
+            }
+            exportBackupRequestCode -> runCatching {
+                val payload = KszSettingsBackup.export(this)
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                    it.write(payload)
+                } ?: throw IllegalStateException("Не удалось открыть файл")
+            }.onSuccess {
+                Toast.makeText(this, "Резервная копия настроек сохранена", Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                Toast.makeText(this, "Ошибка экспорта: ${error.message ?: error.javaClass.simpleName}",
+                    Toast.LENGTH_LONG).show()
+            }
+            importBackupRequestCode -> runCatching { readBackupPayload(uri) }
+                .onSuccess(::confirmBackupImport)
+                .onFailure { error ->
+                    Toast.makeText(this, "Файл не принят: ${error.message ?: error.javaClass.simpleName}",
+                        Toast.LENGTH_LONG).show()
+                }
         }
     }
 
