@@ -37,6 +37,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private var networkMonitor: KoteNetworkMonitor? = null
     private val profileRuntime by lazy { NetworkProfileRuntime(this) }
     private var lastProfileEvent: String? = null
+    @Volatile private var lastObservedSnapshot: NetworkSnapshot? = null
     private var latestReport: String = ""
     private val createLogRequestCode = 7412
     private val exportBackupRequestCode = 7413
@@ -71,6 +72,14 @@ class NetworkDiagnosticsActivity : Activity() {
             setPadding(0, dp(12), 0, 0)
         }
         root.addView(profileStatus)
+        val saveNetworkProfileButton = Button(this).apply {
+            text = "Сохранить профиль текущей сети"
+            isAllCaps = false
+            setOnClickListener { saveCurrentNetworkProfile() }
+        }
+        root.addView(saveNetworkProfileButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        ).apply { topMargin = dp(6) })
 
         root.addView(label("РЕЖИМ IP-СЕМЕЙСТВА", 11, Color.rgb(255, 181, 71), true).apply {
             setPadding(0, dp(22), 0, dp(8))
@@ -207,8 +216,10 @@ class NetworkDiagnosticsActivity : Activity() {
         if (networkMonitor != null) return
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         networkMonitor = KoteNetworkMonitor(connectivity, onChanged = { snapshots ->
-            val active = snapshots.filter { it.validated && it.hasInternetCapability }
-                .maxByOrNull { it.networkId }
+            val activeNetworkId = connectivity.activeNetwork?.hashCode()
+            val active = snapshots.firstOrNull { it.networkId == activeNetworkId }
+                ?: snapshots.singleOrNull()
+            lastObservedSnapshot = active
             val decision = active?.let(profileRuntime::evaluate)
             if (decision != null) {
                 val signature = "${decision.networkKind}|${decision.profile.strategyProfileId}|${decision.profile.ipFamilyMode}|${decision.reason}"
@@ -236,6 +247,41 @@ class NetworkDiagnosticsActivity : Activity() {
                     profileStatus.text = "Профиль сети: монитор недоступен (${it.javaClass.simpleName})."
                 }
         }
+    }
+
+    private fun saveCurrentNetworkProfile() {
+        val snapshot = lastObservedSnapshot
+        if (snapshot == null) {
+            Toast.makeText(this, "Нет подтверждённой активной физической сети", Toast.LENGTH_LONG).show()
+            return
+        }
+        val choices = when (snapshot.kind) {
+            AndroidNetworkKind.WIFI -> listOf(
+                "Домашний Wi-Fi" to NetworkProfileSlot.HOME_WIFI,
+                "Публичный Wi-Fi" to NetworkProfileSlot.PUBLIC_WIFI,
+            )
+            AndroidNetworkKind.CELLULAR -> listOf("Мобильная сеть" to NetworkProfileSlot.MOBILE)
+            else -> listOf("Пользовательская сеть" to NetworkProfileSlot.CUSTOM)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Сохранить профиль для ${snapshot.kind}?")
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+                val slot = choices[which].second
+                if (profileRuntime.rememberCurrentNetwork(snapshot, slot)) {
+                    KszEventLog.record(this, "network_profile_saved", details = mapOf(
+                        "slot" to slot.name,
+                        "network_kind" to snapshot.kind.name,
+                        "identity" to if (snapshot.kind == AndroidNetworkKind.WIFI) "sha256_opaque" else "not_applicable",
+                    ))
+                    Toast.makeText(this, "Профиль сохранён: ${choices[which].first}. Используется текущая стратегия по умолчанию.", Toast.LENGTH_LONG).show()
+                    lastProfileEvent = null
+                    networkMonitor?.refreshAll()
+                } else {
+                    Toast.makeText(this, "Не удалось сохранить профиль сети", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     @Suppress("DEPRECATION")
