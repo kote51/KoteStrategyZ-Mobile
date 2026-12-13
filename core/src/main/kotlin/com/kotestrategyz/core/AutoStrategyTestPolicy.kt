@@ -70,7 +70,12 @@ object AutoStrategyTestPolicy {
         val ordered = LinkedHashMap<String, StrategyProfile>()
 
         // Revalidate the last known good first; historical success is not a live guarantee.
-        lastKnownGoodProfileId?.let(byId::get)?.let { ordered[it.id] = it }
+        lastKnownGoodProfileId?.let(byId::get)?.let { candidate ->
+            val previous = latestFor(candidate.id)
+            if (previous == null || isEndToEndSuccess(previous)) {
+                ordered[candidate.id] = candidate
+            }
+        }
 
         // Try never-tested candidates before repeating known failures.
         eligible.filter { latestFor(it.id) == null }
