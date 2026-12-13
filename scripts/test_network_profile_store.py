@@ -99,7 +99,7 @@ if missing_activity:
 engine_patch = Path("scripts/prepare-native-routing.py").read_text(encoding="utf-8")
 engine_required = [
     "NetworkProfileRuntime(this)",
-    "NetworkProfileRuntime.resolveServiceProfiles",
+    "profileRuntime.resolveServiceProfiles(physicalSnapshot, services, fallbackProfiles)",
     "NetworkSnapshot.from(network, capabilities, connectivity.getLinkProperties(network))",
     "KSZServiceEngineManager.startAndVerify(this, profiles)",
     "network_profile_startup_rollback_started",
