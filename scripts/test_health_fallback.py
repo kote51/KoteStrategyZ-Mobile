@@ -60,7 +60,7 @@ if "ENGINE_RECOVERING" not in manager or "timeoutMillis: Long = 45_000" not in m
     raise SystemExit("Engine manager does not wait for bounded automatic recovery")
 
 readiness_start = host.index("val ready = waitForSocksReady(engineJob)")
-readiness_end = host.index("sendEngineState(profileId, false, ENGINE_STARTING)", readiness_start)
+readiness_end = host.index("private fun serviceSni()", readiness_start)
 readiness_block = host[readiness_start:readiness_end]
 if "engine_readiness_timeout" not in readiness_block or "engine?.stopProxy()" not in readiness_block:
     raise SystemExit("A worker that never opens SOCKS must be stopped to enter bounded recovery")
@@ -68,5 +68,7 @@ if readiness_block.index("engine_readiness_timeout") > readiness_block.index("en
     raise SystemExit("Readiness timeout must be recorded before stopping the native worker")
 if "activeProfileId == profileId && !manualStopRequested" not in readiness_block:
     raise SystemExit("Readiness watchdog must not stop a replaced or manually stopped worker")
+if "engine_socks_not_ready" not in readiness_block:
+    raise SystemExit("A worker that exits before SOCKS readiness must be recorded")
 
 print("KSZ generated service-health failover and bounded engine recovery wiring: OK")
