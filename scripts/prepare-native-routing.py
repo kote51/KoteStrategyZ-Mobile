@@ -204,7 +204,9 @@ patch(adapter, [
     ("import io.github.dovecoteescapee.byedpi.utility.*",
      "import io.github.dovecoteescapee.byedpi.utility.*\n"
      "import com.kotestrategyz.android.KSZServiceEngineManager\n"
-     "import com.kotestrategyz.android.KSZServiceEngineHost\n"
+     "import com.kotestrategyz.android.KSZServiceEngineHost\n"\n     "import com.kotestrategyz.android.NetworkSnapshot\n"
+     "import com.kotestrategyz.android.NetworkProfileRuntime\n"
+     "import android.net.ConnectivityManager\n"
      "import com.kotestrategyz.core.ServiceId\n"
      "import com.kotestrategyz.core.StrategyCatalog",
      "KSZ service engine imports"),
@@ -310,21 +312,62 @@ if "private suspend fun startServiceEngines()" not in text:
     private suspend fun startServiceEngines(): Map<ServiceId, Int> {
         val services = listOf(ServiceId.YOUTUBE, ServiceId.DISCORD, ServiceId.TELEGRAM)
         val lines = assets.open("ksz-bye-bye-dpi-strategies.list").bufferedReader().use { it.readLines() }
-        val profiles = StrategyCatalog.parseByeByeDpi(
+        val fallbackProfiles = StrategyCatalog.parseByeByeDpi(
             lines,
             services = services,
             maxProfilesPerService = 1,
-        ).associateBy { it.service }
+        )
+        val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val physicalSnapshot = runCatching {
+            val network = connectivity?.activeNetwork ?: return@runCatching null
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@runCatching null
+            NetworkSnapshot.from(network, capabilities, connectivity.getLinkProperties(network))
+        }.getOrNull()
+        val profileRuntime = NetworkProfileRuntime(this)
+        val profiles = profileRuntime.resolveServiceProfiles(physicalSnapshot, services, fallbackProfiles)
         if (!profiles.keys.containsAll(services)) {
-            Log.w(TAG, "No Android-compatible profile for every service; keeping shared route")
+            Log.w(TAG, "No complete Android-safe network profile; keeping shared route")
             return emptyMap()
         }
-        return try {
+        Log.i(
+            TAG,
+            "KSZ startup network profile kind=${physicalSnapshot?.kind ?: "unknown"} " +
+                "validated=${physicalSnapshot?.validated == true} " +
+                "strategies=${profiles.values.joinToString { it.id }}",
+        )
+        val verified = runCatching {
             KSZServiceEngineManager.startAndVerify(this, profiles)
-        } catch (error: Exception) {
-            Log.w(TAG, "Per-service engines unavailable; keeping shared route", error)
-            emptyMap()
+        }.onFailure {
+            Log.w(TAG, "Selected network profile startup failed; trying baseline profiles", it)
+        }.getOrDefault(emptyMap())
+        val missingServices = services.filterNot { it in verified }
+        if (missingServices.isEmpty()) return verified
+
+        // Per-service rollback: only failed workers are retried with the known
+        // Android-safe baseline. Verified workers and other services stay untouched.
+        val rollbackProfiles = fallbackProfiles
+            .filter { it.service in missingServices }
+            .associateBy { it.service }
+        if (rollbackProfiles.isEmpty()) return verified
+        KszEventLog.record(
+            this,
+            "network_profile_startup_rollback_started",
+            "WARN",
+            mapOf("services" to missingServices.joinToString { it.name }),
+        )
+        val restored = runCatching {
+            KSZServiceEngineManager.startAndVerify(this, rollbackProfiles)
+        }.onFailure {
+            Log.w(TAG, "Baseline profile rollback also failed; affected services remain on shared route", it)
+        }.getOrDefault(emptyMap())
+        restored.forEach { (service, _) ->
+            KszEventLog.record(
+                this,
+                "network_profile_startup_rollback_verified",
+                details = mapOf("service" to service.name),
+            )
         }
+        return verified + restored
     }
 
 """
