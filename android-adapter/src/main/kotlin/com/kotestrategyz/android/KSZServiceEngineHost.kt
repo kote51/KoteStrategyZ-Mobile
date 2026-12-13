@@ -126,7 +126,14 @@ abstract class KSZServiceEngineHost : Service() {
         // that parser can reject otherwise valid catalog tokens and only exposes
         // a generic native -1 to the caller. Keeping argv boundaries intact also
         // avoids quoting/escaping ambiguities in strategy parameters.
-        val commandArgs = (listOf("ciadpi", "-i", "127.0.0.1", "-p", listenPort.toString()) + args)
+        val selectedIpFamily = getSharedPreferences("ksz_network_settings", MODE_PRIVATE)
+            .getString("ksz_ip_family_mode", "auto_failover")
+        val familyArgs = when (selectedIpFamily) {
+            "ipv4" -> listOf("--no-ipv6")
+            "ipv6" -> listOf("--ipv6-only")
+            else -> emptyList()
+        }
+        val commandArgs = (listOf("ciadpi", "-i", "127.0.0.1", "-p", listenPort.toString()) + args + familyArgs)
             .map { token -> token.replace("{sni}", serviceSni()) }
             .toTypedArray()
         KszEventLog.record(
