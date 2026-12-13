@@ -169,11 +169,12 @@ object Socks5ServiceProbe {
             try { proxySocket?.close() } catch (_: Exception) { }
         }
 
-        if (service == ServiceId.TELEGRAM) {
-            val webDetail = detail
-            val dc = probeTelegramMtProto(proxyHost, proxyPort, profileId, timeoutMillis)
-            passed = dc.passed
-            detail = "WEB:${webDetail};MTPROTO:${dc.detail.orEmpty()}"
+        // DPI health must only verify the ByeDPI SOCKS -> TLS/HTTP path.
+        // MTProto DC reachability belongs to the MTProto relay's own health
+        // checks; coupling it here makes a healthy DPI worker fail whenever
+        // Telegram DC TCP/WebSocket is filtered or temporarily unreachable.
+        if (service == ServiceId.TELEGRAM && passed) {
+            detail = "TELEGRAM_WEB_HTTP_OK"
         }
 
         return ProbeResult(
