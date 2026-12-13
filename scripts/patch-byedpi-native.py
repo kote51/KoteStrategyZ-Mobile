@@ -295,7 +295,7 @@ uiargs = r'''
                 if (fakeOffset != 0) args.add("-O" + fakeOffset)
             }
             if (desyncMethod == DesyncMethod.OOB || desyncMethod == DesyncMethod.DISOOB) {
-                args.add("-e" + oobChar.toInt())
+                args.add("-e" + oobChar.toInt().toChar())
             }
             val modifiers = buildList {
                 if (hostMixedCase) add("h")
