@@ -68,8 +68,10 @@ Scope requested: roadmap sections 4, 7, 8, and 13–25.
 - [ ] Keep learning local and provide reset/disable controls.
 - Acceptance: deterministic policy tests and network-transition device tests; no decisions from unverified socket state.
 
-### 16. Network Profiles — [ ]
-- [ ] Home Wi-Fi, Mobile, Public Wi-Fi, and Custom profile model.
+### 16. Network Profiles — [~]
+- [x] Pure network-kind profile selector exists; disabled network-specific profiles now safely fall back to the default profile with an explicit decision reason.
+- [x] Add core regression coverage for Wi-Fi/Cellular selection, unchanged network identity, profile changes, and disabled-profile fallback.
+- [ ] Persist Home Wi-Fi, Mobile, Public Wi-Fi, and Custom profile model in Android settings.
 - [ ] Per-profile resolver/transport/probe/fail-safe policy and Auto/manual pinning.
 - [ ] Safe profile switching and privacy-preserving network identity.
 - Acceptance: persistence/migration tests and active-session handover tests.
