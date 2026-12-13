@@ -26,4 +26,23 @@ for token in ("MAX_BYTES = 128 * 1024", "KEEP_BYTES = 96 * 1024", "AtomicFile", 
 if "report.take(256 * 1024)" not in event_log:
     raise SystemExit("Latest diagnostic snapshot must remain bounded")
 
-print("KSZ backup filtering and event-log privacy/bounds: OK")
+activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
+for token in (
+    'text = "Экспорт настроек"',
+    'text = "Импорт настроек"',
+    "private fun exportSettingsBackup()",
+    "private fun importSettingsBackup()",
+    "private fun readBackupPayload(uri: android.net.Uri)",
+    "result.length + count <= 1_048_576",
+    "private fun confirmBackupImport(payload: String)",
+    '.setPositiveButton("Восстановить")',
+    "KszSettingsBackup.restore(this, selected)",
+    "exportBackupRequestCode",
+    "importBackupRequestCode",
+):
+    if token not in activity:
+        raise SystemExit(f"Settings backup UI safety contract missing: {token}")
+if activity.index("private fun confirmBackupImport(payload: String)") > activity.index("KszSettingsBackup.restore(this, selected)"):
+    raise SystemExit("Backup restore must be gated by the explicit confirmation dialog")
+
+print("KSZ backup filtering, event-log privacy/bounds, and confirmed import/export UI: OK")
