@@ -158,40 +158,41 @@ class AmneziaMtProtoRelayService : Service() {
                 val secret = MtProtoSecretStore(prefs).loadOrCreate()
                 val settings = MtProtoProxySettings(secretHex = secret)
                 val mtProxyEndpoint = MtProxyEndpointStore(prefs).load()
-                lateinit var binding: SelectedRouteBinding
-                lateinit var server: MtProtoProxyServer
-                var startupGeneration: Long
+                var selectedBinding: SelectedRouteBinding? = null
+                var selectedServer: MtProtoProxyServer? = null
+                var startupGeneration = 0L
                 // A network callback can arrive while the listener is being opened.
                 // Publish the binding and relay atomically with the generation check;
                 // otherwise close the stale candidate and select again.
                 while (true) {
                     startupGeneration = underlayChangeGeneration.get()
-                    binding = buildSelectedRouteBinding(prefs)
+                    val candidateBinding = buildSelectedRouteBinding(prefs)
                     val candidate = MtProtoProxyServer(
                         settings = settings,
                         // DNS and every upstream socket share this immutable Network binding.
-                        prepareSocket = binding.prepareSocket,
-                        verifyConnected = binding.verifyConnected,
-                        resolveHost = binding.resolveHost,
+                        prepareSocket = candidateBinding.prepareSocket,
+                        verifyConnected = candidateBinding.verifyConnected,
+                        resolveHost = candidateBinding.resolveHost,
                         connectTimeoutMillis = 6_000,
                         eventContext = applicationContext,
                         mtProxyEndpoint = mtProxyEndpoint,
-                        awaitUpstreamReady = binding.awaitUpstreamReady,
-                        allowDirectTcpFallback = binding.allowDirectTcpFallback,
-                        routeLabel = binding.routeName,
+                        awaitUpstreamReady = candidateBinding.awaitUpstreamReady,
+                        allowDirectTcpFallback = candidateBinding.allowDirectTcpFallback,
+                        routeLabel = candidateBinding.routeName,
                     )
                     candidate.start()
                     val published = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != startupGeneration) {
                             false
                         } else {
-                            selectedRoute = binding
+                            selectedRoute = candidateBinding
                             relay = candidate
                             true
                         }
                     }
                     if (published) {
-                        server = candidate
+                        selectedBinding = candidateBinding
+                        selectedServer = candidate
                         break
                     }
                     runCatching { candidate.close() }
@@ -200,6 +201,8 @@ class AmneziaMtProtoRelayService : Service() {
                         "current_generation" to underlayChangeGeneration.get().toString(),
                     ))
                 }
+                val binding = selectedBinding ?: throw java.io.IOException("MTPROTO_STARTUP_ROUTE_NOT_SELECTED")
+                val server = selectedServer ?: throw java.io.IOException("MTPROTO_STARTUP_RELAY_NOT_CREATED")
                 if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
                     awgRouteReadyAtMs = SystemClock.elapsedRealtime()
                 }
