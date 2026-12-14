@@ -138,7 +138,7 @@ class AmneziaMtProtoRelayService : Service() {
                     routeLabel = binding.routeName,
                 )
                 server.start()
-                server.resetUpstreamCircuitBreaker("awg_connected")
+                server.resetUpstreamCircuitBreaker("${binding.routeName}_connected")
                 KszEventLog.record(applicationContext, "mtproto_upstream_route_selected", details = mapOf(
                     "mode" to binding.mode.name, "route" to binding.routeName,
                     "native_tcp_fallback" to binding.allowDirectTcpFallback.toString(),
@@ -225,8 +225,9 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                     if (relay?.isRunning() != true) {
                         relayRestartMutex.withLock {
-                            if (relay?.isRunning() != true && selectedRoute?.awaitUpstreamReady?.invoke() == true) {
-                                restartListener(settings, "WATCHDOG_LISTENER_DOWN", binding)
+                            val current = selectedRoute
+                            if (relay?.isRunning() != true && current?.awaitUpstreamReady?.invoke() == true) {
+                                restartListener(settings, "WATCHDOG_LISTENER_DOWN", current)
                             }
                         }
                     }
@@ -481,7 +482,6 @@ class AmneziaMtProtoRelayService : Service() {
         KszEventLog.record(this, "mtproto_awg_socket_route_failed", "ERROR", mapOf("reason" to reason, "stage" to stage) + extra)
     }
 
-    /** Serialize all end-to-end checks so a slow probe cannot overlap the next one. */
     /** Build one immutable routing binding so DNS and every socket use the same Android Network. */
     private fun readRouteMode(prefs: android.content.SharedPreferences): com.kotestrategyz.core.MtProtoRouteMode =
         prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY")
@@ -492,8 +492,11 @@ class AmneziaMtProtoRelayService : Service() {
         val mode = readRouteMode(prefs)
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: throw java.io.IOException("MTPROTO_CONNECTIVITY_MANAGER_UNAVAILABLE")
-        val awgReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
+        val awgNetworkReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
             AmneziaWgController.isRunning() && hasUsableAwgNetwork()
+        val handshake = handshakeAge()
+        val awgReady = awgNetworkReady &&
+            (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshake != "never" && handshake != "unavailable"))
         val physical = runCatching { MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity) }.getOrNull()
         val physicalReady = physical?.isReady() == true
         val decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
