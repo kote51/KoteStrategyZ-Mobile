@@ -1038,8 +1038,13 @@ class AmneziaMtProtoRelayService : Service() {
                     ))
                     return@withLock
                 }
-                if (relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                // A failed/superseded route replacement may have closed and cleared
+                // the relay. Permit the next underlay callback to recover from
+                // ROUTE_ERROR/RECOVERING; only skip callbacks during initial startup.
+                if (relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "STARTING") {
+                    return@withLock
+                }
                 prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
                     .putString("ksz_mtproto_proxy_state", "RECOVERING")
                     .putString("ksz_mtproto_proxy_error", "Смена сети: перепроверяем выбранный маршрут")
