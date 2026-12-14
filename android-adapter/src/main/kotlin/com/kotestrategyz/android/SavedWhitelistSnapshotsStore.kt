@@ -10,6 +10,7 @@ import com.kotestrategyz.core.WhitelistSnapshot
 import com.kotestrategyz.core.WhitelistManifestEntry
 import com.kotestrategyz.core.WhitelistNormalizer
 import com.kotestrategyz.core.WhitelistSourceTier
+import com.kotestrategyz.core.WhitelistPurpose
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -106,6 +107,9 @@ object SavedWhitelistSnapshotsStore {
             require(totalRules <= MAX_TOTAL_RULES) { "WHITELIST_STORE_TOTAL_RULE_LIMIT" }
             val sourceId = item.getString("source_id")
             val tier = WhitelistSourceTier.valueOf(item.getString("source_tier"))
+            // Legacy encrypted snapshots have no purpose; keep them inert by default.
+            val purpose = runCatching { WhitelistPurpose.valueOf(item.optString("purpose", "UNCLASSIFIED")) }
+                .getOrDefault(WhitelistPurpose.UNCLASSIFIED)
             val rules = ArrayList<WhitelistRule>(rulesJson.length())
             for (ruleIndex in 0 until rulesJson.length()) {
                 val rule = rulesJson.getJSONObject(ruleIndex)
@@ -115,6 +119,8 @@ object SavedWhitelistSnapshotsStore {
                     sourceId = rule.getString("source_id"),
                     sourceTier = WhitelistSourceTier.valueOf(rule.getString("source_tier")),
                     reason = rule.optString("reason", "").take(MAX_REASON_CHARS),
+                    purpose = runCatching { WhitelistPurpose.valueOf(rule.optString("purpose", purpose.name)) }
+                        .getOrDefault(WhitelistPurpose.UNCLASSIFIED),
                 )
             }
             val snapshot = WhitelistSnapshot(
@@ -124,6 +130,7 @@ object SavedWhitelistSnapshotsStore {
                 contentSha256 = item.getString("sha256"),
                 loadedAtEpochMs = item.getLong("loaded_at"),
                 rules = rules,
+                purpose = purpose,
             )
             validate(snapshot)
             snapshots += snapshot
@@ -147,11 +154,13 @@ object SavedWhitelistSnapshotsStore {
                     .put("value", rule.value)
                     .put("source_id", rule.sourceId)
                     .put("source_tier", rule.sourceTier.name)
-                    .put("reason", rule.reason.take(MAX_REASON_CHARS)))
+                    .put("reason", rule.reason.take(MAX_REASON_CHARS))
+                    .put("purpose", rule.purpose.name))
             }
             json.put(JSONObject()
                 .put("source_id", snapshot.sourceId)
                 .put("source_tier", snapshot.sourceTier.name)
+                .put("purpose", snapshot.purpose.name)
                 .put("revision", snapshot.revision)
                 .put("sha256", snapshot.contentSha256)
                 .put("loaded_at", snapshot.loadedAtEpochMs)
@@ -192,7 +201,7 @@ object SavedWhitelistSnapshotsStore {
         }
         require(snapshot.rules.all {
             it.sourceId == snapshot.sourceId && it.sourceTier == snapshot.sourceTier &&
-                it.reason.length <= MAX_REASON_CHARS &&
+                it.purpose == snapshot.purpose && it.reason.length <= MAX_REASON_CHARS &&
                 WhitelistNormalizer.normalize(WhitelistManifestEntry(it.type, it.value, it.reason)) == it.value
         }) { "WHITELIST_RULE_PROVENANCE_INVALID" }
         require(snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size == snapshot.rules.size) {
