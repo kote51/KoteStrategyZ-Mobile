@@ -109,7 +109,7 @@ object WhitelistAwgConfigPlanner {
                 (address is java.net.Inet6Address && literal.contains(':'))
         ) { "AWG_PROBE_TARGET_INVALID" }
 
-        val lines = configText.split("\\n")
+        val lines = configText.split("\n")
         var inPeer = false
         var peerCount = 0
         val allowedValues = mutableListOf<String>()
