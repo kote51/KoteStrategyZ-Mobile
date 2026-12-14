@@ -141,8 +141,9 @@ if "resolveHost = resolveHost" not in server:
     raise SystemExit("MTProto server does not pass its DNS resolver to the connector")
 if "resolveHost(connectAddress)" not in connector:
     raise SystemExit("WebSocket endpoint lookup bypasses the injected VPN DNS resolver")
-if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in service:
-    raise SystemExit("AmneziaWG MTProto DNS is not resolved through the selected VPN Network")
+physical_route = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
+if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in service + physical_route:
+    raise SystemExit("MTProto DNS is not resolved through the selected Android Network")
 if "AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS" not in service:
     raise SystemExit("MTProto DNS must fail closed instead of silently using physical-network DNS")
 
