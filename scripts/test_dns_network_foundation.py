@@ -62,6 +62,17 @@ diagnostics_contract = " ".join(diagnostics.replace("*", " ").split())
 if "physical network path" not in diagnostics_contract or "does not claim that an app-specific VPN/proxy route works" not in diagnostics_contract:
     raise SystemExit("Network diagnostics must explicitly preserve the physical-underlay boundary")
 
+for item in [
+    "private fun setConnectionIndicator(color: Int, message: String)",
+    "successfulTlsHosts", "successfulTcpHosts", "totalTestedHosts",
+    "setConnectionIndicator(Color.rgb(22, 163, 74)",
+    "setConnectionIndicator(Color.rgb(255, 181, 71)",
+    "setConnectionIndicator(Color.rgb(220, 38, 38)",
+    "Качество физической сети: ожидает проверки",
+]:
+    if item not in activity:
+        raise SystemExit(f"Physical network health indicator is missing: {item}")
+
 if "private fun appendFamilyReport(" not in activity:
     raise SystemExit("Diagnostic report must render IPv4 and IPv6 with the same per-stage detail")
 for item in ['Маршруты AWG не изменялись; автоматического обхода VPN нет.', 'ПЕРВЫЙ СБОЙ:', 'item.dns.elapsedMillis', 'item.tcp.elapsedMillis', 'item.tls.elapsedMillis']:
