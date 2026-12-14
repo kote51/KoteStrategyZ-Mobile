@@ -136,6 +136,9 @@ object KszEventLog {
     private fun safeToken(value: String, maxLength: Int): String {
         val normalized = value
             .replace(Regex("(?i)((?:private.?key|preshared.?key|api.?key|access.?key|client.?secret|password|token|secret|authorization|cookie|credential)\\s*[:=]\\s*)\\S+"), "$1[REDACTED]")
+            .replace(Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*"), "Bearer=[REDACTED]")
+            .replace(Regex("(?i)([?&](?:access_token|refresh_token|token|api_key|apikey|secret|password|auth)=)[^&#\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?<![0-9])(?:10\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}|192\\.168\\.(?:[0-9]{1,3}\\.)[0-9]{1,3}|172\\.(?:1[6-9]|2[0-9]|3[01])\\.(?:[0-9]{1,3})\\.(?:[0-9]{1,3})|169\\.254\\.(?:[0-9]{1,3})\\.(?:[0-9]{1,3}))(?![0-9])"), "[LOCAL_IP]")
             .replace(Regex("[^A-Za-z0-9_.:/-]"), "_")
             .take(maxLength)
         return normalized.ifBlank { "unknown" }
