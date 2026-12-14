@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -188,6 +189,8 @@ class MtProtoTlsWebSocketConnector(
     private val tlsHandshakeTimeoutMillis: Int = 3_000,
     private val useNegativeCache: Boolean = true,
     private val dcId: Int = 0,
+    /** IPv6 is enabled only for a verified physical DIRECT route; AWG remains IPv4-only until its source verifier supports IPv6. */
+    private val allowIpv6: Boolean = false,
 ) {
     fun connect(
         host: String,
@@ -195,28 +198,30 @@ class MtProtoTlsWebSocketConnector(
         connectAddress: String = host,
     ): MtProtoWebSocketConnection {
         require(host.isNotBlank() && !host.contains('/') && !host.contains(':'))
-        require(connectAddress.isNotBlank() && !connectAddress.contains('/') && !connectAddress.contains(':'))
+        require(connectAddress.isNotBlank() && connectAddress.none { it == '/' || it.isWhitespace() })
         require(path.startsWith("/") && path.none { it == '\r' || it == '\n' })
         record("mtproto_ws_connect_started", details = mapOf("endpoint" to host))
 
-        // Resolve once, but run the complete TCP -> TLS -> HTTP Upgrade chain
-        // independently for every IPv4 address. A TCP-connected socket is not
-        // reusable after a TLS abort (notably during Android network handover).
-        val ipv4 = try {
-            resolveHost(connectAddress).filterIsInstance<Inet4Address>()
+        // Resolve once, then run the complete TCP -> TLS -> HTTP Upgrade chain
+        // independently for every permitted address family. A TCP-connected socket
+        // is not reusable after a TLS abort (notably during Android network handover).
+        val addresses = try {
+            resolveHost(connectAddress).filter { it is Inet4Address || (allowIpv6 && it is Inet6Address) }
         } catch (error: Exception) {
             record("mtproto_ws_dns_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName))
             throw IOException("MTPROTO_WS_IPV4_DNS_FAILED", error)
         }
-        if (ipv4.isEmpty()) throw IOException("MTPROTO_WS_NO_IPV4_ADDRESS")
+        if (addresses.isEmpty()) throw IOException(if (allowIpv6) "MTPROTO_WS_NO_IP_ADDRESS" else "MTPROTO_WS_NO_IPV4_ADDRESS")
         record("mtproto_ws_dns_resolved", details = mapOf(
             "endpoint" to host,
-            "ipv4_count" to ipv4.size.toString(),
-            "ipv6_ignored" to "true",
+            "ipv4_count" to addresses.count { it is Inet4Address }.toString(),
+            "ipv6_count" to addresses.count { it is Inet6Address }.toString(),
+            "ipv6_enabled" to allowIpv6.toString(),
         ))
 
         var lastError: Exception? = null
-        for (address in ipv4.distinctBy { it.hostAddress }) {
+        for (address in addresses.distinctBy { it.hostAddress }) {
+            val addressFamily = if (address is Inet6Address) "ipv6" else "ipv4"
             val addressText = address.hostAddress.orEmpty()
             if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText)) {
                 record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
@@ -237,6 +242,7 @@ class MtProtoTlsWebSocketConnector(
                 record("mtproto_ws_ipv4_attempt", details = mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
+                    "address_family" to addressFamily,
                 ))
 
                 failureStage = "tcp_connect"
@@ -249,6 +255,7 @@ class MtProtoTlsWebSocketConnector(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
                     "stage" to "tcp_connected",
+                    "address_family" to addressFamily,
                 ))
 
                 failureStage = "tls_handshake"
@@ -261,6 +268,7 @@ class MtProtoTlsWebSocketConnector(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
                     "sni" to host,
+                    "address_family" to addressFamily,
                     "timeout_ms" to tlsTimeoutMillis.toString(),
                 ))
                 try {
@@ -346,6 +354,7 @@ class MtProtoTlsWebSocketConnector(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
                     "stage" to failureStage,
+                    "address_family" to addressFamily,
                     "reason" to error.javaClass.simpleName,
                     "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - attemptStarted).toString(),
                     "detail" to (error.message ?: "no_message").take(120),
