@@ -14,7 +14,7 @@ for token in ("MAX_CHARS", "BACKUP_TOO_LARGE", "BACKUP_FORMAT_UNSUPPORTED", "BAC
 if "require(restored > 0)" not in backup:
     raise SystemExit("Empty/incompatible backups must not overwrite preferences")
 
-for token in ("api.?key", "access.?key", "client.?secret", "cookie", "credential", "[REDACTED]"):
+for token in ("api.?key", "access.?key", "client.?secret", "cookie", "credential", "[REDACTED]", "Bearer", "access_token", "refresh_token", "[LOCAL_IP]", "192\\\\.168\\\\."):
     if token not in event_log:
         raise SystemExit(f"Event log secret redaction missing: {token}")
 for token in ('"probe_detail"', '"latency_ms"', '"max_attempts"', '"failure_stage"', '"action"', '"route_mode"', '"service_owner"', '"startup_complete"', '"start_id"', '"client_port"', '"secret_configured"', '"tcp_attempts"'):
