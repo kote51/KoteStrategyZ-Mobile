@@ -1054,6 +1054,12 @@ class AmneziaWgActivity : AppCompatActivity() {
         })
         form.addView(purposeSpinner, LinearLayout.LayoutParams(-1, dp(48)))
         form.addView(TextView(this).apply {
+            text = "Назначение определяет смысл данных, но пока не меняет маршруты AWG. Для обхода допускается только DIRECT_BYPASS после отдельной проверки и подтверждения."
+            textSize = 11f
+            setTextColor(Color.rgb(159, 178, 200))
+            setPadding(0, dp(7), 0, 0)
+        })
+        form.addView(TextView(this).apply {
             text = "Новый источник всегда получает уровень COMMUNITY. Повысить его до KSZ_VERIFIED можно только после отдельной проверки KSZ."
             textSize = 11f
             setTextColor(Color.rgb(159, 178, 200))
