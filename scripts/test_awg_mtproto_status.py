@@ -96,7 +96,9 @@ for item in ['"vpn_ipv4_addresses_unavailable"', '"vpn_socket_source_mismatch"',
 if service.index("connectivity.allNetworks.forEach") > service.index("connectivity.registerNetworkCallback(request, callback)"):
     raise SystemExit("Physical networks must be seeded before callback registration")
 
-capability_callback = service[service.index("override fun onCapabilitiesChanged"):service.index("            }", service.index("override fun onCapabilitiesChanged"))]
+capability_callback_start = service.index("override fun onCapabilitiesChanged")
+capability_callback_end = service.index("\n                }\n            }", capability_callback_start)
+capability_callback = service[capability_callback_start:capability_callback_end]
 for item in ["previousDetails != details", '"capabilities_changed"', '"capabilities_lost"']:
     if item not in capability_callback:
         raise SystemExit(f"Physical-network capability transitions must trigger route recovery: {item}")
