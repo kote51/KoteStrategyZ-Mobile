@@ -12,6 +12,7 @@ data class WhitelistUpdatePreview(
 enum class WhitelistApplyStatus {
     APPROVAL_REQUIRED,
     PROBE_REQUIRED,
+    INVALID_CANDIDATE,
     PREVIEW_STALE,
     NO_CHANGES,
     ROUTE_APPLY_FAILED,
@@ -41,6 +42,7 @@ class WhitelistUpdateCoordinator(
     private val routeApplier: WhitelistRouteApplier,
 ) {
     fun preview(candidate: WhitelistSnapshot): WhitelistUpdatePreview {
+        require(engine.isValidSnapshot(candidate)) { "Whitelist candidate is invalid." }
         val previous = engine.snapshot(candidate.sourceId)
         val oldKeys = previous?.rules.orEmpty().map { "${it.type}:${it.value}" }.toSet()
         val newKeys = candidate.rules.map { "${it.type}:${it.value}" }.toSet()
@@ -63,6 +65,7 @@ class WhitelistUpdateCoordinator(
         if (!probePassed) return WhitelistApplyResult(WhitelistApplyStatus.PROBE_REQUIRED)
 
         val candidate = preview.candidate
+        if (!engine.isValidSnapshot(candidate)) return WhitelistApplyResult(WhitelistApplyStatus.INVALID_CANDIDATE)
         val previous = engine.snapshot(candidate.sourceId)
         if (previous?.revision != preview.expectedPreviousRevision ||
             previous?.contentSha256 != preview.expectedPreviousSha256
