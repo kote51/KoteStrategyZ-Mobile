@@ -29,8 +29,10 @@ required_service = [
     "selected.bindSocket(socket)",
     "selected.verifySocketSource(socket)",
     "selected.resolveHost(host)",
-    "allowDirectTcpFallback = false",
-    "allowDirectTcpFallback = true",
+    'allowDirectTcpFallback = directTcpAllowed',
+    'ksz_mtproto_direct_tcp_fallback_opt_in',
+    "MtProtoFallbackPolicy.canAttempt",
+    "ROUTE_POLICY_RECONFIGURE_FAILED",
     "relayRestartMutex.withLock",
     "lastUnderlayRecoveryAt",
     "delay(1_500)",
@@ -47,6 +49,17 @@ required_service = [
 missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
+
+# Native TCP is an explicit user opt-in for both route modes and remains off by default.
+required_fallback_ui = [
+    "ksz_mtproto_direct_tcp_fallback_opt_in",
+    "showMtProtoDirectTcpFallbackDialog()",
+    "Прямой TCP fallback: ",
+    "По умолчанию выключено.",
+]
+missing = [item for item in required_fallback_ui if item not in activity]
+if missing:
+    raise SystemExit("MTProto direct TCP fallback UI is missing: " + "; ".join(missing))
 
 if 'mapOf("route" to routeLabel) + details' not in server:
     raise SystemExit("Every MTProto transport event must identify its selected upstream route")
