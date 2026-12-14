@@ -1,0 +1,50 @@
+package com.kotestrategyz.core
+
+/** User-selected upstream routing policy for the local MTProto relay. */
+enum class MtProtoRouteMode {
+    /** Prefer the AWG tunnel; use a verified physical Network only when AWG is unavailable. */
+    AUTO,
+    /** Never open an upstream socket outside the AmneziaWG Network. */
+    AWG_ONLY,
+    /** Never use the AmneziaWG tunnel; bind every upstream socket to a physical Network. */
+    DIRECT_ONLY,
+}
+
+enum class MtProtoUpstreamRoute {
+    AMNEZIAWG,
+    PHYSICAL_NETWORK,
+    UNAVAILABLE,
+}
+
+data class MtProtoRouteAvailability(
+    val awgNetworkReady: Boolean,
+    val physicalNetworkValidated: Boolean,
+    /** True only after DNS and socket binding to the same physical Network are implemented and verified. */
+    val physicalNetworkBindingVerified: Boolean,
+)
+
+/**
+ * Pure fail-closed route decision. Android must enforce the selected Network for
+ * both DNS and every upstream socket; this policy never performs network I/O.
+ */
+object MtProtoRouteModePolicy {
+    fun select(
+        mode: MtProtoRouteMode,
+        availability: MtProtoRouteAvailability,
+    ): MtProtoUpstreamRoute = when (mode) {
+        MtProtoRouteMode.AUTO -> when {
+            availability.awgNetworkReady -> MtProtoUpstreamRoute.AMNEZIAWG
+            physicalRouteReady(availability) -> MtProtoUpstreamRoute.PHYSICAL_NETWORK
+            else -> MtProtoUpstreamRoute.UNAVAILABLE
+        }
+        MtProtoRouteMode.AWG_ONLY ->
+            if (availability.awgNetworkReady) MtProtoUpstreamRoute.AMNEZIAWG
+            else MtProtoUpstreamRoute.UNAVAILABLE
+        MtProtoRouteMode.DIRECT_ONLY ->
+            if (physicalRouteReady(availability)) MtProtoUpstreamRoute.PHYSICAL_NETWORK
+            else MtProtoUpstreamRoute.UNAVAILABLE
+    }
+
+    private fun physicalRouteReady(availability: MtProtoRouteAvailability): Boolean =
+        availability.physicalNetworkValidated && availability.physicalNetworkBindingVerified
+}
