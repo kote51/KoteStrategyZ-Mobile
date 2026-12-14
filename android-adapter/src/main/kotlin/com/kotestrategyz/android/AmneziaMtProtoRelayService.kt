@@ -166,36 +166,36 @@ class AmneziaMtProtoRelayService : Service() {
                 // otherwise close the stale candidate and select again.
                 while (true) {
                     startupGeneration = underlayChangeGeneration.get()
-                    val candidateBinding = buildSelectedRouteBinding(prefs)
-                    val candidate = MtProtoProxyServer(
+                    val binding = buildSelectedRouteBinding(prefs)
+                    val server = MtProtoProxyServer(
                         settings = settings,
                         // DNS and every upstream socket share this immutable Network binding.
-                        prepareSocket = candidateBinding.prepareSocket,
-                        verifyConnected = candidateBinding.verifyConnected,
-                        resolveHost = candidateBinding.resolveHost,
+                        prepareSocket = binding.prepareSocket,
+                        verifyConnected = binding.verifyConnected,
+                        resolveHost = binding.resolveHost,
                         connectTimeoutMillis = 6_000,
                         eventContext = applicationContext,
                         mtProxyEndpoint = mtProxyEndpoint,
-                        awaitUpstreamReady = candidateBinding.awaitUpstreamReady,
-                        allowDirectTcpFallback = candidateBinding.allowDirectTcpFallback,
-                        routeLabel = candidateBinding.routeName,
+                        awaitUpstreamReady = binding.awaitUpstreamReady,
+                        allowDirectTcpFallback = binding.allowDirectTcpFallback,
+                        routeLabel = binding.routeName,
                     )
-                    candidate.start()
+                    server.start()
                     val published = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != startupGeneration) {
                             false
                         } else {
-                            selectedRoute = candidateBinding
-                            relay = candidate
+                            selectedRoute = binding
+                            relay = server
                             true
                         }
                     }
                     if (published) {
-                        selectedBinding = candidateBinding
-                        selectedServer = candidate
+                        selectedBinding = binding
+                        selectedServer = server
                         break
                     }
-                    runCatching { candidate.close() }
+                    runCatching { server.close() }
                     KszEventLog.record(applicationContext, "mtproto_startup_route_superseded", details = mapOf(
                         "generation" to startupGeneration.toString(),
                         "current_generation" to underlayChangeGeneration.get().toString(),
