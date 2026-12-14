@@ -307,7 +307,7 @@ object WhitelistValidator {
             return WhitelistValidationResult(emptyList(), listOf("Manifest source ID does not match registered source."))
         }
         if (manifest.revision.isBlank() || manifest.revision.length > 128 ||
-            manifest.entries.size > WhitelistManifestDecoder.MAX_ENTRIES
+            manifest.entries.isEmpty() || manifest.entries.size > WhitelistManifestDecoder.MAX_ENTRIES
         ) return WhitelistValidationResult(emptyList(), listOf("Manifest metadata is invalid."))
 
         val accepted = mutableListOf<WhitelistRule>()
@@ -341,6 +341,7 @@ class WhitelistEngine {
         if (!snapshot.sourceId.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")) ||
             snapshot.revision.isBlank() || snapshot.revision.length > 128 ||
             !snapshot.contentSha256.matches(Regex("^[a-fA-F0-9]{64}$")) ||
+            snapshot.rules.isEmpty() ||
             snapshot.rules.any {
                 it.sourceId != snapshot.sourceId || it.sourceTier != snapshot.sourceTier ||
                     it.reason.length > 240 ||
