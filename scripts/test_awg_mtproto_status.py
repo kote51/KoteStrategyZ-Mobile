@@ -109,6 +109,13 @@ for item in [
     if item not in generator:
         raise SystemExit(f"AmneziaWG client config generator validation is missing: {item}")
 for item in [
+    "updateMtProtoIndicator(mtState, mtHealthy)",
+    "Color.rgb(22, 163, 74)", "Color.rgb(255, 181, 71)", "Color.rgb(220, 38, 38)",
+    "Состояние MTProto",
+]:
+    if item not in activity:
+        raise SystemExit(f"MTProto connection quality indicator is missing: {item}")
+for item in [
     "showProfilesDialog()", "showProfileActions(profile:", "SavedAmneziaProfilesStore.upsert(",
     "SavedAmneziaProfilesStore.markSuccessful(", "SavedAmneziaProfilesStore.rename(",
     "SavedAmneziaProfilesStore.delete(", "showConfigBuilderDialog()",
