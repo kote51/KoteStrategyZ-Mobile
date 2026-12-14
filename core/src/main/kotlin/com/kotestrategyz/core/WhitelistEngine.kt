@@ -1,0 +1,303 @@
+package com.kotestrategyz.core
+
+import java.net.IDN
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.URI
+import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
+import java.util.Locale
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+
+enum class WhitelistSourceTier { OFFICIAL, COMMUNITY, KSZ_VERIFIED }
+enum class WhitelistRuleType { DOMAIN, IP_CIDR }
+
+data class WhitelistSource(
+    val id: String,
+    val name: String,
+    val manifestUrl: String,
+    val maintainer: String,
+    val license: String,
+    val tier: WhitelistSourceTier,
+    val enabled: Boolean = true,
+    /** Optional pin for immutable feeds. Mutable feeds should rely on HTTPS + recorded content digest. */
+    val expectedSha256: String? = null,
+)
+
+data class WhitelistManifestEntry(
+    val type: WhitelistRuleType,
+    val value: String,
+    val reason: String = "",
+)
+
+data class WhitelistManifest(
+    val sourceId: String,
+    val revision: String,
+    val updatedAt: String?,
+    val entries: List<WhitelistManifestEntry>,
+)
+
+data class WhitelistRule(
+    val type: WhitelistRuleType,
+    val value: String,
+    val sourceId: String,
+    val sourceTier: WhitelistSourceTier,
+    val reason: String,
+)
+
+data class WhitelistSnapshot(
+    val sourceId: String,
+    val sourceTier: WhitelistSourceTier,
+    val revision: String,
+    val contentSha256: String,
+    val loadedAtEpochMs: Long,
+    val rules: List<WhitelistRule>,
+)
+
+data class WhitelistValidationResult(
+    val accepted: List<WhitelistRule>,
+    val rejected: List<String>,
+) {
+    val isValid: Boolean get() = rejected.isEmpty()
+}
+
+data class WhitelistLoadResult(
+    val snapshot: WhitelistSnapshot? = null,
+    val error: String? = null,
+) {
+    val isSuccess: Boolean get() = snapshot != null && error == null
+}
+
+/** Registry is explicit: adding a URL never silently promotes a community source to trusted. */
+class WhitelistSourceRegistry(sources: Collection<WhitelistSource>) {
+    private val byId: Map<String, WhitelistSource>
+
+    init {
+        require(sources.size <= MAX_SOURCES) { "Too many whitelist sources." }
+        val validated = sources.toList()
+        validated.forEach { source ->
+            require(ID_PATTERN.matches(source.id)) { "Invalid whitelist source ID." }
+            require(source.name.isNotBlank() && source.name.length <= 100) { "Invalid source name." }
+            require(source.maintainer.isNotBlank() && source.maintainer.length <= 100) { "Source maintainer is required." }
+            require(source.license.isNotBlank() && source.license.length <= 80) { "Source license is required." }
+            require(isSafeHttpsUrl(source.manifestUrl)) { "Whitelist manifests must use HTTPS." }
+            require(source.expectedSha256 == null || SHA_PATTERN.matches(source.expectedSha256)) { "Invalid pinned SHA-256." }
+        }
+        require(validated.map { it.id }.distinct().size == validated.size) { "Duplicate whitelist source ID." }
+        byId = validated.associateBy { it.id }
+    }
+
+    fun get(id: String): WhitelistSource? = byId[id]
+    fun all(): List<WhitelistSource> = byId.values.sortedWith(compareBy<WhitelistSource> { it.tier.ordinal }.thenBy { it.name })
+    fun enabled(): List<WhitelistSource> = all().filter { it.enabled }
+    fun byTier(tier: WhitelistSourceTier): List<WhitelistSource> = all().filter { it.tier == tier }
+
+    companion object {
+        const val MAX_SOURCES = 100
+        private val ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+        private val SHA_PATTERN = Regex("^[a-fA-F0-9]{64}$")
+        fun isSafeHttpsUrl(value: String): Boolean = try {
+            val uri = URI(value)
+            uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() &&
+                uri.userInfo == null && uri.fragment == null
+        } catch (_: Exception) { false }
+    }
+}
+
+/** Strict bounded JSON manifest decoder. A malformed manifest is rejected as a whole. */
+object WhitelistManifestDecoder {
+    const val MAX_MANIFEST_BYTES = 512 * 1024
+    const val MAX_ENTRIES = 50_000
+    private const val SCHEMA_VERSION = 1
+
+    fun decode(json: String): Result<WhitelistManifest> {
+        if (json.toByteArray(Charsets.UTF_8).size > MAX_MANIFEST_BYTES) {
+            return Result.failure(IllegalArgumentException("Whitelist manifest exceeds size limit."))
+        }
+        val root = try { JsonParser.parseString(json) } catch (_: Exception) {
+            return Result.failure(IllegalArgumentException("Whitelist manifest is not valid JSON."))
+        }
+        if (!root.isJsonObject) return Result.failure(IllegalArgumentException("Manifest root must be an object."))
+        val obj = root.asJsonObject
+        if (obj.intValue("schemaVersion") != SCHEMA_VERSION) {
+            return Result.failure(IllegalArgumentException("Unsupported whitelist manifest schema."))
+        }
+        val sourceId = obj.stringValue("sourceId")
+            ?: return Result.failure(IllegalArgumentException("Manifest sourceId is missing."))
+        val revision = obj.stringValue("revision")
+            ?: return Result.failure(IllegalArgumentException("Manifest revision is missing."))
+        if (revision.length > 128) return Result.failure(IllegalArgumentException("Manifest revision is too long."))
+        val array = obj.get("entries")
+        if (array == null || !array.isJsonArray) {
+            return Result.failure(IllegalArgumentException("Manifest entries must be an array."))
+        }
+        if (array.asJsonArray.size() > MAX_ENTRIES) {
+            return Result.failure(IllegalArgumentException("Whitelist manifest has too many entries."))
+        }
+        val entries = mutableListOf<WhitelistManifestEntry>()
+        array.asJsonArray.forEachIndexed { index, element ->
+            if (!element.isJsonObject) return Result.failure(IllegalArgumentException("Entry ${index + 1} must be an object."))
+            val item = element.asJsonObject
+            val type = when (item.stringValue("type")?.uppercase(Locale.ROOT)) {
+                "DOMAIN" -> WhitelistRuleType.DOMAIN
+                "IP_CIDR", "CIDR" -> WhitelistRuleType.IP_CIDR
+                else -> return Result.failure(IllegalArgumentException("Entry ${index + 1} has unsupported type."))
+            }
+            val value = item.stringValue("value")
+                ?: return Result.failure(IllegalArgumentException("Entry ${index + 1} has no value."))
+            val reason = item.stringValue("reason") ?: ""
+            if (reason.length > 240) return Result.failure(IllegalArgumentException("Entry ${index + 1} reason is too long."))
+            entries += WhitelistManifestEntry(type, value, reason)
+        }
+        return Result.success(
+            WhitelistManifest(sourceId, revision, obj.stringValue("updatedAt"), entries)
+        )
+    }
+
+    private fun JsonObject.stringValue(name: String): String? {
+        val value: JsonElement = get(name) ?: return null
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) return null
+        return value.asString.takeIf { it.isNotBlank() }
+    }
+
+    private fun JsonObject.intValue(name: String): Int? {
+        val value = get(name) ?: return null
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isNumber) return null
+        return runCatching { value.asInt }.getOrNull()
+    }
+}
+
+/** Normalizes domain names and CIDRs without resolving hostnames or accepting partial data. */
+object WhitelistNormalizer {
+    private val ipv4Pattern = Regex("""\\d{1,3}(\\.\\d{1,3}){3}""")
+
+    fun normalize(entry: WhitelistManifestEntry): String? = when (entry.type) {
+        WhitelistRuleType.DOMAIN -> normalizeDomain(entry.value)
+        WhitelistRuleType.IP_CIDR -> normalizeCidr(entry.value)
+    }
+
+    fun normalizeDomain(raw: String): String? {
+        val value = raw.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (value.isBlank() || value.length > 253 || value.startsWith("*.") ||
+            value.any { it.isWhitespace() || it == '/' || it == ':' || it == '@' }) return null
+        if (ipv4Pattern.matches(value) || value.contains(':')) return null
+        val ascii = runCatching { IDN.toASCII(value, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT) }.getOrNull()
+            ?: return null
+        val labels = ascii.split('.')
+        if (labels.size < 2 || labels.any { it.isBlank() || it.length > 63 ||
+                it.startsWith('-') || it.endsWith('-') }) return null
+        return ascii
+    }
+
+    fun normalizeCidr(raw: String): String? {
+        val value = raw.trim()
+        if (value.isBlank() || value.any { it.isWhitespace() } || value.contains('%')) return null
+        val slash = value.lastIndexOf('/')
+        if (slash <= 0 || slash == value.lastIndex) return null
+        val address = value.substring(0, slash)
+        val prefix = value.substring(slash + 1).toIntOrNull() ?: return null
+        return when {
+            ipv4Pattern.matches(address) -> {
+                val octets = address.split('.').map { it.toIntOrNull() ?: return null }
+                if (octets.any { it !in 0..255 } || prefix !in 0..32) return null
+                "${octets.joinToString(".")}/$prefix"
+            }
+            address.contains(':') -> {
+                val parsed = runCatching { InetAddress.getByName(address) }.getOrNull()
+                if (parsed !is Inet6Address || prefix !in 0..128) return null
+                val canonical = parsed.hostAddress?.substringBefore('%')?.lowercase(Locale.ROOT) ?: return null
+                "$canonical/$prefix"
+            }
+            else -> null
+        }
+    }
+}
+
+object WhitelistValidator {
+    fun validate(
+        source: WhitelistSource,
+        manifest: WhitelistManifest,
+    ): WhitelistValidationResult {
+        if (manifest.sourceId != source.id) {
+            return WhitelistValidationResult(emptyList(), listOf("Manifest source ID does not match registered source."))
+        }
+        val accepted = mutableListOf<WhitelistRule>()
+        val rejected = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        manifest.entries.forEachIndexed { index, entry ->
+            val normalized = WhitelistNormalizer.normalize(entry)
+            if (normalized == null) {
+                rejected += "Entry ${index + 1}: invalid ${entry.type.name.lowercase(Locale.ROOT)}."
+            } else if (!seen.add("${entry.type}:$normalized")) {
+                rejected += "Entry ${index + 1}: duplicate rule."
+            } else {
+                accepted += WhitelistRule(entry.type, normalized, source.id, source.tier, entry.reason)
+            }
+        }
+        return WhitelistValidationResult(accepted, rejected)
+    }
+}
+
+/** Per-source atomic snapshots: invalid updates never replace the last known-good data. */
+class WhitelistEngine {
+    private val snapshots = linkedMapOf<String, WhitelistSnapshot>()
+
+    @Synchronized
+    fun install(snapshot: WhitelistSnapshot): Boolean {
+        val previous = snapshots[snapshot.sourceId]
+        if (previous != null && snapshot.revision == previous.revision &&
+            snapshot.contentSha256 == previous.contentSha256) return false
+        if (previous != null && snapshot.loadedAtEpochMs < previous.loadedAtEpochMs) return false
+        snapshots[snapshot.sourceId] = snapshot.copy(rules = snapshot.rules.toList())
+        return true
+    }
+
+    @Synchronized
+    fun snapshot(sourceId: String): WhitelistSnapshot? = snapshots[sourceId]
+
+    @Synchronized
+    fun allRules(): List<WhitelistRule> = snapshots.values.flatMap { it.rules }
+
+    @Synchronized
+    fun remove(sourceId: String): Boolean = snapshots.remove(sourceId) != null
+
+    @Synchronized
+    fun clear() = snapshots.clear()
+}
+
+/** Reuses the bounded HTTPS transport boundary used by the VPN catalog. */
+class WhitelistRepository(
+    private val registry: WhitelistSourceRegistry,
+    private val transport: VpnCatalogTransport = HttpsVpnCatalogTransport(),
+) {
+    fun load(sourceId: String, nowEpochMs: Long): WhitelistLoadResult = runCatching {
+        val source = registry.get(sourceId) ?: throw IllegalArgumentException("Whitelist source is not registered.")
+        require(source.enabled) { "Whitelist source is disabled." }
+        val bytes = transport.get(source.manifestUrl, WhitelistManifestDecoder.MAX_MANIFEST_BYTES)
+        val text = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        if (source.expectedSha256 != null && !digest.equals(source.expectedSha256, true)) {
+            throw IllegalStateException("Whitelist manifest SHA-256 mismatch.")
+        }
+        val manifest = WhitelistManifestDecoder.decode(text).getOrElse { throw it }
+        val validation = WhitelistValidator.validate(source, manifest)
+        require(validation.isValid) { validation.rejected.take(5).joinToString("; ") }
+        WhitelistSnapshot(
+            sourceId = source.id,
+            sourceTier = source.tier,
+            revision = manifest.revision,
+            contentSha256 = digest,
+            loadedAtEpochMs = nowEpochMs,
+            rules = validation.accepted,
+        )
+    }.fold(
+        onSuccess = { WhitelistLoadResult(snapshot = it) },
+        onFailure = { WhitelistLoadResult(error = it.message ?: "Whitelist source could not be loaded.") },
+    )
+}
