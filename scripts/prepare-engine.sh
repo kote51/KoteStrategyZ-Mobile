@@ -754,13 +754,21 @@ method = '''    private fun startServiceProbes() {
                             // The loopback listener is still alive. An upstream Telegram
                             // outage is not repaired by restarting that local listener.
                             mtProtoRelayFailures = 0
-                            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+                            getPreferences().edit(commit = true) {
+                            putBoolean("ksz_mtproto_proxy_healthy", false)
+                            putString("ksz_mtproto_proxy_state", "DEGRADED")
+                            putString("ksz_mtproto_proxy_error", (relayProbe?.detail ?: "NO_RESULT").take(160))
+                        }
                             KszEventLog.record(this@ByeDpiVpnService, "mtproto_upstream_unreachable", "ERROR", mapOf("detail" to (relayProbe?.detail ?: "NO_RESULT").take(120), "network" to mtProtoNetworkLabel()))
                             Log.w(TAG, "Telegram upstream remains unreachable; keeping the local MTProto listener alive")
                         }
                     } else {
                         mtProtoRelayFailures = 0
-                        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", true) }
+                        getPreferences().edit(commit = true) {
+                            putBoolean("ksz_mtproto_proxy_healthy", true)
+                            putString("ksz_mtproto_proxy_state", "READY")
+                            putString("ksz_mtproto_proxy_error", "")
+                        }
                         KszEventLog.record(this@ByeDpiVpnService, "mtproto_watchdog_probe_ok", details = mapOf("duration_ms" to relayProbe.latencyMs.toString(), "network" to mtProtoNetworkLabel()))
                         Log.i(TAG, "KSZ MTProto relay health OK: ${relayProbe.latencyMs}ms")
                     }
@@ -1046,7 +1054,13 @@ mtproto_methods = '''    @Synchronized
         server.start()
         KszEventLog.record(this, "mtproto_listener_started", details = mapOf("port" to settings.port.toString(), "network" to mtProtoNetworkLabel()))
         mtProtoProxyServer = server
-        preferences.edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", true); putBoolean("ksz_mtproto_proxy_healthy", false) }
+        preferences.edit(commit = true) {
+            putBoolean("ksz_mtproto_proxy_running", true)
+            putBoolean("ksz_mtproto_proxy_healthy", false)
+            putString("ksz_mtproto_proxy_state", "STARTING")
+            putString("ksz_mtproto_proxy_error", "")
+            putInt("ksz_mtproto_proxy_clients", 0)
+        }
         Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
     }
 
@@ -1125,16 +1139,29 @@ mtproto_methods = '''    @Synchronized
         val previous = mtProtoProxyServer
         mtProtoProxyServer = null
         runCatching { previous?.close() }
-        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
+        getPreferences().edit(commit = true) {
+            putBoolean("ksz_mtproto_proxy_running", false)
+            putBoolean("ksz_mtproto_proxy_healthy", false)
+            putString("ksz_mtproto_proxy_state", "RECOVERING")
+            putString("ksz_mtproto_proxy_error", reason.take(120))
+        }
         runCatching {
             startMtProtoProxy()
             if (mtProtoProxyServer?.isRunning() != true) {
-                getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+                getPreferences().edit(commit = true) {
+                    putBoolean("ksz_mtproto_proxy_healthy", false)
+                    putString("ksz_mtproto_proxy_state", "STOPPED")
+                    putString("ksz_mtproto_proxy_error", "")
+                }
                 KszEventLog.record(this, "mtproto_recovery_skipped", details = mapOf("reason" to "RELAY_DISABLED_BY_ROUTE_MODE"))
                 return
             }
             val probe = probeMtProtoProxy()
-            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
+            getPreferences().edit(commit = true) {
+                putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
+                putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
+                putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+            }
             if (probe.passed) {
                 KszEventLog.record(this, "mtproto_recovery_verified", details = mapOf("result" to "success", "network" to mtProtoNetworkLabel()))
                 Log.i(TAG, "KSZ MTProto relay recovered and verified: $reason; ${probe.latencyMs}ms")
@@ -1142,10 +1169,14 @@ mtproto_methods = '''    @Synchronized
                 KszEventLog.record(this, "mtproto_recovery_listener_ready_upstream_failed", "WARN", mapOf("detail" to probe.detail.take(120), "network" to mtProtoNetworkLabel()))
                 Log.w(TAG, "KSZ MTProto listener restarted but Telegram upstream is unreachable: ${probe.detail}")
             }
-        }.onFailure {
-            getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
-            KszEventLog.record(this, "mtproto_recovery_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName, "network" to mtProtoNetworkLabel()))
-            Log.w(TAG, "KSZ MTProto relay recovery failed: $reason", it)
+        }.onFailure { failure ->
+            getPreferences().edit(commit = true) {
+                putBoolean("ksz_mtproto_proxy_healthy", false)
+                putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName)
+            }
+            KszEventLog.record(this, "mtproto_recovery_failed", "ERROR", mapOf("reason" to failure.javaClass.simpleName, "network" to mtProtoNetworkLabel()))
+            Log.w(TAG, "KSZ MTProto relay recovery failed: $reason", failure)
         }
     }
 
@@ -1230,7 +1261,11 @@ new_command = '''        return when (val action = intent?.action) {
                         val probe = if (mtProtoProxyServer?.isRunning() == true) {
                             probeMtProtoProxy()
                         } else MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_DISABLED_BY_ROUTE_MODE")
-                        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
+                        getPreferences().edit(commit = true) {
+                            putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
+                            putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
+                            putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                        }
                     }
                 }
                 START_NOT_STICKY
