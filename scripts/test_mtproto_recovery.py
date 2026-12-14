@@ -145,6 +145,8 @@ for marker in [
     '"mtproto_upstream_route_selected"',
     '"mtproto_route_reselected_after_handover"',
     'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)',
+    "allowIpv6DirectRoute = binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK",
+
 ]:
     if marker not in service:
         raise SystemExit(f"MTProto route handover is missing: {marker}")
