@@ -63,7 +63,7 @@ class WhitelistEngineTest {
     @Test fun rejectsUnsafeDomainsAndMalformedCidrs() {
         listOf("not a domain", "*.example.com", "example..com", "https://example.com", "127.0.0.1")
             .forEach { assertNull(WhitelistNormalizer.normalizeDomain(it), it) }
-        listOf("999.1.1.1/24", "192.0.2.1/33", "192.0.2.1", "example.com/24", "2001:db8::1/129")
+        listOf("999.1.1.1/24", "192.0.2.1/33", "192.0.2.1", "example.com/24", "2001:db8::1/129", "0.0.0.0/0", "::/0")
             .forEach { assertNull(WhitelistNormalizer.normalizeCidr(it), it) }
     }
 
@@ -139,6 +139,36 @@ class WhitelistEngineTest {
         assertEquals(2, engine.allRules().size)
         assertFalse(engine.install(loaded.copy(loadedAtEpochMs = 500)))
         assertEquals("r1", engine.snapshot(src.id)?.revision)
+    }
+
+    @Test fun communityRulesAreNotUsedForRoutingUntilOptedIn() {
+        val body = manifest().toByteArray()
+        val src = source(tier = WhitelistSourceTier.COMMUNITY)
+        val snapshot = WhitelistRepository(
+            WhitelistSourceRegistry(listOf(src)),
+            VpnCatalogTransport { _, _ -> body },
+        ).load(src.id, 1000).snapshot
+        assertNotNull(snapshot)
+        val engine = WhitelistEngine()
+        assertTrue(engine.install(snapshot))
+        assertEquals(2, engine.allRules().size)
+        assertTrue(engine.routingRules().isEmpty())
+        assertEquals(2, engine.routingRules(includeCommunity = true).size)
+    }
+
+    @Test fun sourceTierCannotBePromotedByReplacingItsSnapshot() {
+        val snapshot = WhitelistSnapshot(
+            sourceId = "community-feed",
+            sourceTier = WhitelistSourceTier.COMMUNITY,
+            revision = "r1",
+            contentSha256 = "a".repeat(64),
+            loadedAtEpochMs = 1000,
+            rules = emptyList(),
+        )
+        val engine = WhitelistEngine()
+        assertTrue(engine.install(snapshot))
+        assertFalse(engine.install(snapshot.copy(sourceTier = WhitelistSourceTier.KSZ_VERIFIED, revision = "r2")))
+        assertEquals(WhitelistSourceTier.COMMUNITY, engine.snapshot(snapshot.sourceId)?.sourceTier)
     }
 
     @Test fun engineRejectsExactDuplicateSnapshotAndCanRemoveSource() {
