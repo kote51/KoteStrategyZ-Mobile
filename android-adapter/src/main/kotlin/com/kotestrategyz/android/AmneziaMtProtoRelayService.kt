@@ -363,7 +363,7 @@ class AmneziaMtProtoRelayService : Service() {
                                         throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")
                                     }
                                     selectedRoute = next
-                                    next
+                                    next to generation
                                 } else null
                             }
                         }.onFailure { error ->
@@ -389,15 +389,26 @@ class AmneziaMtProtoRelayService : Service() {
                             }
                         }.getOrNull()
                         if (candidate != null) {
+                            val (switchedBinding, switchedGeneration) = candidate
                             KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
-                                "from" to currentBinding.routeName, "to" to candidate.routeName,
+                                "from" to currentBinding.routeName, "to" to switchedBinding.routeName,
                             ))
                             val switchedProbe = runHealthProbe(settings, timeoutMillis = 8_000)
-                            prefs.edit()
-                                .putBoolean("ksz_mtproto_proxy_healthy", switchedProbe.passed)
-                                .putString("ksz_mtproto_proxy_state", if (switchedProbe.passed) "READY" else "DEGRADED")
-                                .putString("ksz_mtproto_proxy_error", if (switchedProbe.passed) "" else switchedProbe.detail.take(160))
-                                .apply()
+                            if (underlayChangeGeneration.get() == switchedGeneration &&
+                                selectedRoute === switchedBinding
+                            ) {
+                                prefs.edit()
+                                    .putBoolean("ksz_mtproto_proxy_healthy", switchedProbe.passed)
+                                    .putString("ksz_mtproto_proxy_state", if (switchedProbe.passed) "READY" else "DEGRADED")
+                                    .putString("ksz_mtproto_proxy_error", if (switchedProbe.passed) "" else switchedProbe.detail.take(160))
+                                    .apply()
+                            } else {
+                                KszEventLog.record(applicationContext, "mtproto_auto_route_probe_superseded", details = mapOf(
+                                    "generation" to switchedGeneration.toString(),
+                                    "current_generation" to underlayChangeGeneration.get().toString(),
+                                    "route" to switchedBinding.routeName,
+                                ))
+                            }
                         }
                     }
                     if (relay?.isRunning() != true) {
