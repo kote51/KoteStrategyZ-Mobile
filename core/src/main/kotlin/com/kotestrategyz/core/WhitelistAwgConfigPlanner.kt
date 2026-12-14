@@ -66,7 +66,7 @@ object WhitelistAwgConfigPlanner {
         val existingRaw = valuePart.substring(equalsIndex + 1).split(',').map { it.trim() }.filter { it.isNotEmpty() }
         require(existingRaw.isNotEmpty()) { "AWG_ALLOWEDIPS_EMPTY" }
         val existing = existingRaw.map { raw ->
-            WhitelistNormalizer.normalizeCidr(raw) ?: throw IllegalArgumentException("AWG_ALLOWEDIPS_CIDR_INVALID")
+            normalizeAllowedCidr(raw) ?: throw IllegalArgumentException("AWG_ALLOWEDIPS_CIDR_INVALID")
         }
         val existingSet = existing.toSet()
         val added = normalized.filterNot { it in existingSet }
@@ -133,7 +133,7 @@ object WhitelistAwgConfigPlanner {
         require(allowedValues.isNotEmpty()) { "AWG_ALLOWEDIPS_ENTRY_MISSING" }
         val targetBytes = address.address
         allowedValues.any { cidr ->
-            val normalizedCidr = WhitelistNormalizer.normalizeCidr(cidr)
+            val normalizedCidr = normalizeAllowedCidr(cidr)
                 ?: throw IllegalArgumentException("AWG_ALLOWEDIPS_CIDR_INVALID")
             val networkText = normalizedCidr.substringBefore('/')
             val prefix = normalizedCidr.substringAfter('/').toInt()
@@ -149,5 +149,47 @@ object WhitelistAwgConfigPlanner {
             }
         }
     }
+
+
+    /**
+     * Existing WireGuard AllowedIPs may legitimately contain default routes.
+     * Feed normalization rejects /0, but that restriction must not invalidate
+     * an already configured full-tunnel profile.
+     */
+    private fun normalizeAllowedCidr(raw: String): String? = runCatching {
+        val parts = raw.trim().split('/')
+        require(parts.size == 2) { "AWG_ALLOWEDIPS_CIDR_INVALID" }
+        val literal = parts[0]
+        require(literal.matches(Regex("[0-9a-fA-F:.]+"))) { "AWG_ALLOWEDIPS_CIDR_INVALID" }
+        if (literal.contains('.')) {
+            val octets = literal.split('.')
+            require(octets.size == 4 && octets.all { part ->
+                part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit) &&
+                    part.toIntOrNull()?.let { it in 0..255 } == true
+            }) { "AWG_ALLOWEDIPS_CIDR_INVALID" }
+        } else {
+            require(literal.contains(':')) { "AWG_ALLOWEDIPS_CIDR_INVALID" }
+        }
+        val address = java.net.InetAddress.getByName(literal)
+        require(
+            (address is java.net.Inet4Address && literal.contains('.')) ||
+                (address is java.net.Inet6Address && literal.contains(':'))
+        ) { "AWG_ALLOWEDIPS_CIDR_INVALID" }
+        val prefix = parts[1].toIntOrNull()
+            ?: throw IllegalArgumentException("AWG_ALLOWEDIPS_CIDR_INVALID")
+        val bytes = address.address
+        require(prefix in 0..(bytes.size * 8)) { "AWG_ALLOWEDIPS_CIDR_INVALID" }
+        val network = bytes.copyOf()
+        for (index in network.indices) {
+            val bits = prefix - index * 8
+            val mask = when {
+                bits >= 8 -> 0xff
+                bits <= 0 -> 0
+                else -> (0xff shl (8 - bits)) and 0xff
+            }
+            network[index] = (network[index].toInt() and mask).toByte()
+        }
+        "${java.net.InetAddress.getByAddress(network).hostAddress}/$prefix"
+    }.getOrNull()
 
 }
