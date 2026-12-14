@@ -7,6 +7,8 @@ import android.util.AtomicFile
 import com.kotestrategyz.core.WhitelistRule
 import com.kotestrategyz.core.WhitelistRuleType
 import com.kotestrategyz.core.WhitelistSnapshot
+import com.kotestrategyz.core.WhitelistManifestEntry
+import com.kotestrategyz.core.WhitelistNormalizer
 import com.kotestrategyz.core.WhitelistSourceTier
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,7 +16,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
-import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
