@@ -106,6 +106,21 @@ Workflow [android-engine-apk.yml](.github/workflows/android-engine-apk.yml) вы
 
 Keystore и пароли нельзя хранить в репозитории или отправлять в чат. Для обновления установленного приложения должны совпадать Application ID и сертификат подписи, а новый `versionCode` должен быть выше. Инструкция: [docs/ANDROID_UPDATES.md](docs/ANDROID_UPDATES.md).
 
+## Сторонние проекты и дополнительные интеграции
+
+KSZ также рассматривает сторонние разработки сообщества как **необязательные дополнения**: источники данных, форматы конфигураций, стратегии DPI и технические reference-реализации. Сам факт упоминания не означает, что код или данные уже включены в приложение.
+
+Проекты, которые рассматриваются:
+- [romanvht/ByeByeDPI](https://github.com/romanvht/ByeByeDPI) — идеи по движку ByeDPI и стратегиям.
+- [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) — стратегии DPI и сервисные профили.
+- [V3nilla/IPSets-For-Bypass-in-Russia](https://github.com/V3nilla/IPSets-For-Bypass-in-Russia) — IP-наборы; классифицируются отдельно как blocklist или иной тип данных, а не автоматически как список прямого обхода.
+- [igareck/vpn-configs-for-russia](https://github.com/igareck/vpn-configs-for-russia) — VPN-конфигурации; не считаются сырыми whitelist-данными.
+- [kort0881/vpn-vless-config](https://github.com/kort0881/vpn-vless-config) — VLESS-конфигурации; не импортируются как обычные CIDR/domain feeds.
+- [lib4u/amnezia-tunneling-ru](https://github.com/lib4u/amnezia-tunneling-ru) — потенциальный источник Amnezia-совместимых domain/IP данных.
+- [iamkuper/amnezia-discord-config](https://github.com/iamkuper/amnezia-discord-config) — reference для сервисной маршрутизации Discord.
+
+Перед интеграцией каждого компонента KSZ проверяет лицензию конкретных файлов и зависимостей, авторство, происхождение данных, формат, безопасность и работоспособность. Авторство и обязательные license notices сохраняются. Серверные адреса, ключи, подписки и чужие VPN-профили не копируются и не публикуются автоматически. Community feeds остаются выключенными для изменения маршрутов до отдельной проверки и явного согласия пользователя.
+
 ## Upstream и лицензии
 
 - ByeDPIAndroid: [dovecoteescapee/ByeDPIAndroid](https://github.com/dovecoteescapee/ByeDPIAndroid), tag `v1.2.0`.
