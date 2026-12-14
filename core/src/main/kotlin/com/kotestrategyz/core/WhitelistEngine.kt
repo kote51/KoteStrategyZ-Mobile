@@ -253,7 +253,12 @@ object WhitelistValidator {
                 accepted += WhitelistRule(entry.type, normalized, source.id, source.tier, entry.reason)
             }
         }
-        return WhitelistValidationResult(accepted, rejected)
+        return if (rejected.isEmpty()) {
+            WhitelistValidationResult(accepted, emptyList())
+        } else {
+            // Do not partially apply a corrupt feed; keep the previous snapshot instead.
+            WhitelistValidationResult(emptyList(), rejected)
+        }
     }
 }
 
@@ -266,7 +271,11 @@ class WhitelistEngine {
         if (!snapshot.sourceId.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")) ||
             snapshot.revision.isBlank() || snapshot.revision.length > 128 ||
             !snapshot.contentSha256.matches(Regex("^[a-fA-F0-9]{64}$")) ||
-            snapshot.rules.any { it.sourceId != snapshot.sourceId || it.sourceTier != snapshot.sourceTier } ||
+            snapshot.rules.any {
+                it.sourceId != snapshot.sourceId || it.sourceTier != snapshot.sourceTier ||
+                    it.reason.length > 240 ||
+                    WhitelistNormalizer.normalize(WhitelistManifestEntry(it.type, it.value, it.reason)) != it.value
+            } ||
             snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size != snapshot.rules.size
         ) return false
         val previous = snapshots[snapshot.sourceId]
