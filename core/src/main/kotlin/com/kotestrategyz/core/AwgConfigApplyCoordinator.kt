@@ -8,6 +8,17 @@ package com.kotestrategyz.core
  * tunnel with the supplied config. [persistActiveConfig] must write encrypted
  * app-private storage and must not log or expose the config text.
  */
+/**
+ * Rejects stale WireGuard handshake timestamps, including the same-second
+ * case caused by diagnostics APIs that expose only whole-second precision.
+ */
+object AwgHandshakeFreshness {
+    fun isFresh(handshakeEpochSeconds: Long, startedAtEpochSeconds: Long, previousEpochSeconds: Long): Boolean =
+        handshakeEpochSeconds > 0L &&
+            handshakeEpochSeconds >= startedAtEpochSeconds &&
+            handshakeEpochSeconds > previousEpochSeconds
+}
+
 data class AwgProbeTarget(
     val address: String,
     val tlsServerName: String,
