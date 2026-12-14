@@ -11,6 +11,9 @@ required_proxy = [
     'record("mtproto_direct_tcp_fallback_skipped"',
     '"reason" to "explicit_opt_in_required"',
     "openCandidateSession(",
+    "allowIpv6DirectRoute: Boolean = false",
+    "allowIpv6 = allowIpv6DirectRoute && routeLabel == \"direct\"",
+    "allowIpv6DirectRoute && routeLabel == \"direct\" && it is java.net.Inet6Address",
 ]
 missing = [token for token in required_proxy if token not in proxy]
 if missing:
@@ -54,4 +57,20 @@ missing = [token for token in required_activity if token not in activity]
 if missing:
     raise SystemExit("MTProto explicit TCP opt-in UI missing: " + ", ".join(missing))
 
-print("KSZ MTProto direct TCP fallback requires explicit opt-in on both AWG and physical routes: OK")
+connector = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt"
+).read_text(encoding="utf-8")
+required_connector = [
+    "private val allowIpv6: Boolean = false",
+    "it is Inet4Address || (allowIpv6 && it is Inet6Address)",
+    '"ipv6_count" to addresses.count { it is Inet6Address }.toString()',
+    '"address_family" to addressFamily',
+]
+missing = [token for token in required_connector if token not in connector]
+if missing:
+    raise SystemExit("MTProto dual-stack DIRECT connector contract missing: " + ", ".join(missing))
+
+if "allowIpv6DirectRoute = true" not in service:
+    raise SystemExit("Physical DIRECT route did not opt in to IPv6 candidates")
+
+print("KSZ MTProto direct-TCP opt-in and DIRECT-only IPv6 route contracts: OK")
