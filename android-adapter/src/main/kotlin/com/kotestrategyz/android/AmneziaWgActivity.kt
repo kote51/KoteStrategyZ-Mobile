@@ -588,7 +588,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 "ROUTE_ERROR" -> "MTProto · Ошибка маршрута"
                 "FAILED" -> "MTProto · Ошибка запуска"
                 else -> "MTProto · Не запущен"
-            } + if (mtError.isNotBlank()) "\\n${mtError}" else ""
+            } + if (mtError.isNotBlank()) "\n${mtError}" else ""
             savedAction.text = "Подключить последний успешный конфиг"
             savedAction.background = roundedBackground(Color.rgb(54, 211, 239), dp(18))
             savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
