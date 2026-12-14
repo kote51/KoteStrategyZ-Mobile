@@ -1037,6 +1037,7 @@ mtproto_methods = '''    @Synchronized
         if (routeMode == "AWG_ONLY") {
             KszEventLog.record(this, "mtproto_listener_skipped", details = mapOf("mode" to routeMode, "reason" to "AWG_ONLY_REQUIRES_AMNEZIA"))
             stopMtProtoProxy()
+            preferences.edit(commit = true) { putString("ksz_mtproto_proxy_error", "AWG_ONLY_REQUIRES_AMNEZIA") }
             return
         }
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -1188,7 +1189,7 @@ v = v.replace(
 )
 v = v.replace(
     '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL,
-    '            AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL + '            startServiceProbes()' + NL,
+    '            AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { failure -> getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false); putString("ksz_mtproto_proxy_state", "ROUTE_ERROR"); putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName) }; Log.w(TAG, "Telegram MTProto proxy unavailable", failure) }' + NL + '            startServiceProbes()' + NL,
     1
 )
 v = v.replace(
@@ -1258,13 +1259,23 @@ new_command = '''        return when (val action = intent?.action) {
                         stopMtProtoProxy()
                         runCatching { startMtProtoProxy() }
                             .onFailure { Log.w(TAG, "Could not reconfigure direct MTProto relay", it) }
-                        val probe = if (mtProtoProxyServer?.isRunning() == true) {
-                            probeMtProtoProxy()
-                        } else MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_DISABLED_BY_ROUTE_MODE")
+                        val listenerReady = mtProtoProxyServer?.isRunning() == true
+                        val probe = if (listenerReady) probeMtProtoProxy() else null
+                        val routeMode = getPreferences().getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
                         getPreferences().edit(commit = true) {
-                            putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
-                            putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
-                            putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                            putBoolean("ksz_mtproto_proxy_healthy", probe?.passed == true)
+                            putString("ksz_mtproto_proxy_state", when {
+                                !listenerReady && routeMode == "AWG_ONLY" -> "STOPPED"
+                                !listenerReady -> "ROUTE_ERROR"
+                                probe?.passed == true -> "READY"
+                                else -> "DEGRADED"
+                            })
+                            putString("ksz_mtproto_proxy_error", when {
+                                !listenerReady && routeMode == "AWG_ONLY" -> "AWG_ONLY_REQUIRES_AMNEZIA"
+                                !listenerReady -> "DIRECT_ROUTE_UNAVAILABLE"
+                                probe?.passed == true -> ""
+                                else -> probe?.detail?.take(160).orEmpty()
+                            })
                         }
                     }
                 }
