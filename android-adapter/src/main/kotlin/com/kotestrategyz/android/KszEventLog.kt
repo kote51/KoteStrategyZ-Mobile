@@ -136,7 +136,7 @@ object KszEventLog {
         }.getOrDefault("")
     }
 
-    /** Clears the bounded event journal without touching the latest diagnostic report. */
+    /** Clears the bounded event journal. */
     fun clear(context: Context): Boolean = synchronized(lock) {
         runCatching {
             val file = File(context.applicationContext.filesDir, FILE_NAME)
@@ -150,6 +150,14 @@ object KszEventLog {
                     }
                 }
             }
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Removes the single persisted diagnostic snapshot. */
+    fun clearLatestReport(context: Context): Boolean = synchronized(lock) {
+        runCatching {
+            AtomicFile(File(context.applicationContext.filesDir, LATEST_REPORT_FILE)).delete()
             true
         }.getOrDefault(false)
     }
