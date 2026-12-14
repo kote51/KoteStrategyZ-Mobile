@@ -211,11 +211,19 @@ for item in [
 self_repair_start = service.index("private suspend fun selfCheckAndRepair")
 self_repair_end = service.index("private suspend fun runHealthProbe", self_repair_start)
 self_repair = service[self_repair_start:self_repair_end]
-for item in ["relayRestartMutex.withLock", 'restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)',
-             "runHealthProbe(settings, timeoutMillis = 10_000)", "relay = null", "selectedRoute = null",
-             'putBoolean("ksz_mtproto_proxy_running", false)']:
+for item in [
+    "relayRestartMutex.withLock", 'restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)',
+    "runHealthProbe(settings, timeoutMillis = 10_000)", "relay = null", "selectedRoute = null",
+    'putBoolean("ksz_mtproto_proxy_running", false)',
+    "underlayChangeGeneration.get()", "underlayRecoveryStateLock",
+    "mtproto_self_repair_superseded", '"stage" to "health_publish"',
+]:
     if item not in self_repair:
-        raise SystemExit(f"MTProto self-repair is not serialized and verified: {item}")
+        raise SystemExit(f"MTProto self-repair is not generation-fenced and serialized: {item}")
+if self_repair.index("val recoveryGeneration = underlayChangeGeneration.get()") > self_repair.index("buildSelectedRouteBinding(prefs)"):
+    raise SystemExit("MTProto self-repair must capture its underlay generation before selecting a route")
+if self_repair.index("underlayRecoveryStateLock") > self_repair.index('"READY"'):
+    raise SystemExit("MTProto self-repair health publication must be fenced by the shared underlay state lock")
 
 event_log_contract = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for key in ['"source"', '"vpn_address_count"', '"route"']:
