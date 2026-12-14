@@ -181,7 +181,8 @@ self_repair_start = service.index("private suspend fun selfCheckAndRepair")
 self_repair_end = service.index("private suspend fun runHealthProbe", self_repair_start)
 self_repair = service[self_repair_start:self_repair_end]
 for item in ["relayRestartMutex.withLock", 'restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)',
-             "runHealthProbe(settings, timeoutMillis = 10_000)"]:
+             "runHealthProbe(settings, timeoutMillis = 10_000)", "relay = null", "selectedRoute = null",
+             'putBoolean("ksz_mtproto_proxy_running", false)']:
     if item not in self_repair:
         raise SystemExit(f"MTProto self-repair is not serialized and verified: {item}")
 
