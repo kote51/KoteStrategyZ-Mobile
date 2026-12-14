@@ -31,7 +31,7 @@ for obsolete in ('telegramAction = Button(this)', 'tlsMatrixAction', 'openTlsDia
 
 typography = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszTypography.kt").read_text(encoding="utf-8")
 diagnostics_screen = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
-for item in ['Typeface.create(family, style)', '"sans-serif-medium"', '"sans-serif"', "includeFontPadding = false"]:
+for item in ['Typeface.create(family, style)', '"sans-serif-medium"', '"sans-serif"', "includeFontPadding = false", "root.isAllCaps = false"]:
     if item not in typography:
         raise SystemExit(f"Shared Android typography is missing: {item}")
 if "KszTypography.applyRecursively(scroll)" not in awg_screen or "KszTypography.applyRecursively(scroll)" not in diagnostics_screen:
