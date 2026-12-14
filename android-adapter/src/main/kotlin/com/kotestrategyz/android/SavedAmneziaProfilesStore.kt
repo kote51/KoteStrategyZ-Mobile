@@ -3,9 +3,11 @@ package com.kotestrategyz.android
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileNotFoundException
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.UUID
@@ -92,8 +94,10 @@ object SavedAmneziaProfilesStore {
     }
 
     private fun readAll(context: Context): List<Profile> {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val packed = prefs.getString(PAYLOAD, null) ?: run {
+        val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, FILE_NAME))
+        val decoded = try {
+            file.openRead().use { it.readBytes() }
+        } catch (_: FileNotFoundException) {
             // Migrate the previous single last-known-good profile without exposing
             // its plaintext or discarding it. The legacy store remains readable.
             val legacy = runCatching { SavedAmneziaConfigStore.load(context) }.getOrNull()
@@ -109,7 +113,6 @@ object SavedAmneziaProfilesStore {
             persist(context, listOf(migrated))
             return listOf(migrated)
         }
-        val decoded = Base64.decode(packed, Base64.NO_WRAP)
         require(decoded.size > IV_LENGTH + TAG_BITS / 8) { "AWG_PROFILE_STORE_TRUNCATED" }
         val iv = decoded.copyOfRange(0, IV_LENGTH)
         val ciphertext = decoded.copyOfRange(IV_LENGTH, decoded.size)
@@ -154,9 +157,14 @@ object SavedAmneziaProfilesStore {
         val packed = ByteArray(cipher.iv.size + encrypted.size)
         System.arraycopy(cipher.iv, 0, packed, 0, cipher.iv.size)
         System.arraycopy(encrypted, 0, packed, cipher.iv.size, encrypted.size)
-        check(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(PAYLOAD, Base64.encodeToString(packed, Base64.NO_WRAP)).commit()) {
-            "AWG_PROFILE_STORE_WRITE_FAILED"
+        val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, FILE_NAME))
+        val output = file.startWrite()
+        try {
+            output.write(packed)
+            file.finishWrite(output)
+        } catch (error: Throwable) {
+            file.failWrite(output)
+            throw error
         }
     }
 
