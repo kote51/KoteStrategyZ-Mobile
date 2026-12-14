@@ -61,6 +61,7 @@ class NetworkDiagnosticsActivity : Activity() {
             setBackgroundColor(Color.rgb(7, 17, 31))
         }
         val scroll = ScrollView(this).apply { addView(root) }
+        KszTypography.applyRecursively(scroll)
         setContentView(scroll)
 
         root.addView(label("KOTESTRATEGYZ  /  NETWORK LAB", 11, Color.rgb(50, 216, 244), true))
