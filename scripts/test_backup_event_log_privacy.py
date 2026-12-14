@@ -17,7 +17,7 @@ if "require(restored > 0)" not in backup:
 for token in ("api.?key", "access.?key", "client.?secret", "cookie", "credential", "[REDACTED]"):
     if token not in event_log:
         raise SystemExit(f"Event log secret redaction missing: {token}")
-for token in ('"probe_detail"', '"latency_ms"', '"max_attempts"', '"failure_stage"'):
+for token in ('"probe_detail"', '"latency_ms"', '"max_attempts"', '"failure_stage"', '"action"', '"route_mode"', '"service_owner"', '"startup_complete"', '"start_id"', '"client_port"', '"secret_configured"'):
     if token not in event_log:
         raise SystemExit(f"Event log is dropping diagnostic metadata: {token}")
 for token in ("MAX_BYTES = 128 * 1024", "KEEP_BYTES = 96 * 1024", "AtomicFile", "channel.lock()", "fileLock.release()"):
