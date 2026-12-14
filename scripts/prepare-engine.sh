@@ -74,7 +74,7 @@ android {
     namespace = "org.amnezia.awg.tunnel"
     compileSdk = 34
     ndkVersion = "26.1.10909125"
-    defaultConfig { minSdk = 24 }
+    defaultConfig { minSdk = 28 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -129,7 +129,7 @@ gradle = root / 'app/build.gradle.kts'
 s = gradle.read_text(encoding='utf-8')
 patches = [
     (r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.kotestrategyz.mobile"', 'applicationId'),
-    (r'minSdk\s*=\s*\d+', 'minSdk = 24', 'minSdk'),
+    (r'minSdk\s*=\s*\d+', 'minSdk = 28', 'minSdk'),
     (r'versionCode\s*=\s*\d+', f'versionCode = {int(__import__("os").environ.get("KSZ_VERSION_CODE", "53"))}', 'versionCode'),
     (r'versionName\s*=\s*"[^"]+"', f'versionName = "{__import__("os").environ.get("KSZ_VERSION_NAME", "0.7.1-ksz-alpha")}"', 'versionName'),
 ]
@@ -1566,7 +1566,7 @@ m = m.replace(tail, '''            }
 main_activity.write_text(m, encoding='utf-8')
 
 if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
-    raise SystemExit('Android minSdk is not API 24 (required by the official AWG backend)')
+    raise SystemExit('Android minSdk is not API 28 (Android 9 minimum required by KSZ)')
 PY
 
 cp "$ENGINE_DIR/LICENSE" "$ENGINE_DIR/LICENSE.UPSTREAM-GPL-3.0"
