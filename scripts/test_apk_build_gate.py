@@ -20,11 +20,11 @@ for name in (
     if marker not in workflow:
         raise SystemExit(f"Missing release step: {name}")
     block = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
-    if "if: ${{ inputs.build_apk == true }}" not in block:
+    if "workflow_dispatch" not in block or "inputs.build_apk == true" not in block:
         raise SystemExit(f"Release step is not gated by build_apk: {name}")
 
 normalize = workflow.split("- name: Normalize APK signing schemes for Android compatibility\n", 1)[1].split("\n      - name:", 1)[0]
-if "inputs.build_apk == true" not in normalize:
+if "workflow_dispatch" not in normalize or "inputs.build_apk == true" not in normalize:
     raise SystemExit("APK signing normalization must be gated by build_apk")
 
 print("APK build gate OK: ordinary CI runs tests only; final APK requires explicit opt-in.")
