@@ -171,6 +171,7 @@ for item in [
     "ACTION_STOP_MTPROTO", "ACTION_RECOVER",
     "stopStandaloneAndAwait(context: android.content.Context)", "selfCheckAndRepair()",
     "mtproto_self_check_started", "mtproto_self_check_passed", "mtproto_self_repair_completed", "selfRepairJob?.isActive != true",
+    "startupComplete", "pendingSelfRepair",
     '"ksz_mtproto_proxy_state", "STARTING"', '"MTPROTO_RELAY_STOP_TIMEOUT"',
 ]:
     if item not in relay_service:
