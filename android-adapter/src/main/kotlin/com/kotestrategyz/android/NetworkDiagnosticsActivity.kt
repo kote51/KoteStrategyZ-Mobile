@@ -208,6 +208,27 @@ class NetworkDiagnosticsActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
         ).apply { topMargin = dp(18) })
 
+        val repairButton = Button(this).apply {
+            text = "Самопроверка и восстановление MTProto"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(38, 63, 88))
+            setOnClickListener {
+                AmneziaMtProtoRelayService.recover(this@NetworkDiagnosticsActivity)
+                KszEventLog.record(this@NetworkDiagnosticsActivity, "mtproto_self_repair_requested")
+                output.text = "Самопроверка MTProto запущена. KSZ проверит выбранный маршрут, при необходимости пересоздаст релей и проверит Telegram DC2/DC4. Результат смотри в журнале событий."
+            }
+        }
+        root.addView(repairButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+        ).apply { topMargin = dp(8) })
+
+        val repairHint = label(
+            "Конфигурации не меняются. В AWG_ONLY прямой обход не включается.",
+            12, Color.rgb(159, 178, 200), false,
+        )
+        root.addView(repairHint)
+
         val logActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, 0)
