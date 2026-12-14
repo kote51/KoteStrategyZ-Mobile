@@ -1,6 +1,6 @@
 # KoteStrategyZ Mobile (KSZ)
 
-**KSZ** — экспериментальное Android-приложение для локальной DPI-обработки трафика на базе ByeDPIAndroid, управления сетевыми профилями и диагностики. Дополнительно в проект включены AmneziaWG и экспериментальный локальный Telegram MTProto relay.
+**KoteStrategyZ Mobile (KSZ)** — независимый Android-проект для исследования и управления сетевыми подключениями: локальная DPI-обработка на базе ByeDPIAndroid, интеграция AmneziaWG, экспериментальный локальный Telegram MTProto relay и диагностика IPv4/IPv6. Проект находится в стадии alpha; часть функций реализована в коде и проходит автоматические проверки, но ещё требует проверки на реальных устройствах и сетях.
 
 > **Статус: alpha / активная разработка.** Успешная сборка и автоматические тесты подтверждают отдельные части кода, но не гарантируют работу YouTube, Discord или Telegram на конкретном операторе и устройстве. Для этого нужны реальные end-to-end испытания.
 
@@ -10,7 +10,7 @@ KSZ использует Android `VpnService` для локальной обра
 
 - Application ID: `com.kotestrategyz.mobile`.
 - Минимальная версия: Android 9 / API 28.
-- Основа текущей разработки: KSZ 44 → DIRECT_WSS (PR #46) → диагностика запуска (PR #47).
+- Текущая основа: интегрированная ветка KSZ 44 с последующими изменениями DIRECT_WSS, Android 9 minimum и исправлениями диагностики.
 - Интерфейс: русский язык, тёмная navy/cyan тема.
 - Поддерживаемые ABI сборки: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`.
 
@@ -72,11 +72,10 @@ Network Lab проверяет сетевую доступность выбра�
 
 ## Автоматические проверки и сборка
 
-Workflow [android-engine-apk.yml](.github/workflows/android-engine-apk.yml) выполняет portable Kotlin core tests, нативный тест классификатора маршрутов, проверки wiring/failover и MTProto recovery, затем собирает APK.
+Workflow [android-engine-apk.yml](.github/workflows/android-engine-apk.yml) выполняет portable Kotlin core tests, нативные тесты классификатора маршрутов, проверки failover/MTProto recovery и компиляцию Android-исходников. По умолчанию APK не собирается: сборка и загрузка APK включаются только ручным запуском workflow с параметром `build_apk=true`.
 
-- Основной APK собирается как universal APK.
-- Дополнительно собираются отдельные APK для `armeabi-v7a`, `arm64-v8a`, `x86` и `x86_64`.
-- Если release secrets настроены, CI использует release-подпись; если нет — собирает debug APK. Debug APK нельзя считать постоянной release-подписью.
+- При ручном запуске workflow собираются universal и ABI-specific варианты для `armeabi-v7a`, `arm64-v8a`, `x86` и `x86_64` (если соответствующие задачи завершились успешно).
+- При наличии необходимых GitHub Actions Secrets используется release-подпись; если секреты отсутствуют, workflow может сформировать debug APK. Debug APK не является подписанным постоянным ключом релиза.
 - Workflow подготавливает SHA-256 checksums и архив соответствующего исходного кода с лицензиями.
 - Артефакты появляются только после завершения workflow и шага Upload artifact. Статус `queued` или `in_progress` не означает, что APK уже доступен.
 
@@ -100,10 +99,10 @@ Workflow [android-engine-apk.yml](.github/workflows/android-engine-apk.yml) вы
 
 Для подписанных релизов используется workflow [android-release.yml](.github/workflows/android-release.yml), запускаемый тегом вида `v0.7.1`. Он требует постоянный keystore через GitHub Actions Secrets:
 
-- `KSZ_SIGNING_KEYSTORE_BASE64`
-- `KSZ_STORE_PASSWORD`
+- `KSZ_KEYSTORE_BASE64`
+- `KSZ_KEYSTORE_PASSWORD`
 - `KSZ_KEY_ALIAS`
-- `KSZ_KEY_PASSWORD`
+- `KSZ_KEY_PASSWORD` (необязателен; при отсутствии используется пароль хранилища)
 
 Keystore и пароли нельзя хранить в репозитории или отправлять в чат. Для обновления установленного приложения должны совпадать Application ID и сертификат подписи, а новый `versionCode` должен быть выше. Инструкция: [docs/ANDROID_UPDATES.md](docs/ANDROID_UPDATES.md).
 
@@ -122,7 +121,9 @@ KSZ также рассматривает сторонние разработк�
 
 Перед интеграцией каждого компонента KSZ проверяет лицензию конкретных файлов и зависимостей, авторство, происхождение данных, формат, безопасность и работоспособность. Авторство и обязательные license notices сохраняются. Серверные адреса, ключи, подписки и чужие VPN-профили не копируются и не публикуются автоматически. Community feeds остаются выключенными для изменения маршрутов до отдельной проверки и явного согласия пользователя.
 
-## Upstream и лицензии
+## Происхождение кода и лицензии
+
+KSZ — самостоятельная модификация и интеграционный проект на основе сторонних компонентов; это не официальный клиент ByeDPIAndroid или Amnezia. Изменения KSZ, происхождение заимствованных компонентов и обязательные уведомления об авторстве должны оставаться различимыми. KSZ не заявляет авторство исходных upstream-проектов.
 
 - ByeDPIAndroid: [dovecoteescapee/ByeDPIAndroid](https://github.com/dovecoteescapee/ByeDPIAndroid), tag `v1.2.0`.
 - AmneziaWG Android backend: [amnezia-vpn/amneziawg-android](https://github.com/amnezia-vpn/amneziawg-android), tag `v3.1.20260814`.
@@ -132,8 +133,8 @@ KSZ также рассматривает сторонние разработк�
 ## Ссылки
 
 - Репозиторий: https://github.com/kote51/KoteStrategyZ-Mobile
-- Рабочая ветка: `fix/ksz-network-routing-foundation`
-- Pull Request: https://github.com/kote51/KoteStrategyZ-Mobile/pull/2
+- Основная ветка: `main`
+- Предыдущая версия `main` сохранена в `backup/main-before-ksz44-2026-12-14` для отката.
 - Канал автора: https://t.me/kote51mur
 
 
