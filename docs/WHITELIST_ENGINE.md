@@ -20,7 +20,7 @@ Every source also has a semantic `WhitelistPurpose`, independent of file format 
 - `DPI_BLOCKLIST`: blocked/filtered destinations used as input to DPI strategy logic. It must never become an AWG route list.
 - `UNCLASSIFIED`: default for new and legacy sources; inert and excluded from routing.
 
-The purpose is copied onto every normalized rule and snapshot, validated for consistency, and persisted in both source metadata and encrypted snapshots. Older stored data without a purpose is read as `UNCLASSIFIED`, not guessed. The current source-manager UI still creates unclassified sources; purpose selection and the live route adapter are deliberately not enabled yet.
+The purpose is copied onto every normalized rule and snapshot, validated for consistency, and persisted in both source metadata and encrypted snapshots. Older stored data without a purpose is read as `UNCLASSIFIED`, not guessed. The source-manager UI lets the user classify a source's purpose; classification is metadata only and never changes live routes.
 
 ## Supported source formats
 
@@ -75,3 +75,10 @@ The source-manager UI now lets the user classify a source as `DIRECT_BYPASS`, `A
 `WhitelistAwgConfigPlanner` now builds a reviewable config candidate for the narrow safe case: exactly one `[Peer]`, one valid `AllowedIPs` field, and CIDR-only `DIRECT_BYPASS` rules. It preserves existing routes and rejects domain rules (until a DNS route adapter exists), multi-peer configs, ambiguous/malformed `AllowedIPs`, and non-bypass purposes. It does not write the candidate or restart the tunnel.
 
 Saved lists are not yet connected to the live AWG route table. The Android GoBackend currently owns the TUN routes at tunnel creation, so the remaining adapter must own the full reconfiguration lifecycle: retain the active encrypted profile, show the config diff, run a real probe through the intended tunnel, obtain explicit approval, restart with the candidate, verify handshake/traffic, and restore the previous config on any failure. Do not patch live routes or claim application until that lifecycle is implemented and tested. Regional/operator validation belongs to the separate Network Probe subsystem.
+
+
+## Transactional AWG config replacement
+
+The portable core now includes `AwgConfigApplyCoordinator`, a fail-closed transaction around an already reviewed candidate. It requires explicit approval, a live tunnel, and a previous last-known-good config. The platform adapter must replace the config through the existing GoBackend tunnel, verify the new handshake, and run a probe bound to that tunnel. Only after both checks pass may it persist the candidate as the active encrypted profile.
+
+If restart, handshake, or tunnel-bound probe fails, the coordinator attempts to restore the previous config and verifies its handshake and probe. A failed rollback is reported distinctly; it is never described as recovered. The coordinator is not yet wired to the Android UI or GoBackend. The Android adapter must implement the runtime contract and must not use a physical-network probe as proof of AWG reachability. Candidate and previous config text are never included in result values or diagnostic reasons.
