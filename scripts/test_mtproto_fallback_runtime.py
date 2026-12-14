@@ -39,4 +39,17 @@ policy = Path(
 if "allowDirectTcp" not in policy or "MtProtoFallbackRoute.DIRECT_TCP" not in policy:
     raise SystemExit("Core fallback policy no longer describes explicit direct-TCP opt-in")
 
+activity = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt"
+).read_text(encoding="utf-8")
+required_activity = [
+    "ksz_mtproto_direct_tcp_fallback_opt_in",
+    "showMtProtoDirectTcpFallbackDialog()",
+    "Прямой TCP fallback: ",
+    "По умолчанию выключено.",
+]
+missing = [token for token in required_activity if token not in activity]
+if missing:
+    raise SystemExit("MTProto explicit TCP opt-in UI missing: " + ", ".join(missing))
+
 print("KSZ MTProto direct TCP fallback requires explicit opt-in on both AWG and physical routes: OK")
