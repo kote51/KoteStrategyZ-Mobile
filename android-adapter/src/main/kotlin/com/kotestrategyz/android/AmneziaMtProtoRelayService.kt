@@ -35,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var startJob: kotlinx.coroutines.Job? = null
+    @Volatile private var selfRepairJob: kotlinx.coroutines.Job? = null
     @Volatile private var relay: MtProtoProxyServer? = null
     private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
@@ -129,7 +130,9 @@ class AmneziaMtProtoRelayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_RECOVER && startJob?.isActive == true) {
-            scope.launch { selfCheckAndRepair() }
+            if (selfRepairJob?.isActive != true) {
+                selfRepairJob = scope.launch { selfCheckAndRepair() }
+            }
             return START_NOT_STICKY
         }
         // Android may redeliver START intents while the relay is already
