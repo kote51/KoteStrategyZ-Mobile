@@ -54,6 +54,7 @@ class MtProtoProxyServer(
     // Incremented before handover waits for route selection; in-flight connects
     // must not publish routes selected on the previous underlay.
     private val upstreamGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val upstreamInvalidated = AtomicBoolean(false)
     private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()
     private fun circuitBreakerFor(dcId: Int): MtProtoCircuitBreaker =
         circuitBreakers.getOrPut(dcId) {
@@ -234,6 +235,7 @@ class MtProtoProxyServer(
         // Publish the generation change before waiting for a potentially slow
         // in-flight connectRelay(). That attempt will close its winner and refuse
         // to save last-good state when it eventually returns.
+        upstreamInvalidated.set(true)
         upstreamGeneration.incrementAndGet()
         relaySelectionLock.lock()
         try {
@@ -397,6 +399,7 @@ class MtProtoProxyServer(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
     ): SelectedRelayTransport {
+        if (upstreamInvalidated.get()) throw IOException("MTPROTO_UNDERLAY_RECOVERY_IN_PROGRESS")
         val expectedGeneration = upstreamGeneration.get()
         fun ensureCurrentGeneration() {
             if (upstreamGeneration.get() != expectedGeneration) {
