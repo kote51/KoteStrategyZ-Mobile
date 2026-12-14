@@ -146,7 +146,8 @@ internal object MtProtoWsFailureCache {
         while (iterator.hasNext()) {
             val record = iterator.next().value
             val blockExpired = record.blockedUntilMs > 0L && record.blockedUntilMs <= now
-            val failureWindowExpired = now - record.lastFailureAtMs > FAILURE_WINDOW_MS
+            val failureWindowExpired = record.blockedUntilMs == 0L &&
+                now - record.lastFailureAtMs > FAILURE_WINDOW_MS
             if (blockExpired || failureWindowExpired) iterator.remove()
         }
     }
