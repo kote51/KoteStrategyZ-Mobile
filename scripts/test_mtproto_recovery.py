@@ -70,9 +70,10 @@ if "mtproto_tcp_fallback_failed" not in server:
 # Partial client init packets must be reported with their actual byte count;
 # a short EOF is not the same failure as a complete header with a bad secret.
 for item in [
-    "private fun readClientHandshake(input: java.io.InputStream): ByteArray",
-    "val handshake = readClientHandshake(client.getInputStream())",
-    'val failureReason = "invalid_length"',
+    "private fun readClientHandshake(input: java.io.InputStream): Pair<ByteArray, Boolean>",
+    "catch (_: java.net.SocketTimeoutException)",
+    "val handshakeRead = readClientHandshake(client.getInputStream())",
+    'if (handshakeTimedOut) "timeout_partial" else "invalid_length"',
     '"received_bytes" to handshake.size.toString()',
 ]:
     if item not in server:
