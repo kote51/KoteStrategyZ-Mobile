@@ -103,8 +103,10 @@ if "mtproto_handover_sessions_invalidated" not in handover:
 invalidate_body_start = server.index("fun invalidateUpstreamSessions()")
 invalidate_body_end = server.index("private fun handleClient(", invalidate_body_start)
 invalidate_body = server[invalidate_body_start:invalidate_body_end]
-if "upstreamGeneration.incrementAndGet()" not in invalidate_body:
-    raise SystemExit("Handover must advance the upstream generation before waiting on route selection")
+if "upstreamInvalidated.set(true)" not in invalidate_body or "upstreamGeneration.incrementAndGet()" not in invalidate_body:
+    raise SystemExit("Handover must fence new and in-flight upstream connects before waiting on route selection")
+if 'if (upstreamInvalidated.get()) throw IOException("MTPROTO_UNDERLAY_RECOVERY_IN_PROGRESS")' not in connect_body:
+    raise SystemExit("Old relay must reject new clients until its listener is replaced for the new underlay")
 if "relaySelectionLock.lock()" not in invalidate_body or "MtProtoLastGoodRouteStore.clearAll(eventContext)" not in invalidate_body:
     raise SystemExit("Handover must serialize cache invalidation with in-flight route selection")
 connect_start = server.index("private fun connectRelay(")
