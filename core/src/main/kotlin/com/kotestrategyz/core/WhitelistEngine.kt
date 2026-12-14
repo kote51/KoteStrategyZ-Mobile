@@ -227,12 +227,6 @@ object WhitelistManifestDecoder {
     }
 
     private fun JsonObject.stringValue(name: String): String? {
-        val value = get(name) ?: return null
-        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) return null
-        return value.asString.takeIf { it.isNotBlank() }
-    }
-
-    private fun JsonObject.stringValue(name: String): String? {
         val value: JsonElement = get(name) ?: return null
         if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) return null
         return value.asString.takeIf { it.isNotBlank() }
