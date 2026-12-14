@@ -11,6 +11,15 @@ activity = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activitie
 menu = root / "app/src/main/res/menu/menu_main.xml"
 backup = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszSettingsBackup.kt").read_text(encoding="utf-8")
 
+wrapper = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt"
+wrapper_source = wrapper.read_text(encoding="utf-8")
+if "return fd // KSZ: preserve native -1001/-1002 creation error codes" not in wrapper_source:
+    raise SystemExit("ByeDPI wrapper still collapses native argument/listener failures into generic -1")
+if "native_engine_runtime" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8"):
+    raise SystemExit("DPI engine exit diagnostics do not identify the native runtime stage")
+if "preserve native -1001/-1002 creation error codes" not in patcher:
+    raise SystemExit("Build preparation does not preserve native ByeDPI creation error codes")
+
 for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed"):
     if token not in vpn:
         raise SystemExit("DPI startup readiness contract missing: " + token)
