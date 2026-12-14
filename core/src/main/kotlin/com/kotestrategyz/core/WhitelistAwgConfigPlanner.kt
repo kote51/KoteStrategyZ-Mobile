@@ -113,6 +113,7 @@ object WhitelistAwgConfigPlanner {
         var inPeer = false
         var peerCount = 0
         val allowedValues = mutableListOf<String>()
+        var allowedEntryCount = 0
         lines.forEach { raw ->
             val line = raw.trim()
             if (line.startsWith("[") && line.endsWith("]")) {
@@ -121,12 +122,14 @@ object WhitelistAwgConfigPlanner {
             } else if (inPeer) {
                 val keyValue = line.substringBefore('#')
                 if (keyValue.substringBefore('=').trim().equals("AllowedIPs", ignoreCase = true)) {
+                    allowedEntryCount++
                     require(keyValue.contains('=')) { "AWG_ALLOWEDIPS_ENTRY_INVALID" }
                     allowedValues += keyValue.substringAfter('=').split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 }
             }
         }
         require(peerCount == 1) { "AWG_CONFIG_SINGLE_PEER_REQUIRED" }
+        require(allowedEntryCount == 1) { "AWG_ALLOWEDIPS_ENTRY_AMBIGUOUS" }
         require(allowedValues.isNotEmpty()) { "AWG_ALLOWEDIPS_ENTRY_MISSING" }
         val targetBytes = address.address
         allowedValues.any { cidr ->
