@@ -22,6 +22,14 @@ import javax.net.ssl.SSLSocketFactory
  * and verifies that the socket's local address belongs to that VPN interface.
  * It deliberately does not accept a physical-underlay success as proof.
  */
+private fun isFreshAwgHandshake(
+    handshakeEpochSeconds: Long,
+    startedAtEpochSeconds: Long,
+    previousEpochSeconds: Long,
+): Boolean = handshakeEpochSeconds > 0L &&
+    handshakeEpochSeconds >= startedAtEpochSeconds &&
+    handshakeEpochSeconds > previousEpochSeconds
+
 class AndroidAwgConfigRuntime(
     context: Context,
     private val probeHost: String = "www.cloudflare.com",
@@ -61,7 +69,7 @@ class AndroidAwgConfigRuntime(
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             val diagnostics = runCatching { AmneziaWgController.diagnostics(appContext) }.getOrNull()
-            if (diagnostics?.running == true && AwgHandshakeFreshness.isFresh(
+            if (diagnostics?.running == true && isFreshAwgHandshake(
                     diagnostics.handshakeEpochSeconds,
                     handshakeStartedAtSeconds,
                     handshakeBaselineEpochSeconds,
