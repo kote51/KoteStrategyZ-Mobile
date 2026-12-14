@@ -1,14 +1,6 @@
 package com.kotestrategyz.core
 
 /**
- * Narrow platform boundary for a transactional AWG config replacement.
- *
- * Implementations must use the existing KSZ GoBackend/Tunnel instance (never
- * create a second VpnService). [replaceConfig] must stop and restart that same
- * tunnel with the supplied config. [persistActiveConfig] must write encrypted
- * app-private storage and must not log or expose the config text.
- */
-/**
  * Rejects stale WireGuard handshake timestamps, including the same-second
  * case caused by diagnostics APIs that expose only whole-second precision.
  */
@@ -19,12 +11,14 @@ object AwgHandshakeFreshness {
             handshakeEpochSeconds > previousEpochSeconds
 }
 
-data class AwgProbeTarget(
-    val address: String,
-    val tlsServerName: String,
-    val port: Int = 443,
-)
-
+/**
+ * Narrow platform boundary for a transactional AWG config replacement.
+ *
+ * Implementations must use the existing KSZ GoBackend/Tunnel instance (never
+ * create a second VpnService). [replaceConfig] must stop and restart that same
+ * tunnel with the supplied config. [persistActiveConfig] must write encrypted
+ * app-private storage and must not log or expose the config text.
+ */
 interface AwgConfigRuntime {
     /** Last-known-good config loaded from encrypted storage, not a live backend dump. */
     fun activeConfig(): String?
