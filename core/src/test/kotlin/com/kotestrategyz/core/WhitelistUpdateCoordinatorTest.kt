@@ -86,6 +86,19 @@ class WhitelistUpdateCoordinatorTest {
         assertEquals(listOf("example.com"), applier.appliedRules.map { it.value })
     }
 
+    @Test fun identicalRefreshIsANoOp() {
+        val engine = WhitelistEngine()
+        val current = snapshot("r1", "a", 1000, listOf("example.com"))
+        assertTrue(engine.install(current))
+        val applier = FakeApplier()
+        val coordinator = WhitelistUpdateCoordinator(engine, applier)
+        val preview = coordinator.preview(current.copy(loadedAtEpochMs = 2000))
+        val result = coordinator.commit(preview, userApproved = true, probePassed = true)
+        assertEquals(WhitelistApplyStatus.NO_CHANGES, result.status)
+        assertEquals(0, applier.applyCalls)
+        assertEquals("r1", engine.snapshot("community-feed")?.revision)
+    }
+
     @Test fun routeApplyFailureLeavesPreviousSnapshotUntouched() {
         val engine = WhitelistEngine()
         assertTrue(engine.install(snapshot("r1", "a", 1000, listOf("old.example"))))
