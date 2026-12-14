@@ -667,13 +667,19 @@ class NetworkDiagnosticsActivity : Activity() {
             .setNeutralButton("Очистить") { _, _ ->
                 AlertDialog.Builder(this)
                     .setTitle("Очистить журнал событий?")
-                    .setMessage("Будут удалены записи журнала. Последний отчёт диагностики и настройки останутся без изменений.")
+                    .setMessage("Будут удалены записи журнала и последний сохранённый отчёт диагностики. Настройки и VPN-конфигурации останутся без изменений.")
                     .setNegativeButton("Отмена", null)
                     .setPositiveButton("Очистить") { _, _ ->
-                        val cleared = KszEventLog.clear(this)
+                        val journalCleared = KszEventLog.clear(this)
+                        val reportCleared = KszEventLog.clearLatestReport(this)
+                        if (journalCleared && reportCleared) {
+                            latestReport = ""
+                            output.text = "Журнал событий и последний отчёт диагностики очищены."
+                        }
                         Toast.makeText(
                             this,
-                            if (cleared) "Журнал очищен" else "Не удалось очистить журнал",
+                            if (journalCleared && reportCleared) "Журнал и отчёт очищены"
+                            else "Не удалось полностью очистить данные",
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
