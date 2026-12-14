@@ -17,6 +17,13 @@ Candidate mechanisms:
 
 The upstream project also has direct TCP fallback. KSZ must not enable that
 implicitly: it can escape the intended route and is not equivalent to WSS.
+The Android UI now exposes a separate explicit opt-in (off by default) for this
+transport. The same preference gates both AWG and physical-network modes:
+- with AWG selected, the TCP socket is bound to the verified AWG Network;
+- without AWG, the socket is bound to the selected validated physical Network;
+- if the required binding cannot be proven, the route is rejected before connect.
+The setting change is applied by rebuilding the existing relay listener; it does
+not create a second VPN service or listener.
 
 ## KSZ 44 first implementation slice
 
