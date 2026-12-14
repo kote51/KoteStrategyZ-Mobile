@@ -5,6 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import io.github.dovecoteescapee.byedpi.data.AppStatus
+import io.github.dovecoteescapee.byedpi.data.Mode
+import io.github.dovecoteescapee.byedpi.services.ByeDpiVpnService
+import io.github.dovecoteescapee.byedpi.services.appStatus
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -752,13 +756,30 @@ class AmneziaMtProtoRelayService : Service() {
         private const val CHANNEL_ID = "ksz-awg-mtproto"
         private const val NOTIFICATION_ID = 51443
 
+        const val ACTION_RECONFIGURE_MTPROTO = "com.kotestrategyz.mobile.action.RECONFIGURE_MTPROTO"
+        const val ACTION_STOP_MTPROTO = "com.kotestrategyz.mobile.action.STOP_MTPROTO"
+
         fun start(context: android.content.Context) {
+            // ByeDPI's VpnService already owns the foreground notification and
+            // embeds the direct MTProto relay. Reconfigure that single listener
+            // instead of starting a second service on the same loopback port.
+            if (appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN) {
+                KszEventLog.record(context, "mtproto_route_delegated_to_byedpi", details = mapOf("mode" to (
+                    PreferenceManager.getDefaultSharedPreferences(context).getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+                )))
+                context.startService(Intent(context, ByeDpiVpnService::class.java).setAction(ACTION_RECONFIGURE_MTPROTO))
+                return
+            }
             val intent = Intent(context, AmneziaMtProtoRelayService::class.java).setAction(ACTION_START)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
         }
 
         fun stop(context: android.content.Context) {
+            if (appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN) {
+                context.startService(Intent(context, ByeDpiVpnService::class.java).setAction(ACTION_STOP_MTPROTO))
+                return
+            }
             context.stopService(Intent(context, AmneziaMtProtoRelayService::class.java))
         }
     }
