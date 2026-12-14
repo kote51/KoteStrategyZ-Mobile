@@ -129,6 +129,8 @@ for item in [
     "AmneziaMtProtoRelayService.start(applicationContext)",
     'routeMode != "AWG_ONLY"',
     'restartMtProtoProxy("NETWORK_CHANGED")',
+    'putString("ksz_mtproto_proxy_state", "STOPPED")',
+    'putInt("ksz_mtproto_proxy_clients", 0)',
 ]:
     if item not in prepare_script:
         raise SystemExit(f"ByeDPI/MTProto single-owner route integration is missing: {item}")
