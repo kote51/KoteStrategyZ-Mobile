@@ -103,6 +103,9 @@ for item in ["previousDetails != details", '"capabilities_changed"', '"capabilit
     if item not in capability_callback:
         raise SystemExit(f"Physical-network capability transitions must trigger route recovery: {item}")
 
+if "var lastClientCount = 0" not in service or "if (clientCount != lastClientCount)" not in service:
+    raise SystemExit("Relay client-count preferences must only be persisted when the count changes")
+
 if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
 
