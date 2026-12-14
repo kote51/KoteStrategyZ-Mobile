@@ -62,6 +62,10 @@ class AmneziaMtProtoRelayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
+            .putString("ksz_mtproto_proxy_state", "STARTING")
+            .putBoolean("ksz_mtproto_proxy_running", false)
+            .apply()
         createChannel()
         startForeground(NOTIFICATION_ID, notification())
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -787,6 +791,7 @@ class AmneziaMtProtoRelayService : Service() {
             val stopped = context.stopService(Intent(context, AmneziaMtProtoRelayService::class.java))
             if (!stopped) return
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+            delay(100L)
             val stoppedCleanly = withTimeoutOrNull(5_000L) {
                 while (prefs.getBoolean("ksz_mtproto_proxy_running", false) ||
                     prefs.getString("ksz_mtproto_proxy_state", "STOPPED") != "STOPPED"
