@@ -850,7 +850,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             showStatus("Не удалось открыть реестр источников: ${it.message ?: it.javaClass.simpleName}")
             return
         }
-        val labels = sources.map { "${it.name} · ${it.format.name}" }.toTypedArray()
+        val labels = sources.map { "${it.name} · ${it.format.name} · ${whitelistPurposeLabel(it.purpose)}" }.toTypedArray()
         val builder = AlertDialog.Builder(this)
             .setTitle("Белые списки KSZ")
             .setItems(labels) { _, index -> showWhitelistSourceActions(sources[index]) }
@@ -911,6 +911,10 @@ class AmneziaWgActivity : AppCompatActivity() {
             .setTitle("Назначение · ${source.name}")
             .setMessage("Изменение назначения удалит прежний сохранённый снимок этого источника. Новый снимок нужно будет загрузить и проверить заново. Никакие маршруты AWG не изменяются.")
             .setSingleChoiceItems(labels, purposes.indexOf(source.purpose).coerceAtLeast(0)) { dialog, which ->
+                if (purposes[which] == source.purpose) {
+                    dialog.dismiss()
+                    return@setSingleChoiceItems
+                }
                 val updated = source.copy(purpose = purposes[which])
                 lifecycleScope.launch {
                     val result = withContext(Dispatchers.IO) {
