@@ -264,16 +264,23 @@ class MtProtoProxyServer(
      * when the client closes early so diagnostics can distinguish truncation
      * from a complete header rejected by secret/header validation.
      */
-    private fun readClientHandshake(input: java.io.InputStream): ByteArray {
+    private fun readClientHandshake(input: java.io.InputStream): Pair<ByteArray, Boolean> {
         val buffer = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
         var offset = 0
+        var timedOut = false
         while (offset < buffer.size) {
-            val count = input.read(buffer, offset, buffer.size - offset)
+            val count = try {
+                input.read(buffer, offset, buffer.size - offset)
+            } catch (_: java.net.SocketTimeoutException) {
+                timedOut = true
+                break
+            }
             if (count < 0) break
             if (count == 0) continue
             offset += count
         }
-        return if (offset == buffer.size) buffer else buffer.copyOf(offset)
+        val bytes = if (offset == buffer.size) buffer else buffer.copyOf(offset)
+        return bytes to timedOut
     }
 
     private fun handleClient(client: Socket) {
@@ -284,10 +291,12 @@ class MtProtoProxyServer(
         var upstreamReady = false
         try {
             client.soTimeout = 10_000
-            val handshake = readClientHandshake(client.getInputStream())
+            val handshakeRead = readClientHandshake(client.getInputStream())
+            val handshake = handshakeRead.first
+            val handshakeTimedOut = handshakeRead.second
             val localSecret = settings.secretBytes()
             if (handshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
-                val failureReason = "invalid_length"
+                val failureReason = if (handshakeTimedOut) "timeout_partial" else "invalid_length"
                 record("mtproto_client_handshake_rejected", "WARN", mapOf(
                     "reason" to failureReason,
                     "received_bytes" to handshake.size.toString(),
