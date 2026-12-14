@@ -1127,12 +1127,15 @@ mtproto_methods = '''    @Synchronized
             // healthy listener here destroys Telegram clients and causes a reconnect storm.
             delay(2_500)
             if (status == ServiceStatus.Connected) {
-                if (mtProtoProxyServer?.isRunning() != true) {
-                    restartMtProtoProxy("NETWORK_CHANGED_LISTENER_DOWN")
+                val routeMode = getPreferences().getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+                if (routeMode != "AWG_ONLY") {
+                    // The direct route captures a specific Android Network. Rebuild
+                    // it after handover so DNS and new sockets bind to the new underlay.
+                    restartMtProtoProxy("NETWORK_CHANGED")
                 } else {
                     KszEventLog.record(
                         this@ByeDpiVpnService,
-                        "mtproto_network_changed_listener_kept",
+                        "mtproto_network_changed_relay_disabled",
                         "INFO",
                         mapOf("network" to mtProtoNetworkLabel(), "reason" to reason),
                     )
