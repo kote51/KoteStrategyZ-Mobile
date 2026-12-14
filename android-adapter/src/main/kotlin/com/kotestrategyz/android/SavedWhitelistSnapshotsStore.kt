@@ -55,6 +55,7 @@ object SavedWhitelistSnapshotsStore {
         if (index >= 0) {
             val previous = snapshots[index]
             require(previous.sourceTier == snapshot.sourceTier) { "WHITELIST_TIER_CHANGE_REQUIRES_REVIEW" }
+            require(previous.purpose == snapshot.purpose) { "WHITELIST_PURPOSE_CHANGE_REQUIRES_REVIEW" }
             if (snapshot.loadedAtEpochMs < previous.loadedAtEpochMs) return@synchronized false
             if (snapshot.revision == previous.revision && snapshot.contentSha256 == previous.contentSha256) {
                 return@synchronized false
