@@ -93,8 +93,15 @@ class SafeStrategyController(
         if (health != ServiceHealth.DEGRADED) {
             return StrategyTrialDecision(StrategyTrialAction.NONE, service, current, reason = "SERVICE_NOT_DEGRADED")
         }
-        if (trials.containsKey(service)) {
-            return StrategyTrialDecision(StrategyTrialAction.NONE, service, current, reason = "TRIAL_ALREADY_RUNNING")
+        trials[service]?.let { running ->
+            return StrategyTrialDecision(
+                StrategyTrialAction.NONE,
+                service,
+                current,
+                running.candidate,
+                running.protectedServices,
+                "TRIAL_ALREADY_RUNNING",
+            )
         }
 
         // Use measured end-to-end evidence to order candidates. The active
