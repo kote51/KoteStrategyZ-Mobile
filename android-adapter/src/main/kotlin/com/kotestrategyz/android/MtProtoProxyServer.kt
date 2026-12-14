@@ -473,6 +473,7 @@ class MtProtoProxyServer(
                 try {
                     return openLastGood(cached)
                 } catch (error: Exception) {
+                    ensureCurrentGeneration()
                     MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
                     record("mtproto_last_good_route_failed", "WARN", mapOf(
                         "dc" to route.dcId.toString(), "candidate_host" to cached.host,
@@ -537,6 +538,7 @@ class MtProtoProxyServer(
                         return selected
                     } catch (error: Exception) {
                         runCatching { winner.transport.close() }
+                        ensureCurrentGeneration()
                         lastError = error
                     }
                 } else {
@@ -545,6 +547,10 @@ class MtProtoProxyServer(
             } else {
                 lastError = IOException("MTPROTO_WSS_NO_CANDIDATES")
             }
+
+            // A handover invalidates this entire attempt; do not continue into
+            // another transport or mutate the freshly reset circuit breaker.
+            ensureCurrentGeneration()
 
             // Native TCP is an explicit opt-in. A physical-network fallback must
             // never inherit an unbound direct route merely because WSS failed.
