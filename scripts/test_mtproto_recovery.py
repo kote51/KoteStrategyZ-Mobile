@@ -49,7 +49,7 @@ required_prepare = [
     "keeping the local MTProto listener alive",
     "KSZ MTProto relay recovered and verified",
     "MtProtoProxyHealthProbe.probe(",
-    "MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity)",
+    "MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity)",
     'routeMode != "AWG_ONLY"',
     'verifyConnected = { socket -> physicalRoute.verifySocketSource(socket) }',
     'resolveHost = { host -> physicalRoute.resolveHost(host) }',
