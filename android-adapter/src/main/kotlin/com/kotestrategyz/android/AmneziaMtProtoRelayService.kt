@@ -79,11 +79,24 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                 }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val networkId = network.toString()
                     if (isPhysicalUnderlay(caps)) {
-                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
-                        if (physicalNetworkIds.add(network.toString())) {
-                            onUnderlayNetworkChanged("capabilities", network, physicalNetworkDetails[network.toString()])
+                        val details = underlayDetails(caps)
+                        val previousDetails = physicalNetworkDetails.put(networkId, details)
+                        val newlyTracked = physicalNetworkIds.add(networkId)
+                        // A tracked network can become VALIDATED (or lose validation)
+                        // without receiving a second onAvailable callback. Re-run route
+                        // selection whenever its transport/validation snapshot changes.
+                        if (newlyTracked || previousDetails != details) {
+                            onUnderlayNetworkChanged(
+                                if (newlyTracked) "capabilities" else "capabilities_changed",
+                                network,
+                                details,
+                            )
                         }
+                    } else if (physicalNetworkIds.remove(networkId)) {
+                        val previousDetails = physicalNetworkDetails.remove(networkId)
+                        onUnderlayNetworkChanged("capabilities_lost", network, previousDetails)
                     }
                 }
             }
