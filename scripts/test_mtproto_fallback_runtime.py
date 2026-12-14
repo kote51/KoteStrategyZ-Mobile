@@ -21,8 +21,12 @@ service = Path(
 ).read_text(encoding="utf-8")
 required_service = [
     "allowDirectTcpFallback = true",
-    "prepareSocket = { socket -> prepareAwgSocket(socket) }",
-    "verifyConnected = { socket -> verifyAwgSocketSource(socket) }",
+    "allowDirectTcpFallback = false",
+    "prepareSocket = binding.prepareSocket",
+    "verifyConnected = binding.verifyConnected",
+    'routeName = "awg"',
+    'routeName = "direct"',
+    "buildSelectedRouteBinding(prefs)",
 ]
 missing = [token for token in required_service if token not in service]
 if missing:
