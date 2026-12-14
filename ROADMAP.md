@@ -156,7 +156,7 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] Add unit, integration, regression, and packet-level tests for TUN processing, DNS parsing/interception, resolver selection, failover/backoff/recovery, bootstrap, IPv4/IPv6, AWG routing, loop/leak prevention, and MTProto end-to-end behavior.
 - [ ] Add lifecycle tests for engine crashes, cancellation, repeated start/stop, network handover, and process recreation.
 - [ ] Run regression checks before every APK build and keep CI failures visible; do not weaken tests just to obtain a green build.
-- [ ] Test Android 7+ compatibility, including the primary Xiaomi 15T / Android 16 setup and available secondary Android/network combinations.
+- [ ] Test Android 9+ compatibility, including the primary Xiaomi 15T / Android 16 setup and available secondary Android/network combinations.
 - [ ] Test on both Wi-Fi and mobile networks and during transitions between them.
 - [ ] Verify real end-to-end behavior; unit tests or a green build alone do not prove Telegram connectivity, resolver routing, or leak protection.
 - [ ] Ship an APK only after the corresponding workflow succeeds, the artifact is verified against the intended commit, and core regression checks pass.
