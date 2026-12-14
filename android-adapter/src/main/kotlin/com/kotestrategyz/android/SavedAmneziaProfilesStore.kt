@@ -93,7 +93,22 @@ object SavedAmneziaProfilesStore {
 
     private fun readAll(context: Context): List<Profile> {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val packed = prefs.getString(PAYLOAD, null) ?: return emptyList()
+        val packed = prefs.getString(PAYLOAD, null) ?: run {
+            // Migrate the previous single last-known-good profile without exposing
+            // its plaintext or discarding it. The legacy store remains readable.
+            val legacy = runCatching { SavedAmneziaConfigStore.load(context) }.getOrNull()
+                ?: return emptyList()
+            val now = System.currentTimeMillis()
+            val migrated = Profile(
+                id = UUID.randomUUID().toString(),
+                displayName = legacy.displayName,
+                config = legacy.text,
+                importedAtMs = now,
+                lastSuccessfulAtMs = now,
+            )
+            persist(context, listOf(migrated))
+            return listOf(migrated)
+        }
         val decoded = Base64.decode(packed, Base64.NO_WRAP)
         require(decoded.size > IV_LENGTH + TAG_BITS / 8) { "AWG_PROFILE_STORE_TRUNCATED" }
         val iv = decoded.copyOfRange(0, IV_LENGTH)
