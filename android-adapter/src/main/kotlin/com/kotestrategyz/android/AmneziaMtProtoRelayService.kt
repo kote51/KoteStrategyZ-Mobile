@@ -36,6 +36,8 @@ class AmneziaMtProtoRelayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var startJob: kotlinx.coroutines.Job? = null
     @Volatile private var selfRepairJob: kotlinx.coroutines.Job? = null
+    @Volatile private var startupComplete = false
+    @Volatile private var pendingSelfRepair = false
     @Volatile private var relay: MtProtoProxyServer? = null
     private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
@@ -63,6 +65,8 @@ class AmneziaMtProtoRelayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        startupComplete = false
+        pendingSelfRepair = false
         PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
             .putString("ksz_mtproto_proxy_state", "STARTING")
             .putBoolean("ksz_mtproto_proxy_running", false)
@@ -130,7 +134,9 @@ class AmneziaMtProtoRelayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_RECOVER && startJob?.isActive == true) {
-            if (selfRepairJob?.isActive != true) {
+            if (!startupComplete) {
+                pendingSelfRepair = true
+            } else if (selfRepairJob?.isActive != true) {
                 selfRepairJob = scope.launch { selfCheckAndRepair() }
             }
             return START_NOT_STICKY
@@ -198,6 +204,11 @@ class AmneziaMtProtoRelayService : Service() {
                         "route" to binding.routeName,
                     ),
                 )
+                startupComplete = true
+                if (pendingSelfRepair && selfRepairJob?.isActive != true) {
+                    pendingSelfRepair = false
+                    selfRepairJob = scope.launch { selfCheckAndRepair() }
+                }
                 var lastProbeAt = SystemClock.elapsedRealtime()
                 var lastClientCount = 0
                 while (isActive) {
