@@ -220,7 +220,8 @@ object AmneziaWgController {
             configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)")
                 .find(configText)?.groupValues?.get(1)
             activeConfigFingerprint = fingerprint(configText)
-            refreshMtProtoRouteCapability(context.applicationContext, configText)
+            // Dependent MTProto routing is deliberately deferred until the coordinator
+            // verifies handshake + a tunnel-bound probe and commits this profile.
             KszEventLog.record(context, "awg_config_replaced_transactionally")
         } catch (error: Exception) {
             runCatching {
@@ -232,6 +233,12 @@ object AmneziaWgController {
             activeConfigFingerprint = null
             throw error
         }
+    }
+
+    /** Refresh MTProto routing only after a candidate or rollback profile is verified. */
+    fun refreshDependentRoutesAfterVerifiedConfig(context: Context, configText: String) = synchronized(lock) {
+        check(isRunning()) { "AWG_TUNNEL_NOT_UP_FOR_DEPENDENT_ROUTE_REFRESH" }
+        refreshMtProtoRouteCapability(context.applicationContext, configText)
     }
 
     private fun refreshMtProtoRouteCapability(context: Context, configText: String) {
