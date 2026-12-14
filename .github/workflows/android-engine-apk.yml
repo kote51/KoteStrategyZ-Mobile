@@ -141,6 +141,12 @@ jobs:
         # do not guarantee external ICMP transit. Keep all deterministic device tests.
         run: go test ./device -skip '^TestAWGDevicePing'
 
+      - name: Compile Android sources without assembling APK
+        working-directory: engine/ByeDPIAndroid
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:compileDebugSources
+
       - name: Prepare release signing
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
         id: signing
