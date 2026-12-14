@@ -100,6 +100,20 @@ if invalidate_at < 0 or breaker_reset_at < 0 or invalidate_at > breaker_reset_at
     raise SystemExit("Underlay handover must close existing Telegram sessions before resetting route state")
 if "mtproto_handover_sessions_invalidated" not in handover:
     raise SystemExit("Underlay handover must record how many stale Telegram sessions were closed")
+invalidate_body_start = server.index("fun invalidateUpstreamSessions()")
+invalidate_body_end = server.index("private fun handleClient(", invalidate_body_start)
+invalidate_body = server[invalidate_body_start:invalidate_body_end]
+if "upstreamGeneration.incrementAndGet()" not in invalidate_body:
+    raise SystemExit("Handover must advance the upstream generation before waiting on route selection")
+if "relaySelectionLock.lock()" not in invalidate_body or "MtProtoLastGoodRouteStore.clearAll(eventContext)" not in invalidate_body:
+    raise SystemExit("Handover must serialize cache invalidation with in-flight route selection")
+connect_start = server.index("private fun connectRelay(")
+connect_end = server.index("private data class ConnectedWebSocketCandidate", connect_start)
+connect_body = server[connect_start:connect_end]
+if "expectedGeneration = upstreamGeneration.get()" not in connect_body or "ensureCurrentGeneration()" not in connect_body:
+    raise SystemExit("In-flight upstream connects must reject stale underlay generations before publishing routes")
+if handover.index("relay?.invalidateUpstreamSessions()") > handover.index("MtProtoLastGoodRouteStore.clearAll(applicationContext)"):
+    raise SystemExit("Persistent last-good cache must be cleared after the relay generation fence")
 if "write(init + firstPacket)" not in health or "MtProtoPlainProbe.isResPq(decoded, transport, nonce)" not in health:
     raise SystemExit("Background health probe must send init+req_pq and verify nonce-matched resPQ")
 probe_start = server.index("fun probeUpstream(dcId: Int")
