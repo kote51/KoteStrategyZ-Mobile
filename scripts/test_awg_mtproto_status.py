@@ -85,7 +85,7 @@ if "fun activeClientCount(): Int = clients.size" not in server:
     raise SystemExit("MTProto relay does not expose live accepted-client count")
 
 for item in [
-    "MtProtoWsFailureCache", "10 * 60 * 1000L", "tlsHandshakeTimeoutMillis",
+    "MtProtoWsFailureCache", "tlsHandshakeTimeoutMillis",
     "probeWebSocketTargetsStaggered", "Thread.sleep(index * 300L)",
     "MtProtoProbeHandshake.create(secret, route.dcId, transport, isMedia)",
     "connectRelay(route, handshake)",
@@ -97,6 +97,8 @@ for item in [
 ]:
     if item not in server + connector + candidate_probe:
         raise SystemExit(f"End-to-end Telegram transport selection is missing: {item}")
+if "const val TTL_MS = 10 * 60 * 1000L" not in last_good_store or "transport != \"wss\"" not in last_good_store:
+    raise SystemExit("Persistent last-good WSS route cache must retain its bounded ten-minute TTL and transport validation")
 if "websocketIpv4Candidates" not in route_catalog:
     raise SystemExit("DC2 WebSocket IP cross-test matrix is missing")
 
@@ -162,6 +164,7 @@ if "MtProtoHandshakeInspector" in probe or "mtproto_probe_server_handshake_recei
 mtproxy_crypto = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProxyCryptoSession.kt").read_text(encoding="utf-8")
 mtproxy_endpoint = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProxyEndpoint.kt").read_text(encoding="utf-8")
 mtproxy_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProxyEndpointStore.kt").read_text(encoding="utf-8")
+last_good_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoLastGoodRouteStore.kt").read_text(encoding="utf-8")
 for item in [
     "private fun openCandidateSession", "mtProxySession?.encryptToProxy(plain)",
     "mtProxySession?.decryptFromProxy(encrypted)", "connectMtProxy(endpoint, route)",
