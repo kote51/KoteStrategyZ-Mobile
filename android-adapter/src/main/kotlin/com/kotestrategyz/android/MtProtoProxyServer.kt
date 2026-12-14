@@ -51,6 +51,9 @@ class MtProtoProxyServer(
     private val clients = ConcurrentHashMap<Socket, Boolean>()
     // Exactly one transport-selection chain may be in flight.
     private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
+    // Incremented before handover waits for route selection; in-flight connects
+    // must not publish routes selected on the previous underlay.
+    private val upstreamGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private val circuitBreakers = ConcurrentHashMap<Int, MtProtoCircuitBreaker>()
     private fun circuitBreakerFor(dcId: Int): MtProtoCircuitBreaker =
         circuitBreakers.getOrPut(dcId) {
@@ -228,13 +231,29 @@ class MtProtoProxyServer(
     }
 
     fun invalidateUpstreamSessions(): Int {
-        val active = clients.keys.toList()
-        active.forEach { client -> runCatching { client.close() } }
-        record("mtproto_upstream_sessions_invalidated", details = mapOf(
-            "sessions" to active.size.toString(),
-            "listener_preserved" to "true",
-        ))
-        return active.size
+        // Publish the generation change before waiting for a potentially slow
+        // in-flight connectRelay(). That attempt will close its winner and refuse
+        // to save last-good state when it eventually returns.
+        upstreamGeneration.incrementAndGet()
+        relaySelectionLock.lock()
+        try {
+            val active = clients.keys.toList()
+            active.forEach { client -> runCatching { client.close() } }
+            lastKnownGoodByDc.clear()
+            lastKnownGoodWebSocketByDc.clear()
+            MtProtoLastGoodRouteStore.clearAll(eventContext)
+            circuitBreakers.values.forEach { it.reset() }
+            circuitBreakers.clear()
+            MtProtoWsFailureCache.clearAll()
+            record("mtproto_upstream_sessions_invalidated", details = mapOf(
+                "sessions" to active.size.toString(),
+                "listener_preserved" to "true",
+                "generation" to upstreamGeneration.get().toString(),
+            ))
+            return active.size
+        } finally {
+            relaySelectionLock.unlock()
+        }
     }
 
     private fun handleClient(client: Socket) {
@@ -378,6 +397,12 @@ class MtProtoProxyServer(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
     ): SelectedRelayTransport {
+        val expectedGeneration = upstreamGeneration.get()
+        fun ensureCurrentGeneration() {
+            if (upstreamGeneration.get() != expectedGeneration) {
+                throw IOException("MTPROTO_UNDERLAY_CHANGED_DURING_CONNECT")
+            }
+        }
         val circuitBreaker = circuitBreakerFor(route.dcId)
 
         fun openLastGood(cached: MtProtoLastGoodRoute): SelectedRelayTransport {
@@ -388,6 +413,10 @@ class MtProtoProxyServer(
             val selected = openCandidateSession(
                 TelegramTransportId.WSS, cachedRoute, clientHandshake, cached.ip,
             )
+            try { ensureCurrentGeneration() } catch (stale: Exception) {
+                runCatching { selected.transport.close() }
+                throw stale
+            }
             lastKnownGoodByDc[route.dcId] = TelegramTransportId.WSS
             lastKnownGoodWebSocketByDc[route.dcId] = cached.host
             circuitBreaker.onSuccess()
@@ -488,6 +517,7 @@ class MtProtoProxyServer(
                             winner.target.address,
                             preconnectedTransport = winner.transport,
                         )
+                        ensureCurrentGeneration()
                         MtProtoLastGoodRouteStore.save(
                             eventContext, route.dcId, winner.target.host, winner.target.address,
                             TelegramTransportId.WSS.name.lowercase(),
@@ -523,6 +553,10 @@ class MtProtoProxyServer(
                     val selected = openCandidateSession(
                         TelegramTransportId.NATIVE_TCP, route, clientHandshake,
                     )
+                    try { ensureCurrentGeneration() } catch (stale: Exception) {
+                        runCatching { selected.transport.close() }
+                        throw stale
+                    }
                     circuitBreaker.onSuccess()
                     record("mtproto_relay_transport_selected", details = mapOf(
                         "transport" to "native_tcp", "dc" to route.dcId.toString(),
