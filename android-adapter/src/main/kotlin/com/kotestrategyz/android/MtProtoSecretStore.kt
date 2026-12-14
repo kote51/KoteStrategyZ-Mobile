@@ -67,10 +67,16 @@ class MtProtoSecretStore(
         val iv = packed.copyOfRange(0, IV_LENGTH)
         val ciphertext = packed.copyOfRange(IV_LENGTH, packed.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
+        cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), GCMParameterSpec(TAG_BITS, iv))
         return String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8).also {
             require(it.matches(Regex("^[0-9a-fA-F]{32}$"))) { "Stored MTProto secret has invalid format" }
         }
+    }
+
+    private fun getExistingKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+            ?: throw IllegalStateException("MTPROTO_SECRET_KEY_MISSING")
     }
 
     private fun getOrCreateKey(): SecretKey {
