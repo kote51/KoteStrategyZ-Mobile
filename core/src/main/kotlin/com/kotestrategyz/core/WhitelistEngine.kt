@@ -213,13 +213,13 @@ object WhitelistNormalizer {
         return when {
             ipv4Pattern.matches(address) -> {
                 val octets = address.split('.').map { it.toIntOrNull() ?: return null }
-                if (octets.any { it !in 0..255 } || prefix !in 0..32) return null
+                if (octets.any { it !in 0..255 } || prefix !in 1..32) return null
                 val bytes = octets.map { it.toByte() }.toByteArray()
                 "${canonicalNetwork(bytes, prefix)}/$prefix"
             }
             address.contains(':') -> {
                 val parsed = runCatching { InetAddress.getByName(address) }.getOrNull()
-                if (parsed !is Inet6Address || prefix !in 0..128) return null
+                if (parsed !is Inet6Address || prefix !in 1..128) return null
                 val canonical = canonicalNetwork(parsed.address, prefix)
                 "$canonical/$prefix"
             }
@@ -236,6 +236,10 @@ object WhitelistValidator {
         if (manifest.sourceId != source.id) {
             return WhitelistValidationResult(emptyList(), listOf("Manifest source ID does not match registered source."))
         }
+        if (manifest.revision.isBlank() || manifest.revision.length > 128 ||
+            manifest.entries.size > WhitelistManifestDecoder.MAX_ENTRIES
+        ) return WhitelistValidationResult(emptyList(), listOf("Manifest metadata is invalid."))
+
         val accepted = mutableListOf<WhitelistRule>()
         val rejected = mutableListOf<String>()
         val seen = mutableSetOf<String>()
@@ -266,6 +270,7 @@ class WhitelistEngine {
             snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size != snapshot.rules.size
         ) return false
         val previous = snapshots[snapshot.sourceId]
+        if (previous != null && snapshot.sourceTier != previous.sourceTier) return false
         if (previous != null && snapshot.revision == previous.revision &&
             snapshot.contentSha256 == previous.contentSha256) return false
         if (previous != null && snapshot.loadedAtEpochMs < previous.loadedAtEpochMs) return false
@@ -278,6 +283,13 @@ class WhitelistEngine {
 
     @Synchronized
     fun allRules(): List<WhitelistRule> = snapshots.values.flatMap { it.rules }
+
+    /** Community data stays visible but is excluded from routing until the user opts in. */
+    @Synchronized
+    fun routingRules(includeCommunity: Boolean = false): List<WhitelistRule> =
+        snapshots.values.flatMap { it.rules }.filter {
+            it.sourceTier != WhitelistSourceTier.COMMUNITY || includeCommunity
+        }
 
     @Synchronized
     fun remove(sourceId: String): Boolean = snapshots.remove(sourceId) != null
