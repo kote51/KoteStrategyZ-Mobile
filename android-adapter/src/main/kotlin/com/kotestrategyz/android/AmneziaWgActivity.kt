@@ -918,8 +918,12 @@ class AmneziaWgActivity : AppCompatActivity() {
                 showStatus("Источник не прошёл проверку: ${result.error ?: "неизвестная ошибка"}")
                 return@launch
             }
-            val previous = withContext(Dispatchers.IO) {
-                SavedWhitelistSnapshotsStore.get(applicationContext, source.id)
+            val previousResult = withContext(Dispatchers.IO) {
+                runCatching { SavedWhitelistSnapshotsStore.get(applicationContext, source.id) }
+            }
+            val previous = previousResult.getOrElse {
+                showStatus("Не удалось прочитать сохранённый снимок: ${it.message ?: it.javaClass.simpleName}")
+                return@launch
             }
             val oldKeys = previous?.rules.orEmpty().map { "${it.type}:${it.value}" }.toSet()
             val newKeys = candidate.rules.map { "${it.type}:${it.value}" }.toSet()
@@ -937,8 +941,12 @@ class AmneziaWgActivity : AppCompatActivity() {
                 .setMessage(message)
                 .setPositiveButton("Сохранить снимок") { _, _ ->
                     lifecycleScope.launch {
-                        val saved = withContext(Dispatchers.IO) {
-                            SavedWhitelistSnapshotsStore.upsert(applicationContext, candidate)
+                        val saveResult = withContext(Dispatchers.IO) {
+                            runCatching { SavedWhitelistSnapshotsStore.upsert(applicationContext, candidate) }
+                        }
+                        val saved = saveResult.getOrElse {
+                            showStatus("Не удалось сохранить снимок: ${it.message ?: it.javaClass.simpleName}")
+                            return@launch
                         }
                         showStatus(if (saved) {
                             "Снимок источника сохранён зашифрованно. Маршруты не изменены."
