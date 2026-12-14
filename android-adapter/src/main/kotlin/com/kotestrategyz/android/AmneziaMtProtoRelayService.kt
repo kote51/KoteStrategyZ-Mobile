@@ -46,7 +46,9 @@ class AmneziaMtProtoRelayService : Service() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
     private val healthProbeMutex = Mutex()
-    @Volatile private var lastUnderlayRecoveryAt = 0L
+    // Every underlay event supersedes pending recovery work. Only the newest
+    // generation may rebind the listener or publish a health result.
+    private val underlayChangeGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var lastAutoRouteEvaluationAtMs = 0L
     @Volatile private var lastModeEvaluationAtMs = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
@@ -780,8 +782,11 @@ class AmneziaMtProtoRelayService : Service() {
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         val capabilities = connectivity?.getNetworkCapabilities(network)
         val details = knownDetails ?: capabilities?.let(::underlayDetails) ?: ("unknown" to false)
+        val recoveryGeneration = underlayChangeGeneration.incrementAndGet()
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN", mapOf(
-            "event" to event, "network" to id, "kind" to details.first, "validated" to details.second.toString(),
+            "event" to event, "network" to id, "kind" to details.first,
+            "validated" to details.second.toString(),
+            "recovery_generation" to recoveryGeneration.toString(),
         ))
         // Existing Telegram sessions were established on the previous underlay.
         // Close them before resetting route state so they cannot keep using stale
@@ -802,9 +807,15 @@ class AmneziaMtProtoRelayService : Service() {
         scope.launch {
             delay(1_500)
             relayRestartMutex.withLock {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastUnderlayRecoveryAt < 1_500L) return@withLock
-                lastUnderlayRecoveryAt = now
+                // Debounce rapid Wi-Fi/cellular flaps. A delayed task from an older
+                // callback must never win over the newest underlay snapshot.
+                if (underlayChangeGeneration.get() != recoveryGeneration) {
+                    KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
+                        "generation" to recoveryGeneration.toString(),
+                        "current_generation" to underlayChangeGeneration.get().toString(),
+                    ))
+                    return@withLock
+                }
                 if (relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
                 prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
@@ -817,10 +828,26 @@ class AmneziaMtProtoRelayService : Service() {
                     // Re-select the route after handover. AUTO may move AWG <-> physical;
                     // DIRECT_ONLY never selects AWG, and AWG_ONLY never selects physical.
                     val next = buildSelectedRouteBinding(prefs)
+                    if (underlayChangeGeneration.get() != recoveryGeneration) {
+                        KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
+                            "generation" to recoveryGeneration.toString(),
+                            "current_generation" to underlayChangeGeneration.get().toString(),
+                            "stage" to "route_selection",
+                        ))
+                        return@runCatching
+                    }
                     selectedRoute = next
                     val secret = MtProtoSecretStore(prefs).loadOrCreate()
                     val settings = MtProtoProxySettings(secretHex = secret)
                     restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)
+                    if (underlayChangeGeneration.get() != recoveryGeneration) {
+                        KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
+                            "generation" to recoveryGeneration.toString(),
+                            "current_generation" to underlayChangeGeneration.get().toString(),
+                            "stage" to "listener_restart",
+                        ))
+                        return@runCatching
+                    }
                     KszEventLog.record(applicationContext, "mtproto_route_reselected_after_handover", details = mapOf(
                         "mode" to next.mode.name,
                         "previous_route" to previous.routeName,
@@ -832,6 +859,14 @@ class AmneziaMtProtoRelayService : Service() {
                         if (probe.passed) break
                         if (attempt < 3) delay(attempt * 1_000L)
                     }
+                    if (underlayChangeGeneration.get() != recoveryGeneration) {
+                        KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
+                            "generation" to recoveryGeneration.toString(),
+                            "current_generation" to underlayChangeGeneration.get().toString(),
+                            "stage" to "health_probe",
+                        ))
+                        return@runCatching
+                    }
                     prefs.edit()
                         .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
                         .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
@@ -842,6 +877,14 @@ class AmneziaMtProtoRelayService : Service() {
                             mapOf("route" to next.routeName, "detail" to probe.detail.take(100)))
                     }
                 }.onFailure { error ->
+                    if (underlayChangeGeneration.get() != recoveryGeneration) {
+                        KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
+                            "generation" to recoveryGeneration.toString(),
+                            "current_generation" to underlayChangeGeneration.get().toString(),
+                            "stage" to "recovery_error",
+                        ))
+                        return@onFailure
+                    }
                     prefs.edit().putString("ksz_mtproto_proxy_state", "RECOVERY_FAILED")
                         .putString("ksz_mtproto_proxy_error", (error.message ?: error.javaClass.simpleName).take(160)).apply()
                     KszEventLog.record(applicationContext, "mtproto_network_recovery_failed", "ERROR",
