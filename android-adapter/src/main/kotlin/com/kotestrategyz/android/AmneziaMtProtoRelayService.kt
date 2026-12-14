@@ -448,22 +448,26 @@ class AmneziaMtProtoRelayService : Service() {
         )
         val binding = when (decision) {
             com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG -> SelectedRouteBinding(
-                mode, decision, "awg",
-                { socket -> prepareAwgSocket(socket) },
-                { socket -> verifyAwgSocketSource(socket) },
-                { host -> resolveAwgHost(host) },
-                { awaitAwgReadyForCandidateProbe() },
-                true,
+                mode = mode,
+                route = decision,
+                routeName = "awg",
+                prepareSocket = { socket -> prepareAwgSocket(socket) },
+                verifyConnected = { socket -> verifyAwgSocketSource(socket) },
+                resolveHost = { host -> resolveAwgHost(host) },
+                awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
+                allowDirectTcpFallback = true,
             )
             com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK -> {
                 val selected = physical ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
                 SelectedRouteBinding(
-                    mode, decision, "direct",
-                    { socket -> selected.bindSocket(socket) },
-                    { socket -> selected.verifySocketSource(socket) },
-                    { host -> selected.resolveHost(host) },
-                    { selected.isReady() },
-                    false,
+                    mode = mode,
+                    route = decision,
+                    routeName = "direct",
+                    prepareSocket = { socket -> selected.bindSocket(socket) },
+                    verifyConnected = { socket -> selected.verifySocketSource(socket) },
+                    resolveHost = { host -> selected.resolveHost(host) },
+                    awaitUpstreamReady = { selected.isReady() },
+                    allowDirectTcpFallback = false,
                 )
             }
             com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
