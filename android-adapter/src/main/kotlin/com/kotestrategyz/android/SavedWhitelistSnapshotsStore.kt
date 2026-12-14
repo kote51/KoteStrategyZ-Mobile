@@ -192,7 +192,8 @@ object SavedWhitelistSnapshotsStore {
         }
         require(snapshot.rules.all {
             it.sourceId == snapshot.sourceId && it.sourceTier == snapshot.sourceTier &&
-                it.reason.length <= MAX_REASON_CHARS
+                it.reason.length <= MAX_REASON_CHARS &&
+                WhitelistNormalizer.normalize(WhitelistManifestEntry(it.type, it.value, it.reason)) == it.value
         }) { "WHITELIST_RULE_PROVENANCE_INVALID" }
         require(snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size == snapshot.rules.size) {
             "WHITELIST_RULE_DUPLICATE"
