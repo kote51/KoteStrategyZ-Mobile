@@ -207,7 +207,7 @@ Design direction: **KSZ Cyber Core / Cybernetic Network Intelligence**. Create a
 - [ ] Add a **Live Network Terminal** for readable event streaming, filtering, copy/export, and redaction. Keep it separate from raw secret-bearing configuration and enforce bounded log retention.
 - [ ] Create a branded splash/boot sequence and consistent empty, loading, permission, offline, degraded, and error states.
 - [ ] Ensure responsive layouts, touch-target sizing, screen-reader labels, scalable text, and accessible color contrast.
-- [ ] Optimize illustrations, animations, and rendering for Android 7+ and lower-powered devices; avoid unnecessary battery, memory, or startup cost.
+- [ ] Optimize illustrations, animations, and rendering for Android 9+ and lower-powered devices; avoid unnecessary battery, memory, or startup cost.
 - [ ] Validate the visual system on real devices and multiple screen sizes before treating concept art as final UI specification.
 
 Concept-art deliverables:
@@ -339,7 +339,7 @@ UX acceptance criteria:
 
 ## 20. Compatibility and Device Intelligence
 
-- [ ] Maintain a tested compatibility matrix for Android 7+ and supported CPU ABIs.
+- [ ] Maintain a tested compatibility matrix for Android 9+ and supported CPU ABIs.
 - [ ] Validate behavior across vendor-specific Android restrictions, including Xiaomi, Samsung, Pixel, and other devices as test coverage becomes available.
 - [ ] Detect relevant background-execution, battery-optimization, permission, and VPN lifecycle restrictions and explain their impact.
 - [ ] Provide device-specific guidance without requesting unnecessary privileges or disabling system protections indiscriminately.
