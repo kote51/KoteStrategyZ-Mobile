@@ -1136,6 +1136,7 @@ class AmneziaMtProtoRelayService : Service() {
             awaitUpstreamReady = binding.awaitUpstreamReady,
             allowDirectTcpFallback = binding.allowDirectTcpFallback,
             routeLabel = binding.routeName,
+            allowIpv6DirectRoute = binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK,
         )
         replacement.start()
         relay = replacement
