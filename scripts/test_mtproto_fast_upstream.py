@@ -124,6 +124,8 @@ if "mtproto_handover_recovery_superseded" not in handover or '"recovery_generati
     raise SystemExit("Rapid handover supersession must be visible in the event journal")
 if "private val underlayRecoveryStateLock = Any()" not in service:
     raise SystemExit("MTProto handover generation and health publication need a shared state lock")
+if "if (relay != null)" not in handover or "Do not overwrite STARTING with RECOVERING before a relay exists" not in handover:
+    raise SystemExit("Network callbacks during service startup must preserve the STARTING state")
 if "synchronized(underlayRecoveryStateLock)" not in handover:
     raise SystemExit("Underlay callbacks and recovery status publication must be serialized")
 if "val healthPublished = synchronized(underlayRecoveryStateLock)" not in handover or '"stage" to "health_publish"' not in handover:
