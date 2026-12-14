@@ -21,7 +21,6 @@ for required in (
     "isValidatedPhysical(activeCaps)",
     "if (candidates.size != 1) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_AMBIGUOUS\")",
     "if (candidates.isEmpty()) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_UNAVAILABLE\")",
-    "if (candidates.size != 1) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_AMBIGUOUS\")",
     "candidates.single()",
     "caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)",
     "!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)",
