@@ -737,7 +737,11 @@ method = '''    private fun startServiceProbes() {
                     val relayProbe = if (relayExpected && listenerRunning) runCatching { probeMtProtoProxy() }.getOrNull() else null
                     if (!relayExpected) {
                         mtProtoRelayFailures = 0
-                        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+                        getPreferences().edit(commit = true) {
+                            putBoolean("ksz_mtproto_proxy_healthy", false)
+                            putString("ksz_mtproto_proxy_state", "STOPPED")
+                            putString("ksz_mtproto_proxy_error", "AWG_ONLY_REQUIRES_AMNEZIA")
+                        }
                     } else if (!listenerRunning) {
                         mtProtoRelayFailures = 0
                         restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")
