@@ -1,6 +1,16 @@
 package com.kotestrategyz.core
 
 /**
+ * A literal-IP probe target used to verify candidate and rollback routes.
+ * TLS identity is validated independently through [tlsServerName].
+ */
+data class AwgProbeTarget(
+    val address: String,
+    val tlsServerName: String,
+    val port: Int = 443,
+)
+
+/**
  * Rejects stale WireGuard handshake timestamps, including the same-second
  * case caused by diagnostics APIs that expose only whole-second precision.
  */
