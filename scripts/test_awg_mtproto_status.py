@@ -125,7 +125,7 @@ for item in [
     "resolveHost = { host -> physicalRoute.resolveHost(host) }",
     'routeLabel = "direct"',
     "ACTION_RECONFIGURE_MTPROTO", "ACTION_STOP_MTPROTO",
-    "stopService(Intent(this, AmneziaMtProtoRelayService::class.java))",
+    "AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)",
     "AmneziaMtProtoRelayService.start(applicationContext)",
     'routeMode != "AWG_ONLY"',
     'restartMtProtoProxy("NETWORK_CHANGED")',
@@ -140,7 +140,8 @@ for item in [
     "appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN",
     "ByeDpiVpnService::class.java",
     "ACTION_RECONFIGURE_MTPROTO",
-    "ACTION_STOP_MTPROTO",
+    "ACTION_STOP_MTPROTO", "stopStandaloneAndAwait(context: android.content.Context)",
+    '"ksz_mtproto_proxy_state", "STARTING", "MTPROTO_RELAY_STOP_TIMEOUT",
 ]:
     if item not in relay_service:
         raise SystemExit(f"MTProto relay must delegate to the active ByeDPI VPN service: {item}")
