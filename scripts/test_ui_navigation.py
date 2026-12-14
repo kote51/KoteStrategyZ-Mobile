@@ -29,6 +29,14 @@ for obsolete in ('telegramAction = Button(this)', 'tlsMatrixAction', 'openTlsDia
     if obsolete in awg_screen:
         raise SystemExit(f"Obsolete duplicate AmneziaWG action must stay removed: {obsolete}")
 
+typography = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszTypography.kt").read_text(encoding="utf-8")
+diagnostics_screen = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
+for item in ['Typeface.create(family, style)', '"sans-serif-medium"', '"sans-serif"', "includeFontPadding = false"]:
+    if item not in typography:
+        raise SystemExit(f"Shared Android typography is missing: {item}")
+if "KszTypography.applyRecursively(scroll)" not in awg_screen or "KszTypography.applyRecursively(scroll)" not in diagnostics_screen:
+    raise SystemExit("Shared typography must be applied to both Amnezia and diagnostics screens")
+
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 if "MtProtoProxyServer(" not in relay_service or "server.start()" not in relay_service:
     raise SystemExit("MTProto relay must remain wired to the active AmneziaWG service")
