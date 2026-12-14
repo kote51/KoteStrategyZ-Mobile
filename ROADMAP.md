@@ -128,8 +128,8 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] Preserve the current database, settings compatibility, UI flows, and working functionality; use migrations only when genuinely required.
 - [ ] Add tested database migrations and rollback/recovery strategy before schema changes.
 - [ ] Provide configuration backup/restore with validation and compatibility checks.
-- [ ] Store secrets using Android-appropriate secure storage; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
-- [ ] Keep persistent event logging bounded, rotated, copyable, and exportable to TXT.
+- [~] Store secrets using Android-appropriate secure storage; AWG profiles and MTProto shared secrets use app-private Android Keystore AES-GCM stores. Audit and migrate remaining sensitive settings; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
+- [~] Keep persistent event logging bounded, rotated, copyable, and exportable to TXT. The journal is capped at 128 KiB with a 96 KiB retained tail; latest diagnostic report is atomically replaced and bounded. Credential, bearer-token, URL-query-secret, and private IPv4 redaction is covered by source-level CI guards; runtime privacy testing remains pending.
 - [ ] Add a redacted diagnostic bundle with app/build/device/network state and relevant event history.
 - [ ] Make engine updates/version compatibility explicit and verify bundled binaries before use.
 - [ ] Handle corrupt, missing, or incompatible configuration without destroying the last known-good settings.
@@ -497,3 +497,16 @@ This section defines cross-cutting guarantees for the entire application. It com
 - [ ] Ensure the app reports UNKNOWN or DEGRADED when evidence is insufficient instead of manufacturing a positive status.
 - [ ] Verify component behavior both independently and in the complete KSZ system before declaring the corresponding roadmap work complete.
 
+
+
+## 26. Country-aware and service-aware split routing
+
+Target behavior: Russian apps and Russian destinations use the physical network directly; foreign apps/services and destinations restricted on the Russian network use AmneziaWG. This is a policy and design target, not a claim that split routing is already implemented.
+
+Detailed route classes, package/destination catalog rules, precedence, DNS/IP association, IPv4/IPv6 behavior, safe defaults, route inspection, and acceptance tests are tracked in [docs/COUNTRY_AWARE_SPLIT_ROUTING.md](docs/COUNTRY_AWARE_SPLIT_ROUTING.md).
+
+- [ ] Implement per-app DIRECT / VPN / AUTO controls with explicit Android package-level semantics.
+- [ ] Integrate destination-aware classification into the existing AWG TUN path before claiming mixed-app domain routing.
+- [ ] Preserve DNS route consistency and prevent direct/VPN cross-route leaks.
+- [ ] Validate Russian, foreign, restricted, and mixed-domain apps on real Wi-Fi and mobile networks.
+- [ ] Keep Android's system VPN visibility limitation explicit; do not spoof platform APIs.
