@@ -90,7 +90,8 @@ profiles_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/andr
 for item in [
     '"AES/GCM/NoPadding"', '"AndroidKeyStore"', "MAX_PROFILES = 20",
     "MAX_TOTAL_CHARS = 1024 * 1024", "AtomicFile", "noBackupFilesDir",
-    "file.startWrite()", "file.finishWrite(output)", "file.failWrite(output)",\n    "fun list(context: Context)",
+    "file.startWrite()", "file.finishWrite(output)", "file.failWrite(output)",
+    "fun list(context: Context)",
     "fun upsert(context: Context", "fun markSuccessful(context: Context",
     "fun rename(context: Context", "fun delete(context: Context",
     "SavedAmneziaConfigStore.load(context)", "persist(context, listOf(migrated))",
