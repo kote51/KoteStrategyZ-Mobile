@@ -39,6 +39,8 @@ internal class MtProtoPhysicalNetworkRoute(
         return linkProperties.linkAddresses.any { it.address == source }
     }
 
+    fun isReady(): Boolean = runCatching { requireStillValidated(); true }.getOrDefault(false)
+
     private fun requireStillValidated() {
         val caps = connectivity.getNetworkCapabilities(network)
             ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_LOST")
