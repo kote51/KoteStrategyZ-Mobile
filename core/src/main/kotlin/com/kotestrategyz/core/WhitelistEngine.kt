@@ -15,6 +15,18 @@ enum class WhitelistSourceTier { OFFICIAL, COMMUNITY, KSZ_VERIFIED }
 enum class WhitelistRuleType { DOMAIN, IP_CIDR }
 enum class WhitelistSourceFormat { KSZ_MANIFEST, AMNEZIA_JSON, DOMAIN_TEXT, CIDR_TEXT }
 
+/** A feed's meaning is independent of its syntax and trust tier. */
+enum class WhitelistPurpose {
+    /** Addresses/domains intentionally routed through a bypass tunnel. */
+    DIRECT_BYPASS,
+    /** Destinations permitted by a restrictive allow-only policy; never a bypass feed. */
+    ALLOW_ONLY,
+    /** DPI block indicators used by strategy selection; never route destinations. */
+    DPI_BLOCKLIST,
+    /** Meaning has not been reviewed. Fail closed: never eligible for routing. */
+    UNCLASSIFIED,
+}
+
 data class WhitelistSource(
     val id: String,
     val name: String,
@@ -26,6 +38,8 @@ data class WhitelistSource(
     val enabled: Boolean = true,
     /** Optional pin for immutable feeds. Mutable feeds should rely on HTTPS + recorded content digest. */
     val expectedSha256: String? = null,
+    /** Explicit semantic classification; unreviewed sources are inert. */
+    val purpose: WhitelistPurpose = WhitelistPurpose.UNCLASSIFIED,
 )
 
 data class WhitelistManifestEntry(
@@ -48,6 +62,7 @@ data class WhitelistRule(
     val sourceId: String,
     val sourceTier: WhitelistSourceTier,
     val reason: String,
+    val purpose: WhitelistPurpose = WhitelistPurpose.UNCLASSIFIED,
 )
 
 data class WhitelistSnapshot(
@@ -57,6 +72,7 @@ data class WhitelistSnapshot(
     val contentSha256: String,
     val loadedAtEpochMs: Long,
     val rules: List<WhitelistRule>,
+    val purpose: WhitelistPurpose = WhitelistPurpose.UNCLASSIFIED,
 )
 
 data class WhitelistValidationResult(
@@ -320,7 +336,7 @@ object WhitelistValidator {
             } else if (!seen.add("${entry.type}:$normalized")) {
                 rejected += "Entry ${index + 1}: duplicate rule."
             } else {
-                accepted += WhitelistRule(entry.type, normalized, source.id, source.tier, entry.reason)
+                accepted += WhitelistRule(entry.type, normalized, source.id, source.tier, entry.reason, source.purpose)
             }
         }
         return if (rejected.isEmpty()) {
@@ -343,7 +359,7 @@ class WhitelistEngine {
             snapshot.rules.isNotEmpty() &&
             snapshot.rules.all {
                 it.sourceId == snapshot.sourceId && it.sourceTier == snapshot.sourceTier &&
-                    it.reason.length <= 240 &&
+                    it.purpose == snapshot.purpose && it.reason.length <= 240 &&
                     WhitelistNormalizer.normalize(WhitelistManifestEntry(it.type, it.value, it.reason)) == it.value
             } &&
             snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size == snapshot.rules.size
@@ -366,12 +382,18 @@ class WhitelistEngine {
     @Synchronized
     fun allRules(): List<WhitelistRule> = snapshots.values.flatMap { it.rules }
 
-    /** Community data stays visible but is excluded from routing until the user opts in. */
+    /** Only explicitly classified direct-bypass data can ever enter the bypass route set. */
     @Synchronized
     fun routingRules(includeCommunity: Boolean = false): List<WhitelistRule> =
         snapshots.values.flatMap { it.rules }.filter {
-            it.sourceTier != WhitelistSourceTier.COMMUNITY || includeCommunity
+            it.purpose == WhitelistPurpose.DIRECT_BYPASS &&
+                (it.sourceTier != WhitelistSourceTier.COMMUNITY || includeCommunity)
         }
+
+    /** Read-only view for previews and diagnostics; callers must still honor the purpose. */
+    @Synchronized
+    fun rulesForPurpose(purpose: WhitelistPurpose): List<WhitelistRule> =
+        snapshots.values.flatMap { it.rules }.filter { it.purpose == purpose }
 
     @Synchronized
     fun remove(sourceId: String): Boolean = snapshots.remove(sourceId) != null
@@ -408,6 +430,7 @@ class WhitelistRepository(
             contentSha256 = digest,
             loadedAtEpochMs = nowEpochMs,
             rules = validation.accepted,
+            purpose = source.purpose,
         )
     }.fold(
         onSuccess = { WhitelistLoadResult(snapshot = it) },
