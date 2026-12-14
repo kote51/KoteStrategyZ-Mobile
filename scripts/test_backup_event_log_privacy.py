@@ -20,7 +20,7 @@ for token in ("api.?key", "access.?key", "client.?secret", "cookie", "credential
 for token in ('"probe_detail"', '"latency_ms"', '"max_attempts"', '"failure_stage"', '"action"', '"route_mode"', '"service_owner"', '"startup_complete"', '"start_id"', '"client_port"', '"secret_configured"'):
     if token not in event_log:
         raise SystemExit(f"Event log is dropping diagnostic metadata: {token}")
-for token in ("MAX_BYTES = 128 * 1024", "KEEP_BYTES = 96 * 1024", "AtomicFile", "channel.lock()", "fileLock.release()", "fun clear(context: Context): Boolean", "raf.setLength(0L)"):
+for token in ("MAX_BYTES = 128 * 1024", "KEEP_BYTES = 96 * 1024", "AtomicFile", "channel.lock()", "fileLock.release()", "fun clear(context: Context): Boolean", "raf.setLength(0L)", "fun clearLatestReport(context: Context): Boolean", "AtomicFile(File(context.applicationContext.filesDir, LATEST_REPORT_FILE)).delete()"):
     if token not in event_log:
         raise SystemExit(f"Event log durability/bounds missing: {token}")
 if "report.take(256 * 1024)" not in event_log:
@@ -39,6 +39,9 @@ for token in (
     "KszSettingsBackup.restore(this, selected)",
     '.setNeutralButton("Очистить")',
     "KszEventLog.clear(this)",
+    "KszEventLog.clearLatestReport(this)",
+    "latestReport = \"\"",
+    "Журнал событий и последний отчёт диагностики очищены.",
     "exportBackupRequestCode",
     "importBackupRequestCode",
 ):
