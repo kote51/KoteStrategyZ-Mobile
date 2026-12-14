@@ -1005,7 +1005,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                         AlertDialog.Builder(this@AmneziaWgActivity)
                             .setTitle("Подтвердить замену AWG-конфига?")
                             .setMessage(
-                                "KSZ временно перезапустит активный AWG-туннель с новым профилем. Затем проверит handshake и TLS к ${target.address}:\${target.port} с именем ${target.tlsServerName} через VPN-интерфейс. При любой ошибке попробует восстановить предыдущий профиль и зависимые MTProto-маршруты. Не отключай приложение во время операции."
+                                "KSZ временно перезапустит активный AWG-туннель с новым профилем. Затем проверит handshake и TLS к ${target.address}:${target.port} с именем ${target.tlsServerName} через VPN-интерфейс. При любой ошибке попробует восстановить предыдущий профиль и зависимые MTProto-маршруты. Не отключай приложение во время операции."
                             )
                             .setNegativeButton("Отмена", null)
                             .setPositiveButton("Применить и проверить") { _, _ ->
