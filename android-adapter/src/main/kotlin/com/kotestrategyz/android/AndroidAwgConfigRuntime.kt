@@ -1,0 +1,146 @@
+package com.kotestrategyz.android
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.SystemClock
+import com.kotestrategyz.core.AwgConfigRuntime
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetSocketAddress
+import java.net.Socket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+/**
+ * Android implementation of the portable AWG apply transaction.
+ *
+ * The probe is network-bound to the uniquely identified KSZ AWG VPN Network
+ * and verifies that the socket's local address belongs to that VPN interface.
+ * It deliberately does not accept a physical-underlay success as proof.
+ */
+class AndroidAwgConfigRuntime(
+    context: Context,
+    private val probeHost: String = "www.cloudflare.com",
+    private val probePort: Int = 443,
+) : AwgConfigRuntime {
+    private val appContext = context.applicationContext
+    @Volatile private var handshakeStartedAtSeconds = 0L
+
+    init {
+        require(probeHost.isNotBlank())
+        require(probePort in 1..65535)
+    }
+
+    override fun activeConfig(): String? {
+        val saved = runCatching { SavedAmneziaConfigStore.load(appContext) }.getOrNull()
+            ?: return null
+        // Refuse to transact if the live tunnel does not match the encrypted
+        // last-known-good profile. This prevents rolling back to the wrong peer.
+        return saved.text.takeIf { AmneziaWgController.isActiveConfig(it) }
+    }
+
+    override fun isTunnelUp(): Boolean = AmneziaWgController.isRunning()
+
+    override fun replaceConfig(configText: String) {
+        handshakeStartedAtSeconds = System.currentTimeMillis() / 1000L
+        AmneziaWgController.replaceConfigForTransaction(appContext, configText)
+    }
+
+    override fun awaitHandshake(timeoutMs: Long): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val diagnostics = runCatching { AmneziaWgController.diagnostics(appContext) }.getOrNull()
+            if (diagnostics?.running == true &&
+                diagnostics.handshakeEpochSeconds >= handshakeStartedAtSeconds - 5L
+            ) return true
+            SystemClock.sleep(250L)
+        }
+        return false
+    }
+
+    override fun probeThroughTunnel(): Boolean = runCatching {
+        probeOnAwgNetwork()
+    }.getOrElse { error ->
+        KszEventLog.record(appContext, "awg_transaction_probe_failed", "WARN", mapOf(
+            "reason" to error.javaClass.simpleName,
+        ))
+        false
+    }
+
+    override fun persistActiveConfig(configText: String) {
+        val displayName = runCatching { SavedAmneziaConfigStore.load(appContext)?.displayName }
+            .getOrNull() ?: "Последний успешный конфиг"
+        SavedAmneziaConfigStore.save(appContext, configText, displayName)
+        KszEventLog.record(appContext, "awg_transaction_profile_saved")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun probeOnAwgNetwork(): Boolean {
+        check(AmneziaWgController.isRunning()) { "AWG_TUNNEL_NOT_UP" }
+        val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: error("CONNECTIVITY_MANAGER_UNAVAILABLE")
+        val vpnNetworks = manager.allNetworks.mapNotNull { network ->
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) network to capabilities else null
+        }
+        val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            vpnNetworks.filter { (_, capabilities) ->
+                val info = capabilities.transportInfo ?: return@filter false
+                runCatching {
+                    info.javaClass.getMethod("getSessionId").invoke(info) as? String
+                }.getOrNull() == "kszawg"
+            }
+        } else emptyList()
+        val network: Network = when {
+            exact.size == 1 -> exact.single().first
+            exact.size > 1 -> error("AWG_NETWORK_AMBIGUOUS")
+            vpnNetworks.size == 1 -> vpnNetworks.single().first
+            else -> error("AWG_NETWORK_NOT_UNIQUE")
+        }
+        val vpnAddresses = manager.getLinkProperties(network)?.linkAddresses.orEmpty()
+            .map { it.address }.toSet()
+        check(vpnAddresses.isNotEmpty()) { "AWG_INTERFACE_ADDRESS_MISSING" }
+        val resolved = network.getAllByName(probeHost).filter {
+            (it is Inet4Address || it is Inet6Address) && !it.isLinkLocalAddress
+        }.take(4)
+        check(resolved.isNotEmpty()) { "AWG_PROBE_DNS_EMPTY" }
+
+        for (address in resolved) {
+            var raw: Socket? = null
+            var tls: SSLSocket? = null
+            try {
+                val socket = network.socketFactory.createSocket()
+                raw = socket
+                socket.connect(InetSocketAddress(address, probePort), 5_000)
+                socket.soTimeout = 5_000
+                check(socket.localAddress in vpnAddresses) { "AWG_PROBE_SOURCE_NOT_VPN" }
+                val secure = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(socket, probeHost, probePort, true) as SSLSocket
+                tls = secure
+                secure.soTimeout = 5_000
+                secure.sslParameters = secure.sslParameters.apply {
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
+                secure.startHandshake()
+                check(socket.localAddress in vpnAddresses) { "AWG_PROBE_SOURCE_CHANGED" }
+                KszEventLog.record(appContext, "awg_transaction_probe_succeeded", details = mapOf(
+                    "host" to probeHost,
+                    "family" to if (address is Inet4Address) "IPV4" else "IPV6",
+                    "validated" to "vpn_source_and_tls",
+                ))
+                return true
+            } catch (_: Exception) {
+                // Try another address, but never downgrade to the physical network.
+            } finally {
+                runCatching { tls?.close() }
+                if (tls == null) runCatching { raw?.close() }
+            }
+        }
+        error("AWG_PROBE_ALL_ADDRESSES_FAILED")
+    }
+}
