@@ -316,3 +316,7 @@ for item in [
         raise SystemExit(f"AUTO route switch must be generation-fenced: {item}")
 if auto_block.index('restartListener(settings, "AUTO_ROUTE_SWITCH", next)') > auto_block.index("selectedRoute = next"):
     raise SystemExit("AUTO must publish selectedRoute only after listener restart succeeds")
+
+
+if 'relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "STARTING"' not in handover:
+    raise SystemExit("MTProto must allow a later underlay callback to recover after relay invalidation")
