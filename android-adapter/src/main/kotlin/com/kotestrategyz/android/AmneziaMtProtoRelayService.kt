@@ -783,21 +783,20 @@ class AmneziaMtProtoRelayService : Service() {
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN", mapOf(
             "event" to event, "network" to id, "kind" to details.first, "validated" to details.second.toString(),
         ))
-        // A last-good WSS IP is only evidence for the underlay on which it
-        // succeeded. Do not carry that endpoint across Wi-Fi/cellular handover:
-        // the new network must resolve and verify its own candidates.
-        MtProtoLastGoodRouteStore.clearAll(applicationContext)
-        KszEventLog.record(this, "mtproto_last_good_routes_invalidated", "INFO", mapOf(
-            "reason" to "underlay_network_changed",
-            "event" to event,
-            "network_kind" to details.first,
-        ))
         // Existing Telegram sessions were established on the previous underlay.
         // Close them before resetting route state so they cannot keep using stale
         // upstream sockets while the listener is being rebound to the new network.
         val invalidatedSessions = relay?.invalidateUpstreamSessions() ?: 0
         KszEventLog.record(this, "mtproto_handover_sessions_invalidated", details = mapOf(
             "sessions" to invalidatedSessions.toString(),
+        ))
+        // The relay generation is now advanced and in-flight connects are fenced;
+        // clear the persisted WSS cache only after that fence is in place.
+        MtProtoLastGoodRouteStore.clearAll(applicationContext)
+        KszEventLog.record(this, "mtproto_last_good_routes_invalidated", "INFO", mapOf(
+            "reason" to "underlay_network_changed",
+            "event" to event,
+            "network_kind" to details.first,
         ))
         relay?.resetUpstreamCircuitBreaker("underlay_network_changed")
         scope.launch {
