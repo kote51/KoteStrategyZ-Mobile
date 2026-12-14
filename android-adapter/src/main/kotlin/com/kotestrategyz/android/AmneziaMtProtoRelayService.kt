@@ -1092,12 +1092,23 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                         return@onFailure
                     }
+                    // Route selection/rebind failed for the current underlay.
+                    // Do not leave a listener accepting clients through the previous
+                    // Network binding: close it and fail closed until a fresh route
+                    // is selected by a later network callback or explicit recovery.
                     val failurePublished = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != recoveryGeneration) {
                             false
                         } else {
-                            prefs.edit().putString("ksz_mtproto_proxy_state", "RECOVERY_FAILED")
-                                .putString("ksz_mtproto_proxy_error", (error.message ?: error.javaClass.simpleName).take(160)).apply()
+                            runCatching { relay?.close() }
+                            relay = null
+                            selectedRoute = null
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_running", false)
+                                .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                                .putString("ksz_mtproto_proxy_error", "UNDERLAY_ROUTE_RESELECT_FAILED")
+                                .apply()
                             true
                         }
                     }
