@@ -144,6 +144,27 @@ if "resolveHost(connectAddress)" not in connector:
 physical_route = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
 if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in service + physical_route:
     raise SystemExit("MTProto DNS is not resolved through the selected Android Network")
+
+activity_route = [
+    'private fun showMtProtoRouteModeDialog()',
+    'arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY")',
+    '"ksz_mtproto_route_mode"',
+    'AmneziaMtProtoRelayService.start(applicationContext)',
+]
+for item in activity_route:
+    if item not in activity:
+        raise SystemExit(f"MTProto route selector UI is missing: {item}")
+
+controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
+for item in [
+    'routeMode == "AUTO" || routeMode == "DIRECT_ONLY"',
+    'if (routeMode == "AWG_ONLY")',
+    '"mtproto_relay_kept_after_awg_disconnect"',
+    '"ksz_mtproto_awg_routes_all_ipv4"',
+]:
+    if item not in controller:
+        raise SystemExit(f"MTProto route mode lifecycle integration is missing: {item}")
+
 if "AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS" not in service:
     raise SystemExit("MTProto DNS must fail closed instead of silently using physical-network DNS")
 
