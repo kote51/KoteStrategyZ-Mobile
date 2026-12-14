@@ -157,33 +157,37 @@ abstract class KSZServiceEngineHost : Service() {
                 KszEventLog.record(this@KSZServiceEngineHost, "engine_failed", "ERROR", mapOf("service" to serviceId.name, "reason" to jniException))
                 -1
             }
+            // ByeDpiProxy.startProxy returns a native negative code. Only the
+            // explicitly documented -1001/-1002 values identify parser/listener
+            // failures; other negatives must not be mislabeled as runtime exits.
             val failureCause = when {
                 result == -1001 -> "native_args_rejected"
                 result == -1002 && !portFree -> "native_listen_port_busy_or_unavailable"
                 result == -1002 -> "native_listen_failed"
                 result < 0 && jniException.isNotBlank() -> "jni_exception"
                 result < 0 && !portFree -> "port_busy_or_bind_unavailable"
-                result < 0 -> "native_failure_unclassified"
+                result < 0 -> "native_start_failed_unclassified"
                 else -> "engine_stopped"
             }
             val failureStage = when {
                 result == -1001 -> "argument_parse"
                 result == -1002 -> "listener_create"
                 result < 0 && jniException.isNotBlank() -> "jni_start_exception"
-                result < 0 -> "native_engine_runtime"
+                result < 0 -> "native_start_or_runtime"
                 else -> "normal_exit"
             }
-            if (result == -1001 || result == -1002) {
+            if (result < 0) {
                 KszEventLog.record(
                     this@KSZServiceEngineHost,
-                    "engine_native_create_failed",
+                    "engine_native_start_failed",
                     "WARN",
                     mapOf(
                         "service" to serviceId.name,
                         "result" to result.toString(),
                         "cause" to failureCause,
-                        "stage" to if (result == -1001) "argument_parse" else "listener_create",
+                        "stage" to failureStage,
                         "port" to listenPort.toString(),
+                        "port_preflight_free" to portFree.toString(),
                         "argument_count" to commandArgs.size.toString(),
                     ),
                 )

@@ -16,8 +16,13 @@ wrapper = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpi
 wrapper_source = wrapper.read_text(encoding="utf-8")
 if "return fd // Preserve native parse/listener failure codes for diagnostics." not in wrapper_source:
     raise SystemExit("ByeDPI wrapper still collapses native argument/listener failures into generic -1")
-if "native_engine_runtime" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8"):
-    raise SystemExit("DPI engine exit diagnostics do not identify the native runtime stage")
+host_source = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8")
+for token in ("native_start_or_runtime", "native_start_failed_unclassified", "engine_native_start_failed",
+              'if (result < 0)', '"port_preflight_free"'):
+    if token not in host_source:
+        raise SystemExit("DPI native startup failure diagnostics missing: " + token)
+if "native_engine_runtime" in host_source:
+    raise SystemExit("Generic native start failures must not be mislabeled as runtime-only exits")
 if "preserve native socket creation failure code" not in prepare_script:
     raise SystemExit("Build preparation does not preserve native ByeDPI creation error codes")
 
