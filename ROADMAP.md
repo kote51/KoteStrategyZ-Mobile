@@ -21,7 +21,7 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 - [x] Set `main` to integration commit `9f844c71a4b0b6c642544a0d9d94339e7f3906ff`; verify that `main` and `work/ksz-44-next` point to the same commit at the time of integration.
 - [x] Complete pre-merge Android engine CI and portable core tests for the integration candidate.
 - [x] Complete post-switch portable core workflow for the new `main` (run `49391918318`).
-- [~] Complete post-switch Android engine workflow for `main` (run `49391918381`); Android source compilation and any remaining workflow steps must finish successfully before this gate is closed.
+- [x] Complete post-switch Android engine workflow for `main` (run #2119, `49394530018`); Android source compilation and all required CI steps succeeded. APK assembly, signing, and upload were skipped by design because `build_apk=true` was not selected.
 - [ ] Run a manual APK build with `build_apk=true`; verify universal and ABI-specific artifacts, signing certificate, alignment, checksums, and source commit before calling the build a release candidate.
 - [~] Validate AWG underlay handover and MTProto recovery on real devices; automated wiring tests do not replace Wi-Fi/mobile acceptance.
 - [ ] Complete real-device installation, startup, service access, reconnect, and rollback acceptance on Android 9+ and current Android versions.
