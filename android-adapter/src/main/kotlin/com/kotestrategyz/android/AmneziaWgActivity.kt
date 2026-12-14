@@ -291,6 +291,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         content.addView(generatorAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
+        KszTypography.applyRecursively(scroll)
         setContentView(scroll)
         refreshSavedLabel()
     }
