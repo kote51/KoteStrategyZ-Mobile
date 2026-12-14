@@ -19,6 +19,7 @@ class AwgConfigApplyCoordinatorTest {
         val replacements = mutableListOf<String>()
         var persisted: String? = null
         val restoredProfiles = mutableListOf<String>()
+        val routedProbeTargets = mutableListOf<AwgProbeTarget>()
         override fun activeConfig() = active
         override fun isTunnelUp() = up
         override fun replaceConfig(configText: String) {
@@ -35,6 +36,10 @@ class AwgConfigApplyCoordinatorTest {
         override fun probeThroughTunnel(): Boolean =
             if (replacements.lastOrNull() == "candidate-private-config") candidateProbe
             else rollbackProbe
+        override fun probeThroughTunnel(target: AwgProbeTarget): Boolean {
+            routedProbeTargets += target
+            return probeThroughTunnel()
+        }
         override fun persistActiveConfig(configText: String) {
             persisted = configText
             active = configText
@@ -120,4 +125,55 @@ class AwgConfigApplyCoordinatorTest {
         )
         assertTrue(runtime.replacements.isEmpty())
     }
+
+    private fun awgConfig(allowed: String, endpoint: String) = """
+        [Interface]
+        PrivateKey = private
+        Address = 10.0.0.2/32
+
+        [Peer]
+        PublicKey = public
+        Endpoint = $endpoint:51820
+        AllowedIPs = $allowed
+    """.trimIndent()
+
+    @Test fun targetProbeMustBeCoveredByCandidateAndPreviousBeforeTunnelRestart() {
+        val previous = awgConfig("10.20.0.0/16", "old.example")
+        val candidate = awgConfig("10.30.0.0/16", "new.example")
+        val runtime = FakeRuntime(active = previous)
+        val result = AwgConfigApplyCoordinator(runtime).apply(
+            candidate,
+            true,
+            AwgProbeTarget("10.30.1.2", "probe.example.org"),
+        )
+        assertEquals(AwgConfigApplyStatus.CANDIDATE_REJECTED, result.status)
+        assertEquals("AWG_PROBE_TARGET_NOT_COVERED_BY_PREVIOUS", result.reason)
+        assertTrue(runtime.replacements.isEmpty())
+    }
+
+    @Test fun literalIpProbeTargetIsPassedToRuntimeOnlyAfterBothProfilesCoverIt() {
+        val previous = awgConfig("10.20.0.0/16, 10.30.0.0/16", "old.example")
+        val candidate = awgConfig("10.30.0.0/16, 10.20.0.0/16", "new.example")
+        val runtime = FakeRuntime(active = previous)
+        val target = AwgProbeTarget("10.30.1.2", "probe.example.org", 443)
+        val result = AwgConfigApplyCoordinator(runtime).apply(candidate, true, target)
+        assertEquals(AwgConfigApplyStatus.APPLIED, result.status)
+        assertEquals(listOf(target), runtime.routedProbeTargets)
+        assertEquals(listOf(candidate), runtime.replacements)
+    }
+
+    @Test fun rejectsInvalidTlsProbeNameBeforeReplacingTunnel() {
+        val previous = awgConfig("10.20.0.0/16", "old.example")
+        val candidate = awgConfig("10.20.0.0/16, 10.30.0.0/16", "new.example")
+        val runtime = FakeRuntime(active = previous)
+        val result = AwgConfigApplyCoordinator(runtime).apply(
+            candidate,
+            true,
+            AwgProbeTarget("10.30.1.2", "not a hostname"),
+        )
+        assertEquals(AwgConfigApplyStatus.CANDIDATE_REJECTED, result.status)
+        assertEquals("AWG_PROBE_TLS_NAME_INVALID", result.reason)
+        assertTrue(runtime.replacements.isEmpty())
+    }
+
 }
