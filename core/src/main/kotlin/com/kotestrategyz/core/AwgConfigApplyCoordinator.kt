@@ -17,6 +17,12 @@ interface AwgConfigRuntime {
     /** Must probe through the AWG tunnel, not the physical underlay. */
     fun probeThroughTunnel(): Boolean
     fun persistActiveConfig(configText: String)
+
+    /**
+     * Restore dependent routing only after the previous profile is live and verified.
+     * Default keeps existing portable test/runtime implementations source-compatible.
+     */
+    fun onConfigRestored(configText: String) {}
 }
 
 enum class AwgConfigApplyStatus {
@@ -83,10 +89,20 @@ class AwgConfigApplyCoordinator(
                     runtime.awaitHandshake(handshakeTimeoutMs) &&
                     runtime.probeThroughTunnel()
             }.getOrDefault(false)
-            if (restored) {
-                AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_FAILED_ROLLED_BACK, reason)
-            } else {
+            if (!restored) {
                 AwgConfigApplyResult(AwgConfigApplyStatus.ROLLBACK_FAILED, reason)
+            } else {
+                val dependentsRestored = runCatching {
+                    runtime.onConfigRestored(previous)
+                }.isSuccess
+                if (dependentsRestored) {
+                    AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_FAILED_ROLLED_BACK, reason)
+                } else {
+                    AwgConfigApplyResult(
+                        AwgConfigApplyStatus.ROLLBACK_FAILED,
+                        "AWG_DEPENDENT_ROUTE_RESTORE_FAILED",
+                    )
+                }
             }
         }
     }
