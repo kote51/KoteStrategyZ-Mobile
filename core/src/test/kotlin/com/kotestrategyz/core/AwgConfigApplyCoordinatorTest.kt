@@ -17,12 +17,14 @@ class AwgConfigApplyCoordinatorTest {
         var failDependentRestore: Boolean = false,
     ) : AwgConfigRuntime {
         val replacements = mutableListOf<String>()
+        private var firstCandidateConfig: String? = null
         var persisted: String? = null
         val restoredProfiles = mutableListOf<String>()
         val routedProbeTargets = mutableListOf<AwgProbeTarget>()
         override fun activeConfig() = active
         override fun isTunnelUp() = up
         override fun replaceConfig(configText: String) {
+            if (firstCandidateConfig == null) firstCandidateConfig = configText
             replacements += configText
             if (configText == "candidate-private-config" && failCandidateReplace) {
                 up = false
@@ -31,10 +33,10 @@ class AwgConfigApplyCoordinatorTest {
             up = true
         }
         override fun awaitHandshake(timeoutMs: Long): Boolean =
-            if (replacements.lastOrNull() == "candidate-private-config") candidateHandshake
+            if (replacements.lastOrNull() == firstCandidateConfig) candidateHandshake
             else rollbackHandshake
         override fun probeThroughTunnel(): Boolean =
-            if (replacements.lastOrNull() == "candidate-private-config") candidateProbe
+            if (replacements.lastOrNull() == firstCandidateConfig) candidateProbe
             else rollbackProbe
         override fun probeThroughTunnel(target: AwgProbeTarget): Boolean {
             routedProbeTargets += target
