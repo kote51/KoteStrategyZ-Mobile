@@ -184,6 +184,7 @@ class AmneziaMtProtoRelayService : Service() {
                     ),
                 )
                 var lastProbeAt = SystemClock.elapsedRealtime()
+                var lastClientCount = 0
                 while (isActive) {
                     val now = SystemClock.elapsedRealtime()
                     val activeBinding = selectedRoute
@@ -244,7 +245,11 @@ class AmneziaMtProtoRelayService : Service() {
                             }
                         }
                     }
-                    prefs.edit().putInt("ksz_mtproto_proxy_clients", relay?.activeClientCount() ?: 0).apply()
+                    val clientCount = relay?.activeClientCount() ?: 0
+                    if (clientCount != lastClientCount) {
+                        prefs.edit().putInt("ksz_mtproto_proxy_clients", clientCount).apply()
+                        lastClientCount = clientCount
+                    }
                     if (SystemClock.elapsedRealtime() - lastProbeAt >= 30_000L) {
                         lastProbeAt = SystemClock.elapsedRealtime()
                         val health = runHealthProbe(settings)
