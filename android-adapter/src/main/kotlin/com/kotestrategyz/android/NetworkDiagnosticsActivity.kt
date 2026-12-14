@@ -217,7 +217,7 @@ class NetworkDiagnosticsActivity : Activity() {
             setOnClickListener {
                 AmneziaMtProtoRelayService.recover(this@NetworkDiagnosticsActivity)
                 KszEventLog.record(this@NetworkDiagnosticsActivity, "mtproto_self_repair_requested")
-                output.text = "Самопроверка MTProto запущена. KSZ проверит выбранный маршрут, при необходимости пересоздаст релей и проверит Telegram DC2/DC4. Результат смотри в журнале событий."
+                output.text = "Самопроверка MTProto запущена. KSZ проверит выбранный маршрут, при необходимости пересоздаст релей и проверит настоящий Telegram MTProto handshake. Результат смотри в журнале событий."
             }
         }
         root.addView(repairButton, LinearLayout.LayoutParams(
