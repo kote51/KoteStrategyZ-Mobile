@@ -48,6 +48,9 @@ missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
 
+if 'mapOf("route" to routeLabel) + details' not in server:
+    raise SystemExit("Every MTProto transport event must identify its selected upstream route")
+
 if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
 if ("private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server and "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)" not in server) or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
