@@ -1192,11 +1192,6 @@ v = v.replace(
     1
 )
 v = v.replace(
-    '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL,
-    '            AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            runCatching { startMtProtoProxy() }.onFailure { failure -> getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false); putString("ksz_mtproto_proxy_state", "ROUTE_ERROR"); putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName) }; Log.w(TAG, "Telegram MTProto proxy unavailable", failure) }' + NL + '            startServiceProbes()' + NL,
-    1
-)
-v = v.replace(
     '        val ipv6 = sharedPreferences.getBoolean("ipv6_enable", false)',
     '        val familyMode = sharedPreferences.getString("ksz_auto_ip_family", "auto")' + NL +
     '        val ipv6 = when (familyMode) {' + NL +
