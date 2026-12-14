@@ -174,7 +174,7 @@ prepare_script = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8"
 if "AmneziaMtProtoRelayService.stop(applicationContext)" in prepare_script:
     raise SystemExit("ByeDPI startup handover must be owned by the final serialized startup patch")
 for item in [
-    "MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity)",
+    "MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity)",
     "verifyConnected = { socket -> physicalRoute.verifySocketSource(socket) }",
     "resolveHost = { host -> physicalRoute.resolveHost(host) }",
     'routeLabel = "direct"',
