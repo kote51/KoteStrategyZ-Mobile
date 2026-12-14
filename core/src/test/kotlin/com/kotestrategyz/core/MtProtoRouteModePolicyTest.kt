@@ -59,6 +59,25 @@ class MtProtoRouteModePolicyTest {
     }
 
     @Test
+    fun directWssAlwaysSelectsPhysicalNetworkEvenWhenAwgIsReady() {
+        assertEquals(
+            MtProtoUpstreamRoute.PHYSICAL_NETWORK,
+            MtProtoRouteModePolicy.select(MtProtoRouteMode.DIRECT_WSS, ready),
+        )
+    }
+
+    @Test
+    fun directWssFailsClosedWithoutVerifiedPhysicalBinding() {
+        assertEquals(
+            MtProtoUpstreamRoute.UNAVAILABLE,
+            MtProtoRouteModePolicy.select(
+                MtProtoRouteMode.DIRECT_WSS,
+                ready.copy(physicalNetworkBindingVerified = false),
+            ),
+        )
+    }
+
+    @Test
     fun noModeAttemptsAnUnvalidatedOrUnboundPhysicalNetwork() {
         val unsafe = MtProtoRouteAvailability(
             awgNetworkReady = false,
