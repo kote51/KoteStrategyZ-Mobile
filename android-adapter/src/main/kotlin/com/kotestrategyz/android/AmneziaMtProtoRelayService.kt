@@ -149,7 +149,16 @@ class AmneziaMtProtoRelayService : Service() {
         // Android may redeliver START intents while the relay is already
         // starting/running. Never create a second listener or duplicate health loop.
         if (startJob?.isActive == true) {
-            KszEventLog.record(applicationContext, "mtproto_awg_start_ignored", details = mapOf("reason" to "already_starting_or_running"))
+            val currentMode = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                .getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+            KszEventLog.record(applicationContext, "mtproto_relay_start_ignored", "INFO", mapOf(
+                "reason" to "already_starting_or_running",
+                "action" to (intent?.action ?: "null"),
+                "route_mode" to currentMode,
+                "service_owner" to "AmneziaMtProtoRelayService",
+                "startup_complete" to startupComplete.toString(),
+                "start_id" to startId.toString(),
+            ))
             return START_NOT_STICKY
         }
         startJob = scope.launch {
