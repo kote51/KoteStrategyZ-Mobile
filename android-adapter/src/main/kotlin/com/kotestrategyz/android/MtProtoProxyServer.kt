@@ -12,7 +12,6 @@ import com.kotestrategyz.core.MtProtoTransport
 import com.kotestrategyz.core.MtProxyCryptoSession
 import com.kotestrategyz.core.TelegramTransportId
 import java.io.Closeable
-import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
