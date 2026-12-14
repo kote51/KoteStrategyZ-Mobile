@@ -930,7 +930,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                     } else {
                         append("Новых CIDR нет: текущий AllowedIPs уже содержит все правила снимка.")
                     }
-                    append("\n\nЭто только просмотр. Конфиг, сохранённый профиль и активный туннель не изменены. Проверка целевого узла и применение пока недоступны.")
+                    append("\n\nПеред применением KSZ проверит, что пробный IP входит и в новый, и в предыдущий AllowedIPs. После отдельного подтверждения туннель перезапустится, пройдёт handshake и TLS-проверку через AWG; при сбое будет выполнен откат.")
                 }
                 val previewForm = LinearLayout(this@AmneziaWgActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -956,6 +956,16 @@ class AmneziaWgActivity : AppCompatActivity() {
                     setHintTextColor(Color.rgb(120, 143, 165))
                 }
                 previewForm.addView(probeInput, LinearLayout.LayoutParams(-1, dp(48)))
+                val tlsNameInput = EditText(this@AmneziaWgActivity).apply {
+                    hint = "TLS hostname / SNI, например www.cloudflare.com"
+                    setSingleLine(true)
+                    setText("www.cloudflare.com")
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.rgb(120, 143, 165))
+                }
+                previewForm.addView(tlsNameInput, LinearLayout.LayoutParams(-1, dp(48)))
                 val probeResult = TextView(this@AmneziaWgActivity).apply {
                     text = "Проверка локальная: DNS-запросы не выполняются, конфиг и туннель не меняются."
                     textSize = 12f
@@ -967,9 +977,66 @@ class AmneziaWgActivity : AppCompatActivity() {
                     .setTitle("Предпросмотр AWG · без применения")
                     .setView(ScrollView(this@AmneziaWgActivity).apply { addView(previewForm) })
                     .setPositiveButton("Проверить IP", null)
+                    .setNeutralButton("Применить…", null)
                     .setNegativeButton("Закрыть", null)
                     .create()
                 previewDialog.setOnShowListener {
+                    previewDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        val target = com.kotestrategyz.core.AwgProbeTarget(
+                            address = probeInput.text.toString().trim(),
+                            tlsServerName = tlsNameInput.text.toString().trim(),
+                        )
+                        val candidateCovered = com.kotestrategyz.core.WhitelistAwgConfigPlanner
+                            .isProbeTargetCovered(plan.configText, target.address).getOrNull() == true
+                        val previousText = SavedAmneziaConfigStore.load(applicationContext)?.text
+                        val previousCovered = previousText?.let {
+                            com.kotestrategyz.core.WhitelistAwgConfigPlanner
+                                .isProbeTargetCovered(it, target.address).getOrNull() == true
+                        } == true
+                        if (!candidateCovered || !previousCovered) {
+                            probeResult.text = if (!candidateCovered) {
+                                "Применение запрещено: пробный IP не покрывается кандидатным AllowedIPs."
+                            } else {
+                                "Применение запрещено: пробный IP не покрывается текущим профилем. Выбери адрес, доступный через оба профиля."
+                            }
+                            probeResult.setTextColor(Color.rgb(255, 170, 120))
+                            return@setOnClickListener
+                        }
+                        AlertDialog.Builder(this@AmneziaWgActivity)
+                            .setTitle("Подтвердить замену AWG-конфига?")
+                            .setMessage(
+                                "KSZ временно перезапустит активный AWG-туннель с новым профилем. Затем проверит handshake и TLS к ${target.address}:\${target.port} с именем ${target.tlsServerName} через VPN-интерфейс. При любой ошибке попробует восстановить предыдущий профиль и зависимые MTProto-маршруты. Не отключай приложение во время операции."
+                            )
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Применить и проверить") { _, _ ->
+                                setBusy(true, "Применяю AWG-кандидат и проверяю соединение через туннель…")
+                                lifecycleScope.launch {
+                                    val applied = withContext(Dispatchers.IO) {
+                                        com.kotestrategyz.core.AwgConfigApplyCoordinator(
+                                            AndroidAwgConfigRuntime(applicationContext),
+                                        ).apply(plan.configText, true, target)
+                                    }
+                                    val statusText = when (applied.status) {
+                                        com.kotestrategyz.core.AwgConfigApplyStatus.APPLIED ->
+                                            "AWG-конфиг применён: handshake и TLS через VPN подтверждены."
+                                        com.kotestrategyz.core.AwgConfigApplyStatus.CANDIDATE_FAILED_ROLLED_BACK ->
+                                            "Новый конфиг не прошёл проверку. Предыдущий профиль восстановлен и проверен. Причина: ${applied.reason ?: "неизвестна"}."
+                                        com.kotestrategyz.core.AwgConfigApplyStatus.ROLLBACK_FAILED ->
+                                            "КРИТИЧНО: не удалось подтвердить полный откат AWG. Проверь состояние туннеля вручную. Код: ${applied.reason ?: "ROLLBACK_FAILED"}."
+                                        com.kotestrategyz.core.AwgConfigApplyStatus.TUNNEL_NOT_UP ->
+                                            "Операция отменена: AWG-туннель уже не активен."
+                                        com.kotestrategyz.core.AwgConfigApplyStatus.PREVIOUS_CONFIG_UNAVAILABLE ->
+                                            "Операция отменена: нет подтверждённого сохранённого профиля для отката."
+                                        com.kotestrategyz.core.AwgConfigApplyStatus.APPROVAL_REQUIRED ->
+                                            "Операция не подтверждена."
+                                        com.kotestrategyz.core.AwgConfigApplyStatus.CANDIDATE_REJECTED ->
+                                            "Кандидат отклонён до перезапуска: ${applied.reason ?: "проверка не пройдена"}."
+                                    }
+                                    setBusy(false, statusText)
+                                }
+                            }
+                            .show()
+                    }
                     previewDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val target = probeInput.text.toString()
                         val checked = com.kotestrategyz.core.WhitelistAwgConfigPlanner
