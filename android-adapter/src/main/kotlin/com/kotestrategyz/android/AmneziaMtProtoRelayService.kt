@@ -17,6 +17,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import androidx.preference.PreferenceManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -661,6 +662,8 @@ class AmneziaMtProtoRelayService : Service() {
                     "duration_ms" to probe.latencyMs.toString(), "detail" to probe.detail.take(120),
                 ),
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             prefs.edit()
                 .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
