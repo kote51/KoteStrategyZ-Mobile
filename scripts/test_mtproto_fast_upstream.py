@@ -154,8 +154,8 @@ if "expectedGeneration = upstreamGeneration.get()" not in connect_body or "ensur
     raise SystemExit("In-flight upstream connects must reject stale underlay generations before publishing routes")
 if handover.index("relay?.invalidateUpstreamSessions()") > handover.index("MtProtoLastGoodRouteStore.clearAll(applicationContext)"):
     raise SystemExit("Persistent last-good cache must be cleared after the relay generation fence")
-if "val recoveryGeneration = underlayChangeGeneration.incrementAndGet()" not in handover:
-    raise SystemExit("Every underlay callback must advance the service recovery generation")
+if "val recoveryGeneration = synchronized(underlayRecoveryStateLock)" not in handover or "underlayChangeGeneration.incrementAndGet()" not in handover:
+    raise SystemExit("Every underlay callback must advance the service recovery generation under the shared state lock")
 if handover.count("underlayChangeGeneration.get() != recoveryGeneration") < 4:
     raise SystemExit("Stale handover recovery must be rejected before restart and health publication")
 if "mtproto_handover_recovery_superseded" not in handover or '"recovery_generation" to recoveryGeneration.toString()' not in handover:
