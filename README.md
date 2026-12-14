@@ -9,8 +9,8 @@
 KSZ использует Android `VpnService` для локальной обработки трафика. Сам по себе режим ByeDPI **не является удалённым VPN**: он не скрывает публичный IP-адрес и не шифрует весь трафик до удалённого сервера.
 
 - Application ID: `com.kotestrategyz.mobile`.
-- Минимальная версия: Android 7.0 / API 24.
-- Ветка текущей разработки: `fix/ksz-network-routing-foundation`.
+- Минимальная версия: Android 9 / API 28.
+- Основа текущей разработки: KSZ 44 → DIRECT_WSS (PR #46) → диагностика запуска (PR #47).
 - Интерфейс: русский язык, тёмная navy/cyan тема.
 - Поддерживаемые ABI сборки: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`.
 
@@ -42,7 +42,7 @@ KSZ использует Android `VpnService` для локальной обра
 - Есть локальный MTProto listener на `127.0.0.1`.
 - Реализованы обработка obfuscated2 handshake, AES-CTR контекст, DC route catalog, abridged/intermediate framing и WebSocket binary framing.
 - Реализованы WebSocket TLS relay с проверкой hostname и TCP fallback.
-- Для MTProto DIRECT через проверенную физическую Android Network перебираются IPv4 и IPv6 WSS-кандидаты с чередованием семейств; DNS, bindSocket и проверка исходного адреса остаются привязаны к одной сети. IPv6 пока намеренно не включается для AWG relay, где проверка VPN source ещё IPv4-only. Успех маршрута подтверждается не TLS/HTTP 101, а MTProto `resPQ` с совпадающим nonce.
+- Для MTProto DIRECT и DIRECT_WSS используется проверенная физическая Android Network; DIRECT_WSS ограничен WSS и не включает native TCP fallback. DNS, bindSocket и проверка исходного адреса должны оставаться привязаны к одной выбранной сети. IPv6 разрешён для прямого физического WSS; для AWG relay он остаётся ограничен до завершения проверки VPN source. Успех маршрута подтверждается не TLS/HTTP 101, а MTProto `resPQ` с совпадающим nonce.
 - В режиме ByeDPI исходящие relay-сокеты выводятся из собственного TUN, чтобы избежать петли.
 - Для режима AmneziaWG relay пытается привязать исходящие сокеты к VPN Network; при ошибке не должен молча переходить на обычный маршрут.
 - Секрет прокси создаётся локально и хранится через Android Keystore.
@@ -135,3 +135,8 @@ KSZ также рассматривает сторонние разработк�
 - Рабочая ветка: `fix/ksz-network-routing-foundation`
 - Pull Request: https://github.com/kote51/KoteStrategyZ-Mobile/pull/2
 - Канал автора: https://t.me/kote51mur
+
+
+## Планируемая маршрутизация по стране и сервису
+
+Целевая политика: российские приложения и российские назначения — напрямую через физическую сеть; зарубежные сервисы и назначения, ограниченные в российской сети, — через AmneziaWG. Это пока план интеграции, а не готовая функция. Android package-level VPN exclusions действуют на всё приложение; маршрутизация отдельных доменов требует подключения классификатора к существующему AWG TUN packet path. Подробности и ограничения: [docs/COUNTRY_AWARE_SPLIT_ROUTING.md](docs/COUNTRY_AWARE_SPLIT_ROUTING.md).
