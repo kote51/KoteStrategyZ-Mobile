@@ -13,6 +13,7 @@ import com.google.gson.JsonParser
 
 enum class WhitelistSourceTier { OFFICIAL, COMMUNITY, KSZ_VERIFIED }
 enum class WhitelistRuleType { DOMAIN, IP_CIDR }
+enum class WhitelistSourceFormat { KSZ_MANIFEST, AMNEZIA_JSON, DOMAIN_TEXT, CIDR_TEXT }
 
 data class WhitelistSource(
     val id: String,
@@ -21,6 +22,7 @@ data class WhitelistSource(
     val maintainer: String,
     val license: String,
     val tier: WhitelistSourceTier,
+    val format: WhitelistSourceFormat = WhitelistSourceFormat.KSZ_MANIFEST,
     val enabled: Boolean = true,
     /** Optional pin for immutable feeds. Mutable feeds should rely on HTTPS + recorded content digest. */
     val expectedSha256: String? = null,
@@ -37,6 +39,7 @@ data class WhitelistManifest(
     val revision: String,
     val updatedAt: String?,
     val entries: List<WhitelistManifestEntry>,
+    val ignoredEntriesCount: Int = 0,
 )
 
 data class WhitelistRule(
@@ -108,7 +111,7 @@ class WhitelistSourceRegistry(sources: Collection<WhitelistSource>) {
 
 /** Strict bounded JSON manifest decoder. A malformed manifest is rejected as a whole. */
 object WhitelistManifestDecoder {
-    const val MAX_MANIFEST_BYTES = 512 * 1024
+    const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
     const val MAX_ENTRIES = 50_000
     private const val SCHEMA_VERSION = 1
 
@@ -154,6 +157,79 @@ object WhitelistManifestDecoder {
         return Result.success(
             WhitelistManifest(sourceId, revision, obj.stringValue("updatedAt"), entries)
         )
+    }
+
+    fun decodeSourcePayload(
+        payload: String,
+        source: WhitelistSource,
+        contentRevision: String,
+    ): Result<WhitelistManifest> = when (source.format) {
+        WhitelistSourceFormat.KSZ_MANIFEST -> decode(payload)
+        WhitelistSourceFormat.AMNEZIA_JSON -> decodeAmneziaJson(payload, source.id, contentRevision)
+        WhitelistSourceFormat.DOMAIN_TEXT -> decodeText(payload, source.id, contentRevision, WhitelistRuleType.DOMAIN)
+        WhitelistSourceFormat.CIDR_TEXT -> decodeText(payload, source.id, contentRevision, WhitelistRuleType.IP_CIDR)
+    }
+
+    private fun decodeAmneziaJson(payload: String, sourceId: String, revision: String): Result<WhitelistManifest> {
+        if (payload.toByteArray(Charsets.UTF_8).size > MAX_MANIFEST_BYTES) {
+            return Result.failure(IllegalArgumentException("Whitelist manifest exceeds size limit."))
+        }
+        val root = runCatching { JsonParser.parseString(payload) }.getOrElse {
+            return Result.failure(IllegalArgumentException("Amnezia list is not valid JSON."))
+        }
+        if (!root.isJsonArray || root.asJsonArray.size() > MAX_ENTRIES) {
+            return Result.failure(IllegalArgumentException("Amnezia list must be a bounded JSON array."))
+        }
+        val entries = mutableListOf<WhitelistManifestEntry>()
+        var ignored = 0
+        root.asJsonArray.forEachIndexed { index, element ->
+            if (!element.isJsonObject) return Result.failure(IllegalArgumentException("Amnezia entry ${index + 1} must be an object."))
+            val hostname = element.asJsonObject.stringValue("hostname")
+                ?: return Result.failure(IllegalArgumentException("Amnezia entry ${index + 1} has no hostname."))
+            if (isLocalOrReverseZone(hostname)) {
+                ignored++
+            } else {
+                val type = if (hostname.contains('/')) WhitelistRuleType.IP_CIDR else WhitelistRuleType.DOMAIN
+                entries += WhitelistManifestEntry(type, hostname)
+            }
+        }
+        return Result.success(WhitelistManifest(sourceId, revision, null, entries, ignored))
+    }
+
+    private fun decodeText(
+        payload: String,
+        sourceId: String,
+        revision: String,
+        type: WhitelistRuleType,
+    ): Result<WhitelistManifest> {
+        if (payload.toByteArray(Charsets.UTF_8).size > MAX_MANIFEST_BYTES) {
+            return Result.failure(IllegalArgumentException("Whitelist text feed exceeds size limit."))
+        }
+        val entries = mutableListOf<WhitelistManifestEntry>()
+        payload.lineSequence().forEachIndexed { index, raw ->
+            val value = raw.substringBefore('#').trim()
+            if (value.isNotEmpty()) {
+                if (entries.size >= MAX_ENTRIES) {
+                    return Result.failure(IllegalArgumentException("Whitelist text feed has too many entries."))
+                }
+                entries += WhitelistManifestEntry(type, value)
+            }
+        }
+        return Result.success(WhitelistManifest(sourceId, revision, null, entries))
+    }
+
+    private fun isLocalOrReverseZone(host: String): Boolean {
+        val value = host.trim().trimEnd('.').lowercase(Locale.ROOT)
+        return value == "localhost" || value == "lan" || value == "home.arpa" ||
+            value.endsWith(".localhost") || value.endsWith(".local") ||
+            value.endsWith(".lan") || value.endsWith(".home.arpa") ||
+            value.endsWith(".in-addr.arpa") || value.endsWith(".ip6.arpa")
+    }
+
+    private fun JsonObject.stringValue(name: String): String? {
+        val value = get(name) ?: return null
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) return null
+        return value.asString.takeIf { it.isNotBlank() }
     }
 
     private fun JsonObject.stringValue(name: String): String? {
@@ -325,7 +401,7 @@ class WhitelistRepository(
         if (source.expectedSha256 != null && !digest.equals(source.expectedSha256, true)) {
             throw IllegalStateException("Whitelist manifest SHA-256 mismatch.")
         }
-        val manifest = WhitelistManifestDecoder.decode(text).getOrElse { throw it }
+        val manifest = WhitelistManifestDecoder.decodeSourcePayload(text, source, digest).getOrElse { throw it }
         val validation = WhitelistValidator.validate(source, manifest)
         require(validation.isValid) { validation.rejected.take(5).joinToString("; ") }
         WhitelistSnapshot(
