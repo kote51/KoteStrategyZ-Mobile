@@ -258,6 +258,27 @@ class WhitelistEngineTest {
         assertEquals(WhitelistSourceTier.COMMUNITY, engine.snapshot(snapshot.sourceId)?.sourceTier)
     }
 
+
+    @Test fun sourcePurposeCannotBeChangedByReplacingItsSnapshot() {
+        val src = source(purpose = WhitelistPurpose.UNCLASSIFIED)
+        val payload = manifest().toByteArray()
+        val snapshot = WhitelistRepository(
+            WhitelistSourceRegistry(listOf(src)),
+            VpnCatalogTransport { _, _ -> payload },
+        ).load(src.id, 1000).snapshot
+        assertNotNull(snapshot)
+        val engine = WhitelistEngine()
+        assertTrue(engine.install(snapshot))
+        val promoted = snapshot.copy(
+            revision = "r2",
+            loadedAtEpochMs = 2000,
+            purpose = WhitelistPurpose.DIRECT_BYPASS,
+            rules = snapshot.rules.map { it.copy(purpose = WhitelistPurpose.DIRECT_BYPASS) },
+        )
+        assertFalse(engine.install(promoted))
+        assertEquals(WhitelistPurpose.UNCLASSIFIED, engine.snapshot(src.id)?.purpose)
+    }
+
     @Test fun engineRejectsExactDuplicateSnapshotAndCanRemoveSource() {
         val snapshot = WhitelistSnapshot(
             sourceId = "community-feed",
