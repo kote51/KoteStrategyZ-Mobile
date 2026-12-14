@@ -122,9 +122,14 @@ if "useNegativeCache = !bypassNegativeCache" not in server:
 if "MtProtoWsFailureCache.clearAll()" not in server:
     raise SystemExit("AWG recovery does not clear the MTProto negative address cache")
 service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
-for reason in ['"awg_connected"', '"underlay_network_changed"', '"awg_route_ready_after_handover"']:
-    if reason not in service:
-        raise SystemExit(f"MTProto upstream state is not reset for {reason}")
+for marker in [
+    '"underlay_network_changed"',
+    '"mtproto_route_binding_created"',
+    '"mtproto_route_reselected_after_handover"',
+    'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)',
+]:
+    if marker not in service:
+        raise SystemExit(f"MTProto route handover is missing: {marker}")
 settings = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxySettings.kt").read_text(encoding="utf-8")
 if "val port: Int = 443" not in settings or "fun generate(port: Int = 443)" not in settings:
     raise SystemExit("Local MTProto listener and generated Telegram link must default to port 443")
