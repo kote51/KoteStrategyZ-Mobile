@@ -41,6 +41,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var sentValue: TextView
     private lateinit var peerValue: TextView
     private lateinit var telegramState: TextView
+    private lateinit var telegramLight: TextView
     private lateinit var routeModeAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
@@ -187,7 +188,19 @@ class AmneziaWgActivity : AppCompatActivity() {
             setTextColor(Color.rgb(220, 232, 245))
             setPadding(0, dp(4), 0, dp(2))
         }
-        telegramCard.addView(telegramState)
+        val telegramStatusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        telegramLight = TextView(this).apply {
+            text = "●"
+            textSize = 17f
+            setTextColor(Color.rgb(220, 38, 38))
+            contentDescription = "Состояние MTProto"
+        }
+        telegramStatusRow.addView(telegramLight, LinearLayout.LayoutParams(dp(22), dp(32)))
+        telegramStatusRow.addView(telegramState, LinearLayout.LayoutParams(0, -2, 1f))
+        telegramCard.addView(telegramStatusRow)
         content.addView(telegramCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         routeModeAction = Button(this).apply {
@@ -627,8 +640,11 @@ class AmneziaWgActivity : AppCompatActivity() {
             receivedValue.text = "0 Б"
             sentValue.text = "0 Б"
             peerValue.text = "Peer · не подключён"
-            val mtState = mainPreferences().getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
-            val mtError = mainPreferences().getString("ksz_mtproto_proxy_error", "").orEmpty()
+            val mtPrefs = mainPreferences()
+            val mtState = mtPrefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
+            val mtHealthy = mtPrefs.getBoolean("ksz_mtproto_proxy_healthy", false)
+            val mtError = mtPrefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
+            updateMtProtoIndicator(mtState, mtHealthy)
             telegramState.text = when (mtState) {
                 "READY" -> "MTProto · Работает"
                 "DEGRADED" -> "MTProto · Есть сбой"
@@ -672,6 +688,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val mtHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false)
         val mtClients = prefs.getInt("ksz_mtproto_proxy_clients", 0)
         val mtError = prefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
+        updateMtProtoIndicator(mtState, mtHealthy)
         val age = if (snapshot.handshakeEpochSeconds > 0L)
             (System.currentTimeMillis() / 1000L - snapshot.handshakeEpochSeconds).coerceAtLeast(0L) else -1L
         handshakeValue.text = when {
@@ -699,6 +716,21 @@ class AmneziaWgActivity : AppCompatActivity() {
             "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
         savedAction.background = roundedBackground(Color.rgb(48, 28, 38), dp(18), Color.rgb(255, 91, 104), dp(1))
 
+    }
+
+    private fun updateMtProtoIndicator(state: String, healthy: Boolean) {
+        if (!::telegramLight.isInitialized) return
+        val color = when {
+            state == "READY" && healthy -> Color.rgb(22, 163, 74)
+            state == "STARTING" || state == "RECOVERING" || state == "READY" -> Color.rgb(255, 181, 71)
+            else -> Color.rgb(220, 38, 38)
+        }
+        telegramLight.setTextColor(color)
+        telegramLight.contentDescription = when (color) {
+            Color.rgb(22, 163, 74) -> "MTProto: подключение подтверждено"
+            Color.rgb(255, 181, 71) -> "MTProto: проверка или восстановление"
+            else -> "MTProto: соединение не подтверждено"
+        }
     }
 
     private fun refreshSavedLabel() {
