@@ -52,8 +52,9 @@ for item in ["AddressFamily.IPV4", "AddressFamily.IPV6", "ipv4.count { it.tcp.su
 for item in ["Executors.newFixedThreadPool", "executor.invokeAll(probeTasks)", "executor.shutdownNow()"]:
     if item not in family:
         raise SystemExit(f"Parallel bounded IPv4/IPv6 probing missing: {item}")
-if "SystemClock.elapsedRealtime() - tcpStart, lastTcpError" not in diagnostics:
-    raise SystemExit("Failed TCP probes must retain elapsed latency")
+for token in ("var tcpElapsedTotal = 0L", "tcpElapsedTotal += SystemClock.elapsedRealtime() - tcpStart", "tcpAttempts++", "tcpAttempts = tcpAttempts"):
+    if token not in diagnostics:
+        raise SystemExit(f"Failed TCP probes must retain cumulative latency and address attempts: {token}")
 
 # Network Lab deliberately probes the physical underlay. Do not silently relabel
 # this evidence as proof of the active AWG route.
