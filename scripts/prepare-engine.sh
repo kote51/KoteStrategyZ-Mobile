@@ -1296,15 +1296,6 @@ if old_command not in v:
     raise SystemExit('ByeDPI command router anchor not found')
 v = v.replace(old_command, new_command, 1)
 
-# Starting ByeDPI transfers relay ownership from the standalone foreground
-# service to the VPN service, avoiding a second listener and notification.
-v = v.replace(
-    '            mutex.withLock {' + NL + '                startProxy()' + NL + '                startTun2Socks()' + NL + '            }',
-    '            runCatching { AmneziaMtProtoRelayService.stop(applicationContext) }' + NL +
-    '            mutex.withLock {' + NL + '                startProxy()' + NL + '                startTun2Socks()' + NL + '            }',
-    1
-)
-
 # On ByeDPI stop, hand the direct/AUTO relay back to the standalone foreground
 # service before this VPN service exits. AWG_ONLY intentionally stays closed.
 stop_handover_old = '        updateStatus(ServiceStatus.Disconnected)' + NL + '        stopSelf()'
