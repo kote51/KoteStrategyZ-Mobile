@@ -15,6 +15,7 @@ import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
 import java.io.BufferedReader
 import java.io.StringReader
+import java.security.MessageDigest
 
 /**
  * Adapter over the official AmneziaWG Android userspace backend.
@@ -31,6 +32,7 @@ object AmneziaWgController {
     @Volatile private var backend: GoBackend? = null
     @Volatile private var state: Tunnel.State = Tunnel.State.DOWN
     @Volatile private var configuredEndpoint: String? = null
+    @Volatile private var activeConfigFingerprint: String? = null
 
     data class Diagnostics(
         val running: Boolean,
@@ -54,6 +56,17 @@ object AmneziaWgController {
 
     /** Lock-free callback-backed state snapshot; never waits for connect(). */
     fun isTunnelUp(): Boolean = state == Tunnel.State.UP
+
+    /** True only when the live backend is running the exact encrypted last-known-good profile. */
+    fun isActiveConfig(configText: String): Boolean = synchronized(lock) {
+        val current = backend ?: return@synchronized false
+        current.getState(tunnel) == Tunnel.State.UP &&
+            activeConfigFingerprint == fingerprint(configText)
+    }
+
+    private fun fingerprint(configText: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(configText.toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte) }
 
     fun isRunning(): Boolean = synchronized(lock) {
         val current = backend ?: return@synchronized false
@@ -138,6 +151,7 @@ object AmneziaWgController {
             check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
                 "AMNEZIAWG_DID_NOT_START"
             }
+            activeConfigFingerprint = fingerprint(configText)
             KszEventLog.record(context, "awg_connected")
             val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
             // AUTO may use the physical route when a split AWG profile does not cover
@@ -165,7 +179,74 @@ object AmneziaWgController {
                 error.addSuppressed(cleanupError)
             }
             state = Tunnel.State.DOWN
+            activeConfigFingerprint = null
             throw error
+        }
+    }
+
+    /**
+     * Replace the profile through the already-owned GoBackend instance. This is
+     * intentionally separate from connect(): it never creates another backend,
+     * never starts a second VpnService, and does not persist the candidate.
+     * The caller owns handshake/probe verification and rollback.
+     */
+    fun replaceConfigForTransaction(context: Context, configText: String) = synchronized(lock) {
+        require(configText.isNotBlank() && configText.length <= MAX_CONFIG_CHARS) {
+            "AWG_CONFIG_SIZE_INVALID"
+        }
+        check(VpnService.prepare(context) == null) { "VPN_PERMISSION_REQUIRED" }
+        val portable = VpnConfigParser.parse(configText)
+        check(portable.isValid) { "AWG_CONFIG_INVALID" }
+        check(portable.summary?.protocol == com.kotestrategyz.core.VpnProtocol.AMNEZIA_WG) {
+            "AMNEZIAWG_CONFIG_REQUIRED"
+        }
+        val parsed = Config.parse(BufferedReader(StringReader(configText)))
+        val activeBackend = backend ?: error("AMNEZIAWG_BACKEND_UNAVAILABLE")
+        val currentState = activeBackend.getState(tunnel)
+        check(currentState == Tunnel.State.UP || currentState == Tunnel.State.DOWN) {
+            "AMNEZIAWG_STATE_UNKNOWN"
+        }
+        if (currentState == Tunnel.State.UP) {
+            activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+            check(activeBackend.getState(tunnel) == Tunnel.State.DOWN) { "AMNEZIAWG_STOP_FAILED" }
+        }
+        state = Tunnel.State.DOWN
+        activeConfigFingerprint = null
+        try {
+            activeBackend.setState(tunnel, Tunnel.State.UP, parsed)
+            check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
+                "AMNEZIAWG_RECONFIGURE_START_FAILED"
+            }
+            configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)")
+                .find(configText)?.groupValues?.get(1)
+            activeConfigFingerprint = fingerprint(configText)
+            refreshMtProtoRouteCapability(context.applicationContext, configText)
+            KszEventLog.record(context, "awg_config_replaced_transactionally")
+        } catch (error: Exception) {
+            runCatching {
+                if (activeBackend.getState(tunnel) == Tunnel.State.UP) {
+                    activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
+                }
+            }.onFailure(error::addSuppressed)
+            state = Tunnel.State.DOWN
+            activeConfigFingerprint = null
+            throw error
+        }
+    }
+
+    private fun refreshMtProtoRouteCapability(context: Context, configText: String) {
+        val coversAllIpv4 = routesAllIpv4ThroughAwg(configText)
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        prefs.edit().putBoolean("ksz_mtproto_awg_routes_all_ipv4", coversAllIpv4).apply()
+        val routeMode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+        if (coversAllIpv4 || routeMode == "AUTO" || routeMode == "DIRECT_ONLY") {
+            runCatching { AmneziaMtProtoRelayService.start(context) }
+                .onFailure { KszEventLog.record(context, "mtproto_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
+        } else {
+            AmneziaMtProtoRelayService.stop(context)
+            KszEventLog.record(context, "mtproto_relay_skipped", "WARN", mapOf(
+                "reason" to "AWG_PROFILE_DOES_NOT_ROUTE_ALL_IPV4", "mode" to routeMode,
+            ))
         }
     }
 
@@ -203,6 +284,7 @@ object AmneziaWgController {
     /** Must be called off the main thread. */
     fun disconnect(context: Context? = null) = synchronized(lock) {
         val activeBackend = backend ?: run {
+            activeConfigFingerprint = null
             context?.let { KszEventLog.record(it, "awg_disconnect_requested_but_inactive", "WARN") }
             return@synchronized
         }
@@ -224,6 +306,7 @@ object AmneziaWgController {
         }
         state = Tunnel.State.DOWN
         configuredEndpoint = null
+        activeConfigFingerprint = null
         context?.let { KszEventLog.record(it, "awg_disconnected") }
 }
 }
