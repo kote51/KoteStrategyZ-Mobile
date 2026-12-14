@@ -146,9 +146,21 @@ start_replacement = r'''    private suspend fun start() {
                     startProxy()
                     startTun2Socks()
 
+                    // Transfer the single MTProto listener from the standalone
+                    // foreground service to this VPN service before binding 1443.
+                    AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)
                     updateStatus(ServiceStatus.Connected)
                     KszEventLog.record(this, "dpi_start_succeeded", details = mapOf("phase" to "connected"))
                     startForeground()
+                    runCatching { startMtProtoProxy() }.onFailure { failure ->
+                        getPreferences().edit(commit = true) {
+                            putBoolean("ksz_mtproto_proxy_running", false)
+                            putBoolean("ksz_mtproto_proxy_healthy", false)
+                            putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                            putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName)
+                        }
+                        Log.w(TAG, "Telegram MTProto proxy unavailable", failure)
+                    }
                     startServiceProbes()
                 } catch (error: Exception) {
                     startupCleanupPending = true
