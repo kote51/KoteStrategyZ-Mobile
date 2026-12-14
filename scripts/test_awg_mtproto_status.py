@@ -140,6 +140,8 @@ if not (handover_at < status_at < listener_at):
     raise SystemExit("ByeDPI startup must close standalone relay before opening embedded listener")
 
 prepare_script = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
+if "AmneziaMtProtoRelayService.stop(applicationContext)" in prepare_script:
+    raise SystemExit("ByeDPI startup handover must be owned by the final serialized startup patch")
 for item in [
     "MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity)",
     "verifyConnected = { socket -> physicalRoute.verifySocketSource(socket) }",
