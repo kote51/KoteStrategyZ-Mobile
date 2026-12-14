@@ -151,6 +151,8 @@ for item in [
     "ACTION_RECONFIGURE_MTPROTO",
     "ACTION_STOP_MTPROTO", "stopStandaloneAndAwait(context: android.content.Context)",
     '"ksz_mtproto_proxy_state", "STARTING"', '"MTPROTO_RELAY_STOP_TIMEOUT"',
+    '"ksz_mtproto_proxy_state", "ROUTE_ERROR"', '"ksz_mtproto_proxy_state", "DEGRADED"',
+    '"ksz_mtproto_proxy_state", "READY"', '"ksz_mtproto_proxy_state", "RECOVERING"',
 ]:
     if item not in relay_service:
         raise SystemExit(f"MTProto relay must delegate to the active ByeDPI VPN service: {item}")
