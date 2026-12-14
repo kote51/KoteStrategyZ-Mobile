@@ -94,7 +94,7 @@ if 'Автоприменение только к DPI (AmneziaWG не меняе�
     raise SystemExit("IP-family auto-apply scope must be explicit in the UI")
 if 'applyFamilyAutomatically && isSolePhysicalNetwork && selectedFamily != null && result.decision.changed' not in prepare:
     raise SystemExit("Automatic DPI IP-family changes must require explicit user opt-in and a sole validated physical network")
-if "minSdk = 24" not in prepare:
-    raise SystemExit("Android 7.0 / API 24 compatibility floor regressed")
+if prepare.count("minSdk = 28") != 2 or "minSdk = 24" in prepare:
+    raise SystemExit("Android 9 / API 28 minimum SDK policy regressed")
 
 print("KSZ DNS health, leak policy, and IPv4/IPv6 diagnostics foundation: OK")
