@@ -15,7 +15,7 @@ enum class WhitelistApplyStatus {
     PREVIEW_STALE,
     ROUTE_APPLY_FAILED,
     APPLIED,
-    APPLIED_WITHOUT_ENGINE_SNAPSHOT,
+    ENGINE_INSTALL_FAILED_ROLLED_BACK,
     ROLLBACK_FAILED,
 }
 
@@ -77,7 +77,7 @@ class WhitelistUpdateCoordinator(
         if (!installed) {
             val restored = runCatching { routeApplier.restore(candidate.sourceId, previousRules) }.getOrDefault(false)
             return WhitelistApplyResult(
-                if (restored) WhitelistApplyStatus.APPLIED_WITHOUT_ENGINE_SNAPSHOT
+                if (restored) WhitelistApplyStatus.ENGINE_INSTALL_FAILED_ROLLED_BACK
                 else WhitelistApplyStatus.ROLLBACK_FAILED,
             )
         }
