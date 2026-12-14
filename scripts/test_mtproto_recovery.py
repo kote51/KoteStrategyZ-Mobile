@@ -124,7 +124,7 @@ if "MtProtoWsFailureCache.clearAll()" not in server:
 service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 for marker in [
     '"underlay_network_changed"',
-    '"mtproto_route_binding_created"',
+    '"mtproto_upstream_route_selected"',
     '"mtproto_route_reselected_after_handover"',
     'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)',
 ]:
