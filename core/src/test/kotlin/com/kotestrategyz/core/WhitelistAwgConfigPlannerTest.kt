@@ -95,7 +95,7 @@ class WhitelistAwgConfigPlannerTest {
         assertEquals("AWG_PROBE_TARGET_INVALID", shorthandIpv4.exceptionOrNull()?.message)
 
         val ambiguous = WhitelistAwgConfigPlanner.isProbeTargetCovered(
-            config.replace("AllowedIPs = 10.0.0.0/8, 192.0.2.0/24", "AllowedIPs = 10.0.0.0/8\\nAllowedIPs = 192.0.2.0/24"),
+            config.replace("AllowedIPs = 10.0.0.0/8, 192.0.2.0/24", "AllowedIPs = 10.0.0.0/8\nAllowedIPs = 192.0.2.0/24"),
             "10.1.2.3",
         )
         assertTrue(ambiguous.isFailure)
