@@ -89,7 +89,8 @@ if "vpnNetworks.singleOrNull()?.first" in service:
 profiles_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedAmneziaProfilesStore.kt").read_text(encoding="utf-8")
 for item in [
     '"AES/GCM/NoPadding"', '"AndroidKeyStore"', "MAX_PROFILES = 20",
-    "MAX_TOTAL_CHARS = 1024 * 1024", "AtomicFile", "noBackupFilesDir",\n    "file.startWrite()", "file.finishWrite(output)", "file.failWrite(output)",\n    "fun list(context: Context)",
+    "MAX_TOTAL_CHARS = 1024 * 1024", "AtomicFile", "noBackupFilesDir",
+    "file.startWrite()", "file.finishWrite(output)", "file.failWrite(output)",\n    "fun list(context: Context)",
     "fun upsert(context: Context", "fun markSuccessful(context: Context",
     "fun rename(context: Context", "fun delete(context: Context",
     "SavedAmneziaConfigStore.load(context)", "persist(context, listOf(migrated))",
@@ -114,6 +115,33 @@ for item in [
 ]:
     if item not in activity:
         raise SystemExit(f"AmneziaWG profile manager UI is missing: {item}")
+
+prepare_script = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
+for item in [
+    "MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity)",
+    "verifyConnected = { socket -> physicalRoute.verifySocketSource(socket) }",
+    "resolveHost = { host -> physicalRoute.resolveHost(host) }",
+    'routeLabel = "direct"',
+    "ACTION_RECONFIGURE_MTPROTO", "ACTION_STOP_MTPROTO",
+    "AmneziaMtProtoRelayService.stop(applicationContext)",
+    "AmneziaMtProtoRelayService.start(applicationContext)",
+    'routeMode != "AWG_ONLY"',
+    'restartMtProtoProxy("NETWORK_CHANGED")',
+]:
+    if item not in prepare_script:
+        raise SystemExit(f"ByeDPI/MTProto single-owner route integration is missing: {item}")
+if "MtProtoProxyServer(settings, prepareSocket = { socket -> protectMtProtoSocket(socket) }" in prepare_script:
+    raise SystemExit("Legacy direct MTProto relay must use explicit physical Network DNS/socket binding")
+
+relay_service = service
+for item in [
+    "appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN",
+    "ByeDpiVpnService::class.java",
+    "ACTION_RECONFIGURE_MTPROTO",
+    "ACTION_STOP_MTPROTO",
+]:
+    if item not in relay_service:
+        raise SystemExit(f"MTProto relay must delegate to the active ByeDPI VPN service: {item}")
 
 event_log_contract = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for key in ['"source"', '"vpn_address_count"', '"route"']:
