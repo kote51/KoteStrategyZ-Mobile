@@ -496,7 +496,7 @@ class MtProtoProxyServer(
                     val resolved = runCatching {
                         resolveHost(host).filter {
                             it is java.net.Inet4Address ||
-                                (allowIpv6DirectRoute && routeLabel == "direct" && it is java.net.Inet6Address)
+                                (allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address)
                         }
                     }.getOrDefault(emptyList())
                     val ipv4 = (pinnedIpv4 + resolved.filterIsInstance<java.net.Inet4Address>()
@@ -766,7 +766,7 @@ class MtProtoProxyServer(
             useNegativeCache = true,
             tlsHandshakeTimeoutMillis = 2_000,
             dcId = route.dcId,
-            allowIpv6 = allowIpv6DirectRoute && routeLabel == "direct",
+            allowIpv6 = allowIpv6DirectRoute && routeLabel.startsWith("direct"),
         )
         val preferredHost = lastKnownGoodWebSocketByDc[route.dcId]
         val orderedHosts = buildList {
