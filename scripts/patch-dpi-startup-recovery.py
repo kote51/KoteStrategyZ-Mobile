@@ -55,12 +55,10 @@ v = once(v, '''            mutex.withLock {
                 startTun2Socks()
             }''', "DPI proxy/TUN startup order")
 v = once(v, '''            updateStatus(ServiceStatus.Connected)
-            startForeground()
-            startServiceProbes()''',
+            startForeground()''',
 '''            updateStatus(ServiceStatus.Connected)
             KszEventLog.record(this, "dpi_start_succeeded", details = mapOf("phase" to "connected"))
-            startForeground()
-            startServiceProbes()''', "DPI startup success event")
+            startForeground()''', "DPI startup success event")
 v = once(v, '''        } catch (e: Exception) {
             Log.e(TAG, "Failed to start VPN", e)''',
 '''        } catch (e: Exception) {
