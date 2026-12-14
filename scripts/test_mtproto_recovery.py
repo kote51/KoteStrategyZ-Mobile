@@ -67,6 +67,19 @@ if "server.isBound && !server.isClosed && thread.isAlive" not in server:
 if "mtproto_tcp_fallback_failed" not in server:
     raise SystemExit("MTProto TCP fallback failures are not recorded with endpoint details")
 
+# Partial client init packets must be reported with their actual byte count;
+# a short EOF is not the same failure as a complete header with a bad secret.
+for item in [
+    "private fun readClientHandshake(input: java.io.InputStream): ByteArray",
+    "val handshake = readClientHandshake(client.getInputStream())",
+    'val failureReason = "invalid_length"',
+    '"received_bytes" to handshake.size.toString()',
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto partial handshake diagnostics missing: {item}")
+if "DataInputStream(client.getInputStream()).readFully(handshake)" in server:
+    raise SystemExit("MTProto client handshake still loses the actual partial-read length")
+
 event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed"']:
     if key not in event_log:
