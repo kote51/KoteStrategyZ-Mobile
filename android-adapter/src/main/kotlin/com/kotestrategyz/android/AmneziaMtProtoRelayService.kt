@@ -160,12 +160,12 @@ class AmneziaMtProtoRelayService : Service() {
                     .apply()
                 KszEventLog.record(
                     applicationContext,
-                    if (probe.passed) "mtproto_awg_relay_verified" else "mtproto_awg_relay_probe_failed",
+                    if (probe.passed) "mtproto_relay_verified" else "mtproto_relay_probe_failed",
                     if (probe.passed) "INFO" else "WARN",
                     mapOf(
                         "duration_ms" to probe.latencyMs.toString(),
                         "detail" to probe.detail.take(100),
-                        "handshake_age_s" to handshakeAge(),
+                        "route" to binding.routeName,
                     ),
                 )
                 var lastProbeAt = SystemClock.elapsedRealtime()
@@ -238,7 +238,7 @@ class AmneziaMtProtoRelayService : Service() {
             .putString("ksz_mtproto_proxy_state", "STOPPED")
             .putInt("ksz_mtproto_proxy_clients", 0)
             .apply()
-        KszEventLog.record(applicationContext, "mtproto_awg_relay_stopped")
+        KszEventLog.record(applicationContext, "mtproto_relay_stopped")
         scope.cancel()
         super.onDestroy()
     }
@@ -684,7 +684,7 @@ class AmneziaMtProtoRelayService : Service() {
         return builder
             .setSmallIcon(applicationInfo.icon)
             .setContentTitle("KoteStrategyZ · Telegram")
-            .setContentText("MTProto работает через AmneziaWG")
+            .setContentText("MTProto · выбранный маршрут")
             .setOngoing(true)
             .build()
     }
