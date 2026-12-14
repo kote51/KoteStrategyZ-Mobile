@@ -871,10 +871,11 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun showWhitelistSourceActions(source: com.kotestrategyz.core.WhitelistSource) {
         AlertDialog.Builder(this)
             .setTitle(source.name)
-            .setItems(arrayOf("Обновить и проверить", "Удалить источник")) { _, which ->
+            .setItems(arrayOf("Обновить и проверить", "Изменить назначение данных", "Удалить источник")) { _, which ->
                 when (which) {
                     0 -> refreshWhitelistSource(source)
-                    1 -> AlertDialog.Builder(this)
+                    1 -> showWhitelistPurposeDialog(source)
+                    2 -> AlertDialog.Builder(this)
                         .setTitle("Удалить источник?")
                         .setMessage("Источник «${source.name}» и его сохранённый снимок будут удалены. Маршруты VPN не изменятся.")
                         .setNegativeButton("Отмена", null)
@@ -892,6 +893,43 @@ class AmneziaWgActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun whitelistPurposeLabel(purpose: com.kotestrategyz.core.WhitelistPurpose): String =
+        when (purpose) {
+            com.kotestrategyz.core.WhitelistPurpose.DIRECT_BYPASS -> "Обход блокировок · DIRECT_BYPASS"
+            com.kotestrategyz.core.WhitelistPurpose.ALLOW_ONLY -> "Только разрешённые адреса · ALLOW_ONLY"
+            com.kotestrategyz.core.WhitelistPurpose.DPI_BLOCKLIST -> "DPI-блок-лист · DPI_BLOCKLIST"
+            com.kotestrategyz.core.WhitelistPurpose.UNCLASSIFIED -> "Не классифицирован · безопасно, без маршрутов"
+        }
+
+    private fun showWhitelistPurposeDialog(source: com.kotestrategyz.core.WhitelistSource) {
+        val purposes = com.kotestrategyz.core.WhitelistPurpose.values()
+        val labels = purposes.map { whitelistPurposeLabel(it) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Назначение · ${source.name}")
+            .setMessage("Изменение назначения удалит прежний сохранённый снимок этого источника. Новый снимок нужно будет загрузить и проверить заново. Никакие маршруты AWG не изменяются.")
+            .setSingleChoiceItems(labels, purposes.indexOf(source.purpose).coerceAtLeast(0)) { dialog, which ->
+                val updated = source.copy(purpose = purposes[which])
+                lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            SavedWhitelistSnapshotsStore.delete(applicationContext, source.id)
+                            SavedWhitelistSourcesStore.upsertCommunity(applicationContext, updated)
+                        }
+                    }
+                    result.onSuccess {
+                        dialog.dismiss()
+                        refreshWhitelistSourcesLabel()
+                        showStatus("Назначение обновлено. Старый снимок удалён; загружаю и проверяю новый.")
+                        refreshWhitelistSource(updated)
+                    }.onFailure { error ->
+                        showStatus("Не удалось изменить назначение: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
             .show()
     }
 
@@ -931,6 +969,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             val removed = (oldKeys - newKeys).size
             val message = buildString {
                 append("Проверка формата и целостности пройдена.\n")
+                append("Назначение: ${whitelistPurposeLabel(candidate.purpose)}\n")
                 append("Правил: ${candidate.rules.size}\n")
                 append("Новых: $added · удалённых: $removed\n")
                 append("Ревизия: ${candidate.revision.take(32)}\n\n")
@@ -979,6 +1018,12 @@ class AmneziaWgActivity : AppCompatActivity() {
         val maintainerInput = field("Автор или сопровождающий")
         val licenseInput = field("Лицензия (например, GPL-3.0)")
         val formats = com.kotestrategyz.core.WhitelistSourceFormat.values()
+        val purposes = com.kotestrategyz.core.WhitelistPurpose.values()
+        val purposeLabels = purposes.map { whitelistPurposeLabel(it) }.toTypedArray()
+        val purposeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@AmneziaWgActivity, android.R.layout.simple_spinner_dropdown_item, purposeLabels)
+            setSelection(purposes.indexOf(com.kotestrategyz.core.WhitelistPurpose.UNCLASSIFIED))
+        }
         val formatLabels = arrayOf("KSZ JSON-манифест", "Amnezia JSON", "Домены · по строкам", "CIDR · по строкам")
         val formatSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -997,6 +1042,13 @@ class AmneziaWgActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(3))
         })
         form.addView(formatSpinner, LinearLayout.LayoutParams(-1, dp(48)))
+        form.addView(TextView(this).apply {
+            text = "Назначение данных (не формат файла)"
+            textSize = 12f
+            setTextColor(Color.rgb(159, 178, 200))
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        form.addView(purposeSpinner, LinearLayout.LayoutParams(-1, dp(48)))
         form.addView(TextView(this).apply {
             text = "Новый источник всегда получает уровень COMMUNITY. Повысить его до KSZ_VERIFIED можно только после отдельной проверки KSZ."
             textSize = 11f
@@ -1021,6 +1073,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                         license = licenseInput.text.toString().trim(),
                         tier = com.kotestrategyz.core.WhitelistSourceTier.COMMUNITY,
                         format = formats[formatSpinner.selectedItemPosition],
+                        purpose = purposes[purposeSpinner.selectedItemPosition],
                     )
                     com.kotestrategyz.core.WhitelistSourceRegistry(listOf(source))
                     SavedWhitelistSourcesStore.upsertCommunity(applicationContext, source)
