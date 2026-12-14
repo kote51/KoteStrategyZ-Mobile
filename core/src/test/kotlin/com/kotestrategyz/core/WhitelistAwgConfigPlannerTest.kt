@@ -102,4 +102,18 @@ class WhitelistAwgConfigPlannerTest {
         assertEquals("AWG_ALLOWEDIPS_ENTRY_AMBIGUOUS", ambiguous.exceptionOrNull()?.message)
     }
 
+
+    @Test fun keepsExistingIpv4AndIpv6DefaultRoutesButDoesNotAllowFeedsToAddThem() {
+        val fullTunnel = config.replace(
+            "10.0.0.0/8, 192.0.2.0/24",
+            "0.0.0.0/0, ::/0",
+        )
+        val planned = WhitelistAwgConfigPlanner.plan(fullTunnel, listOf(rule("198.51.100.0/24")))
+        assertTrue(planned.isSuccess)
+        assertTrue(planned.getOrThrow().configText.contains("0.0.0.0/0, ::/0, 198.51.100.0/24"))
+        assertTrue(WhitelistAwgConfigPlanner.isProbeTargetCovered(fullTunnel, "203.0.113.8").getOrThrow())
+        assertTrue(WhitelistAwgConfigPlanner.isProbeTargetCovered(fullTunnel, "2001:db8::8").getOrThrow())
+        assertTrue(WhitelistAwgConfigPlanner.plan(fullTunnel, listOf(rule("0.0.0.0/0"))).isFailure)
+    }
+
 }
