@@ -122,6 +122,14 @@ if handover.count("underlayChangeGeneration.get() != recoveryGeneration") < 4:
     raise SystemExit("Stale handover recovery must be rejected before restart and health publication")
 if "mtproto_handover_recovery_superseded" not in handover or '"recovery_generation" to recoveryGeneration.toString()' not in handover:
     raise SystemExit("Rapid handover supersession must be visible in the event journal")
+if "private val underlayRecoveryStateLock = Any()" not in service:
+    raise SystemExit("MTProto handover generation and health publication need a shared state lock")
+if "synchronized(underlayRecoveryStateLock)" not in handover:
+    raise SystemExit("Underlay callbacks and recovery status publication must be serialized")
+if "val healthPublished = synchronized(underlayRecoveryStateLock)" not in handover or '"stage" to "health_publish"' not in handover:
+    raise SystemExit("A superseded handover must not publish READY/DEGRADED for an old route")
+if "val failurePublished = synchronized(underlayRecoveryStateLock)" not in handover or '"stage" to "failure_publish"' not in handover:
+    raise SystemExit("A superseded handover must not publish a stale recovery error")
 if "lastUnderlayRecoveryAt" in handover or "lastUnderlayRecoveryAt" in service:
     raise SystemExit("Time-throttle must not discard the newest underlay recovery request")
 if "write(init + firstPacket)" not in health or "MtProtoPlainProbe.isResPq(decoded, transport, nonce)" not in health:
