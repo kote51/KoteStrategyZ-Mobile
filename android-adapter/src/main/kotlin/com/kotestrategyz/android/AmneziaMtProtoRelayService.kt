@@ -639,16 +639,46 @@ class AmneziaMtProtoRelayService : Service() {
     private suspend fun selfCheckAndRepair() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         val mode = readRouteMode(prefs)
+        // A self-check belongs to the underlay snapshot on which it started.
+        // Network callbacks supersede it even when its probe/restart is still running.
+        val recoveryGeneration = underlayChangeGeneration.get()
+        fun isCurrentGeneration(): Boolean =
+            underlayChangeGeneration.get() == recoveryGeneration
+        fun recordSuperseded(stage: String) {
+            KszEventLog.record(applicationContext, "mtproto_self_repair_superseded", details = mapOf(
+                "generation" to recoveryGeneration.toString(),
+                "current_generation" to underlayChangeGeneration.get().toString(),
+                "stage" to stage,
+            ))
+        }
+
+        val started = synchronized(underlayRecoveryStateLock) {
+            if (!isCurrentGeneration()) {
+                false
+            } else {
+                prefs.edit()
+                    .putBoolean("ksz_mtproto_proxy_healthy", false)
+                    .putString("ksz_mtproto_proxy_state", "RECOVERING")
+                    .putString("ksz_mtproto_proxy_error", "Самопроверка MTProto")
+                    .apply()
+                true
+            }
+        }
+        if (!started) {
+            recordSuperseded("start")
+            return
+        }
         val wasHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false) &&
             prefs.getString("ksz_mtproto_proxy_state", "") == "READY"
-        KszEventLog.record(applicationContext, "mtproto_self_check_started", details = mapOf("mode" to mode.name))
-        prefs.edit()
-            .putBoolean("ksz_mtproto_proxy_healthy", false)
-            .putString("ksz_mtproto_proxy_state", "RECOVERING")
-            .putString("ksz_mtproto_proxy_error", "Самопроверка MTProto")
-            .apply()
+        KszEventLog.record(applicationContext, "mtproto_self_check_started", details = mapOf(
+            "mode" to mode.name, "recovery_generation" to recoveryGeneration.toString(),
+        ))
         try {
             val binding = buildSelectedRouteBinding(prefs)
+            if (!isCurrentGeneration()) {
+                recordSuperseded("route_selection")
+                return
+            }
             val settings = MtProtoProxySettings(secretHex = MtProtoSecretStore(prefs).loadOrCreate())
             val current = selectedRoute
             val currentIsHealthy = relay?.isRunning() == true &&
@@ -659,13 +689,28 @@ class AmneziaMtProtoRelayService : Service() {
                 current.allowDirectTcpFallback == binding.allowDirectTcpFallback
             if (currentIsHealthy) {
                 val currentProbe = runHealthProbe(settings, timeoutMillis = 10_000)
+                if (!isCurrentGeneration()) {
+                    recordSuperseded("existing_route_probe")
+                    return
+                }
                 if (currentProbe.passed) {
-                    prefs.edit()
-                        .putBoolean("ksz_mtproto_proxy_running", true)
-                        .putBoolean("ksz_mtproto_proxy_healthy", true)
-                        .putString("ksz_mtproto_proxy_state", "READY")
-                        .putString("ksz_mtproto_proxy_error", "")
-                        .apply()
+                    val published = synchronized(underlayRecoveryStateLock) {
+                        if (!isCurrentGeneration()) {
+                            false
+                        } else {
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_running", true)
+                                .putBoolean("ksz_mtproto_proxy_healthy", true)
+                                .putString("ksz_mtproto_proxy_state", "READY")
+                                .putString("ksz_mtproto_proxy_error", "")
+                                .apply()
+                            true
+                        }
+                    }
+                    if (!published) {
+                        recordSuperseded("existing_route_publish")
+                        return
+                    }
                     KszEventLog.record(applicationContext, "mtproto_self_check_passed", details = mapOf(
                         "mode" to binding.mode.name, "route" to binding.routeName,
                         "duration_ms" to currentProbe.latencyMs.toString(),
@@ -673,17 +718,50 @@ class AmneziaMtProtoRelayService : Service() {
                     return
                 }
             }
-            relayRestartMutex.withLock {
-                selectedRoute = binding
-                restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)
+
+            val restarted = relayRestartMutex.withLock {
+                if (!isCurrentGeneration()) {
+                    false
+                } else {
+                    selectedRoute = binding
+                    restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)
+                    if (!isCurrentGeneration()) {
+                        // A newer callback may have invalidated the old relay just
+                        // before this stale replacement was installed.
+                        relay?.invalidateUpstreamSessions()
+                        false
+                    } else {
+                        true
+                    }
+                }
+            }
+            if (!restarted) {
+                recordSuperseded("listener_restart")
+                return
             }
             val probe = runHealthProbe(settings, timeoutMillis = 10_000)
-            prefs.edit()
-                .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
-                .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
-                .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
-                .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
-                .apply()
+            if (!isCurrentGeneration()) {
+                relay?.invalidateUpstreamSessions()
+                recordSuperseded("health_probe")
+                return
+            }
+            val published = synchronized(underlayRecoveryStateLock) {
+                if (!isCurrentGeneration()) {
+                    false
+                } else {
+                    prefs.edit()
+                        .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                        .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
+                        .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
+                        .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                        .apply()
+                    true
+                }
+            }
+            if (!published) {
+                recordSuperseded("health_publish")
+                return
+            }
             KszEventLog.record(
                 applicationContext,
                 if (probe.passed) "mtproto_self_repair_completed" else "mtproto_self_repair_upstream_failed",
@@ -691,24 +769,50 @@ class AmneziaMtProtoRelayService : Service() {
                 mapOf(
                     "mode" to binding.mode.name, "route" to binding.routeName,
                     "duration_ms" to probe.latencyMs.toString(), "detail" to probe.detail.take(120),
+                    "recovery_generation" to recoveryGeneration.toString(),
                 ),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            relayRestartMutex.withLock {
-                runCatching { relay?.close() }
-                relay = null
-                selectedRoute = null
+            if (!isCurrentGeneration()) {
+                recordSuperseded("failure")
+                return
             }
-            prefs.edit()
-                .putBoolean("ksz_mtproto_proxy_running", false)
-                .putBoolean("ksz_mtproto_proxy_healthy", false)
-                .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
-                .putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName)
-                .apply()
+            val cleaned = relayRestartMutex.withLock {
+                if (!isCurrentGeneration()) {
+                    false
+                } else {
+                    runCatching { relay?.close() }
+                    relay = null
+                    selectedRoute = null
+                    true
+                }
+            }
+            if (!cleaned) {
+                recordSuperseded("failure_cleanup")
+                return
+            }
+            val published = synchronized(underlayRecoveryStateLock) {
+                if (!isCurrentGeneration()) {
+                    false
+                } else {
+                    prefs.edit()
+                        .putBoolean("ksz_mtproto_proxy_running", false)
+                        .putBoolean("ksz_mtproto_proxy_healthy", false)
+                        .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                        .putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName)
+                        .apply()
+                    true
+                }
+            }
+            if (!published) {
+                recordSuperseded("failure_publish")
+                return
+            }
             KszEventLog.record(applicationContext, "mtproto_self_repair_failed", "ERROR", mapOf(
                 "mode" to mode.name, "reason" to failure.javaClass.simpleName,
+                "recovery_generation" to recoveryGeneration.toString(),
             ))
         }
     }
