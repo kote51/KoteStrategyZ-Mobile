@@ -171,7 +171,7 @@ object WhitelistManifestDecoder {
 
 /** Normalizes domain names and CIDRs without resolving hostnames or accepting partial data. */
 object WhitelistNormalizer {
-    private val ipv4Pattern = Regex("""\\d{1,3}(\\.\\d{1,3}){3}""")
+    private val ipv4Pattern = Regex("""\d{1,3}(\.\d{1,3}){3}""")
 
     fun normalize(entry: WhitelistManifestEntry): String? = when (entry.type) {
         WhitelistRuleType.DOMAIN -> normalizeDomain(entry.value)
