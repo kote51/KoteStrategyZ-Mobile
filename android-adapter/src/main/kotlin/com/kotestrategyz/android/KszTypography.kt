@@ -3,6 +3,7 @@ package com.kotestrategyz.android
 import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.TextView
 
 /**
@@ -11,6 +12,7 @@ import android.widget.TextView
  */
 object KszTypography {
     fun applyRecursively(root: View) {
+        if (root is Button) root.isAllCaps = false
         if (root is TextView) {
             val current = root.typeface
             val style = (if (current?.isBold == true) Typeface.BOLD else Typeface.NORMAL) or
