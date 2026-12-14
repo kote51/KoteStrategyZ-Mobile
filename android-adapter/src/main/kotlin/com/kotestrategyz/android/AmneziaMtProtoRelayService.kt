@@ -841,6 +841,10 @@ class AmneziaMtProtoRelayService : Service() {
                     val settings = MtProtoProxySettings(secretHex = secret)
                     restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)
                     if (underlayChangeGeneration.get() != recoveryGeneration) {
+                        // A newer callback may have invalidated the previous relay
+                        // just before this stale restart published its replacement.
+                        // Fence that replacement too; the newest recovery will replace it.
+                        relay?.invalidateUpstreamSessions()
                         KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
                             "generation" to recoveryGeneration.toString(),
                             "current_generation" to underlayChangeGeneration.get().toString(),
