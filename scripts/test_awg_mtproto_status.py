@@ -319,7 +319,7 @@ if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in 
 
 activity_route = [
     'private fun showMtProtoRouteModeDialog()',
-    'arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY")',
+    'arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY", "DIRECT_WSS")',
     '"ksz_mtproto_route_mode"',
     'AmneziaMtProtoRelayService.start(applicationContext)',
 ]
@@ -329,7 +329,7 @@ for item in activity_route:
 
 controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 for item in [
-    'routeMode == "AUTO" || routeMode == "DIRECT_ONLY"',
+    'routeMode == "AUTO" || routeMode == "DIRECT_ONLY" || routeMode == "DIRECT_WSS"',
     'if (routeMode == "AWG_ONLY")',
     '"mtproto_relay_kept_after_awg_disconnect"',
     '"ksz_mtproto_awg_routes_all_ipv4"',
