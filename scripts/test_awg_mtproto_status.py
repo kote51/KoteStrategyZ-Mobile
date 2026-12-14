@@ -104,7 +104,7 @@ generator = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/A
 for item in [
     "KeyPair()", "Key.fromBase64", "AWG_HEADER_VALUES_MUST_BE_UNIQUE",
     "VpnConfigParser.parse(config)", "VpnProtocol.AMNEZIA_WG",
-    "AWG_SERVER_PUBLIC_KEY_INVALID", "AWG_GENERATED_CONFIG_INVALID",
+    "AWG_SERVER_PUBLIC_KEY_INVALID", "AWG_GENERATED_CONFIG_INVALID", "PresharedKey",
 ]:
     if item not in generator:
         raise SystemExit(f"AmneziaWG client config generator validation is missing: {item}")
@@ -113,6 +113,7 @@ for item in [
     "SavedAmneziaProfilesStore.markSuccessful(", "SavedAmneziaProfilesStore.rename(",
     "SavedAmneziaProfilesStore.delete(", "showConfigBuilderDialog()",
     "AmneziaWgConfigGenerator.generate(", "awg_profile_generated", "Скопировать public key",
+    "PresharedKey · необязательно",
 ]:
     if item not in activity:
         raise SystemExit(f"AmneziaWG profile manager UI is missing: {item}")
@@ -124,7 +125,7 @@ for item in [
     "resolveHost = { host -> physicalRoute.resolveHost(host) }",
     'routeLabel = "direct"',
     "ACTION_RECONFIGURE_MTPROTO", "ACTION_STOP_MTPROTO",
-    "AmneziaMtProtoRelayService.stop(applicationContext)",
+    "stopService(Intent(this, AmneziaMtProtoRelayService::class.java))",
     "AmneziaMtProtoRelayService.start(applicationContext)",
     'routeMode != "AWG_ONLY"',
     'restartMtProtoProxy("NETWORK_CHANGED")',
