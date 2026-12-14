@@ -217,7 +217,7 @@ for item in [
     "eldest.remove()",
     "fun markSucceeded(context: Context?, dcId: Int, host: String, address: String)",
     'stage in setOf("tcp_connect", "tls_handshake")',
-    '"|dc=$dcId|wss|"',
+    "|dc=$dcId|wss|",
     "networkKey(context)",
     "active.networkHandle",
     "underlay-",
