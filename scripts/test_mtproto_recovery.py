@@ -96,6 +96,19 @@ if missing:
 if "MtProtoLastGoodRouteStore.load(eventContext, route.dcId)" not in server or "mtproto_client_closed_before_upstream" not in server:
     raise SystemExit("MTProto fast route selection and pre-upstream closure diagnostics are missing")
 
+# A persisted last-good route is still upstream network work: it must never
+# bypass an OPEN circuit. Admission and the tunnel gate precede cache access.
+connect_start = server.index("private fun connectRelay(")
+connect_end = server.index("private data class ConnectedWebSocketCandidate", connect_start)
+connect_body = server[connect_start:connect_end]
+admission_pos = connect_body.find("val admission = circuitBreaker.acquire()")
+cache_pos = connect_body.find("MtProtoLastGoodRouteStore.load(eventContext, route.dcId)")
+lock_pos = connect_body.find("relaySelectionLock.lock()")
+if min(admission_pos, cache_pos, lock_pos) < 0 or not (lock_pos < admission_pos < cache_pos):
+    raise SystemExit("MTProto circuit admission must occur under selection lock before last-good cache access")
+if "throw IOException(\"MTPROTO_CIRCUIT_OPEN\")" not in connect_body[admission_pos:cache_pos]:
+    raise SystemExit("OPEN circuit must reject before attempting a cached last-good upstream route")
+
 # A circuit-open client must not start another DNS/TCP/TLS/HTTP race. The
 # single half-open recovery attempt must bypass stale negative-cache entries.
 admission_gate = server.find('if (!admission.allowed)')
