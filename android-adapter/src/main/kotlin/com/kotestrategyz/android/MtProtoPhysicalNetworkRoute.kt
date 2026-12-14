@@ -10,9 +10,10 @@ import java.net.Socket
 /**
  * Explicit physical-network binding for MTProto DIRECT_ONLY/AUTO routes.
  *
- * Selection is deliberately fail-closed: if Android exposes multiple validated
- * physical networks, callers must supply an explicit selection rather than
- * guessing which SIM/Wi-Fi should carry Telegram traffic.
+ * Prefer Android's active default network when it is a validated physical
+ * network. If Android's default is a VPN, or it is not usable, fall back only
+ * when exactly one validated physical network exists. Never guess between
+ * concurrent Wi-Fi/cellular underlays.
  */
 internal class MtProtoPhysicalNetworkRoute(
     private val connectivity: ConnectivityManager,
@@ -48,7 +49,18 @@ internal class MtProtoPhysicalNetworkRoute(
     }
 
     companion object {
-        fun selectUniqueValidated(connectivity: ConnectivityManager): MtProtoPhysicalNetworkRoute {
+        fun selectDefaultValidated(connectivity: ConnectivityManager): MtProtoPhysicalNetworkRoute {
+            // activeNetwork is Android's selected default route when no VPN owns
+            // the default. Do not accept it unless it is a validated physical link.
+            val active = connectivity.activeNetwork
+            val activeCaps = active?.let(connectivity::getNetworkCapabilities)
+            if (active != null && activeCaps != null && isValidatedPhysical(activeCaps)) {
+                return MtProtoPhysicalNetworkRoute(connectivity, active)
+            }
+
+            // With an active VPN, activeNetwork is the VPN itself and must never
+            // be bound as a "physical" direct route. A single validated underlay
+            // is still unambiguous; multiple underlays require explicit selection.
             @Suppress("DEPRECATION")
             val candidates = connectivity.allNetworks.filter { network ->
                 val caps = connectivity.getNetworkCapabilities(network) ?: return@filter false
