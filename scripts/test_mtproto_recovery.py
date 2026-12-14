@@ -209,15 +209,39 @@ print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
 connector = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 for item in [
     "const val MAX_ENTRIES = 128",
-    "LinkedHashMap<String, Long>(16, 0.75f, true)",
-    "pruneExpired(now)",
-    "while (failedUntil.size > MAX_ENTRIES)",
+    "FAILURE_WINDOW_MS = 60_000L",
+    "BLOCK_MS = 120_000L",
+    "WSS_FAILURE_THRESHOLD = 3",
+    "LinkedHashMap<String, FailureRecord>(16, 0.75f, true)",
+    "while (failures.size > MAX_ENTRIES)",
     "eldest.remove()",
+    "fun markSucceeded(context: Context?, dcId: Int, host: String, address: String)",
+    'stage in setOf("tcp_connect", "tls_handshake")',
+    '"|dc=$dcId|wss|"',
+    "networkKey(context)",
+    "active.networkHandle",
+    "underlay-",
 ]:
     if item not in connector:
-        raise SystemExit(f"MTProto WSS negative cache is not bounded: {item}")
+        raise SystemExit(f"MTProto WSS route-failure cache contract missing: {item}")
 if "private fun pruneExpired(now: Long)" not in connector:
-    raise SystemExit("MTProto WSS negative cache does not prune expired entries")
+    raise SystemExit("MTProto WSS route-failure cache does not prune expired records")
+if "record.blockedUntilMs > now" not in connector or "now - current.windowStartedAtMs > FAILURE_WINDOW_MS" not in connector:
+    raise SystemExit("MTProto WSS cache must require 3 failures in a rolling 60-second window")
+if "MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error)" not in connector:
+    raise SystemExit("TLS/TCP failure stage is not passed into the route-failure cache")
+if "MtProtoWsFailureCache.markSucceeded(eventContext, dcId, host, addressText)" not in connector:
+    raise SystemExit("A successful TLS+HTTP 101 route does not clear its negative verdict")
+if "tlsHandshakeTimeoutMillis: Int = 3_000" not in connector:
+    raise SystemExit("The connector's compatibility timeout default must remain unchanged")
+for item in [
+    "MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)",
+    "MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address)",
+    "tlsHandshakeTimeoutMillis = 2_000",
+    "dcId = route.dcId",
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto route selector is not using the DC-scoped cache: {item}")
 
 last_good = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoLastGoodRouteStore.kt").read_text(encoding="utf-8")
 for item in [
