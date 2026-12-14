@@ -168,7 +168,9 @@ for item in [
     "appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN",
     "ByeDpiVpnService::class.java",
     "ACTION_RECONFIGURE_MTPROTO",
-    "ACTION_STOP_MTPROTO", "stopStandaloneAndAwait(context: android.content.Context)",
+    "ACTION_STOP_MTPROTO", "ACTION_RECOVER",
+    "stopStandaloneAndAwait(context: android.content.Context)", "selfCheckAndRepair()",
+    "mtproto_self_check_started", "mtproto_self_check_passed", "mtproto_self_repair_completed",
     '"ksz_mtproto_proxy_state", "STARTING"', '"MTPROTO_RELAY_STOP_TIMEOUT"',
 ]:
     if item not in relay_service:
