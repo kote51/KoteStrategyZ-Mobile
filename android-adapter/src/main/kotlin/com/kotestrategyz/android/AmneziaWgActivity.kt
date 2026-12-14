@@ -1033,6 +1033,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                                             "Кандидат отклонён до перезапуска: ${applied.reason ?: "проверка не пройдена"}."
                                     }
                                     setBusy(false, statusText)
+                                    refreshSavedLabel()
                                 }
                             }
                             .show()
