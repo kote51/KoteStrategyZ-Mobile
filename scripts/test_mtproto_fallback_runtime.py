@@ -23,6 +23,8 @@ required_service = [
     'allowDirectTcpFallback = directTcpAllowed',
     'ksz_mtproto_direct_tcp_fallback_opt_in',
     "MtProtoFallbackPolicy.canAttempt",
+    "ROUTE_POLICY_RECONFIGURE_FAILED",
+    "Never keep a listener alive with stale transport permissions",
     "prepareSocket = binding.prepareSocket",
     "verifyConnected = binding.verifyConnected",
     'routeName = "awg"',
