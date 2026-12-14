@@ -135,6 +135,7 @@ class AmneziaMtProtoRelayService : Service() {
                     mtProxyEndpoint = mtProxyEndpoint,
                     awaitUpstreamReady = binding.awaitUpstreamReady,
                     allowDirectTcpFallback = binding.allowDirectTcpFallback,
+                    routeLabel = binding.routeName,
                 )
                 server.start()
                 server.resetUpstreamCircuitBreaker("awg_connected")
@@ -683,6 +684,7 @@ class AmneziaMtProtoRelayService : Service() {
             ).load(),
             awaitUpstreamReady = binding.awaitUpstreamReady,
             allowDirectTcpFallback = binding.allowDirectTcpFallback,
+            routeLabel = binding.routeName,
         )
         replacement.start()
         relay = replacement
