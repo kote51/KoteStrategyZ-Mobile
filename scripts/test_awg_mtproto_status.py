@@ -222,7 +222,10 @@ for item in [
         raise SystemExit(f"MTProto self-repair is not generation-fenced and serialized: {item}")
 if self_repair.index("val recoveryGeneration = underlayChangeGeneration.get()") > self_repair.index("buildSelectedRouteBinding(prefs)"):
     raise SystemExit("MTProto self-repair must capture its underlay generation before selecting a route")
-if self_repair.index('val published = synchronized(underlayRecoveryStateLock)', self_repair.index("val probe = runHealthProbe")) > self_repair.index('putString("ksz_mtproto_proxy_state", if (probe.passed) "READY"'):
+probe_at = self_repair.index("val probe = runHealthProbe(settings, timeoutMillis = 10_000)")
+health_publish_at = self_repair.index("val published = synchronized(underlayRecoveryStateLock)", probe_at)
+ready_state_at = self_repair.index('putString("ksz_mtproto_proxy_state", if (probe.passed) "READY"', health_publish_at)
+if not (probe_at < health_publish_at < ready_state_at):
     raise SystemExit("MTProto self-repair health publication must be fenced by the shared underlay state lock")
 
 startup_start = service.index("startJob = scope.launch")
