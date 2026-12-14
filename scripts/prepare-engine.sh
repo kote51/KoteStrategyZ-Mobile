@@ -1055,7 +1055,13 @@ mtproto_methods = '''    @Synchronized
         if (mtProtoProxyServer != null) KszEventLog.record(this, "mtproto_listener_stop_requested")
         mtProtoProxyServer?.close()
         mtProtoProxyServer = null
-        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
+        getPreferences().edit(commit = true) {
+            putBoolean("ksz_mtproto_proxy_running", false)
+            putBoolean("ksz_mtproto_proxy_healthy", false)
+            putString("ksz_mtproto_proxy_state", "STOPPED")
+            putString("ksz_mtproto_proxy_error", "")
+            putInt("ksz_mtproto_proxy_clients", 0)
+        }
     }
 
     @Synchronized
