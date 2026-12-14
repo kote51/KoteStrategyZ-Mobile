@@ -840,6 +840,194 @@ class AmneziaWgActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun whitelistSourcesLabel(): String {
+        val count = runCatching { SavedWhitelistSourcesStore.list(applicationContext).size }.getOrDefault(0)
+        return "Белые списки · источники ($count)"
+    }
+
+    private fun showWhitelistSourcesDialog() {
+        val sources = runCatching { SavedWhitelistSourcesStore.list(applicationContext) }.getOrElse {
+            showStatus("Не удалось открыть реестр источников: ${it.message ?: it.javaClass.simpleName}")
+            return
+        }
+        val labels = sources.map { "${it.name} · ${it.format.name}" }.toTypedArray()
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Белые списки KSZ")
+            .setItems(labels) { _, index -> showWhitelistSourceActions(sources[index]) }
+            .setPositiveButton("Добавить источник") { _, _ -> showAddWhitelistSourceDialog() }
+            .setNegativeButton("Закрыть", null)
+        if (sources.isEmpty()) {
+            builder.setMessage(
+                "Пока нет источников. Добавь HTTPS-ссылку на Amnezia JSON, доменный список, CIDR или манифест KSZ. Все пользовательские источники получают уровень COMMUNITY."
+            )
+        } else {
+            builder.setMessage(
+                "Источники: ${sources.size}. Обновление сначала загружает и проверяет данные. Сохранение снимка не меняет маршруты VPN."
+            )
+        }
+        builder.show()
+    }
+
+    private fun showWhitelistSourceActions(source: com.kotestrategyz.core.WhitelistSource) {
+        AlertDialog.Builder(this)
+            .setTitle(source.name)
+            .setItems(arrayOf("Обновить и проверить", "Удалить источник")) { _, which ->
+                when (which) {
+                    0 -> refreshWhitelistSource(source)
+                    1 -> AlertDialog.Builder(this)
+                        .setTitle("Удалить источник?")
+                        .setMessage("Источник «${source.name}» и его сохранённый снимок будут удалены. Маршруты VPN не изменятся.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Удалить") { _, _ ->
+                            lifecycleScope.launch {
+                                val removed = withContext(Dispatchers.IO) {
+                                    SavedWhitelistSnapshotsStore.delete(applicationContext, source.id)
+                                    SavedWhitelistSourcesStore.delete(applicationContext, source.id)
+                                }
+                                refreshWhitelistSourcesLabel()
+                                showStatus(if (removed == Unit) "Источник удалён." else "Источник удалён.")
+                            }
+                        }
+                        .show()
+                }
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun refreshWhitelistSourcesLabel() {
+        if (::whitelistAction.isInitialized) whitelistAction.text = whitelistSourcesLabel()
+    }
+
+    private fun refreshWhitelistSource(source: com.kotestrategyz.core.WhitelistSource) {
+        if (AmneziaWgController.isRunning()) {
+            showStatus("Источник можно обновить при активном AWG, но его маршруты не будут изменены.")
+        } else {
+            showStatus("Загружаю и проверяю источник «${source.name}»…")
+        }
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val registry = com.kotestrategyz.core.WhitelistSourceRegistry(
+                    SavedWhitelistSourcesStore.list(applicationContext)
+                )
+                com.kotestrategyz.core.WhitelistRepository(registry)
+                    .load(source.id, System.currentTimeMillis())
+            }
+            val candidate = result.snapshot
+            if (!result.isSuccess || candidate == null) {
+                showStatus("Источник не прошёл проверку: ${result.error ?: "неизвестная ошибка"}")
+                return@launch
+            }
+            val previous = withContext(Dispatchers.IO) {
+                SavedWhitelistSnapshotsStore.get(applicationContext, source.id)
+            }
+            val oldKeys = previous?.rules.orEmpty().map { "${it.type}:${it.value}" }.toSet()
+            val newKeys = candidate.rules.map { "${it.type}:${it.value}" }.toSet()
+            val added = (newKeys - oldKeys).size
+            val removed = (oldKeys - newKeys).size
+            val message = buildString {
+                append("Проверка формата и целостности пройдена.\n")
+                append("Правил: ${candidate.rules.size}\n")
+                append("Новых: $added · удалённых: $removed\n")
+                append("Ревизия: ${candidate.revision.take(32)}\n\n")
+                append("Источник остаётся COMMUNITY. Проверка доступности реальных сервисов через операторов не выполнялась. Сохранение снимка не применяет и не меняет маршруты AWG.")
+            }
+            AlertDialog.Builder(this@AmneziaWgActivity)
+                .setTitle("Предпросмотр белого списка")
+                .setMessage(message)
+                .setPositiveButton("Сохранить снимок") { _, _ ->
+                    lifecycleScope.launch {
+                        val saved = withContext(Dispatchers.IO) {
+                            SavedWhitelistSnapshotsStore.upsert(applicationContext, candidate)
+                        }
+                        showStatus(if (saved) {
+                            "Снимок источника сохранён зашифрованно. Маршруты не изменены."
+                        } else {
+                            "Этот снимок уже сохранён или обновление устарело. Маршруты не изменены."
+                        })
+                    }
+                }
+                .setNegativeButton("Не сохранять", null)
+                .show()
+        }
+    }
+
+    private fun showAddWhitelistSourceDialog() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(4))
+        }
+        fun field(hintText: String, initial: String = "") = EditText(this).apply {
+            hint = hintText
+            setSingleLine(true)
+            setText(initial)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(120, 143, 165))
+        }
+        val idInput = field("ID: community-feed")
+        val nameInput = field("Название источника")
+        val urlInput = field("HTTPS URL без логина и пароля")
+        val maintainerInput = field("Автор или сопровождающий")
+        val licenseInput = field("Лицензия (например, GPL-3.0)")
+        val formats = com.kotestrategyz.core.WhitelistSourceFormat.values()
+        val formatLabels = arrayOf("KSZ JSON-манифест", "Amnezia JSON", "Домены · по строкам", "CIDR · по строкам")
+        val formatSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@AmneziaWgActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                formatLabels,
+            )
+        }
+        listOf(idInput, nameInput, urlInput, maintainerInput, licenseInput).forEach {
+            form.addView(it, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        form.addView(TextView(this).apply {
+            text = "Формат данных"
+            textSize = 12f
+            setTextColor(Color.rgb(159, 178, 200))
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        form.addView(formatSpinner, LinearLayout.LayoutParams(-1, dp(48)))
+        form.addView(TextView(this).apply {
+            text = "Новый источник всегда получает уровень COMMUNITY. Повысить его до KSZ_VERIFIED можно только после отдельной проверки KSZ."
+            textSize = 11f
+            setTextColor(Color.rgb(159, 178, 200))
+            setPadding(0, dp(8), 0, 0)
+        })
+        val scroll = ScrollView(this).apply { addView(form) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Добавить источник белого списка")
+            .setView(scroll)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    val source = com.kotestrategyz.core.WhitelistSource(
+                        id = idInput.text.toString().trim(),
+                        name = nameInput.text.toString().trim(),
+                        manifestUrl = urlInput.text.toString().trim(),
+                        maintainer = maintainerInput.text.toString().trim(),
+                        license = licenseInput.text.toString().trim(),
+                        tier = com.kotestrategyz.core.WhitelistSourceTier.COMMUNITY,
+                        format = formats[formatSpinner.selectedItemPosition],
+                    )
+                    com.kotestrategyz.core.WhitelistSourceRegistry(listOf(source))
+                    SavedWhitelistSourcesStore.upsertCommunity(applicationContext, source)
+                    refreshWhitelistSourcesLabel()
+                    dialog.dismiss()
+                    showStatus("Источник добавлен как COMMUNITY. Загружаю его для проверки.")
+                    refreshWhitelistSource(source)
+                } catch (error: Exception) {
+                    showStatus("Не удалось добавить источник: ${error.message ?: error.javaClass.simpleName}")
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun showConfigBuilderDialog() {
         val fields = LinkedHashMap<String, EditText>()
         val form = LinearLayout(this).apply {
