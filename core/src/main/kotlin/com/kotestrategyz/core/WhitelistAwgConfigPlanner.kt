@@ -93,6 +93,16 @@ object WhitelistAwgConfigPlanner {
         require(literal.isNotEmpty() && literal.matches(Regex("[0-9a-fA-F:.]+"))) {
             "AWG_PROBE_TARGET_MUST_BE_LITERAL_IP"
         }
+        if (literal.contains('.')) {
+            require(!literal.contains(':')) { "AWG_PROBE_TARGET_INVALID" }
+            val octets = literal.split('.')
+            require(octets.size == 4 && octets.all { part ->
+                part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit) &&
+                    part.toIntOrNull()?.let { it in 0..255 } == true
+            }) { "AWG_PROBE_TARGET_INVALID" }
+        } else {
+            require(literal.contains(':')) { "AWG_PROBE_TARGET_INVALID" }
+        }
         val address = java.net.InetAddress.getByName(literal)
         require(
             (address is java.net.Inet4Address && literal.contains('.')) ||
