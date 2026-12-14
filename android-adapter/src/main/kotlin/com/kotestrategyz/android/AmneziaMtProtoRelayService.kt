@@ -665,8 +665,13 @@ class AmneziaMtProtoRelayService : Service() {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            relayRestartMutex.withLock {
+                runCatching { relay?.close() }
+                relay = null
+                selectedRoute = null
+            }
             prefs.edit()
-                .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                .putBoolean("ksz_mtproto_proxy_running", false)
                 .putBoolean("ksz_mtproto_proxy_healthy", false)
                 .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
                 .putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName)
