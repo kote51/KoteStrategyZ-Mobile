@@ -575,6 +575,8 @@ class AmneziaMtProtoRelayService : Service() {
     private suspend fun selfCheckAndRepair() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         val mode = readRouteMode(prefs)
+        val wasHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false) &&
+            prefs.getString("ksz_mtproto_proxy_state", "") == "READY"
         KszEventLog.record(applicationContext, "mtproto_self_check_started", details = mapOf("mode" to mode.name))
         prefs.edit()
             .putBoolean("ksz_mtproto_proxy_healthy", false)
@@ -586,9 +588,10 @@ class AmneziaMtProtoRelayService : Service() {
             val settings = MtProtoProxySettings(secretHex = MtProtoSecretStore(prefs).loadOrCreate())
             val current = selectedRoute
             val currentIsHealthy = relay?.isRunning() == true &&
-                current?.mode == binding.mode &&
-                current.routeName == binding.routeName &&
-                prefs.getString("ksz_mtproto_proxy_state", "") == "READY"
+                wasHealthy &&
+                current != null &&
+                current.mode == binding.mode &&
+                current.routeName == binding.routeName
             if (currentIsHealthy) {
                 val currentProbe = runHealthProbe(settings, timeoutMillis = 10_000)
                 if (currentProbe.passed) {
