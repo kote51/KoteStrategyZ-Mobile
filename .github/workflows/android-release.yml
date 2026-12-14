@@ -4,6 +4,13 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing source tag to build and verify (for example v0.7.1-preview)"
+        required: true
+        type: string
+        default: "v0.7.1-preview"
 
 permissions:
   contents: write
@@ -17,6 +24,7 @@ env:
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
   KSZ_VERSION_CODE: "54"
   KSZ_VERSION_NAME: "0.7.1"
+  KSZ_RELEASE_REF: ${{ inputs.release_tag || github.ref_name }}
 
 jobs:
   release:
@@ -24,6 +32,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -53,15 +63,17 @@ jobs:
 
       - name: Configure persistent release signing key
         env:
-          KSZ_SIGNING_KEYSTORE_BASE64: ${{ secrets.KSZ_SIGNING_KEYSTORE_BASE64 }}
-          KSZ_STORE_PASSWORD: ${{ secrets.KSZ_STORE_PASSWORD }}
+          # Prefer the current names, but retain compatibility with the
+          # original KSZ secret names already configured in this repository.
+          KSZ_SIGNING_KEYSTORE_BASE64: ${{ secrets.KSZ_SIGNING_KEYSTORE_BASE64 || secrets.KSZ_KEYSTORE_BASE64 }}
+          KSZ_STORE_PASSWORD: ${{ secrets.KSZ_STORE_PASSWORD || secrets.KSZ_KEYSTORE_PASSWORD }}
           KSZ_KEY_ALIAS: ${{ secrets.KSZ_KEY_ALIAS }}
-          KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD }}
+          KSZ_KEY_PASSWORD: ${{ secrets.KSZ_KEY_PASSWORD || secrets.KSZ_STORE_PASSWORD || secrets.KSZ_KEYSTORE_PASSWORD }}
         run: |
-          test -n "$KSZ_SIGNING_KEYSTORE_BASE64" || { echo "::error::Add KSZ_SIGNING_KEYSTORE_BASE64 to repository Actions secrets. See docs/ANDROID_UPDATES.md"; exit 1; }
-          test -n "$KSZ_STORE_PASSWORD" || { echo "::error::Missing KSZ_STORE_PASSWORD"; exit 1; }
+          test -n "$KSZ_SIGNING_KEYSTORE_BASE64" || { echo "::error::Missing signing keystore secret (KSZ_SIGNING_KEYSTORE_BASE64 or legacy KSZ_KEYSTORE_BASE64)"; exit 1; }
+          test -n "$KSZ_STORE_PASSWORD" || { echo "::error::Missing store password secret (KSZ_STORE_PASSWORD or legacy KSZ_KEYSTORE_PASSWORD)"; exit 1; }
           test -n "$KSZ_KEY_ALIAS" || { echo "::error::Missing KSZ_KEY_ALIAS"; exit 1; }
-          test -n "$KSZ_KEY_PASSWORD" || { echo "::error::Missing KSZ_KEY_PASSWORD"; exit 1; }
+          test -n "$KSZ_KEY_PASSWORD" || { echo "::error::Missing key password secret (KSZ_KEY_PASSWORD, KSZ_STORE_PASSWORD or KSZ_KEYSTORE_PASSWORD)"; exit 1; }
           echo "$KSZ_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ksz-release.jks"
           test -s "$RUNNER_TEMP/ksz-release.jks"
           echo "KSZ_STORE_FILE=$RUNNER_TEMP/ksz-release.jks" >> "$GITHUB_ENV"
@@ -73,19 +85,44 @@ jobs:
         working-directory: engine/ByeDPIAndroid
         run: chmod +x gradlew && ./gradlew --no-daemon clean assembleRelease
 
+      - name: Verify Android 9-compatible APK signature and alignment
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
+          APK="engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk"
+          test -x "$APKSIGNER"
+          test -x "$ZIPALIGN"
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$VERIFY_OUTPUT"
+          printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v1 scheme (JAR signing): true'
+          printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true'
+          "$ZIPALIGN" -c -v 4 "$APK"
+
       - name: Package APK, checksum and corresponding source
         run: |
           mkdir -p dist
-          cp engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk "dist/KSZ-Android-${GITHUB_REF_NAME}.apk"
+          cp engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk "dist/KSZ-Android-${KSZ_RELEASE_REF}.apk"
           cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
           cp engine/ByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
           cp engine/ByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
           cp -R engine/ByeDPIAndroid/LICENSES dist/
           git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' -czf "dist/KSZ-Android-${GITHUB_REF_NAME}-corresponding-source.tar.gz" engine/ByeDPIAndroid scripts/prepare-engine.sh core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' -czf "dist/KSZ-Android-${KSZ_RELEASE_REF}-corresponding-source.tar.gz" engine/ByeDPIAndroid scripts/prepare-engine.sh core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+
+      - name: Upload signed build for manual verification
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KSZ-signed-verification-${{ inputs.release_tag }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Publish GitHub Release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           name: "KSZ ${{ github.ref_name }}"
