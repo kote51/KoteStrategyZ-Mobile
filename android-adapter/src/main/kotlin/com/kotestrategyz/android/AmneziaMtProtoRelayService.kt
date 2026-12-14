@@ -787,11 +787,13 @@ class AmneziaMtProtoRelayService : Service() {
             val stopped = context.stopService(Intent(context, AmneziaMtProtoRelayService::class.java))
             if (!stopped) return
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            withTimeoutOrNull(5_000L) {
+            val stoppedCleanly = withTimeoutOrNull(5_000L) {
                 while (prefs.getBoolean("ksz_mtproto_proxy_running", false) ||
                     prefs.getString("ksz_mtproto_proxy_state", "STOPPED") != "STOPPED"
                 ) delay(50L)
-            }
+                true
+            } ?: false
+            check(stoppedCleanly) { "MTPROTO_RELAY_STOP_TIMEOUT" }
         }
     }
 }
