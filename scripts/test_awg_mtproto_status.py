@@ -100,6 +100,10 @@ for item in [
         raise SystemExit(f"Encrypted AmneziaWG multi-profile storage is missing: {item}")
 if "getSharedPreferences(" in profiles_store:
     raise SystemExit("Encrypted AWG profile library must use atomic no-backup file storage, not large SharedPreferences blobs")
+if 'private const val FILE_NAME = "ksz-awg-profiles-v1.enc"' not in profiles_store:
+    raise SystemExit("Encrypted AWG profile storage must declare its AtomicFile name")
+if "import kotlinx.coroutines.withTimeoutOrNull" not in service:
+    raise SystemExit("MTProto standalone relay handover must import coroutine timeout support")
 generator = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgConfigGenerator.kt").read_text(encoding="utf-8")
 for item in [
     "KeyPair()", "Key.fromBase64", "AWG_HEADER_VALUES_MUST_BE_UNIQUE",
