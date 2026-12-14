@@ -20,8 +20,9 @@ service = Path(
     "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt"
 ).read_text(encoding="utf-8")
 required_service = [
-    "allowDirectTcpFallback = true",
-    "allowDirectTcpFallback = false",
+    'allowDirectTcpFallback = directTcpAllowed',
+    'ksz_mtproto_direct_tcp_fallback_opt_in',
+    "MtProtoFallbackPolicy.canAttempt",
     "prepareSocket = binding.prepareSocket",
     "verifyConnected = binding.verifyConnected",
     'routeName = "awg"',
@@ -38,4 +39,4 @@ policy = Path(
 if "allowDirectTcp" not in policy or "MtProtoFallbackRoute.DIRECT_TCP" not in policy:
     raise SystemExit("Core fallback policy no longer describes explicit direct-TCP opt-in")
 
-print("KSZ MTProto direct TCP fallback is gated; AWG opt-in remains explicit: OK")
+print("KSZ MTProto direct TCP fallback requires explicit opt-in on both AWG and physical routes: OK")
