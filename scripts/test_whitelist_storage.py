@@ -40,7 +40,7 @@ for item in ("WhitelistSourceTier.COMMUNITY", "WhitelistSourceRegistry", "Whitel
         raise SystemExit("Community whitelist source registry contract missing: " + item)
 if "WhitelistSourceTier.KSZ_VERIFIED" in source_registry:
     raise SystemExit("User-managed sources must never self-promote to KSZ_VERIFIED")
-for item in ("showWhitelistSourcesDialog", "refreshWhitelistSource", "Сохранить снимок", "Маршруты не изменены"):
+for item in ("showWhitelistSourcesDialog", "refreshWhitelistSource", "showWhitelistPurposeDialog", "WhitelistPurpose.values()", "purpose = purposes[purposeSpinner.selectedItemPosition]", "Изменить назначение данных", "Назначение: ${whitelistPurposeLabel(candidate.purpose)}", "Сохранить снимок", "Маршруты не изменены"):
     if item not in activity:
         raise SystemExit("Whitelist source-manager UI contract missing: " + item)
 
