@@ -85,9 +85,15 @@ class MtProtoFallbackPolicyTest {
             physicalNetworkBindingVerified = true,
         )
         assertFalse(MtProtoFallbackPolicy.canAttempt(availability, MtProtoFallbackRoute.DIRECT_TCP))
-        assertTrue(MtProtoFallbackPolicy.canAttempt(
-            availability.copy(allowDirectTcp = true),
-            MtProtoFallbackRoute.DIRECT_TCP,
-        ))
+        val enabled = availability.copy(allowDirectTcp = true)
+        assertTrue(MtProtoFallbackPolicy.canAttempt(enabled, MtProtoFallbackRoute.DIRECT_TCP))
+        assertEquals(
+            listOf(
+                MtProtoFallbackRoute.DIRECT_WSS,
+                MtProtoFallbackRoute.DIRECT_TCP,
+            ),
+            MtProtoFallbackPolicy.orderedRoutes(enabled),
+            "Native TCP must remain behind WSS even after explicit opt-in",
+        )
     }
 }
