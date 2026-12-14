@@ -29,6 +29,7 @@ class AndroidAwgConfigRuntime(
 ) : AwgConfigRuntime {
     private val appContext = context.applicationContext
     @Volatile private var handshakeStartedAtSeconds = 0L
+    @Volatile private var handshakeBaselineEpochSeconds = 0L
 
     init {
         require(probeHost.isNotBlank())
@@ -46,6 +47,12 @@ class AndroidAwgConfigRuntime(
     override fun isTunnelUp(): Boolean = AmneziaWgController.isRunning()
 
     override fun replaceConfig(configText: String) {
+        // Diagnostics expose handshake time only to whole-second precision. Capture
+        // the previous handshake as well as the start time so a handshake that
+        // happened earlier in the same second cannot verify the restarted profile.
+        handshakeBaselineEpochSeconds = runCatching {
+            AmneziaWgController.diagnostics(appContext).handshakeEpochSeconds
+        }.getOrDefault(0L)
         handshakeStartedAtSeconds = System.currentTimeMillis() / 1000L
         AmneziaWgController.replaceConfigForTransaction(appContext, configText)
     }
@@ -55,7 +62,8 @@ class AndroidAwgConfigRuntime(
         while (SystemClock.elapsedRealtime() < deadline) {
             val diagnostics = runCatching { AmneziaWgController.diagnostics(appContext) }.getOrNull()
             if (diagnostics?.running == true &&
-                diagnostics.handshakeEpochSeconds >= handshakeStartedAtSeconds
+                diagnostics.handshakeEpochSeconds >= handshakeStartedAtSeconds &&
+                diagnostics.handshakeEpochSeconds > handshakeBaselineEpochSeconds
             ) return true
             SystemClock.sleep(250L)
         }
