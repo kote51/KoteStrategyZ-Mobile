@@ -1565,7 +1565,7 @@ m = m.replace(tail, '''            }
 }''', 1)
 main_activity.write_text(m, encoding='utf-8')
 
-if not re.search(r'minSdk\s*=\s*24', gradle.read_text(encoding='utf-8')):
+if not re.search(r'minSdk\s*=\s*28', gradle.read_text(encoding='utf-8')):
     raise SystemExit('Android minSdk is not API 28 (Android 9 minimum required by KSZ)')
 PY
 
