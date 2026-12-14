@@ -19,7 +19,7 @@ enum class MtProtoUpstreamRoute {
 data class MtProtoRouteAvailability(
     val awgNetworkReady: Boolean,
     val physicalNetworkValidated: Boolean,
-    /** True only after DNS and socket binding to the same physical Network are implemented and verified. */
+    /** True only when the caller installs network-scoped DNS and pre-connect socket binding for this Network. */
     val physicalNetworkBindingVerified: Boolean,
 )
 
