@@ -216,7 +216,7 @@ for item in [
     "runHealthProbe(settings, timeoutMillis = 10_000)", "relay = null", "selectedRoute = null",
     'putBoolean("ksz_mtproto_proxy_running", false)',
     "underlayChangeGeneration.get()", "underlayRecoveryStateLock",
-    "mtproto_self_repair_superseded", '"stage" to "health_publish"',
+    "mtproto_self_repair_superseded", 'recordSuperseded("health_publish")',
 ]:
     if item not in self_repair:
         raise SystemExit(f"MTProto self-repair is not generation-fenced and serialized: {item}")
