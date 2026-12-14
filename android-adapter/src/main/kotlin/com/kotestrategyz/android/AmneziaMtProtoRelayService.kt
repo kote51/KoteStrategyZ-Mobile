@@ -155,60 +155,115 @@ class AmneziaMtProtoRelayService : Service() {
         startJob = scope.launch {
             runCatching {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-                val binding = buildSelectedRouteBinding(prefs)
-                selectedRoute = binding
-                if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
-                    awgRouteReadyAtMs = SystemClock.elapsedRealtime()
-                }
                 val secret = MtProtoSecretStore(prefs).loadOrCreate()
                 val settings = MtProtoProxySettings(secretHex = secret)
                 val mtProxyEndpoint = MtProxyEndpointStore(prefs).load()
-                val server = MtProtoProxyServer(
-                    settings = settings,
-                    // DNS and every upstream socket share this immutable Network binding.
-                    prepareSocket = binding.prepareSocket,
-                    verifyConnected = binding.verifyConnected,
-                    resolveHost = binding.resolveHost,
-                    connectTimeoutMillis = 6_000,
-                    eventContext = applicationContext,
-                    mtProxyEndpoint = mtProxyEndpoint,
-                    awaitUpstreamReady = binding.awaitUpstreamReady,
-                    allowDirectTcpFallback = binding.allowDirectTcpFallback,
-                    routeLabel = binding.routeName,
-                )
-                server.start()
+                lateinit var binding: SelectedRouteBinding
+                lateinit var server: MtProtoProxyServer
+                var startupGeneration: Long
+                // A network callback can arrive while the listener is being opened.
+                // Publish the binding and relay atomically with the generation check;
+                // otherwise close the stale candidate and select again.
+                while (true) {
+                    startupGeneration = underlayChangeGeneration.get()
+                    binding = buildSelectedRouteBinding(prefs)
+                    val candidate = MtProtoProxyServer(
+                        settings = settings,
+                        // DNS and every upstream socket share this immutable Network binding.
+                        prepareSocket = binding.prepareSocket,
+                        verifyConnected = binding.verifyConnected,
+                        resolveHost = binding.resolveHost,
+                        connectTimeoutMillis = 6_000,
+                        eventContext = applicationContext,
+                        mtProxyEndpoint = mtProxyEndpoint,
+                        awaitUpstreamReady = binding.awaitUpstreamReady,
+                        allowDirectTcpFallback = binding.allowDirectTcpFallback,
+                        routeLabel = binding.routeName,
+                    )
+                    candidate.start()
+                    val published = synchronized(underlayRecoveryStateLock) {
+                        if (underlayChangeGeneration.get() != startupGeneration) {
+                            false
+                        } else {
+                            selectedRoute = binding
+                            relay = candidate
+                            true
+                        }
+                    }
+                    if (published) {
+                        server = candidate
+                        break
+                    }
+                    runCatching { candidate.close() }
+                    KszEventLog.record(applicationContext, "mtproto_startup_route_superseded", details = mapOf(
+                        "generation" to startupGeneration.toString(),
+                        "current_generation" to underlayChangeGeneration.get().toString(),
+                    ))
+                }
+                if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
+                    awgRouteReadyAtMs = SystemClock.elapsedRealtime()
+                }
                 server.resetUpstreamCircuitBreaker("${binding.routeName}_connected")
                 KszEventLog.record(applicationContext, "mtproto_upstream_route_selected", details = mapOf(
                     "mode" to binding.mode.name, "route" to binding.routeName,
                     "native_tcp_fallback" to binding.allowDirectTcpFallback.toString(),
                 ))
-                prefs.edit()
-                    .putBoolean("ksz_mtproto_proxy_running", true)
-                    .putBoolean("ksz_mtproto_proxy_healthy", false)
-                    .putString("ksz_mtproto_proxy_state", "STARTING")
-                    .putString("ksz_mtproto_proxy_error", "")
-                    .putInt("ksz_mtproto_proxy_clients", 0)
-                    .apply()
-                relay = server
+                val startupStatePublished = synchronized(underlayRecoveryStateLock) {
+                    if (underlayChangeGeneration.get() != startupGeneration) {
+                        false
+                    } else {
+                        prefs.edit()
+                            .putBoolean("ksz_mtproto_proxy_running", true)
+                            .putBoolean("ksz_mtproto_proxy_healthy", false)
+                            .putString("ksz_mtproto_proxy_state", "STARTING")
+                            .putString("ksz_mtproto_proxy_error", "")
+                            .putInt("ksz_mtproto_proxy_clients", 0)
+                            .apply()
+                        true
+                    }
+                }
                 KszEventLog.record(applicationContext, "mtproto_relay_started", details = mapOf(
                     "port" to settings.port.toString(), "mode" to binding.mode.name, "route" to binding.routeName,
                 ))
-                val probe = runHealthProbe(settings)
-                prefs.edit()
-                    .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
-                    .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
-                    .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
-                    .apply()
-                KszEventLog.record(
-                    applicationContext,
-                    if (probe.passed) "mtproto_relay_verified" else "mtproto_relay_probe_failed",
-                    if (probe.passed) "INFO" else "WARN",
-                    mapOf(
-                        "duration_ms" to probe.latencyMs.toString(),
-                        "detail" to probe.detail.take(100),
-                        "route" to binding.routeName,
-                    ),
-                )
+                if (startupStatePublished) {
+                    val probe = runHealthProbe(settings)
+                    val healthPublished = synchronized(underlayRecoveryStateLock) {
+                        if (underlayChangeGeneration.get() != startupGeneration) {
+                            false
+                        } else {
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
+                                .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
+                                .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                                .apply()
+                            true
+                        }
+                    }
+                    if (healthPublished) {
+                        KszEventLog.record(
+                            applicationContext,
+                            if (probe.passed) "mtproto_relay_verified" else "mtproto_relay_probe_failed",
+                            if (probe.passed) "INFO" else "WARN",
+                            mapOf(
+                                "duration_ms" to probe.latencyMs.toString(),
+                                "detail" to probe.detail.take(100),
+                                "route" to binding.routeName,
+                            ),
+                        )
+                    } else {
+                        relay?.invalidateUpstreamSessions()
+                        KszEventLog.record(applicationContext, "mtproto_startup_probe_superseded", details = mapOf(
+                            "generation" to startupGeneration.toString(),
+                            "current_generation" to underlayChangeGeneration.get().toString(),
+                        ))
+                    }
+                } else {
+                    relay?.invalidateUpstreamSessions()
+                    KszEventLog.record(applicationContext, "mtproto_startup_state_superseded", details = mapOf(
+                        "generation" to startupGeneration.toString(),
+                        "current_generation" to underlayChangeGeneration.get().toString(),
+                    ))
+                }
                 startupComplete = true
                 if (pendingSelfRepair && selfRepairJob?.isActive != true) {
                     pendingSelfRepair = false
