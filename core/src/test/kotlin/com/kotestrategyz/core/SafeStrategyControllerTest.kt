@@ -9,6 +9,88 @@ class SafeStrategyControllerTest {
     private fun profile(id: String, service: ServiceId) =
         StrategyProfile(id, service, listOf("ciadpi", "-q", id))
 
+    private fun successfulEvidence(
+        service: ServiceId,
+        profileId: String,
+        completedAtMs: Long,
+        latencyMs: Long = 10,
+    ) = StrategyProbeEvidence(
+        service = service,
+        strategyProfileId = profileId,
+        steps = StrategyProbeStage.values().map {
+            StrategyProbeStep(it, StrategyProbeStatus.PASS, latencyMs)
+        },
+        completedAtMs = completedAtMs,
+    )
+
+    @Test
+    fun automaticTrialUsesUntestedCandidatesBeforePreviouslySuccessfulOnes() {
+        val controller = SafeStrategyController(
+            listOf(
+                profile("yt-safe", ServiceId.YOUTUBE),
+                profile("yt-known-fast", ServiceId.YOUTUBE),
+                profile("yt-untested", ServiceId.YOUTUBE),
+            )
+        )
+        val decision = controller.beginTrial(
+            ServiceId.YOUTUBE,
+            ServiceHealth.DEGRADED,
+            emptySet(),
+            20_000,
+            probeEvidence = listOf(
+                successfulEvidence(ServiceId.YOUTUBE, "yt-known-fast", 10_000, 1),
+            ),
+        )
+        assertEquals(StrategyTrialAction.TEST_CANDIDATE, decision.action)
+        assertEquals("yt-untested", decision.candidateProfile?.id)
+        assertEquals("yt-safe", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+    }
+
+    @Test
+    fun controllerKeepsTrialOpenUntilLiveApplyIsConfirmed() {
+        val controller = SafeStrategyController(
+            listOf(
+                profile("yt-safe", ServiceId.YOUTUBE),
+                profile("yt-first-alt", ServiceId.YOUTUBE),
+                profile("yt-other", ServiceId.YOUTUBE),
+            )
+        )
+        val first = controller.beginTrial(
+            ServiceId.YOUTUBE, ServiceHealth.DEGRADED, emptySet(), 1
+        )
+        assertEquals("yt-first-alt", first.candidateProfile?.id)
+        val evidence = mapOf(ServiceId.YOUTUBE to true)
+        controller.recordCandidateEvidence(ServiceId.YOUTUBE, "yt-first-alt", evidence, 2)
+        val committed = controller.recordCandidateEvidence(
+            ServiceId.YOUTUBE, "yt-first-alt", evidence, 3
+        )
+        assertEquals(StrategyTrialAction.COMMIT_CANDIDATE, committed.action)
+
+        // Commit is only a proposal. Until the live engine confirms apply,
+        // another trial must not start and last-known-good must remain intact.
+        val whileApplying = controller.beginTrial(
+            ServiceId.YOUTUBE, ServiceHealth.DEGRADED, emptySet(), 4
+        )
+        assertEquals(StrategyTrialAction.NONE, whileApplying.action)
+        assertEquals("TRIAL_ALREADY_RUNNING", whileApplying.reason)
+        assertEquals("yt-first-alt", whileApplying.candidateProfile?.id)
+
+        controller.confirmLiveApply(ServiceId.YOUTUBE)
+        assertEquals("yt-first-alt", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+
+        val next = controller.beginTrial(
+            ServiceId.YOUTUBE,
+            ServiceHealth.DEGRADED,
+            emptySet(),
+            5,
+            probeEvidence = listOf(
+                successfulEvidence(ServiceId.YOUTUBE, "yt-first-alt", 3),
+            ),
+        )
+        assertEquals(StrategyTrialAction.TEST_CANDIDATE, next.action)
+        assertEquals("yt-safe", next.candidateProfile?.id)
+    }
+
     @Test
     fun candidateMustPassTargetAndAllHealthyGuardServicesTwice() {
         val controller = SafeStrategyController(

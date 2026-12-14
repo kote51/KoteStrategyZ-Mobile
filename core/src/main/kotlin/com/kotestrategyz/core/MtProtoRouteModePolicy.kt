@@ -8,6 +8,8 @@ enum class MtProtoRouteMode {
     AWG_ONLY,
     /** Never use the AmneziaWG tunnel; bind every upstream socket to a physical Network. */
     DIRECT_ONLY,
+    /** Physical-network WSS only. Never fall back to native TCP or the AWG tunnel. */
+    DIRECT_WSS,
 }
 
 enum class MtProtoUpstreamRoute {
@@ -40,7 +42,8 @@ object MtProtoRouteModePolicy {
         MtProtoRouteMode.AWG_ONLY ->
             if (availability.awgNetworkReady) MtProtoUpstreamRoute.AMNEZIAWG
             else MtProtoUpstreamRoute.UNAVAILABLE
-        MtProtoRouteMode.DIRECT_ONLY ->
+        MtProtoRouteMode.DIRECT_ONLY,
+        MtProtoRouteMode.DIRECT_WSS ->
             if (physicalRouteReady(availability)) MtProtoUpstreamRoute.PHYSICAL_NETWORK
             else MtProtoUpstreamRoute.UNAVAILABLE
     }

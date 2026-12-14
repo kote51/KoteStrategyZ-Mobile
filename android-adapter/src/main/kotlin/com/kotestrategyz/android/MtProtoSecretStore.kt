@@ -33,9 +33,11 @@ class MtProtoSecretStore(
     fun loadOrCreate(): String = synchronized(LOCK) {
         preferences.getString(ENCRYPTED_PREF, null)?.let { encoded ->
             runCatching { decrypt(encoded) }.onSuccess { return@synchronized it }.onFailure {
-                Log.w(TAG, "Stored MTProto secret could not be decrypted; rotating local secret", it)
-                preferences.edit().remove(ENCRYPTED_PREF).commit()
-                runCatching { deleteKey() }
+                // Never silently rotate a secret that may already be embedded in
+                // the user's Telegram proxy link. Preserve the encrypted record
+                // and fail closed instead of silently breaking existing clients.
+                Log.e(TAG, "Stored MTProto secret is unavailable; encrypted record preserved", it)
+                throw IllegalStateException("MTPROTO_SECRET_STORE_UNAVAILABLE", it)
             }
         }
 
@@ -67,10 +69,16 @@ class MtProtoSecretStore(
         val iv = packed.copyOfRange(0, IV_LENGTH)
         val ciphertext = packed.copyOfRange(IV_LENGTH, packed.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
+        cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), GCMParameterSpec(TAG_BITS, iv))
         return String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8).also {
             require(it.matches(Regex("^[0-9a-fA-F]{32}$"))) { "Stored MTProto secret has invalid format" }
         }
+    }
+
+    private fun getExistingKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+            ?: throw IllegalStateException("MTPROTO_SECRET_KEY_MISSING")
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -88,10 +96,5 @@ class MtProtoSecretStore(
                 .build()
         )
         return generator.generateKey()
-    }
-
-    private fun deleteKey() {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
     }
 }

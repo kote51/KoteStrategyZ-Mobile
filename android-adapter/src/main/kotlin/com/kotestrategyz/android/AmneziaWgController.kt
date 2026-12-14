@@ -159,7 +159,7 @@ object AmneziaWgController {
             val awgCoversTelegram = routesAllIpv4ThroughAwg(configText)
             prefs.edit().putBoolean("ksz_mtproto_awg_routes_all_ipv4", awgCoversTelegram).apply()
             val routeMode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
-            if (awgCoversTelegram || routeMode == "AUTO" || routeMode == "DIRECT_ONLY") {
+            if (awgCoversTelegram || routeMode == "AUTO" || routeMode == "DIRECT_ONLY" || routeMode == "DIRECT_WSS") {
                 runCatching { AmneziaMtProtoRelayService.start(context.applicationContext) }
                     .onFailure { KszEventLog.record(context, "mtproto_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
             } else {
@@ -246,7 +246,7 @@ object AmneziaWgController {
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         prefs.edit().putBoolean("ksz_mtproto_awg_routes_all_ipv4", coversAllIpv4).apply()
         val routeMode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
-        if (coversAllIpv4 || routeMode == "AUTO" || routeMode == "DIRECT_ONLY") {
+        if (coversAllIpv4 || routeMode == "AUTO" || routeMode == "DIRECT_ONLY" || routeMode == "DIRECT_WSS") {
             runCatching { AmneziaMtProtoRelayService.start(context) }
                 .onFailure { KszEventLog.record(context, "mtproto_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
         } else {

@@ -149,7 +149,16 @@ class AmneziaMtProtoRelayService : Service() {
         // Android may redeliver START intents while the relay is already
         // starting/running. Never create a second listener or duplicate health loop.
         if (startJob?.isActive == true) {
-            KszEventLog.record(applicationContext, "mtproto_awg_start_ignored", details = mapOf("reason" to "already_starting_or_running"))
+            val currentMode = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                .getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+            KszEventLog.record(applicationContext, "mtproto_relay_start_ignored", "INFO", mapOf(
+                "reason" to "already_starting_or_running",
+                "action" to (intent?.action ?: "null"),
+                "route_mode" to currentMode,
+                "service_owner" to "AmneziaMtProtoRelayService",
+                "startup_complete" to startupComplete.toString(),
+                "start_id" to startId.toString(),
+            ))
             return START_NOT_STICKY
         }
         startJob = scope.launch {
@@ -333,28 +342,73 @@ class AmneziaMtProtoRelayService : Service() {
                         lastAutoRouteEvaluationAtMs = now
                         val candidate = runCatching {
                             relayRestartMutex.withLock {
+                                val generation = underlayChangeGeneration.get()
                                 val latest = selectedRoute
                                 val next = buildSelectedRouteBinding(prefs)
+                                if (underlayChangeGeneration.get() != generation) {
+                                    throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")
+                                }
                                 if (latest?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
                                     (next.route != latest.route ||
                                         next.allowDirectTcpFallback != latest.allowDirectTcpFallback)
                                 ) {
-                                    selectedRoute = next
+                                    // Publish the new binding only after its listener starts.
+                                    // A network callback may advance the generation while
+                                    // restartListener is replacing the old underlay.
                                     restartListener(settings, "AUTO_ROUTE_SWITCH", next)
-                                    next
+                                    if (underlayChangeGeneration.get() != generation) {
+                                        runCatching { relay?.close() }
+                                        relay = null
+                                        selectedRoute = null
+                                        throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")
+                                    }
+                                    selectedRoute = next
+                                    next to generation
                                 } else null
+                            }
+                        }.onFailure { error ->
+                            if (error.message != "MTPROTO_AUTO_ROUTE_SUPERSEDED") {
+                                relayRestartMutex.withLock {
+                                    val current = selectedRoute
+                                    if (current?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+                                        relay?.isRunning() != true
+                                    ) {
+                                        runCatching { relay?.close() }
+                                        relay = null
+                                        selectedRoute = null
+                                        prefs.edit()
+                                            .putBoolean("ksz_mtproto_proxy_running", false)
+                                            .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                            .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                                            .putString("ksz_mtproto_proxy_error", "AUTO_ROUTE_SWITCH_FAILED")
+                                            .apply()
+                                        KszEventLog.record(applicationContext, "mtproto_auto_route_switch_failed", "WARN",
+                                            mapOf("error" to (error.message ?: error.javaClass.simpleName).take(100)))
+                                    }
+                                }
                             }
                         }.getOrNull()
                         if (candidate != null) {
+                            val (switchedBinding, switchedGeneration) = candidate
                             KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
-                                "from" to currentBinding.routeName, "to" to candidate.routeName,
+                                "from" to currentBinding.routeName, "to" to switchedBinding.routeName,
                             ))
                             val switchedProbe = runHealthProbe(settings, timeoutMillis = 8_000)
-                            prefs.edit()
-                                .putBoolean("ksz_mtproto_proxy_healthy", switchedProbe.passed)
-                                .putString("ksz_mtproto_proxy_state", if (switchedProbe.passed) "READY" else "DEGRADED")
-                                .putString("ksz_mtproto_proxy_error", if (switchedProbe.passed) "" else switchedProbe.detail.take(160))
-                                .apply()
+                            if (underlayChangeGeneration.get() == switchedGeneration &&
+                                selectedRoute === switchedBinding
+                            ) {
+                                prefs.edit()
+                                    .putBoolean("ksz_mtproto_proxy_healthy", switchedProbe.passed)
+                                    .putString("ksz_mtproto_proxy_state", if (switchedProbe.passed) "READY" else "DEGRADED")
+                                    .putString("ksz_mtproto_proxy_error", if (switchedProbe.passed) "" else switchedProbe.detail.take(160))
+                                    .apply()
+                            } else {
+                                KszEventLog.record(applicationContext, "mtproto_auto_route_probe_superseded", details = mapOf(
+                                    "generation" to switchedGeneration.toString(),
+                                    "current_generation" to underlayChangeGeneration.get().toString(),
+                                    "route" to switchedBinding.routeName,
+                                ))
+                            }
                         }
                     }
                     if (relay?.isRunning() != true) {
@@ -650,7 +704,8 @@ class AmneziaMtProtoRelayService : Service() {
         } else {
             com.kotestrategyz.core.MtProtoNetworkMode.PHYSICAL_NETWORK
         }
-        val directTcpAllowed = com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(
+        val directTcpAllowed = mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&
+            com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(
             com.kotestrategyz.core.MtProtoFallbackAvailability(
                 mode = fallbackNetworkMode,
                 physicalNetworkValidated = physicalReady,
@@ -676,7 +731,7 @@ class AmneziaMtProtoRelayService : Service() {
                 SelectedRouteBinding(
                     mode = mode,
                     route = decision,
-                    routeName = "direct",
+                    routeName = if (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) "direct_wss" else "direct",
                     prepareSocket = { socket -> selected.bindSocket(socket) },
                     verifyConnected = { socket -> selected.verifySocketSource(socket) },
                     resolveHost = { host -> selected.resolveHost(host) },
@@ -687,7 +742,8 @@ class AmneziaMtProtoRelayService : Service() {
             com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
                 when (mode) {
                     com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY -> "MTPROTO_AWG_ROUTE_UNAVAILABLE"
-                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS"
+                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY,
+                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS"
                     com.kotestrategyz.core.MtProtoRouteMode.AUTO -> "MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE"
                 }
             )
@@ -993,8 +1049,13 @@ class AmneziaMtProtoRelayService : Service() {
                     ))
                     return@withLock
                 }
-                if (relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                // A failed/superseded route replacement may have closed and cleared
+                // the relay. Permit the next underlay callback to recover from
+                // ROUTE_ERROR/RECOVERING; only skip callbacks during initial startup.
+                if (relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "STARTING") {
+                    return@withLock
+                }
                 prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
                     .putString("ksz_mtproto_proxy_state", "RECOVERING")
                     .putString("ksz_mtproto_proxy_error", "Смена сети: перепроверяем выбранный маршрут")
@@ -1081,12 +1142,23 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                         return@onFailure
                     }
+                    // Route selection/rebind failed for the current underlay.
+                    // Do not leave a listener accepting clients through the previous
+                    // Network binding: close it and fail closed until a fresh route
+                    // is selected by a later network callback or explicit recovery.
                     val failurePublished = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != recoveryGeneration) {
                             false
                         } else {
-                            prefs.edit().putString("ksz_mtproto_proxy_state", "RECOVERY_FAILED")
-                                .putString("ksz_mtproto_proxy_error", (error.message ?: error.javaClass.simpleName).take(160)).apply()
+                            runCatching { relay?.close() }
+                            relay = null
+                            selectedRoute = null
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_running", false)
+                                .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                                .putString("ksz_mtproto_proxy_error", "UNDERLAY_ROUTE_RESELECT_FAILED")
+                                .apply()
                             true
                         }
                     }
@@ -1125,6 +1197,7 @@ class AmneziaMtProtoRelayService : Service() {
             awaitUpstreamReady = binding.awaitUpstreamReady,
             allowDirectTcpFallback = binding.allowDirectTcpFallback,
             routeLabel = binding.routeName,
+            allowIpv6DirectRoute = binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK,
         )
         replacement.start()
         relay = replacement

@@ -561,6 +561,7 @@ class NetworkDiagnosticsActivity : Activity() {
                                         "failure_stage" to (item.failedStage?.name ?: "NONE"),
                                         "result" to if (step.success) "success" else "failed",
                                         "duration_ms" to (step.elapsedMillis?.toString() ?: "unknown"),
+                                        "tcp_attempts" to if (stage == "TCP") item.tcpAttempts.toString() else "0",
                                         "reason" to step.detail,
                                     ))
                             }
@@ -607,7 +608,8 @@ class NetworkDiagnosticsActivity : Activity() {
                 .append(": DNS ").append(item.dns.detail)
                 .append(" (").append(item.dns.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
                 .append("; TCP ").append(item.tcp.detail)
-                .append(" (").append(item.tcp.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
+                .append(" (").append(item.tcp.elapsedMillis?.let { "${it}ms" } ?: "—")
+                .append("; ").append(item.tcpAttempts).append(" попыток)")
                 .append("; TLS ").append(item.tls.detail)
                 .append(" (").append(item.tls.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
             if (!item.tlsVersion.isNullOrBlank()) report.append("; ").append(item.tlsVersion)
@@ -663,6 +665,27 @@ class NetworkDiagnosticsActivity : Activity() {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("KSZ event log", history))
                 Toast.makeText(this, "Журнал скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Очистить") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Очистить журнал событий?")
+                    .setMessage("Будут удалены записи журнала и последний сохранённый отчёт диагностики. Настройки и VPN-конфигурации останутся без изменений.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Очистить") { _, _ ->
+                        val journalCleared = KszEventLog.clear(this)
+                        val reportCleared = KszEventLog.clearLatestReport(this)
+                        if (journalCleared && reportCleared) {
+                            latestReport = ""
+                            output.text = "Журнал событий и последний отчёт диагностики очищены."
+                        }
+                        Toast.makeText(
+                            this,
+                            if (journalCleared && reportCleared) "Журнал и отчёт очищены"
+                            else "Не удалось полностью очистить данные",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    .show()
             }
             .setNegativeButton("Закрыть", null)
             .show()

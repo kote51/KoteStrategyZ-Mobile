@@ -12,7 +12,6 @@ import com.kotestrategyz.core.MtProtoTransport
 import com.kotestrategyz.core.MtProxyCryptoSession
 import com.kotestrategyz.core.TelegramTransportId
 import java.io.Closeable
-import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -260,6 +259,30 @@ class MtProtoProxyServer(
         }
     }
 
+    /**
+     * Read exactly one bounded Obfuscated2 init, but preserve partial input
+     * when the client closes early so diagnostics can distinguish truncation
+     * from a complete header rejected by secret/header validation.
+     */
+    private fun readClientHandshake(input: java.io.InputStream): Pair<ByteArray, Boolean> {
+        val buffer = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+        var offset = 0
+        var timedOut = false
+        while (offset < buffer.size) {
+            val count = try {
+                input.read(buffer, offset, buffer.size - offset)
+            } catch (_: java.net.SocketTimeoutException) {
+                timedOut = true
+                break
+            }
+            if (count < 0) break
+            if (count == 0) continue
+            offset += count
+        }
+        val bytes = if (offset == buffer.size) buffer else buffer.copyOf(offset)
+        return bytes to timedOut
+    }
+
     private fun handleClient(client: Socket) {
         var transport: RelayTransport? = null
         var clientDcId: Int? = null
@@ -268,13 +291,35 @@ class MtProtoProxyServer(
         var upstreamReady = false
         try {
             client.soTimeout = 10_000
-            val handshake = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
-            DataInputStream(client.getInputStream()).readFully(handshake)
+            val handshakeRead = readClientHandshake(client.getInputStream())
+            val handshake = handshakeRead.first
+            val handshakeTimedOut = handshakeRead.second
             val localSecret = settings.secretBytes()
+            if (handshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
+                val failureReason = if (handshakeTimedOut) "timeout_partial" else "invalid_length"
+                record("mtproto_client_handshake_rejected", "WARN", mapOf(
+                    "reason" to failureReason,
+                    "received_bytes" to handshake.size.toString(),
+                    "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
+                    "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
+                    "client_port" to client.port.toString(),
+                ))
+                throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
+            }
             val parsed = MtProtoHandshakeInspector.inspect(handshake, localSecret)
-                ?: throw IOException(
-                    "INVALID_MTPROTO_HANDSHAKE:${MtProtoHandshakeInspector.failureReason(handshake, localSecret)}"
-                )
+            if (parsed == null) {
+                val failureReason = MtProtoHandshakeInspector.failureReason(handshake, localSecret)
+                // Keep diagnostics useful without ever logging the secret or
+                // raw Obfuscated2 header bytes.
+                record("mtproto_client_handshake_rejected", "WARN", mapOf(
+                    "reason" to failureReason,
+                    "received_bytes" to handshake.size.toString(),
+                    "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
+                    "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
+                    "client_port" to client.port.toString(),
+                ))
+                throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
+            }
             clientDcId = parsed.dcId
             clientConnectedAtMs = android.os.SystemClock.elapsedRealtime()
             record("mtproto_client_connected", details = mapOf("dc" to parsed.dcId.toString()))
@@ -496,7 +541,7 @@ class MtProtoProxyServer(
                     val resolved = runCatching {
                         resolveHost(host).filter {
                             it is java.net.Inet4Address ||
-                                (allowIpv6DirectRoute && routeLabel == "direct" && it is java.net.Inet6Address)
+                                (allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address)
                         }
                     }.getOrDefault(emptyList())
                     val ipv4 = (pinnedIpv4 + resolved.filterIsInstance<java.net.Inet4Address>()
@@ -766,7 +811,7 @@ class MtProtoProxyServer(
             useNegativeCache = true,
             tlsHandshakeTimeoutMillis = 2_000,
             dcId = route.dcId,
-            allowIpv6 = allowIpv6DirectRoute && routeLabel == "direct",
+            allowIpv6 = allowIpv6DirectRoute && routeLabel.startsWith("direct"),
         )
         val preferredHost = lastKnownGoodWebSocketByDc[route.dcId]
         val orderedHosts = buildList {

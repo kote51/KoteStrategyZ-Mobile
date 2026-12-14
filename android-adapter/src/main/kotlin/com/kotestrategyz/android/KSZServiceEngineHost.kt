@@ -166,6 +166,13 @@ abstract class KSZServiceEngineHost : Service() {
                 result < 0 -> "native_failure_unclassified"
                 else -> "engine_stopped"
             }
+            val failureStage = when {
+                result == -1001 -> "argument_parse"
+                result == -1002 -> "listener_create"
+                result < 0 && jniException.isNotBlank() -> "jni_start_exception"
+                result < 0 -> "native_engine_runtime"
+                else -> "normal_exit"
+            }
             if (result == -1001 || result == -1002) {
                 KszEventLog.record(
                     this@KSZServiceEngineHost,
@@ -190,6 +197,7 @@ abstract class KSZServiceEngineHost : Service() {
                     "service" to serviceId.name,
                     "result" to result.toString(),
                     "uptime_ms" to (android.os.SystemClock.elapsedRealtime() - startedAt).toString(),
+                    "stage" to failureStage,
                 ) + (if (result < 0) mapOf("cause" to failureCause) else emptyMap()),
             )
             withContext(Dispatchers.Main) {

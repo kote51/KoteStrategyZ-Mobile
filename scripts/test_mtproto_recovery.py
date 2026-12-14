@@ -67,6 +67,20 @@ if "server.isBound && !server.isClosed && thread.isAlive" not in server:
 if "mtproto_tcp_fallback_failed" not in server:
     raise SystemExit("MTProto TCP fallback failures are not recorded with endpoint details")
 
+# Partial client init packets must be reported with their actual byte count;
+# a short EOF is not the same failure as a complete header with a bad secret.
+for item in [
+    "private fun readClientHandshake(input: java.io.InputStream): Pair<ByteArray, Boolean>",
+    "catch (_: java.net.SocketTimeoutException)",
+    "val handshakeRead = readClientHandshake(client.getInputStream())",
+    'if (handshakeTimedOut) "timeout_partial" else "invalid_length"',
+    '"received_bytes" to handshake.size.toString()',
+]:
+    if item not in server:
+        raise SystemExit(f"MTProto partial handshake diagnostics missing: {item}")
+if "DataInputStream(client.getInputStream()).readFully(handshake)" in server:
+    raise SystemExit("MTProto client handshake still loses the actual partial-read length")
+
 event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed"']:
     if key not in event_log:
@@ -131,6 +145,8 @@ for marker in [
     '"mtproto_upstream_route_selected"',
     '"mtproto_route_reselected_after_handover"',
     'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)',
+    "allowIpv6DirectRoute = binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK",
+
 ]:
     if marker not in service:
         raise SystemExit(f"MTProto route handover is missing: {marker}")
@@ -261,3 +277,49 @@ for item in [
 ]:
     if item not in last_good:
         raise SystemExit(f"Persistent MTProto route cache lacks bound/validation: {item}")
+
+
+# A failed current-generation underlay re-selection must fail closed. Keeping
+# the previous listener/binding would allow new clients to use stale Network state.
+handover_start = service.index("private fun onUnderlayNetworkChanged(")
+handover_end = service.index("private fun restartListener(", handover_start)
+handover = service[handover_start:handover_end]
+for item in [
+    "UNDERLAY_ROUTE_RESELECT_FAILED",
+    'putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")',
+    'putBoolean("ksz_mtproto_proxy_running", false)',
+    "relay = null",
+    "selectedRoute = null",
+]:
+    if item not in handover:
+        raise SystemExit(f"MTProto failed handover must fail closed: {item}")
+failure_handler = handover[handover.index("}.onFailure { error ->"):]
+if failure_handler.find("underlayChangeGeneration.get() != recoveryGeneration") < 0:
+    raise SystemExit("Stale handover failure must not close a newer route")
+if failure_handler.find("relay = null") < 0 or failure_handler.find("selectedRoute = null") < 0:
+    raise SystemExit("Current handover failure leaves a stale relay binding active")
+
+
+# AUTO route changes are fenced by the underlay generation and publish the
+# selected binding only after the replacement listener has started.
+auto_start = service.index("// AUTO continuously prefers AWG")
+auto_end = service.index("if (relay?.isRunning() != true)", auto_start)
+auto_block = service[auto_start:auto_end]
+for item in [
+    "val generation = underlayChangeGeneration.get()",
+    'throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")',
+    'restartListener(settings, "AUTO_ROUTE_SWITCH", next)',
+    "selectedRoute = next",
+    "AUTO_ROUTE_SWITCH_FAILED",
+]:
+    if item not in auto_block:
+        raise SystemExit(f"AUTO route switch must be generation-fenced: {item}")
+if auto_block.index('restartListener(settings, "AUTO_ROUTE_SWITCH", next)') > auto_block.index("selectedRoute = next"):
+    raise SystemExit("AUTO must publish selectedRoute only after listener restart succeeds")
+
+
+if 'relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "STARTING"' not in handover:
+    raise SystemExit("MTProto must allow a later underlay callback to recover after relay invalidation")
+
+if "next to generation" not in auto_block or "switchedGeneration" not in auto_block or "mtproto_auto_route_probe_superseded" not in auto_block:
+    raise SystemExit("AUTO health probe must not publish readiness for a superseded underlay")

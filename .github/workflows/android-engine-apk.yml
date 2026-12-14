@@ -24,6 +24,7 @@ on:
       - '.github/workflows/core-tests.yml'
       - '.github/workflows/android-engine-apk.yml'
       - 'README.md'
+      - 'ROADMAP.md'
 
 concurrency:
   group: ksz-android-apk-${{ github.ref }}
@@ -57,6 +58,9 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Verify Android 9 minimum SDK policy
+        run: python3 scripts/test_min_sdk_policy.py
 
       - name: Run portable core tests
         uses: gradle/actions/setup-gradle@v4
@@ -257,7 +261,7 @@ jobs:
             VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$apk")"
             printf '%s\\n' "$VERIFY_OUTPUT"
             if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
-              # minSdk is Android 7 (API 24): V2 is the minimum required scheme.
+              # minSdk is Android 9 (API 28): V2 is the minimum required scheme.
               printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
               printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true'
             fi

@@ -87,16 +87,34 @@ class SafeStrategyController(
         health: ServiceHealth,
         healthyServices: Set<ServiceId>,
         nowEpochMs: Long,
+        probeEvidence: List<StrategyProbeEvidence> = emptyList(),
     ): StrategyTrialDecision {
         val current = activeProfile(service)
         if (health != ServiceHealth.DEGRADED) {
             return StrategyTrialDecision(StrategyTrialAction.NONE, service, current, reason = "SERVICE_NOT_DEGRADED")
         }
-        if (trials.containsKey(service)) {
-            return StrategyTrialDecision(StrategyTrialAction.NONE, service, current, reason = "TRIAL_ALREADY_RUNNING")
+        trials[service]?.let { running ->
+            return StrategyTrialDecision(
+                StrategyTrialAction.NONE,
+                service,
+                current,
+                running.candidate,
+                running.protectedServices,
+                "TRIAL_ALREADY_RUNNING",
+            )
         }
 
-        val candidate = byService[service].orEmpty().firstOrNull { profile ->
+        // Use measured end-to-end evidence to order candidates. The active
+        // profile is never trialed against itself; controller cooldowns are
+        // applied in addition to evidence-provided cooldowns.
+        val eligible = AutoStrategyTestPolicy.probeOrder(
+            candidates = byService[service].orEmpty(),
+            service = service,
+            evidence = probeEvidence,
+            nowMs = nowEpochMs,
+            lastKnownGoodProfileId = lastKnownGood[service],
+        )
+        val candidate = eligible.firstOrNull { profile ->
             profile.id != active[service] &&
                 (cooldownUntil[service to profile.id] ?: Long.MIN_VALUE) <= nowEpochMs
         } ?: return StrategyTrialDecision(

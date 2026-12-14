@@ -128,8 +128,8 @@ Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProt
 - [ ] Preserve the current database, settings compatibility, UI flows, and working functionality; use migrations only when genuinely required.
 - [ ] Add tested database migrations and rollback/recovery strategy before schema changes.
 - [ ] Provide configuration backup/restore with validation and compatibility checks.
-- [ ] Store secrets using Android-appropriate secure storage; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
-- [ ] Keep persistent event logging bounded, rotated, copyable, and exportable to TXT.
+- [~] Store secrets using Android-appropriate secure storage; AWG profiles and MTProto shared secrets use app-private Android Keystore AES-GCM stores. Audit and migrate remaining sensitive settings; never write keys, tokens, credentials, or sensitive config values to logs or diagnostic exports.
+- [~] Keep persistent event logging bounded, rotated, copyable, and exportable to TXT. The journal is capped at 128 KiB with a 96 KiB retained tail; latest diagnostic report is atomically replaced and bounded. Credential, bearer-token, URL-query-secret, and private IPv4 redaction is covered by source-level CI guards; runtime privacy testing remains pending.
 - [ ] Add a redacted diagnostic bundle with app/build/device/network state and relevant event history.
 - [ ] Make engine updates/version compatibility explicit and verify bundled binaries before use.
 - [ ] Handle corrupt, missing, or incompatible configuration without destroying the last known-good settings.
@@ -170,7 +170,7 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 - [ ] Add unit, integration, regression, and packet-level tests for TUN processing, DNS parsing/interception, resolver selection, failover/backoff/recovery, bootstrap, IPv4/IPv6, AWG routing, loop/leak prevention, and MTProto end-to-end behavior.
 - [ ] Add lifecycle tests for engine crashes, cancellation, repeated start/stop, network handover, and process recreation.
 - [ ] Run regression checks before every APK build and keep CI failures visible; do not weaken tests just to obtain a green build.
-- [ ] Test Android 7+ compatibility, including the primary Xiaomi 15T / Android 16 setup and available secondary Android/network combinations.
+- [ ] Test Android 9+ compatibility, including the primary Xiaomi 15T / Android 16 setup and available secondary Android/network combinations.
 - [ ] Test on both Wi-Fi and mobile networks and during transitions between them.
 - [ ] Verify real end-to-end behavior; unit tests or a green build alone do not prove Telegram connectivity, resolver routing, or leak protection.
 - [ ] Ship an APK only after the corresponding workflow succeeds, the artifact is verified against the intended commit, and core regression checks pass.
@@ -221,7 +221,7 @@ Design direction: **KSZ Cyber Core / Cybernetic Network Intelligence**. Create a
 - [ ] Add a **Live Network Terminal** for readable event streaming, filtering, copy/export, and redaction. Keep it separate from raw secret-bearing configuration and enforce bounded log retention.
 - [ ] Create a branded splash/boot sequence and consistent empty, loading, permission, offline, degraded, and error states.
 - [ ] Ensure responsive layouts, touch-target sizing, screen-reader labels, scalable text, and accessible color contrast.
-- [ ] Optimize illustrations, animations, and rendering for Android 7+ and lower-powered devices; avoid unnecessary battery, memory, or startup cost.
+- [ ] Optimize illustrations, animations, and rendering for Android 9+ and lower-powered devices; avoid unnecessary battery, memory, or startup cost.
 - [ ] Validate the visual system on real devices and multiple screen sizes before treating concept art as final UI specification.
 
 Concept-art deliverables:
@@ -353,7 +353,7 @@ UX acceptance criteria:
 
 ## 20. Compatibility and Device Intelligence
 
-- [ ] Maintain a tested compatibility matrix for Android 7+ and supported CPU ABIs.
+- [ ] Maintain a tested compatibility matrix for Android 9+ and supported CPU ABIs.
 - [ ] Validate behavior across vendor-specific Android restrictions, including Xiaomi, Samsung, Pixel, and other devices as test coverage becomes available.
 - [ ] Detect relevant background-execution, battery-optimization, permission, and VPN lifecycle restrictions and explain their impact.
 - [ ] Provide device-specific guidance without requesting unnecessary privileges or disabling system protections indiscriminately.
@@ -511,3 +511,16 @@ This section defines cross-cutting guarantees for the entire application. It com
 - [ ] Ensure the app reports UNKNOWN or DEGRADED when evidence is insufficient instead of manufacturing a positive status.
 - [ ] Verify component behavior both independently and in the complete KSZ system before declaring the corresponding roadmap work complete.
 
+
+
+## 26. Country-aware and service-aware split routing
+
+Target behavior: Russian apps and Russian destinations use the physical network directly; foreign apps/services and destinations restricted on the Russian network use AmneziaWG. This is a policy and design target, not a claim that split routing is already implemented.
+
+Detailed route classes, package/destination catalog rules, precedence, DNS/IP association, IPv4/IPv6 behavior, safe defaults, route inspection, and acceptance tests are tracked in [docs/COUNTRY_AWARE_SPLIT_ROUTING.md](docs/COUNTRY_AWARE_SPLIT_ROUTING.md).
+
+- [ ] Implement per-app DIRECT / VPN / AUTO controls with explicit Android package-level semantics.
+- [ ] Integrate destination-aware classification into the existing AWG TUN path before claiming mixed-app domain routing.
+- [ ] Preserve DNS route consistency and prevent direct/VPN cross-route leaks.
+- [ ] Validate Russian, foreign, restricted, and mixed-domain apps on real Wi-Fi and mobile networks.
+- [ ] Keep Android's system VPN visibility limitation explicit; do not spoof platform APIs.

@@ -52,8 +52,9 @@ for item in ["AddressFamily.IPV4", "AddressFamily.IPV6", "ipv4.count { it.tcp.su
 for item in ["Executors.newFixedThreadPool", "executor.invokeAll(probeTasks)", "executor.shutdownNow()"]:
     if item not in family:
         raise SystemExit(f"Parallel bounded IPv4/IPv6 probing missing: {item}")
-if "SystemClock.elapsedRealtime() - tcpStart, lastTcpError" not in diagnostics:
-    raise SystemExit("Failed TCP probes must retain elapsed latency")
+for token in ("var tcpElapsedTotal = 0L", "tcpElapsedTotal += SystemClock.elapsedRealtime() - tcpStart", "tcpAttempts++", "tcpAttempts = tcpAttempts"):
+    if token not in diagnostics:
+        raise SystemExit(f"Failed TCP probes must retain cumulative latency and address attempts: {token}")
 
 # Network Lab deliberately probes the physical underlay. Do not silently relabel
 # this evidence as proof of the active AWG route.
@@ -94,7 +95,7 @@ if 'Автоприменение только к DPI (AmneziaWG не меняе�
     raise SystemExit("IP-family auto-apply scope must be explicit in the UI")
 if 'applyFamilyAutomatically && isSolePhysicalNetwork && selectedFamily != null && result.decision.changed' not in prepare:
     raise SystemExit("Automatic DPI IP-family changes must require explicit user opt-in and a sole validated physical network")
-if "minSdk = 24" not in prepare:
-    raise SystemExit("Android 7.0 / API 24 compatibility floor regressed")
+if prepare.count("minSdk = 28") != 2 or "minSdk = 24" in prepare:
+    raise SystemExit("Android 9 / API 28 minimum SDK policy regressed")
 
 print("KSZ DNS health, leak policy, and IPv4/IPv6 diagnostics foundation: OK")

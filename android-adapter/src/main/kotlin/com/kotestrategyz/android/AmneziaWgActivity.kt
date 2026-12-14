@@ -359,7 +359,8 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     private fun mtProtoRouteModeLabel(): String = when (mtProtoRouteMode()) {
         "AUTO" -> "Маршрут MTProto: Авто (AWG → прямая сеть)"
-        "DIRECT_ONLY" -> "Маршрут MTProto: Только физическая сеть"
+        "DIRECT_ONLY" -> "Маршрут MTProto: Физическая сеть"
+        "DIRECT_WSS" -> "Маршрут MTProto: Прямой WSS (без AWG/TCP)"
         else -> "Маршрут MTProto: Только AmneziaWG"
     }
 
@@ -397,11 +398,12 @@ class AmneziaWgActivity : AppCompatActivity() {
     }
 
     private fun showMtProtoRouteModeDialog() {
-        val modes = arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY")
+        val modes = arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY", "DIRECT_WSS")
         val labels = arrayOf(
             "Авто — сначала AWG, затем проверенная физическая сеть",
             "Только AmneziaWG — без прямого fallback",
-            "Только физическая сеть — AWG не используется",
+            "Физическая сеть — с разрешённым TCP fallback по настройке",
+            "Прямой WSS — физическая сеть, без AWG и TCP fallback",
         )
         val selected = modes.indexOf(mtProtoRouteMode()).coerceAtLeast(0)
         AlertDialog.Builder(this)

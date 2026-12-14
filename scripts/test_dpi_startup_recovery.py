@@ -7,9 +7,19 @@ import xml.etree.ElementTree as ET
 root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("engine/ByeDPIAndroid")
 vpn = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/services/ByeDpiVpnService.kt").read_text(encoding="utf-8")
 patcher = Path("scripts/patch-dpi-startup-recovery.py").read_text(encoding="utf-8")
+prepare_script = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 activity = (root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt").read_text(encoding="utf-8")
 menu = root / "app/src/main/res/menu/menu_main.xml"
 backup = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszSettingsBackup.kt").read_text(encoding="utf-8")
+
+wrapper = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt"
+wrapper_source = wrapper.read_text(encoding="utf-8")
+if "return fd // Preserve native parse/listener failure codes for diagnostics." not in wrapper_source:
+    raise SystemExit("ByeDPI wrapper still collapses native argument/listener failures into generic -1")
+if "native_engine_runtime" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8"):
+    raise SystemExit("DPI engine exit diagnostics do not identify the native runtime stage")
+if "preserve native socket creation failure code" not in prepare_script:
+    raise SystemExit("Build preparation does not preserve native ByeDPI creation error codes")
 
 for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed"):
     if token not in vpn:

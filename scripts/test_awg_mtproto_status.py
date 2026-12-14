@@ -43,7 +43,7 @@ required_service = [
     "registerNetworkCallback(request, callback)",
     "onUnderlayNetworkChanged(",
     '"RECOVERING"',
-    '"RECOVERY_FAILED"',
+    '"ROUTE_ERROR"',
     '"ksz_mtproto_proxy_state"',
     '"ksz_mtproto_proxy_error"',
     '"ksz_mtproto_proxy_clients"',
@@ -55,7 +55,8 @@ if missing:
 # Fallback permission must be computed from the explicit preference and route
 # admission policy, not hard-coded differently for AWG and physical mode.
 for item in [
-    "val directTcpAllowed = com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(",
+    "val directTcpAllowed = mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&",
+    "com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(",
     'allowDirectTcp = prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)',
     "allowDirectTcpFallback = directTcpAllowed",
 ]:
@@ -63,6 +64,8 @@ for item in [
         raise SystemExit(f"MTProto TCP fallback policy wiring is missing: {item}")
 if "allowDirectTcpFallback = true" in service or "allowDirectTcpFallback = false" in service:
     raise SystemExit("MTProto TCP fallback must not be hard-coded per route")
+if "mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS" not in service:
+    raise SystemExit("DIRECT_WSS must force native TCP fallback off regardless of global opt-in")
 
 # Native TCP is an explicit user opt-in for both route modes and remains off by default.
 required_fallback_ui = [
@@ -319,7 +322,7 @@ if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in 
 
 activity_route = [
     'private fun showMtProtoRouteModeDialog()',
-    'arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY")',
+    'arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY", "DIRECT_WSS")',
     '"ksz_mtproto_route_mode"',
     'AmneziaMtProtoRelayService.start(applicationContext)',
 ]
@@ -329,7 +332,7 @@ for item in activity_route:
 
 controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 for item in [
-    'routeMode == "AUTO" || routeMode == "DIRECT_ONLY"',
+    'routeMode == "AUTO" || routeMode == "DIRECT_ONLY" || routeMode == "DIRECT_WSS"',
     'if (routeMode == "AWG_ONLY")',
     '"mtproto_relay_kept_after_awg_disconnect"',
     '"ksz_mtproto_awg_routes_all_ipv4"',
