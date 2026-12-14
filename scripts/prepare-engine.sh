@@ -685,7 +685,7 @@ v = v.replace(
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL,
     'import com.kotestrategyz.android.KoteNetworkMonitor' + NL +
     'import com.kotestrategyz.android.MtProtoProxyServer' + NL +
-    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoProxyHealthProbe' + NL + 'import com.kotestrategyz.android.MtProtoRelayProbeResult' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.KszEventLog' + NL +
+    'import com.kotestrategyz.android.MtProtoProxySettings' + NL + 'import com.kotestrategyz.android.MtProtoPhysicalNetworkRoute' + NL + 'import com.kotestrategyz.android.AmneziaMtProtoRelayService' + NL + 'import com.kotestrategyz.android.MtProtoProxyHealthProbe' + NL + 'import com.kotestrategyz.android.MtProtoRelayProbeResult' + NL + 'import com.kotestrategyz.android.MtProtoSecretStore' + NL + 'import com.kotestrategyz.android.KszEventLog' + NL +
     'import com.kotestrategyz.android.KSZStrategyTestClient' + NL +
     'import com.kotestrategyz.android.Socks5ServiceProbe' + NL +
     'import com.kotestrategyz.core.SafeStrategyController' + NL +
@@ -731,9 +731,14 @@ method = '''    private fun startServiceProbes() {
             var mtProtoRelayFailures = 0
             while (true) {
                 if (status == ServiceStatus.Connected) {
+                    val routeMode = getPreferences().getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+                    val relayExpected = routeMode != "AWG_ONLY"
                     val listenerRunning = mtProtoProxyServer?.isRunning() == true
-                    val relayProbe = if (listenerRunning) runCatching { probeMtProtoProxy() }.getOrNull() else null
-                    if (!listenerRunning) {
+                    val relayProbe = if (relayExpected && listenerRunning) runCatching { probeMtProtoProxy() }.getOrNull() else null
+                    if (!relayExpected) {
+                        mtProtoRelayFailures = 0
+                        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+                    } else if (!listenerRunning) {
                         mtProtoRelayFailures = 0
                         restartMtProtoProxy("WATCHDOG_LISTENER_DOWN")
                     } else if (relayProbe?.passed != true) {
@@ -1020,7 +1025,24 @@ mtproto_methods = '''    @Synchronized
         val preferences = getPreferences()
         val secret = MtProtoSecretStore(preferences).loadOrCreate()
         val settings = MtProtoProxySettings(secretHex = secret)
-        val server = MtProtoProxyServer(settings, prepareSocket = { socket -> protectMtProtoSocket(socket) }, connectTimeoutMillis = 4_000, eventContext = this)
+        val routeMode = preferences.getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+        if (routeMode == "AWG_ONLY") {
+            KszEventLog.record(this, "mtproto_listener_skipped", details = mapOf("mode" to routeMode, "reason" to "AWG_ONLY_REQUIRES_AMNEZIA"))
+            stopMtProtoProxy()
+            return
+        }
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: throw IllegalStateException("MTPROTO_DIRECT_CONNECTIVITY_UNAVAILABLE")
+        val physicalRoute = MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity)
+        val server = MtProtoProxyServer(
+            settings,
+            prepareSocket = { socket -> physicalRoute.bindSocket(socket) },
+            connectTimeoutMillis = 4_000,
+            eventContext = this,
+            verifyConnected = { socket -> physicalRoute.verifySocketSource(socket) },
+            resolveHost = { host -> physicalRoute.resolveHost(host) },
+            routeLabel = "direct",
+        )
         server.start()
         KszEventLog.record(this, "mtproto_listener_started", details = mapOf("port" to settings.port.toString(), "network" to mtProtoNetworkLabel()))
         mtProtoProxyServer = server
@@ -1129,6 +1151,11 @@ mtproto_methods = '''    @Synchronized
         getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false); putBoolean("ksz_mtproto_proxy_healthy", false) }
         runCatching {
             startMtProtoProxy()
+            if (mtProtoProxyServer?.isRunning() != true) {
+                getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", false) }
+                KszEventLog.record(this, "mtproto_recovery_skipped", details = mapOf("reason" to "RELAY_DISABLED_BY_ROUTE_MODE"))
+                return
+            }
             val probe = probeMtProtoProxy()
             getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
             if (probe.passed) {
@@ -1153,7 +1180,7 @@ v = v.replace(
 )
 v = v.replace(
     '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL,
-    '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            startServiceProbes()' + NL,
+    '            runCatching { AmneziaMtProtoRelayService.stop(applicationContext) }' + NL + '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            startServiceProbes()' + NL,
     1
 )
 v = v.replace(
@@ -1186,6 +1213,90 @@ stop_replacement = '''    private suspend fun stop() {
 if stop_anchor not in v:
     raise SystemExit('unique VPN stop method anchor not found')
 v = v.replace(stop_anchor, stop_replacement, 1)
+
+# Route-mode changes are forwarded to the one VPN service that currently owns
+# the direct relay; never start a second listener on the same loopback port.
+old_command = '''        return when (val action = intent?.action) {
+            START_ACTION -> {
+                lifecycleScope.launch { start() }
+                START_STICKY
+            }
+
+            STOP_ACTION -> {
+                lifecycleScope.launch { stop() }
+                START_NOT_STICKY
+            }
+
+            else -> {
+                Log.w(TAG, "Unknown action: $action")
+                START_NOT_STICKY
+            }
+        }
+'''
+new_command = '''        return when (val action = intent?.action) {
+            START_ACTION -> {
+                lifecycleScope.launch { start() }
+                START_STICKY
+            }
+
+            STOP_ACTION -> {
+                lifecycleScope.launch { stop() }
+                START_NOT_STICKY
+            }
+
+            AmneziaMtProtoRelayService.ACTION_RECONFIGURE_MTPROTO -> {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    if (status == ServiceStatus.Connected) {
+                        stopMtProtoProxy()
+                        startMtProtoProxy()
+                        val probe = if (mtProtoProxyServer?.isRunning() == true) {
+                            probeMtProtoProxy()
+                        } else MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_DISABLED_BY_ROUTE_MODE")
+                        getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_healthy", probe.passed) }
+                    }
+                }
+                START_NOT_STICKY
+            }
+
+            AmneziaMtProtoRelayService.ACTION_STOP_MTPROTO -> {
+                lifecycleScope.launch(Dispatchers.IO) { stopMtProtoProxy() }
+                START_NOT_STICKY
+            }
+
+            else -> {
+                Log.w(TAG, "Unknown action: $action")
+                START_NOT_STICKY
+            }
+        }
+'''
+if old_command not in v:
+    raise SystemExit('ByeDPI command router anchor not found')
+v = v.replace(old_command, new_command, 1)
+
+# Starting ByeDPI transfers relay ownership from the standalone foreground
+# service to the VPN service, avoiding a second listener and notification.
+v = v.replace(
+    '            mutex.withLock {' + NL + '                startProxy()' + NL + '                startTun2Socks()' + NL + '            }',
+    '            runCatching { AmneziaMtProtoRelayService.stop(applicationContext) }' + NL +
+    '            mutex.withLock {' + NL + '                startProxy()' + NL + '                startTun2Socks()' + NL + '            }',
+    1
+)
+
+# On ByeDPI stop, hand the direct/AUTO relay back to the standalone foreground
+# service before this VPN service exits. AWG_ONLY intentionally stays closed.
+stop_handover_old = '        updateStatus(ServiceStatus.Disconnected)' + NL + '        stopSelf()'
+stop_handover_new = (
+    '        updateStatus(ServiceStatus.Disconnected)' + NL +
+    '        val routeMode = getPreferences().getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"' + NL +
+    '        if (routeMode != "AWG_ONLY") {' + NL +
+    '            runCatching { AmneziaMtProtoRelayService.start(applicationContext) }' + NL +
+    '                .onFailure { Log.w(TAG, "Could not keep direct MTProto relay after ByeDPI stopped", it) }' + NL +
+    '        }' + NL +
+    '        stopSelf()'
+)
+if stop_handover_old not in v:
+    raise SystemExit('ByeDPI stop handover anchor not found')
+v = v.replace(stop_handover_old, stop_handover_new, 1)
 if 'startServiceProbes()' not in v or 'Socks5ServiceProbe.probe' not in v:
     raise SystemExit('Service probe integration did not apply')
 seen_imports = set()
