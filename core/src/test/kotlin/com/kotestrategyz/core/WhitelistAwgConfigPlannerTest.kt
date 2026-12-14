@@ -78,4 +78,18 @@ class WhitelistAwgConfigPlannerTest {
         assertFalse(result.isSuccess)
         assertTrue(WhitelistAwgConfigPlanner.plan(config, emptyList()).isFailure)
     }
+
+    @Test fun probeTargetMustBeLiteralAndCoveredByAllowedIpsForBothFamilies() {
+        assertTrue(WhitelistAwgConfigPlanner.isProbeTargetCovered(config, "10.20.30.40").getOrThrow())
+        assertTrue(WhitelistAwgConfigPlanner.isProbeTargetCovered(config, "192.0.2.77").getOrThrow())
+        assertFalse(WhitelistAwgConfigPlanner.isProbeTargetCovered(config, "198.51.100.10").getOrThrow())
+        assertTrue(WhitelistAwgConfigPlanner.isProbeTargetCovered(
+            config.replace("10.0.0.0/8, 192.0.2.0/24", "2001:db8::/32, 192.0.2.0/24"),
+            "2001:db8::1234",
+        ).getOrThrow())
+        val hostname = WhitelistAwgConfigPlanner.isProbeTargetCovered(config, "probe.example.org")
+        assertTrue(hostname.isFailure)
+        assertEquals("AWG_PROBE_TARGET_MUST_BE_LITERAL_IP", hostname.exceptionOrNull()?.message)
+    }
+
 }
