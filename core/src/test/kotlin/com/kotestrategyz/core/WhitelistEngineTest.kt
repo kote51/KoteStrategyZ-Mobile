@@ -48,6 +48,41 @@ class WhitelistEngineTest {
         }.isFailure)
     }
 
+    @Test fun importsAmneziaJsonAndSkipsLocalReverseZones() {
+        val src = source().copy(format = WhitelistSourceFormat.AMNEZIA_JSON)
+        val payload = """[
+            {"hostname":"example.ru","ip":""},
+            {"hostname":"203.0.113.8/32","ip":""},
+            {"hostname":"10.in-addr.arpa","ip":""},
+            {"hostname":"printer.local","ip":""}
+        ]"""
+        val decoded = WhitelistManifestDecoder.decodeSourcePayload(payload, src, "digest").getOrThrow()
+        assertEquals(2, decoded.entries.size)
+        assertEquals(2, decoded.ignoredEntriesCount)
+        val validated = WhitelistValidator.validate(src, decoded)
+        assertTrue(validated.isValid)
+        assertEquals(listOf(WhitelistRuleType.DOMAIN, WhitelistRuleType.IP_CIDR), validated.accepted.map { it.type })
+    }
+
+    @Test fun importsPlainDomainAndCidrFeedsWithComments() {
+        val domainSource = source().copy(format = WhitelistSourceFormat.DOMAIN_TEXT)
+        val domains = WhitelistManifestDecoder.decodeSourcePayload(
+            "# domains\\nExample.RU.\\nsub.example.ru # note\\n",
+            domainSource,
+            "rev-1",
+        ).getOrThrow()
+        assertEquals(listOf("Example.RU.", "sub.example.ru"), domains.entries.map { it.value })
+
+        val cidrSource = source().copy(format = WhitelistSourceFormat.CIDR_TEXT)
+        val cidrs = WhitelistManifestDecoder.decodeSourcePayload(
+            "# networks\\n192.0.2.0/24\\n198.51.100.0/24 # sample\\n",
+            cidrSource,
+            "rev-1",
+        ).getOrThrow()
+        assertEquals(2, cidrs.entries.size)
+        assertTrue(WhitelistValidator.validate(cidrSource, cidrs).isValid)
+    }
+
     @Test fun decoderRejectsMalformedSchemaAndOversizedManifest() {
         assertTrue(WhitelistManifestDecoder.decode("{").isFailure)
         assertTrue(WhitelistManifestDecoder.decode("""{"schemaVersion":2}""").isFailure)
