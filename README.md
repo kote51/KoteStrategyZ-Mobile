@@ -42,6 +42,7 @@ KSZ использует Android `VpnService` для локальной обра
 - Есть локальный MTProto listener на `127.0.0.1`.
 - Реализованы обработка obfuscated2 handshake, AES-CTR контекст, DC route catalog, abridged/intermediate framing и WebSocket binary framing.
 - Реализованы WebSocket TLS relay с проверкой hostname и TCP fallback.
+- Для MTProto DIRECT через проверенную физическую Android Network перебираются IPv4 и IPv6 WSS-кандидаты с чередованием семейств; DNS, bindSocket и проверка исходного адреса остаются привязаны к одной сети. IPv6 пока намеренно не включается для AWG relay, где проверка VPN source ещё IPv4-only. Успех маршрута подтверждается не TLS/HTTP 101, а MTProto `resPQ` с совпадающим nonce.
 - В режиме ByeDPI исходящие relay-сокеты выводятся из собственного TUN, чтобы избежать петли.
 - Для режима AmneziaWG relay пытается привязать исходящие сокеты к VPN Network; при ошибке не должен молча переходить на обычный маршрут.
 - Секрет прокси создаётся локально и хранится через Android Keystore.
