@@ -240,7 +240,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         content.addView(importAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
         profilesAction = Button(this).apply {
-            text = "Мои конфиги · ${SavedAmneziaProfilesStore.list(applicationContext).size}"
+            text = "Мои конфиги · ${runCatching { SavedAmneziaProfilesStore.list(applicationContext).size }.getOrDefault(0)}"
             isAllCaps = false
             textSize = 14f
             setTextColor(Color.rgb(216, 235, 248))
