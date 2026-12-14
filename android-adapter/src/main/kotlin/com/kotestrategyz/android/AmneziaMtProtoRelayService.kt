@@ -634,7 +634,7 @@ class AmneziaMtProtoRelayService : Service() {
         val handshake = handshakeAge()
         val awgReady = awgNetworkReady &&
             (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshake != "never" && handshake != "unavailable"))
-        val physical = runCatching { MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity) }.getOrNull()
+        val physical = runCatching { MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity) }.getOrNull()
         val physicalReady = physical?.isReady() == true
         val decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
             mode,
