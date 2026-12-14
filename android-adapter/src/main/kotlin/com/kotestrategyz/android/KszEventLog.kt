@@ -22,7 +22,7 @@ object KszEventLog {
     private const val LATEST_REPORT_FILE = "network-latest.txt"
     private val lock = Any()
     private val allowedKeys = setOf(
-        "service", "result", "reason", "port", "mode", "component", "attempt",
+        "service", "result", "reason", "port", "mode", "route", "component", "attempt",
         "endpoint", "transport", "network", "duration_ms", "dc", "phase",
         "detail", "probe_detail", "latency_ms", "max_attempts", "failure_stage", "tcp_elapsed_ms", "tls_elapsed_ms", "wait_ms", "waited_ms", "error_type", "settings_count", "skipped_sensitive", "remaining_ms", "failures", "retry_in_ms", "suppressed",
         "address", "family", "ipv4_count", "ipv6_ignored", "argument_count", "bind_vpn", "tls_profile", "host",
