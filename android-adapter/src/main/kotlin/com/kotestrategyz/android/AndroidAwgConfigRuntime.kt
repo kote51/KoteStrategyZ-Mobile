@@ -61,9 +61,11 @@ class AndroidAwgConfigRuntime(
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             val diagnostics = runCatching { AmneziaWgController.diagnostics(appContext) }.getOrNull()
-            if (diagnostics?.running == true &&
-                diagnostics.handshakeEpochSeconds >= handshakeStartedAtSeconds &&
-                diagnostics.handshakeEpochSeconds > handshakeBaselineEpochSeconds
+            if (diagnostics?.running == true && AwgHandshakeFreshness.isFresh(
+                    diagnostics.handshakeEpochSeconds,
+                    handshakeStartedAtSeconds,
+                    handshakeBaselineEpochSeconds,
+                )
             ) return true
             SystemClock.sleep(250L)
         }
