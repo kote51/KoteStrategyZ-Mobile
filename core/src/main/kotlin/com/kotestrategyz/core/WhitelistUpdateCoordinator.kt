@@ -13,6 +13,7 @@ enum class WhitelistApplyStatus {
     APPROVAL_REQUIRED,
     PROBE_REQUIRED,
     PREVIEW_STALE,
+    NO_CHANGES,
     ROUTE_APPLY_FAILED,
     APPLIED,
     ENGINE_INSTALL_FAILED_ROLLED_BACK,
@@ -68,6 +69,13 @@ class WhitelistUpdateCoordinator(
         ) {
             return WhitelistApplyResult(WhitelistApplyStatus.PREVIEW_STALE)
         }
+
+        if (previous != null && previous.sourceTier != candidate.sourceTier) {
+            return WhitelistApplyResult(WhitelistApplyStatus.PREVIEW_STALE)
+        }
+        if (previous != null && previous.revision == candidate.revision &&
+            previous.contentSha256 == candidate.contentSha256
+        ) return WhitelistApplyResult(WhitelistApplyStatus.NO_CHANGES)
 
         val previousRules = previous?.rules.orEmpty()
         val applied = runCatching { routeApplier.apply(candidate.sourceId, candidate.rules) }.getOrDefault(false)
