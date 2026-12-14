@@ -293,13 +293,6 @@ patch_once('app/src/main/cpp/native-lib.c', [
      'distinct JNI command-line parse and listener errors'),
 ])
 
-# ByeDpiProxy.startProxy() in upstream v1.2.0 collapses every native socket-creation
-# error to -1. Preserve KSZ's distinct -1001 (argument parse) and -1002 (listener)
-# codes so Android recovery and logs can identify the actual startup stage.
-patch_once('app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxy.kt', [
-    ('return -1 // TODO: should be error code', 'return fd // KSZ: preserve native -1001/-1002 creation error codes', 'preserve native ByeDPI creation error codes'),
-])
-
 # Carry the selected family through both the UI-preferences and custom-command paths.
 proxy_preferences = 'app/src/main/java/io/github/dovecoteescapee/byedpi/core/ByeDpiProxyPreferences.kt'
 patch_once(proxy_preferences, [
