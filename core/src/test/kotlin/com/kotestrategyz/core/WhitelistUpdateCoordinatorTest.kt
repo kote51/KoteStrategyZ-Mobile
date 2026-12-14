@@ -32,6 +32,7 @@ class WhitelistUpdateCoordinatorTest {
         digest: String,
         loadedAt: Long,
         values: List<String>,
+        purpose: WhitelistPurpose = WhitelistPurpose.DIRECT_BYPASS,
     ) = WhitelistSnapshot(
         sourceId = "community-feed",
         sourceTier = WhitelistSourceTier.COMMUNITY,
@@ -39,8 +40,9 @@ class WhitelistUpdateCoordinatorTest {
         contentSha256 = digest.repeat(64).take(64),
         loadedAtEpochMs = loadedAt,
         rules = values.map {
-            WhitelistRule(WhitelistRuleType.DOMAIN, it, "community-feed", WhitelistSourceTier.COMMUNITY, "")
+            WhitelistRule(WhitelistRuleType.DOMAIN, it, "community-feed", WhitelistSourceTier.COMMUNITY, "", purpose)
         },
+        purpose = purpose,
     )
 
     @Test fun previewShowsAddedAndRemovedRulesWithoutApplying() {
@@ -87,6 +89,21 @@ class WhitelistUpdateCoordinatorTest {
         val result = coordinator.commit(invalid, userApproved = true, probePassed = true)
         assertEquals(WhitelistApplyStatus.INVALID_CANDIDATE, result.status)
         assertEquals(0, applier.applyCalls)
+    }
+
+
+    @Test fun nonBypassPurposesCannotReachTheRouteApplier() {
+        listOf(WhitelistPurpose.UNCLASSIFIED, WhitelistPurpose.ALLOW_ONLY, WhitelistPurpose.DPI_BLOCKLIST)
+            .forEach { purpose ->
+                val engine = WhitelistEngine()
+                val applier = FakeApplier()
+                val coordinator = WhitelistUpdateCoordinator(engine, applier)
+                val preview = coordinator.preview(snapshot("r1", "a", 1000, listOf("example.com"), purpose))
+                val result = coordinator.commit(preview, userApproved = true, probePassed = true)
+                assertEquals(WhitelistApplyStatus.PURPOSE_NOT_ROUTABLE, result.status, purpose.name)
+                assertEquals(0, applier.applyCalls, "$purpose must not touch the route applier")
+                assertTrue(engine.snapshot("community-feed") == null)
+            }
     }
 
     @Test fun successfulCommitAppliesRouteAndInstallsSnapshot() {
