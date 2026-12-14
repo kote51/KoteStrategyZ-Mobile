@@ -342,16 +342,50 @@ class AmneziaMtProtoRelayService : Service() {
                         lastAutoRouteEvaluationAtMs = now
                         val candidate = runCatching {
                             relayRestartMutex.withLock {
+                                val generation = underlayChangeGeneration.get()
                                 val latest = selectedRoute
                                 val next = buildSelectedRouteBinding(prefs)
+                                if (underlayChangeGeneration.get() != generation) {
+                                    throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")
+                                }
                                 if (latest?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
                                     (next.route != latest.route ||
                                         next.allowDirectTcpFallback != latest.allowDirectTcpFallback)
                                 ) {
-                                    selectedRoute = next
+                                    // Publish the new binding only after its listener starts.
+                                    // A network callback may advance the generation while
+                                    // restartListener is replacing the old underlay.
                                     restartListener(settings, "AUTO_ROUTE_SWITCH", next)
+                                    if (underlayChangeGeneration.get() != generation) {
+                                        runCatching { relay?.close() }
+                                        relay = null
+                                        selectedRoute = null
+                                        throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")
+                                    }
+                                    selectedRoute = next
                                     next
                                 } else null
+                            }
+                        }.onFailure { error ->
+                            if (error.message != "MTPROTO_AUTO_ROUTE_SUPERSEDED") {
+                                relayRestartMutex.withLock {
+                                    val current = selectedRoute
+                                    if (current?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+                                        relay?.isRunning() != true
+                                    ) {
+                                        runCatching { relay?.close() }
+                                        relay = null
+                                        selectedRoute = null
+                                        prefs.edit()
+                                            .putBoolean("ksz_mtproto_proxy_running", false)
+                                            .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                            .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                                            .putString("ksz_mtproto_proxy_error", "AUTO_ROUTE_SWITCH_FAILED")
+                                            .apply()
+                                        KszEventLog.record(applicationContext, "mtproto_auto_route_switch_failed", "WARN",
+                                            mapOf("error" to (error.message ?: error.javaClass.simpleName).take(100)))
+                                    }
+                                }
                             }
                         }.getOrNull()
                         if (candidate != null) {
