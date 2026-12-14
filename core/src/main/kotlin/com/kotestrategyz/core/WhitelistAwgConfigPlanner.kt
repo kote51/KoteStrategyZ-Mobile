@@ -35,7 +35,7 @@ object WhitelistAwgConfigPlanner {
         }.distinct()
         require(normalized.isNotEmpty()) { "WHITELIST_RULES_EMPTY" }
 
-        val lines = configText.split("\\n").toMutableList()
+        val lines = configText.split("\n").toMutableList()
         val peerSections = mutableListOf<Int>()
         var inPeer = false
         lines.forEachIndexed { index, raw ->
@@ -77,6 +77,6 @@ object WhitelistAwgConfigPlanner {
             val merged = (existingRaw + added).distinct().joinToString(", ")
             lines[allowedIndex] = prefix + spacing + merged + comment
         }
-        Plan(lines.joinToString("\\n"), added, unchanged)
+        Plan(lines.joinToString("\n"), added, unchanged)
     }
 }
