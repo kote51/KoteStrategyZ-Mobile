@@ -73,6 +73,22 @@ class WhitelistUpdateCoordinatorTest {
         assertTrue(engine.snapshot("community-feed") == null)
     }
 
+    @Test fun invalidCandidateNeverReachesRouteApplier() {
+        val engine = WhitelistEngine()
+        val applier = FakeApplier()
+        val coordinator = WhitelistUpdateCoordinator(engine, applier)
+        val invalid = WhitelistUpdatePreview(
+            candidate = snapshot("r1", "a", 1000, emptyList()),
+            expectedPreviousRevision = null,
+            expectedPreviousSha256 = null,
+            addedRules = 0,
+            removedRules = 0,
+        )
+        val result = coordinator.commit(invalid, userApproved = true, probePassed = true)
+        assertEquals(WhitelistApplyStatus.INVALID_CANDIDATE, result.status)
+        assertEquals(0, applier.applyCalls)
+    }
+
     @Test fun successfulCommitAppliesRouteAndInstallsSnapshot() {
         val engine = WhitelistEngine()
         val applier = FakeApplier()
