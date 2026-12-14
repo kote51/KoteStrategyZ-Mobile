@@ -320,3 +320,6 @@ if auto_block.index('restartListener(settings, "AUTO_ROUTE_SWITCH", next)') > au
 
 if 'relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "STARTING"' not in handover:
     raise SystemExit("MTProto must allow a later underlay callback to recover after relay invalidation")
+
+if "next to generation" not in auto_block or "switchedGeneration" not in auto_block or "mtproto_auto_route_probe_superseded" not in auto_block:
+    raise SystemExit("AUTO health probe must not publish readiness for a superseded underlay")
