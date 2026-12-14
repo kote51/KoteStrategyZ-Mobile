@@ -86,6 +86,24 @@ if "vpnNetworks.firstOrNull" in service[service.index("private fun prepareAwgSoc
 if "vpnNetworks.singleOrNull()?.first" in service:
     raise SystemExit("Android 10+ must log and guard the single-VPN fallback using AWG state")
 
+profiles_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedAmneziaProfilesStore.kt").read_text(encoding="utf-8")
+for item in [
+    '"AES/GCM/NoPadding"', '"AndroidKeyStore"', "MAX_PROFILES = 20",
+    "MAX_TOTAL_CHARS = 1024 * 1024", "fun list(context: Context)",
+    "fun upsert(context: Context", "fun markSuccessful(context: Context",
+    "fun rename(context: Context", "fun delete(context: Context",
+    "SavedAmneziaConfigStore.load(context)", "persist(context, listOf(migrated))",
+]:
+    if item not in profiles_store:
+        raise SystemExit(f"Encrypted AmneziaWG multi-profile storage is missing: {item}")
+for item in [
+    "showProfilesDialog()", "showProfileActions(profile:", "SavedAmneziaProfilesStore.upsert(",
+    "SavedAmneziaProfilesStore.markSuccessful(", "SavedAmneziaProfilesStore.rename(",
+    "SavedAmneziaProfilesStore.delete(",
+]:
+    if item not in activity:
+        raise SystemExit(f"AmneziaWG profile manager UI is missing: {item}")
+
 event_log_contract = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for key in ['"source"', '"vpn_address_count"', '"route"']:
     if key not in event_log_contract:
