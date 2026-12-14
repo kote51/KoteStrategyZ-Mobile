@@ -240,15 +240,23 @@ class AmneziaMtProtoRelayService : Service() {
                                 .putString("ksz_mtproto_proxy_state", if (modeProbe.passed) "READY" else "DEGRADED")
                                 .putString("ksz_mtproto_proxy_error", if (modeProbe.passed) "" else modeProbe.detail.take(160))
                                 .apply()
-                        } else if (activeBinding != null && activeBinding.mode != desiredMode) {
+                        } else if (activeBinding != null &&
+                            (activeBinding.mode != desiredMode ||
+                                activeBinding.allowDirectTcpFallback != prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false))) {
                             relayRestartMutex.withLock {
-                                if (selectedRoute?.mode != desiredMode) {
+                                val current = selectedRoute
+                                if (current == null ||
+                                    current.mode != desiredMode ||
+                                    current.allowDirectTcpFallback != prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)) {
+                                    // Never keep a listener alive with stale transport permissions
+                                    // when the user changes the explicit TCP fallback setting.
                                     runCatching { relay?.close() }
                                     relay = null
                                     selectedRoute = null
-                                    prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                                    prefs.edit().putBoolean("ksz_mtproto_proxy_running", false)
+                                        .putBoolean("ksz_mtproto_proxy_healthy", false)
                                         .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
-                                        .putString("ksz_mtproto_proxy_error", "ROUTE_MODE_UNAVAILABLE")
+                                        .putString("ksz_mtproto_proxy_error", "ROUTE_POLICY_RECONFIGURE_FAILED")
                                         .apply()
                                 }
                             }
