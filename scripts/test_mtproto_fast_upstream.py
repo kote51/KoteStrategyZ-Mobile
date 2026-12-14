@@ -86,6 +86,14 @@ if ">= 30_000L" not in service:
     raise SystemExit("Background health probe interval must be 30 seconds")
 if "server.probeUpstream(2, perDcTimeout)" not in service or "server.probeUpstream(4, perDcTimeout)" not in service:
     raise SystemExit("Background MTProto resPQ health probes must cover DC2 and DC4")
+
+handover_start = service.index("private fun onUnderlayNetworkChanged(")
+handover_end = service.index("@Synchronized", handover_start)
+handover = service[handover_start:handover_end]
+if "MtProtoLastGoodRouteStore.clearAll(applicationContext)" not in handover:
+    raise SystemExit("Underlay handover must invalidate last-good WSS IPs before route reselection")
+if '"reason" to "underlay_network_changed"' not in handover:
+    raise SystemExit("Last-good route invalidation must be recorded in the event log")
 if "write(init + firstPacket)" not in health or "MtProtoPlainProbe.isResPq(decoded, transport, nonce)" not in health:
     raise SystemExit("Background health probe must send init+req_pq and verify nonce-matched resPQ")
 probe_start = server.index("fun probeUpstream(dcId: Int")
