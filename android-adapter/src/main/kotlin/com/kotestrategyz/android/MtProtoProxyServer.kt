@@ -260,6 +260,23 @@ class MtProtoProxyServer(
         }
     }
 
+    /**
+     * Read exactly one bounded Obfuscated2 init, but preserve partial input
+     * when the client closes early so diagnostics can distinguish truncation
+     * from a complete header rejected by secret/header validation.
+     */
+    private fun readClientHandshake(input: java.io.InputStream): ByteArray {
+        val buffer = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+        var offset = 0
+        while (offset < buffer.size) {
+            val count = input.read(buffer, offset, buffer.size - offset)
+            if (count < 0) break
+            if (count == 0) continue
+            offset += count
+        }
+        return if (offset == buffer.size) buffer else buffer.copyOf(offset)
+    }
+
     private fun handleClient(client: Socket) {
         var transport: RelayTransport? = null
         var clientDcId: Int? = null
@@ -268,9 +285,19 @@ class MtProtoProxyServer(
         var upstreamReady = false
         try {
             client.soTimeout = 10_000
-            val handshake = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
-            DataInputStream(client.getInputStream()).readFully(handshake)
+            val handshake = readClientHandshake(client.getInputStream())
             val localSecret = settings.secretBytes()
+            if (handshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
+                val failureReason = "invalid_length"
+                record("mtproto_client_handshake_rejected", "WARN", mapOf(
+                    "reason" to failureReason,
+                    "received_bytes" to handshake.size.toString(),
+                    "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
+                    "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
+                    "client_port" to client.port.toString(),
+                ))
+                throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
+            }
             val parsed = MtProtoHandshakeInspector.inspect(handshake, localSecret)
             if (parsed == null) {
                 val failureReason = MtProtoHandshakeInspector.failureReason(handshake, localSecret)
