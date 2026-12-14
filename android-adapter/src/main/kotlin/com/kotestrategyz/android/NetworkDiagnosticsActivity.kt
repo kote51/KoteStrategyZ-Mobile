@@ -561,6 +561,7 @@ class NetworkDiagnosticsActivity : Activity() {
                                         "failure_stage" to (item.failedStage?.name ?: "NONE"),
                                         "result" to if (step.success) "success" else "failed",
                                         "duration_ms" to (step.elapsedMillis?.toString() ?: "unknown"),
+                                        "tcp_attempts" to if (stage == "TCP") item.tcpAttempts.toString() else "0",
                                         "reason" to step.detail,
                                     ))
                             }
@@ -607,7 +608,8 @@ class NetworkDiagnosticsActivity : Activity() {
                 .append(": DNS ").append(item.dns.detail)
                 .append(" (").append(item.dns.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
                 .append("; TCP ").append(item.tcp.detail)
-                .append(" (").append(item.tcp.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
+                .append(" (").append(item.tcp.elapsedMillis?.let { "${it}ms" } ?: "—")
+                .append("; ").append(item.tcpAttempts).append(" попыток)")
                 .append("; TLS ").append(item.tls.detail)
                 .append(" (").append(item.tls.elapsedMillis?.let { "${it}ms" } ?: "—").append(")")
             if (!item.tlsVersion.isNullOrBlank()) report.append("; ").append(item.tlsVersion)
