@@ -14,6 +14,7 @@ class WhitelistEngineTest {
         tier: WhitelistSourceTier = WhitelistSourceTier.COMMUNITY,
         enabled: Boolean = true,
         pin: String? = null,
+        purpose: WhitelistPurpose = WhitelistPurpose.DIRECT_BYPASS,
     ) = WhitelistSource(
         id = id,
         name = "Community feed",
@@ -23,6 +24,7 @@ class WhitelistEngineTest {
         tier = tier,
         enabled = enabled,
         expectedSha256 = pin,
+        purpose = purpose,
     )
 
     private fun manifest(
@@ -196,6 +198,45 @@ class WhitelistEngineTest {
         assertTrue(engine.install(snapshot))
         assertEquals(2, engine.allRules().size)
         assertTrue(engine.routingRules().isEmpty())
+        assertEquals(2, engine.routingRules(includeCommunity = true).size)
+    }
+
+
+    @Test fun unclassifiedAllowOnlyAndDpiBlocklistFeedsNeverEnterBypassRoutes() {
+        val body = manifest().toByteArray()
+        val purposes = listOf(
+            WhitelistPurpose.UNCLASSIFIED,
+            WhitelistPurpose.ALLOW_ONLY,
+            WhitelistPurpose.DPI_BLOCKLIST,
+        )
+        purposes.forEachIndexed { index, purpose ->
+            val src = source(id = "purpose-$index", purpose = purpose)
+            val payload = manifest(sourceId = src.id).toByteArray()
+            val snapshot = WhitelistRepository(
+                WhitelistSourceRegistry(listOf(src)),
+                VpnCatalogTransport { _, _ -> payload },
+            ).load(src.id, 1000).snapshot
+            assertNotNull(snapshot)
+            assertEquals(purpose, snapshot.purpose)
+            assertTrue(snapshot.rules.all { it.purpose == purpose })
+            val engine = WhitelistEngine()
+            assertTrue(engine.install(snapshot))
+            assertTrue(engine.routingRules(includeCommunity = true).isEmpty(), "$purpose must not be a bypass route")
+            assertEquals(2, engine.rulesForPurpose(purpose).size)
+        }
+    }
+
+    @Test fun onlyExplicitDirectBypassPurposeCanEnterRouting() {
+        val src = source(purpose = WhitelistPurpose.DIRECT_BYPASS)
+        val payload = manifest().toByteArray()
+        val snapshot = WhitelistRepository(
+            WhitelistSourceRegistry(listOf(src)),
+            VpnCatalogTransport { _, _ -> payload },
+        ).load(src.id, 1000).snapshot
+        assertNotNull(snapshot)
+        val engine = WhitelistEngine()
+        assertTrue(engine.install(snapshot))
+        assertEquals(0, engine.routingRules().size, "Community feeds still require opt-in")
         assertEquals(2, engine.routingRules(includeCommunity = true).size)
     }
 
