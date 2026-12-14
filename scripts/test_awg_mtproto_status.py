@@ -50,6 +50,18 @@ missing = [item for item in required_service if item not in service]
 if missing:
     raise SystemExit("Missing AmneziaWG/MTProto safeguards: " + "; ".join(missing))
 
+# Fallback permission must be computed from the explicit preference and route
+# admission policy, not hard-coded differently for AWG and physical mode.
+for item in [
+    "val directTcpAllowed = com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(",
+    'allowDirectTcp = prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)',
+    "allowDirectTcpFallback = directTcpAllowed",
+]:
+    if item not in service:
+        raise SystemExit(f"MTProto TCP fallback policy wiring is missing: {item}")
+if "allowDirectTcpFallback = true" in service or "allowDirectTcpFallback = false" in service:
+    raise SystemExit("MTProto TCP fallback must not be hard-coded per route")
+
 # Native TCP is an explicit user opt-in for both route modes and remains off by default.
 required_fallback_ui = [
     "ksz_mtproto_direct_tcp_fallback_opt_in",
