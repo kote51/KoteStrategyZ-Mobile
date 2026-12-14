@@ -277,3 +277,24 @@ for item in [
 ]:
     if item not in last_good:
         raise SystemExit(f"Persistent MTProto route cache lacks bound/validation: {item}")
+
+
+# A failed current-generation underlay re-selection must fail closed. Keeping
+# the previous listener/binding would allow new clients to use stale Network state.
+handover_start = service.index("private fun onUnderlayNetworkChanged(")
+handover_end = service.index("private fun restartListener(", handover_start)
+handover = service[handover_start:handover_end]
+for item in [
+    "UNDERLAY_ROUTE_RESELECT_FAILED",
+    'putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")',
+    'putBoolean("ksz_mtproto_proxy_running", false)',
+    "relay = null",
+    "selectedRoute = null",
+]:
+    if item not in handover:
+        raise SystemExit(f"MTProto failed handover must fail closed: {item}")
+failure_handler = handover[handover.index("}.onFailure { error ->"):]
+if failure_handler.find("underlayChangeGeneration.get() != recoveryGeneration") < 0:
+    raise SystemExit("Stale handover failure must not close a newer route")
+if failure_handler.find("relay = null") < 0 or failure_handler.find("selectedRoute = null") < 0:
+    raise SystemExit("Current handover failure leaves a stale relay binding active")
