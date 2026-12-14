@@ -664,6 +664,21 @@ class NetworkDiagnosticsActivity : Activity() {
                 clipboard.setPrimaryClip(ClipData.newPlainText("KSZ event log", history))
                 Toast.makeText(this, "Журнал скопирован", Toast.LENGTH_SHORT).show()
             }
+            .setNeutralButton("Очистить") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Очистить журнал событий?")
+                    .setMessage("Будут удалены записи журнала. Последний отчёт диагностики и настройки останутся без изменений.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Очистить") { _, _ ->
+                        val cleared = KszEventLog.clear(this)
+                        Toast.makeText(
+                            this,
+                            if (cleared) "Журнал очищен" else "Не удалось очистить журнал",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    .show()
+            }
             .setNegativeButton("Закрыть", null)
             .show()
     }
