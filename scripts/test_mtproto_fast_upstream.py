@@ -94,6 +94,12 @@ if "MtProtoLastGoodRouteStore.clearAll(applicationContext)" not in handover:
     raise SystemExit("Underlay handover must invalidate last-good WSS IPs before route reselection")
 if '"reason" to "underlay_network_changed"' not in handover:
     raise SystemExit("Last-good route invalidation must be recorded in the event log")
+invalidate_at = handover.index("relay?.invalidateUpstreamSessions()") if "relay?.invalidateUpstreamSessions()" in handover else -1
+breaker_reset_at = handover.index('relay?.resetUpstreamCircuitBreaker("underlay_network_changed")') if 'relay?.resetUpstreamCircuitBreaker("underlay_network_changed")' in handover else -1
+if invalidate_at < 0 or breaker_reset_at < 0 or invalidate_at > breaker_reset_at:
+    raise SystemExit("Underlay handover must close existing Telegram sessions before resetting route state")
+if "mtproto_handover_sessions_invalidated" not in handover:
+    raise SystemExit("Underlay handover must record how many stale Telegram sessions were closed")
 if "write(init + firstPacket)" not in health or "MtProtoPlainProbe.isResPq(decoded, transport, nonce)" not in health:
     raise SystemExit("Background health probe must send init+req_pq and verify nonce-matched resPQ")
 probe_start = server.index("fun probeUpstream(dcId: Int")
