@@ -16,6 +16,8 @@ import androidx.appcompat.app.AlertDialog
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -34,6 +36,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
     private lateinit var profilesAction: Button
+    private lateinit var whitelistAction: Button
     private lateinit var generatorAction: Button
     private lateinit var handshakeValue: TextView
     private lateinit var networkValue: TextView
@@ -270,6 +273,21 @@ class AmneziaWgActivity : AppCompatActivity() {
             setOnClickListener { showProfilesDialog() }
         }
         content.addView(profilesAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+
+        whitelistAction = Button(this).apply {
+            text = whitelistSourcesLabel()
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(17, 39, 62), dp(14), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { showWhitelistSourcesDialog() }
+        }
+        content.addView(whitelistAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
         generatorAction = Button(this).apply {
             text = "Создать конфиг для своего AWG-сервера"
