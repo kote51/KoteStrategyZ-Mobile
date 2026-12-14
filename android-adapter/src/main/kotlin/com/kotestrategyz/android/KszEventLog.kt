@@ -44,7 +44,7 @@ object KszEventLog {
         val safeDetails = details.entries
             .filter { it.key in allowedKeys }
             .sortedBy { it.key }
-            .joinToString(" ") { (key, value) -> "$key=\${safeToken(value, 80)}" }
+            .joinToString(" ") { (key, value) -> "$key=${safeToken(value, 80)}" }
         val line = buildString {
             append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date()))
             append(" [").append(safeLevel).append("] ")
