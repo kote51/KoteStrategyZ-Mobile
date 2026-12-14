@@ -786,11 +786,15 @@ class AmneziaMtProtoRelayService : Service() {
         val recoveryPrefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         val recoveryGeneration = synchronized(underlayRecoveryStateLock) {
             val generation = underlayChangeGeneration.incrementAndGet()
-            recoveryPrefs.edit()
-                .putBoolean("ksz_mtproto_proxy_healthy", false)
-                .putString("ksz_mtproto_proxy_state", "RECOVERING")
-                .putString("ksz_mtproto_proxy_error", "Смена сети: ожидаем стабилизации маршрута")
-                .apply()
+            // Network callbacks can arrive while the foreground service is still
+            // starting. Do not overwrite STARTING with RECOVERING before a relay exists.
+            if (relay != null) {
+                recoveryPrefs.edit()
+                    .putBoolean("ksz_mtproto_proxy_healthy", false)
+                    .putString("ksz_mtproto_proxy_state", "RECOVERING")
+                    .putString("ksz_mtproto_proxy_error", "Смена сети: ожидаем стабилизации маршрута")
+                    .apply()
+            }
             generation
         }
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN", mapOf(
