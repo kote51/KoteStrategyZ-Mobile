@@ -1183,7 +1183,7 @@ v = v.replace(
 )
 v = v.replace(
     '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL,
-    '            runCatching { AmneziaMtProtoRelayService.stop(applicationContext) }' + NL + '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            startServiceProbes()' + NL,
+    '            runCatching { stopService(Intent(this, AmneziaMtProtoRelayService::class.java)) }' + NL + '            runCatching { startMtProtoProxy() }.onFailure { getPreferences().edit(commit = true) { putBoolean("ksz_mtproto_proxy_running", false) }; Log.w(TAG, "Telegram MTProto proxy unavailable", it) }' + NL + '            updateStatus(ServiceStatus.Connected)' + NL + '            startForeground()' + NL + '            startServiceProbes()' + NL,
     1
 )
 v = v.replace(
