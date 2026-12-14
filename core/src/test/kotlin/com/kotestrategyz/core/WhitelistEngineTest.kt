@@ -129,11 +129,16 @@ class WhitelistEngineTest {
         assertNotNull(loaded)
         val engine = WhitelistEngine()
         assertTrue(engine.install(loaded))
-        val broken = loaded.copy(revision = "r2", contentSha256 = "b".repeat(64), rules = emptyList(), loadedAtEpochMs = 2000)
-        assertTrue(engine.install(broken))
-        assertEquals("r2", engine.snapshot(src.id)?.revision)
+
+        val failedUpdate = WhitelistRepository(
+            WhitelistSourceRegistry(listOf(src)),
+            VpnCatalogTransport { _, _ -> error("temporary source outage") },
+        ).load(src.id, 2000)
+        assertFalse(failedUpdate.isSuccess)
+        assertEquals("r1", engine.snapshot(src.id)?.revision)
+        assertEquals(2, engine.allRules().size)
         assertFalse(engine.install(loaded.copy(loadedAtEpochMs = 500)))
-        assertEquals("r2", engine.snapshot(src.id)?.revision)
+        assertEquals("r1", engine.snapshot(src.id)?.revision)
     }
 
     @Test fun engineRejectsExactDuplicateSnapshotAndCanRemoveSource() {
