@@ -263,7 +263,6 @@ jobs:
             if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
               # minSdk is Android 9 (API 28): V2 is the minimum required scheme.
               printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
-              printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true'
             fi
             "$ZIPALIGN" -c -v 4 "$apk"
           done
