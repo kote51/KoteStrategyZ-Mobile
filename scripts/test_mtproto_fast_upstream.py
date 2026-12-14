@@ -10,6 +10,28 @@ store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtPro
 service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 health = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
+physical_route = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
+
+# DIRECT_ONLY must fail closed when Android exposes both validated Wi-Fi and
+# cellular networks. The selector may return a route only for one unambiguous
+# validated physical Network; DNS and sockets are then pinned to that same Network.
+for required in (
+    "fun selectUniqueValidated(connectivity: ConnectivityManager)",
+    "if (candidates.isEmpty()) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_UNAVAILABLE\")",
+    "if (candidates.size != 1) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_AMBIGUOUS\")",
+    "candidates.single()",
+    "caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)",
+    "!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)",
+    "network.getAllByName(host)",
+    "network.bindSocket(socket)",
+    "connectivity.getLinkProperties(network)",
+):
+    if required not in physical_route:
+        raise SystemExit(f"Physical MTProto route must remain pinned and fail-closed: {required}")
+if "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS" not in service:
+    raise SystemExit("DIRECT_ONLY must surface unavailable/ambiguous physical-route failure")
+if "physicalNetworkBindingVerified = physical != null" not in service:
+    raise SystemExit("Route policy must require a concrete physical Network binding")
 
 start = server.index("private fun connectRelay(")
 end = server.index("private fun openCandidateSession(", start)
