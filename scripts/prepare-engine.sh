@@ -1251,7 +1251,8 @@ new_command = '''        return when (val action = intent?.action) {
                 lifecycleScope.launch(Dispatchers.IO) {
                     if (status == ServiceStatus.Connected) {
                         stopMtProtoProxy()
-                        startMtProtoProxy()
+                        runCatching { startMtProtoProxy() }
+                            .onFailure { Log.w(TAG, "Could not reconfigure direct MTProto relay", it) }
                         val probe = if (mtProtoProxyServer?.isRunning() == true) {
                             probeMtProtoProxy()
                         } else MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_DISABLED_BY_ROUTE_MODE")
