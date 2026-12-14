@@ -43,7 +43,7 @@ required_service = [
     "registerNetworkCallback(request, callback)",
     "onUnderlayNetworkChanged(",
     '"RECOVERING"',
-    '"RECOVERY_FAILED"',
+    '"ROUTE_ERROR"',
     '"ksz_mtproto_proxy_state"',
     '"ksz_mtproto_proxy_error"',
     '"ksz_mtproto_proxy_clients"',
