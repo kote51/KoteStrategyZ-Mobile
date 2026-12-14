@@ -44,13 +44,13 @@ object KszEventLog {
         val safeDetails = details.entries
             .filter { it.key in allowedKeys }
             .sortedBy { it.key }
-            .joinToString(" ") { (key, value) -> "$key=${safeToken(value, 80)}" }
+            .joinToString(" ") { (key, value) -> "$key=\${safeToken(value, 80)}" }
         val line = buildString {
             append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date()))
             append(" [").append(safeLevel).append("] ")
             append(safeEvent)
             if (safeDetails.isNotEmpty()) append(' ').append(safeDetails)
-            append('\\n')
+            append('\n')
         }
         synchronized(lock) {
             runCatching {
@@ -67,7 +67,7 @@ object KszEventLog {
                             raf.seek(raf.length() - keep)
                             raf.readFully(tail)
                             // Drop a partial first line after truncation.
-                            val firstLineEnd = tail.indexOf('\\n'.code.toByte())
+                            val firstLineEnd = tail.indexOf('\n'.code.toByte())
                             val start = if (firstLineEnd >= 0) firstLineEnd + 1 else tail.size
                             raf.setLength(0)
                             if (start < tail.size) raf.write(tail, start, tail.size - start)
@@ -113,8 +113,8 @@ object KszEventLog {
     fun readMtProto(context: Context): String = read(context)
         .lineSequence()
         .filter { it.substringAfter("] ", "").startsWith("mtproto_") }
-        .joinToString("\\n")
-        .let { if (it.isBlank()) "" else "$it\\n" }
+        .joinToString("\n")
+        .let { if (it.isBlank()) "" else "$it\n" }
 
     fun read(context: Context): String = synchronized(lock) {
         runCatching {
@@ -138,7 +138,7 @@ object KszEventLog {
 
     private fun safeToken(value: String, maxLength: Int): String {
         val normalized = value
-            .replace(Regex("(?i)((?:private.?key|preshared.?key|api.?key|access.?key|client.?secret|password|token|secret|authorization|cookie|credential)\\\\s*[:=]\\\\s*)\\\\S+"), "$1[REDACTED]")
+            .replace(Regex("(?i)((?:private.?key|preshared.?key|api.?key|access.?key|client.?secret|password|token|secret|authorization|cookie|credential)\\s*[:=]\\s*)\\S+"), "$1[REDACTED]")
             .replace(Regex("[^A-Za-z0-9_.:/-]"), "_")
             .take(maxLength)
         return normalized.ifBlank { "unknown" }
