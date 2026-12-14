@@ -90,6 +90,16 @@ class WhitelistAwgConfigPlannerTest {
         val hostname = WhitelistAwgConfigPlanner.isProbeTargetCovered(config, "probe.example.org")
         assertTrue(hostname.isFailure)
         assertEquals("AWG_PROBE_TARGET_MUST_BE_LITERAL_IP", hostname.exceptionOrNull()?.message)
+        val shorthandIpv4 = WhitelistAwgConfigPlanner.isProbeTargetCovered(config, "192.0.2")
+        assertTrue(shorthandIpv4.isFailure)
+        assertEquals("AWG_PROBE_TARGET_INVALID", shorthandIpv4.exceptionOrNull()?.message)
+
+        val ambiguous = WhitelistAwgConfigPlanner.isProbeTargetCovered(
+            config.replace("AllowedIPs = 10.0.0.0/8, 192.0.2.0/24", "AllowedIPs = 10.0.0.0/8\\nAllowedIPs = 192.0.2.0/24"),
+            "10.1.2.3",
+        )
+        assertTrue(ambiguous.isFailure)
+        assertEquals("AWG_ALLOWEDIPS_ENTRY_AMBIGUOUS", ambiguous.exceptionOrNull()?.message)
     }
 
 }
