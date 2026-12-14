@@ -136,6 +136,24 @@ object KszEventLog {
         }.getOrDefault("")
     }
 
+    /** Clears the bounded event journal without touching the latest diagnostic report. */
+    fun clear(context: Context): Boolean = synchronized(lock) {
+        runCatching {
+            val file = File(context.applicationContext.filesDir, FILE_NAME)
+            if (file.isFile) {
+                RandomAccessFile(file, "rw").use { raf ->
+                    val fileLock = raf.channel.lock()
+                    try {
+                        raf.setLength(0L)
+                    } finally {
+                        fileLock.release()
+                    }
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     private fun safeToken(value: String, maxLength: Int): String {
         val normalized = value
             .replace(Regex("(?i)((?:private.?key|preshared.?key|api.?key|access.?key|client.?secret|password|token|secret|authorization|cookie|credential)\\s*[:=]\\s*)\\S+"), "$1[REDACTED]")
