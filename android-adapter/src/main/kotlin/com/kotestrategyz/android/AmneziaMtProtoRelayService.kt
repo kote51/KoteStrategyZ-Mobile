@@ -218,7 +218,9 @@ class AmneziaMtProtoRelayService : Service() {
                     val activeBinding = selectedRoute
                     val desiredMode = readRouteMode(prefs)
                     if (now - lastModeEvaluationAtMs >= 2_000L &&
-                        (activeBinding == null || activeBinding.mode != desiredMode)) {
+                        (activeBinding == null ||
+                            activeBinding.mode != desiredMode ||
+                            activeBinding.allowDirectTcpFallback != prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false))) {
                         lastModeEvaluationAtMs = now
                         val candidate = runCatching {
                             relayRestartMutex.withLock {
@@ -264,7 +266,8 @@ class AmneziaMtProtoRelayService : Service() {
                                 val latest = selectedRoute
                                 val next = buildSelectedRouteBinding(prefs)
                                 if (latest?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
-                                    next.route != latest.route
+                                    (next.route != latest.route ||
+                                        next.allowDirectTcpFallback != latest.allowDirectTcpFallback)
                                 ) {
                                     selectedRoute = next
                                     restartListener(settings, "AUTO_ROUTE_SWITCH", next)
@@ -572,6 +575,21 @@ class AmneziaMtProtoRelayService : Service() {
                 physicalNetworkBindingVerified = physical != null,
             ),
         )
+        val fallbackNetworkMode = if (decision == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
+            com.kotestrategyz.core.MtProtoNetworkMode.AMNEZIAWG
+        } else {
+            com.kotestrategyz.core.MtProtoNetworkMode.PHYSICAL_NETWORK
+        }
+        val directTcpAllowed = com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(
+            com.kotestrategyz.core.MtProtoFallbackAvailability(
+                mode = fallbackNetworkMode,
+                physicalNetworkValidated = physicalReady,
+                awgTunnelReady = awgReady,
+                allowDirectTcp = prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false),
+                physicalNetworkBindingVerified = physical != null,
+            ),
+            com.kotestrategyz.core.MtProtoFallbackRoute.DIRECT_TCP,
+        )
         val binding = when (decision) {
             com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG -> SelectedRouteBinding(
                 mode = mode,
@@ -581,7 +599,7 @@ class AmneziaMtProtoRelayService : Service() {
                 verifyConnected = { socket -> verifyAwgSocketSource(socket) },
                 resolveHost = { host -> resolveAwgHost(host) },
                 awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
-                allowDirectTcpFallback = true,
+                allowDirectTcpFallback = directTcpAllowed,
             )
             com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK -> {
                 val selected = physical ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
@@ -593,7 +611,7 @@ class AmneziaMtProtoRelayService : Service() {
                     verifyConnected = { socket -> selected.verifySocketSource(socket) },
                     resolveHost = { host -> selected.resolveHost(host) },
                     awaitUpstreamReady = { selected.isReady() },
-                    allowDirectTcpFallback = false,
+                    allowDirectTcpFallback = directTcpAllowed,
                 )
             }
             com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
@@ -626,7 +644,8 @@ class AmneziaMtProtoRelayService : Service() {
                 wasHealthy &&
                 current != null &&
                 current.mode == binding.mode &&
-                current.routeName == binding.routeName
+                current.routeName == binding.routeName &&
+                current.allowDirectTcpFallback == binding.allowDirectTcpFallback
             if (currentIsHealthy) {
                 val currentProbe = runHealthProbe(settings, timeoutMillis = 10_000)
                 if (currentProbe.passed) {
