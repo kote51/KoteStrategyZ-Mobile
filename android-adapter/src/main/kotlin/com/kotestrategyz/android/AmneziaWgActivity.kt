@@ -262,6 +262,9 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = "Создать конфиг для своего AWG-сервера"
             isAllCaps = false
             textSize = 14f
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setTextColor(Color.rgb(3, 18, 30))
             backgroundTintList = null
             background = roundedBackground(Color.rgb(54, 211, 239), dp(14))
@@ -874,7 +877,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                     AlertDialog.Builder(this)
                         .setTitle("Ключ клиента создан")
                         .setMessage(
-                            "Профиль сохранён зашифрованным на телефоне. Сначала добавь этот публичный ключ на своём AWG-сервере, назначь адресу клиента доступ и только потом подключай профиль.\n\nПубличный ключ клиента:\n${generated.clientPublicKey}\n\nГенератор создаёт базовый AWG-профиль; параметры маскировки должны совпадать с сервером."
+                            "Профиль сохранён зашифрованным на телефоне. Сначала добавь этот публичный ключ на своём AWG-сервере, назначь адресу клиента доступ и только потом подключай профиль.\n\nПубличный ключ клиента:\n${generated.clientPublicKey}\n\nГенератор создаёт базовый профиль AmneziaWG 1.x (Jc/Jmin/Jmax/S1/S2/H1-H4). Параметры S/H должны совпадать с сервером. Для AWG 2.x/3.x с S3/S4, I1-I5 или HeaderProtectionKey пока импортируй готовый серверный .conf."
                         )
                         .setPositiveButton("Скопировать public key") { _, _ ->
                             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
