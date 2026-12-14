@@ -12,8 +12,8 @@ required_proxy = [
     '"reason" to "explicit_opt_in_required"',
     "openCandidateSession(",
     "allowIpv6DirectRoute: Boolean = false",
-    "allowIpv6 = allowIpv6DirectRoute && routeLabel == \"direct\"",
-    "allowIpv6DirectRoute && routeLabel == \"direct\" && it is java.net.Inet6Address",
+    "allowIpv6 = allowIpv6DirectRoute && routeLabel.startsWith(\"direct\")",
+    "allowIpv6DirectRoute && routeLabel.startsWith(\"direct\") && it is java.net.Inet6Address",
 ]
 missing = [token for token in required_proxy if token not in proxy]
 if missing:
