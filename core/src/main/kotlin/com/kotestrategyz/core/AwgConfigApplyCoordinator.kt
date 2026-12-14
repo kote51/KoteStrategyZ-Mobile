@@ -1,0 +1,93 @@
+package com.kotestrategyz.core
+
+/**
+ * Narrow platform boundary for a transactional AWG config replacement.
+ *
+ * Implementations must use the existing KSZ GoBackend/Tunnel instance (never
+ * create a second VpnService). [replaceConfig] must stop and restart that same
+ * tunnel with the supplied config. [persistActiveConfig] must write encrypted
+ * app-private storage and must not log or expose the config text.
+ */
+interface AwgConfigRuntime {
+    /** Last-known-good config loaded from encrypted storage, not a live backend dump. */
+    fun activeConfig(): String?
+    fun isTunnelUp(): Boolean
+    fun replaceConfig(configText: String)
+    fun awaitHandshake(timeoutMs: Long): Boolean
+    /** Must probe through the AWG tunnel, not the physical underlay. */
+    fun probeThroughTunnel(): Boolean
+    fun persistActiveConfig(configText: String)
+}
+
+enum class AwgConfigApplyStatus {
+    APPROVAL_REQUIRED,
+    TUNNEL_NOT_UP,
+    PREVIOUS_CONFIG_UNAVAILABLE,
+    CANDIDATE_REJECTED,
+    APPLIED,
+    CANDIDATE_FAILED_ROLLED_BACK,
+    ROLLBACK_FAILED,
+}
+
+data class AwgConfigApplyResult(
+    val status: AwgConfigApplyStatus,
+    /** Stable machine-readable reason; never contains config material. */
+    val reason: String? = null,
+)
+
+/**
+ * Applies an already reviewed planner candidate as a transaction.
+ *
+ * The active profile is not changed until the candidate tunnel has completed a
+ * handshake and a tunnel-bound probe. Any candidate failure triggers a restart
+ * with the previous encrypted profile and a second handshake/probe verification.
+ */
+class AwgConfigApplyCoordinator(
+    private val runtime: AwgConfigRuntime,
+    private val handshakeTimeoutMs: Long = 15_000L,
+) {
+    init {
+        require(handshakeTimeoutMs in 1_000L..120_000L)
+    }
+
+    @Synchronized
+    fun apply(candidateConfig: String, userApproved: Boolean): AwgConfigApplyResult {
+        if (!userApproved) return AwgConfigApplyResult(AwgConfigApplyStatus.APPROVAL_REQUIRED)
+        if (!runtime.isTunnelUp()) return AwgConfigApplyResult(AwgConfigApplyStatus.TUNNEL_NOT_UP)
+
+        val previous = runtime.activeConfig()
+            ?.takeIf { it.isNotBlank() && it.length <= WhitelistAwgConfigPlanner.MAX_CONFIG_CHARS }
+            ?: return AwgConfigApplyResult(AwgConfigApplyStatus.PREVIOUS_CONFIG_UNAVAILABLE)
+
+        if (candidateConfig.isBlank() ||
+            candidateConfig.length > WhitelistAwgConfigPlanner.MAX_CONFIG_CHARS ||
+            candidateConfig == previous
+        ) {
+            return AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_REJECTED, "AWG_CANDIDATE_INVALID_OR_UNCHANGED")
+        }
+
+        return try {
+            runtime.replaceConfig(candidateConfig)
+            check(runtime.isTunnelUp()) { "AWG_CANDIDATE_TUNNEL_DOWN" }
+            check(runtime.awaitHandshake(handshakeTimeoutMs)) { "AWG_CANDIDATE_HANDSHAKE_FAILED" }
+            check(runtime.probeThroughTunnel()) { "AWG_CANDIDATE_PROBE_FAILED" }
+            runtime.persistActiveConfig(candidateConfig)
+            AwgConfigApplyResult(AwgConfigApplyStatus.APPLIED)
+        } catch (candidateError: Exception) {
+            val reason = candidateError.message
+                ?.takeIf { it.matches(Regex("[A-Z0-9_]{1,80}")) }
+                ?: "AWG_CANDIDATE_APPLY_FAILED"
+            val restored = runCatching {
+                runtime.replaceConfig(previous)
+                runtime.isTunnelUp() &&
+                    runtime.awaitHandshake(handshakeTimeoutMs) &&
+                    runtime.probeThroughTunnel()
+            }.getOrDefault(false)
+            if (restored) {
+                AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_FAILED_ROLLED_BACK, reason)
+            } else {
+                AwgConfigApplyResult(AwgConfigApplyStatus.ROLLBACK_FAILED, reason)
+            }
+        }
+    }
+}
