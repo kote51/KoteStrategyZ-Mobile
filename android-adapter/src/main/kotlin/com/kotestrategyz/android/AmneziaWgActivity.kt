@@ -35,6 +35,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var sentValue: TextView
     private lateinit var peerValue: TextView
     private lateinit var telegramState: TextView
+    private lateinit var routeModeAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -183,6 +184,16 @@ class AmneziaWgActivity : AppCompatActivity() {
         telegramCard.addView(telegramState)
         content.addView(telegramCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
+        routeModeAction = Button(this).apply {
+            text = mtProtoRouteModeLabel()
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.rgb(220, 232, 245))
+            background = roundedBackground(Color.rgb(20, 43, 65), dp(14), Color.rgb(35, 65, 91), dp(1))
+            setOnClickListener { showMtProtoRouteModeDialog() }
+        }
+        content.addView(routeModeAction, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
+
         savedAction = Button(this).apply {
             text = "Подключить последний успешный конфиг"
             isAllCaps = false
@@ -259,6 +270,40 @@ class AmneziaWgActivity : AppCompatActivity() {
      * Adds the KSZ loopback relay directly to Telegram. The same encrypted
      * secret is used by AmneziaMtProtoRelayService; users must not copy it by hand.
      */
+    private fun mtProtoRouteMode(): String =
+        mainPreferences().getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+
+    private fun mtProtoRouteModeLabel(): String = when (mtProtoRouteMode()) {
+        "AUTO" -> "Маршрут MTProto: Авто (AWG → прямая сеть)"
+        "DIRECT_ONLY" -> "Маршрут MTProto: Только физическая сеть"
+        else -> "Маршрут MTProto: Только AmneziaWG"
+    }
+
+    private fun showMtProtoRouteModeDialog() {
+        val modes = arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY")
+        val labels = arrayOf(
+            "Авто — сначала AWG, затем проверенная физическая сеть",
+            "Только AmneziaWG — без прямого fallback",
+            "Только физическая сеть — AWG не используется",
+        )
+        val selected = modes.indexOf(mtProtoRouteMode()).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Маршрут MTProto")
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                val mode = modes[which]
+                mainPreferences().edit().putString("ksz_mtproto_route_mode", mode).apply()
+                routeModeAction.text = mtProtoRouteModeLabel()
+                // Starting an already-running service is harmless: it notices the
+                // persisted mode change and rebuilds the relay with the new binding.
+                runCatching { AmneziaMtProtoRelayService.start(applicationContext) }
+                    .onFailure { showStatus("Не удалось запустить MTProto: ${it.message ?: it.javaClass.simpleName}") }
+                showStatus("Режим MTProto изменён: ${labels[which]}. Проверяю доступность маршрута.")
+                dialog.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
     private fun openLocalMtProtoInTelegram() {
         runCatching {
             val prefs = mainPreferences()
@@ -266,7 +311,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             val settings = MtProtoProxySettings(secretHex = secret)
             val state = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
             check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING") {
-                "Сначала подключи AmneziaWG и дождись запуска локального MTProto-релея."
+                "Сначала выбери режим маршрута и дождись запуска локального MTProto-релея."
             }
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(settings.telegramDeepLink()))
             startActivity(intent)
@@ -348,10 +393,10 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     private fun showTelegramInfo() {
         AlertDialog.Builder(this)
-            .setTitle("Telegram через AmneziaWG")
+            .setTitle("Telegram через KSZ MTProto")
             .setMessage(
-                "AmneziaWG создаёт VPN-туннель, а локальный MTProto-прокси KSZ направляет через него Telegram. " +
-                    "Для работы выбери прокси KSZ в настройках Telegram. Доступность зависит от сети и маршрутов конфига."
+                "Локальный MTProto-прокси KSZ может работать через AmneziaWG или напрямую через выбранную физическую сеть. " +
+                    "Режим задаётся кнопкой маршрута. Для работы выбери прокси KSZ в настройках Telegram."
             )
             .setPositiveButton("ОК", null)
             .show()
@@ -534,7 +579,16 @@ class AmneziaWgActivity : AppCompatActivity() {
             receivedValue.text = "0 Б"
             sentValue.text = "0 Б"
             peerValue.text = "Peer · не подключён"
-            telegramState.text = "Локальный MTProto-релей ожидает активный туннель"
+            val mtState = mainPreferences().getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
+            val mtError = mainPreferences().getString("ksz_mtproto_proxy_error", "").orEmpty()
+            telegramState.text = when (mtState) {
+                "READY" -> "MTProto · Работает"
+                "DEGRADED" -> "MTProto · Есть сбой"
+                "RECOVERING" -> "MTProto · Восстановление"
+                "ROUTE_ERROR" -> "MTProto · Ошибка маршрута"
+                "FAILED" -> "MTProto · Ошибка запуска"
+                else -> "MTProto · Не запущен"
+            } + if (mtError.isNotBlank()) "\\n${mtError}" else ""
             savedAction.text = "Подключить последний успешный конфиг"
             savedAction.background = roundedBackground(Color.rgb(54, 211, 239), dp(18))
             savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
