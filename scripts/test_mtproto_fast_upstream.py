@@ -49,17 +49,24 @@ for key in ('"host"', '"ip"', '"transport"', '"time"'):
         raise SystemExit(f"lastGood persistence omits {key}")
 
 for required in (
-    "failureStage == \"tcp_connect\" && error is SocketTimeoutException",
-    'failureStage == "tls_handshake"',
+    'stage in setOf("tcp_connect", "tls_handshake")',
+    "error is SocketTimeoutException",
     "hostname verification",
-    "MtProtoWsFailureCache.isFailed(eventContext, host, addressText)",
+    "MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText)",
     "remainingTimeout(deadline)",
     "MTPROTO_WS_TOTAL_DEADLINE_EXCEEDED",
+    "FAILURE_WINDOW_MS = 60_000L",
+    "BLOCK_MS = 120_000L",
+    "WSS_FAILURE_THRESHOLD = 3",
+    "const val MAX_ENTRIES = 128",
+    "fun markSucceeded(context: Context?, dcId: Int, host: String, address: String)",
+    "networkKey(context)",
+    "underlay-",
 ):
     if required not in connector:
         raise SystemExit(f"WSS timeout/negative-cache contract missing: {required}")
-if "10 * 60 * 1000L" not in connector or 'host.lowercase(java.util.Locale.US)' not in connector:
-    raise SystemExit("Negative cache must key host+IP and expire after ten minutes")
+if 'host.lowercase(java.util.Locale.US)' not in connector or '|dc=$dcId|wss|' not in connector:
+    raise SystemExit("Negative cache must key DC+host+IP+network+transport")
 
 for required in (
     'record("mtproto_client_connected"',
