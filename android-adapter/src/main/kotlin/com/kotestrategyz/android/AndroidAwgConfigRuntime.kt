@@ -79,6 +79,11 @@ class AndroidAwgConfigRuntime(
     }
 
     override fun onConfigRestored(configText: String) {
+        // A failure during candidate commit may happen after its encrypted save.
+        // Re-establish the previous last-known-good profile before dependent routes.
+        val displayName = runCatching { SavedAmneziaConfigStore.load(appContext)?.displayName }
+            .getOrNull() ?: "Последний успешный конфиг"
+        SavedAmneziaConfigStore.save(appContext, configText, displayName)
         AmneziaWgController.refreshDependentRoutesAfterVerifiedConfig(appContext, configText)
         KszEventLog.record(appContext, "awg_transaction_dependent_routes_restored")
     }
