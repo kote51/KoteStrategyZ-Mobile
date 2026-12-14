@@ -932,11 +932,65 @@ class AmneziaWgActivity : AppCompatActivity() {
                     }
                     append("\n\nЭто только просмотр. Конфиг, сохранённый профиль и активный туннель не изменены. Проверка целевого узла и применение пока недоступны.")
                 }
-                AlertDialog.Builder(this@AmneziaWgActivity)
+                val previewForm = LinearLayout(this@AmneziaWgActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), dp(4))
+                }
+                previewForm.addView(TextView(this@AmneziaWgActivity).apply {
+                    text = message
+                    textSize = 13f
+                    setTextColor(Color.rgb(220, 232, 245))
+                })
+                previewForm.addView(TextView(this@AmneziaWgActivity).apply {
+                    text = "Проверка пробного узла · введи IP, который должен идти через AWG"
+                    textSize = 12f
+                    setTextColor(Color.rgb(159, 178, 200))
+                    setPadding(0, dp(14), 0, dp(4))
+                })
+                val probeInput = EditText(this@AmneziaWgActivity).apply {
+                    hint = "Например: 1.1.1.1 или 2606:4700:4700::1111"
+                    setSingleLine(true)
+                    inputType = InputType.TYPE_CLASS_TEXT
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.rgb(120, 143, 165))
+                }
+                previewForm.addView(probeInput, LinearLayout.LayoutParams(-1, dp(48)))
+                val probeResult = TextView(this@AmneziaWgActivity).apply {
+                    text = "Проверка локальная: DNS-запросы не выполняются, конфиг и туннель не меняются."
+                    textSize = 12f
+                    setTextColor(Color.rgb(159, 178, 200))
+                    setPadding(0, dp(8), 0, dp(2))
+                }
+                previewForm.addView(probeResult)
+                val previewDialog = AlertDialog.Builder(this@AmneziaWgActivity)
                     .setTitle("Предпросмотр AWG · без применения")
-                    .setMessage(message)
-                    .setPositiveButton("Понятно", null)
-                    .show()
+                    .setView(ScrollView(this@AmneziaWgActivity).apply { addView(previewForm) })
+                    .setPositiveButton("Проверить IP", null)
+                    .setNegativeButton("Закрыть", null)
+                    .create()
+                previewDialog.setOnShowListener {
+                    previewDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val target = probeInput.text.toString()
+                        val checked = com.kotestrategyz.core.WhitelistAwgConfigPlanner
+                            .isProbeTargetCovered(plan.configText, target)
+                        val error = checked.exceptionOrNull()?.message
+                        probeResult.text = when {
+                            checked.isSuccess && checked.getOrThrow() ->
+                                "✓ IP покрывается AllowedIPs кандидата. Это только проверка конфигурации, не реальный сетевой probe."
+                            checked.isSuccess ->
+                                "✕ IP не попадает ни в один AllowedIPs кандидата. Не использовать его для проверки через этот конфиг."
+                            error == "AWG_PROBE_TARGET_MUST_BE_LITERAL_IP" ->
+                                "✕ Нужен буквальный IPv4 или IPv6-адрес. Домены не разрешаются."
+                            else -> "✕ Не удалось проверить адрес: ${error ?: "неверный формат"}"
+                        }
+                        probeResult.setTextColor(
+                            if (checked.isSuccess && checked.getOrThrow()) Color.rgb(80, 220, 150)
+                            else Color.rgb(255, 170, 120)
+                        )
+                    }
+                }
+                previewDialog.show()
             }
         }
     }
