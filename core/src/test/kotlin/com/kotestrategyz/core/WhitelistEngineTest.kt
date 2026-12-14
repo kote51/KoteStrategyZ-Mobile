@@ -67,7 +67,7 @@ class WhitelistEngineTest {
     @Test fun importsPlainDomainAndCidrFeedsWithComments() {
         val domainSource = source().copy(format = WhitelistSourceFormat.DOMAIN_TEXT)
         val domains = WhitelistManifestDecoder.decodeSourcePayload(
-            "# domains\\nExample.RU.\\nsub.example.ru # note\\n",
+            "# domains\nExample.RU.\nsub.example.ru # note\n",
             domainSource,
             "rev-1",
         ).getOrThrow()
@@ -75,7 +75,7 @@ class WhitelistEngineTest {
 
         val cidrSource = source().copy(format = WhitelistSourceFormat.CIDR_TEXT)
         val cidrs = WhitelistManifestDecoder.decodeSourcePayload(
-            "# networks\\n192.0.2.0/24\\n198.51.100.0/24 # sample\\n",
+            "# networks\n192.0.2.0/24\n198.51.100.0/24 # sample\n",
             cidrSource,
             "rev-1",
         ).getOrThrow()
