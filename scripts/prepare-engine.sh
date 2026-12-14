@@ -1050,36 +1050,6 @@ mtproto_methods = '''    @Synchronized
         Log.i(TAG, "KSZ local Telegram MTProto proxy ready on 127.0.0.1:${settings.port}")
     }
 
-    /**
-     * Relay sockets must bypass this VpnService's TUN. Prefer the platform
-     * VpnService.protect() API; if Android rejects the socket, bind it to a
-     * validated physical underlay before connect instead of retrying a socket
-     * that would loop back into our own TUN.
-     */
-    private fun protectMtProtoSocket(socket: java.net.Socket): Boolean {
-        if (protect(socket)) {
-            KszEventLog.record(this, "mtproto_socket_protected")
-            return true
-        }
-        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val underlay = manager.allNetworks.firstOrNull { network ->
-            val caps = manager.getNetworkCapabilities(network) ?: return@firstOrNull false
-            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
-                (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
-                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
-        } ?: return false
-        return runCatching {
-            underlay.bindSocket(socket)
-            KszEventLog.record(this, "mtproto_socket_bound_underlay", "WARN", mapOf("network" to mtProtoNetworkLabel()))
-            true
-        }.onFailure {
-            KszEventLog.record(this, "mtproto_socket_bypass_failed", "ERROR", mapOf("reason" to it.javaClass.simpleName))
-        }.getOrDefault(false)
-    }
-
     @Synchronized
     private fun stopMtProtoProxy() {
         if (mtProtoProxyServer != null) KszEventLog.record(this, "mtproto_listener_stop_requested")
@@ -1121,10 +1091,8 @@ mtproto_methods = '''    @Synchronized
         mtProtoRecoveryJob?.cancel()
         mtProtoRecoveryJob = lifecycleScope.launch(Dispatchers.IO) {
             // Coalesce ConnectivityManager callbacks during Wi-Fi/cellular handover.
-            // A network change does not invalidate the loopback listener: outbound
-            // relay sockets are opened on demand and follow the current protected route.
-            // Restart only if the local accept loop is actually down; restarting a
-            // healthy listener here destroys Telegram clients and causes a reconnect storm.
+            // The direct relay captures one validated physical Network for both DNS
+            // and sockets, so recreate it after a handover instead of reusing stale binding.
             delay(2_500)
             if (status == ServiceStatus.Connected) {
                 val routeMode = getPreferences().getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
