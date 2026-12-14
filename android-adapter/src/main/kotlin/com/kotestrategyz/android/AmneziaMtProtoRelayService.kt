@@ -39,6 +39,18 @@ class AmneziaMtProtoRelayService : Service() {
     private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
+    @Volatile private var selectedRoute: SelectedRouteBinding? = null
+
+    private data class SelectedRouteBinding(
+        val mode: com.kotestrategyz.core.MtProtoRouteMode,
+        val route: com.kotestrategyz.core.MtProtoUpstreamRoute,
+        val routeName: String,
+        val prepareSocket: (java.net.Socket) -> Boolean,
+        val verifyConnected: (java.net.Socket) -> Boolean,
+        val resolveHost: (String) -> Array<java.net.InetAddress>,
+        val awaitUpstreamReady: () -> Boolean,
+        val allowDirectTcpFallback: Boolean,
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,38 +112,34 @@ class AmneziaMtProtoRelayService : Service() {
             return START_NOT_STICKY
         }
         startJob = scope.launch {
-            if (!AmneziaWgController.isRunning()) {
-                KszEventLog.record(this@AmneziaMtProtoRelayService, "mtproto_awg_relay_rejected", "WARN", mapOf("reason" to "AWG_NOT_RUNNING"))
-                stopSelf()
-                return@launch
-            }
-            awgRouteReadyAtMs = SystemClock.elapsedRealtime()
             runCatching {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                val binding = buildSelectedRouteBinding(prefs)
+                selectedRoute = binding
+                if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
+                    awgRouteReadyAtMs = SystemClock.elapsedRealtime()
+                }
                 val secret = MtProtoSecretStore(prefs).loadOrCreate()
                 val settings = MtProtoProxySettings(secretHex = secret)
                 val mtProxyEndpoint = MtProxyEndpointStore(prefs).load()
                 val server = MtProtoProxyServer(
                     settings = settings,
-                    // Returning true permits the socket without VpnService.protect().
-                    // This is intentional: the normal app route must enter the AWG TUN.
-                    prepareSocket = { socket -> prepareAwgSocket(socket) },
-                    verifyConnected = { socket -> verifyAwgSocketSource(socket) },
-                    // Resolve WebSocket hosts through the selected AWG Network itself.
-                    // Default-process DNS can otherwise use the physical underlay before
-                    // the later TCP socket is bound to the VPN, causing false DNS failures.
-                    resolveHost = { host -> resolveAwgHost(host) },
+                    // DNS and every upstream socket share this immutable Network binding.
+                    prepareSocket = binding.prepareSocket,
+                    verifyConnected = binding.verifyConnected,
+                    resolveHost = binding.resolveHost,
                     connectTimeoutMillis = 6_000,
                     eventContext = applicationContext,
                     mtProxyEndpoint = mtProxyEndpoint,
-                    awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
-                    // Existing AWG mode has an explicitly bound VPN socket; keep its
-                    // established native-TCP fallback. Physical mode must leave this false.
-                    allowDirectTcpFallback = true,
+                    awaitUpstreamReady = binding.awaitUpstreamReady,
+                    allowDirectTcpFallback = binding.allowDirectTcpFallback,
                 )
                 server.start()
                 server.resetUpstreamCircuitBreaker("awg_connected")
-                KszEventLog.record(applicationContext, "mtproto_awg_connected")
+                KszEventLog.record(applicationContext, "mtproto_upstream_route_selected", details = mapOf(
+                    "mode" to binding.mode.name, "route" to binding.routeName,
+                    "native_tcp_fallback" to binding.allowDirectTcpFallback.toString(),
+                ))
                 prefs.edit()
                     .putBoolean("ksz_mtproto_proxy_running", true)
                     .putBoolean("ksz_mtproto_proxy_healthy", false)
@@ -140,7 +148,9 @@ class AmneziaMtProtoRelayService : Service() {
                     .putInt("ksz_mtproto_proxy_clients", 0)
                     .apply()
                 relay = server
-                KszEventLog.record(applicationContext, "mtproto_awg_relay_started", details = mapOf("port" to settings.port.toString(), "routing" to "android_vpn_awg"))
+                KszEventLog.record(applicationContext, "mtproto_relay_started", details = mapOf(
+                    "port" to settings.port.toString(), "mode" to binding.mode.name, "route" to binding.routeName,
+                ))
                 val probe = runHealthProbe(settings)
                 prefs.edit()
                     .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
@@ -158,11 +168,11 @@ class AmneziaMtProtoRelayService : Service() {
                     ),
                 )
                 var lastProbeAt = SystemClock.elapsedRealtime()
-                while (isActive && AmneziaWgController.isRunning()) {
+                while (isActive) {
                     if (relay?.isRunning() != true) {
                         relayRestartMutex.withLock {
-                            if (relay?.isRunning() != true && AmneziaWgController.isRunning()) {
-                                restartListener(settings, "WATCHDOG_LISTENER_DOWN")
+                            if (relay?.isRunning() != true && selectedRoute?.awaitUpstreamReady?.invoke() == true) {
+                                restartListener(settings, "WATCHDOG_LISTENER_DOWN", binding)
                             }
                         }
                     }
@@ -185,7 +195,7 @@ class AmneziaMtProtoRelayService : Service() {
                     .putString("ksz_mtproto_proxy_state", "FAILED")
                     .putString("ksz_mtproto_proxy_error", reason.take(160))
                     .apply()
-                KszEventLog.record(applicationContext, "mtproto_awg_relay_failed", "ERROR", mapOf("reason" to reason.take(120)))
+                KszEventLog.record(applicationContext, "mtproto_relay_failed", "ERROR", mapOf("reason" to reason.take(120)))
             }
             stopSelf()
         }
@@ -418,6 +428,59 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     /** Serialize all end-to-end checks so a slow probe cannot overlap the next one. */
+    /** Build one immutable routing binding so DNS and every socket use the same Android Network. */
+    private fun buildSelectedRouteBinding(prefs: android.content.SharedPreferences): SelectedRouteBinding {
+        val mode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY")
+            ?.let { raw -> runCatching { com.kotestrategyz.core.MtProtoRouteMode.valueOf(raw.trim().uppercase()) }.getOrNull() }
+            ?: com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: throw java.io.IOException("MTPROTO_CONNECTIVITY_MANAGER_UNAVAILABLE")
+        val awgReady = AmneziaWgController.isRunning() && hasUsableAwgNetwork()
+        val physical = runCatching { MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity) }.getOrNull()
+        val physicalReady = physical?.isReady() == true
+        val decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
+            mode,
+            com.kotestrategyz.core.MtProtoRouteAvailability(
+                awgNetworkReady = awgReady,
+                physicalNetworkValidated = physicalReady,
+                physicalNetworkBindingVerified = physical != null,
+            ),
+        )
+        val binding = when (decision) {
+            com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG -> SelectedRouteBinding(
+                mode, decision, "awg",
+                { socket -> prepareAwgSocket(socket) },
+                { socket -> verifyAwgSocketSource(socket) },
+                { host -> resolveAwgHost(host) },
+                { awaitAwgReadyForCandidateProbe() },
+                true,
+            )
+            com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK -> {
+                val selected = physical ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
+                SelectedRouteBinding(
+                    mode, decision, "direct",
+                    { socket -> selected.bindSocket(socket) },
+                    { socket -> selected.verifySocketSource(socket) },
+                    { host -> selected.resolveHost(host) },
+                    { selected.isReady() },
+                    false,
+                )
+            }
+            com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
+                when (mode) {
+                    com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY -> "MTPROTO_AWG_ROUTE_UNAVAILABLE"
+                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS"
+                    com.kotestrategyz.core.MtProtoRouteMode.AUTO -> "MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE"
+                }
+            )
+        }
+        KszEventLog.record(applicationContext, "mtproto_route_binding_created", details = mapOf(
+            "mode" to mode.name, "route" to binding.routeName,
+            "physical_candidates" to if (physical == null) "0_or_ambiguous" else "1",
+        ))
+        return binding
+    }
+
     private suspend fun runHealthProbe(
         settings: MtProtoProxySettings,
         timeoutMillis: Int = 25_000,
@@ -425,8 +488,10 @@ class AmneziaMtProtoRelayService : Service() {
         healthProbeMutex.withLock {
             // Route readiness is awaited by the background verifier, never by
             // an individual Telegram client connection.
-            if (!awaitAwgReadyForCandidateProbe()) {
-                return@withLock MtProtoRelayProbeResult(false, 0L, "AWG_ROUTE_NOT_READY")
+            val binding = selectedRoute
+                ?: return@withLock MtProtoRelayProbeResult(false, 0L, "MTPROTO_ROUTE_NOT_SELECTED")
+            if (!binding.awaitUpstreamReady()) {
+                return@withLock MtProtoRelayProbeResult(false, 0L, "${binding.routeName.uppercase()}_ROUTE_NOT_READY")
             }
             val server = relay
                 ?: return@withLock MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_NOT_RUNNING")
@@ -567,23 +632,30 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     @Synchronized
-    private fun restartListener(settings: MtProtoProxySettings, reason: String) {
+    private fun restartListener(
+        settings: MtProtoProxySettings,
+        reason: String,
+        binding: SelectedRouteBinding = selectedRoute ?: throw java.io.IOException("MTPROTO_ROUTE_NOT_SELECTED"),
+    ) {
         runCatching { relay?.close() }
         val replacement = MtProtoProxyServer(
             settings = settings,
-            prepareSocket = { socket -> prepareAwgSocket(socket) },
-            verifyConnected = { socket -> verifyAwgSocketSource(socket) },
-            resolveHost = { host -> resolveAwgHost(host) },
+            prepareSocket = binding.prepareSocket,
+            verifyConnected = binding.verifyConnected,
+            resolveHost = binding.resolveHost,
             connectTimeoutMillis = 6_000,
             eventContext = applicationContext,
             mtProxyEndpoint = MtProxyEndpointStore(
                 PreferenceManager.getDefaultSharedPreferences(applicationContext)
             ).load(),
-            awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
+            awaitUpstreamReady = binding.awaitUpstreamReady,
+            allowDirectTcpFallback = binding.allowDirectTcpFallback,
         )
         replacement.start()
         relay = replacement
-        KszEventLog.record(applicationContext, "mtproto_awg_relay_restarted", "WARN", mapOf("reason" to reason))
+        KszEventLog.record(applicationContext, "mtproto_relay_restarted", "WARN", mapOf(
+            "reason" to reason, "mode" to binding.mode.name, "route" to binding.routeName,
+        ))
     }
 
     /** Seconds since last AWG handshake, "never" if none completed, or "unavailable". */
