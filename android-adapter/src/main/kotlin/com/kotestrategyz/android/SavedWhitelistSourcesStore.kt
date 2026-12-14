@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import com.kotestrategyz.core.WhitelistSource
 import com.kotestrategyz.core.WhitelistSourceRegistry
 import com.kotestrategyz.core.WhitelistSourceTier
+import com.kotestrategyz.core.WhitelistPurpose
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -65,6 +66,8 @@ object SavedWhitelistSourcesStore {
                 format = com.kotestrategyz.core.WhitelistSourceFormat.valueOf(item.getString("format")),
                 enabled = item.optBoolean("enabled", true),
                 expectedSha256 = item.optString("sha256").takeIf { it.isNotBlank() },
+                purpose = runCatching { WhitelistPurpose.valueOf(item.optString("purpose", "UNCLASSIFIED")) }
+                    .getOrDefault(WhitelistPurpose.UNCLASSIFIED),
             )
             require(source.tier == WhitelistSourceTier.COMMUNITY) { "USER_SOURCE_TIER_INVALID" }
             WhitelistSourceRegistry(listOf(source))
@@ -89,7 +92,8 @@ object SavedWhitelistSourcesStore {
                 .put("tier", source.tier.name)
                 .put("format", source.format.name)
                 .put("enabled", source.enabled)
-                .put("sha256", source.expectedSha256 ?: ""))
+                .put("sha256", source.expectedSha256 ?: "")
+                .put("purpose", source.purpose.name))
         }
         val bytes = json.toString().toByteArray(StandardCharsets.UTF_8)
         require(bytes.size <= MAX_FILE_BYTES) { "WHITELIST_SOURCE_STORE_TOO_LARGE" }
