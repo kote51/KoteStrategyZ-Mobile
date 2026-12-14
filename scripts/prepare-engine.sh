@@ -1046,7 +1046,7 @@ mtproto_methods = '''    @Synchronized
         }
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: throw IllegalStateException("MTPROTO_DIRECT_CONNECTIVITY_UNAVAILABLE")
-        val physicalRoute = MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity)
+        val physicalRoute = MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity)
         val server = MtProtoProxyServer(
             settings,
             prepareSocket = { socket -> physicalRoute.bindSocket(socket) },
