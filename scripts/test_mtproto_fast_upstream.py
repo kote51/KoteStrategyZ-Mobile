@@ -12,11 +12,14 @@ event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/K
 health = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 physical_route = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
 
-# DIRECT_ONLY must fail closed when Android exposes both validated Wi-Fi and
-# cellular networks. The selector may return a route only for one unambiguous
-# validated physical Network; DNS and sockets are then pinned to that same Network.
+# DIRECT_ONLY prefers Android's active default only when it is a validated
+# physical Network. If the active default is a VPN, fallback is permitted only
+# when exactly one validated physical underlay exists; never guess Wi-Fi vs SIM.
 for required in (
-    "fun selectUniqueValidated(connectivity: ConnectivityManager)",
+    "fun selectDefaultValidated(connectivity: ConnectivityManager)",
+    "val active = connectivity.activeNetwork",
+    "isValidatedPhysical(activeCaps)",
+    "if (candidates.size != 1) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_AMBIGUOUS\")",
     "if (candidates.isEmpty()) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_UNAVAILABLE\")",
     "if (candidates.size != 1) throw java.io.IOException(\"MTPROTO_DIRECT_NETWORK_AMBIGUOUS\")",
     "candidates.single()",
@@ -40,7 +43,7 @@ for method, required in (
     if required not in method_body:
         raise SystemExit(f"Physical route must revalidate before {method.split('(')[0]}")
 
-for forbidden in ("connectivity.activeNetwork", "InetAddress.getAllByName", "SocketFactory.getDefault"):
+for forbidden in ("InetAddress.getAllByName", "SocketFactory.getDefault"):
     if forbidden in physical_route:
         raise SystemExit(f"Physical MTProto route must not use an unbound default-network API: {forbidden}")
 
