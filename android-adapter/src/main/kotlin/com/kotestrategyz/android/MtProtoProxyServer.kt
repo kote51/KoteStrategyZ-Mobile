@@ -44,6 +44,8 @@ class MtProtoProxyServer(
     /** Native Telegram TCP is opt-in; WSS remains the default transport. */
     private val allowDirectTcpFallback: Boolean = false,
     private val routeLabel: String = "unspecified",
+    /** IPv6 is deliberately restricted to the verified physical DIRECT route. */
+    private val allowIpv6DirectRoute: Boolean = false,
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
@@ -487,15 +489,16 @@ class MtProtoProxyServer(
 
             val targets = buildList {
                 route.websocketHosts.forEachIndexed { hostIndex, host ->
-                    val addresses = if (hostIndex == 0 && route.websocketIpv4Candidates.isNotEmpty()) {
-                        route.websocketIpv4Candidates
-                    } else {
-                        runCatching {
-                            resolveHost(host).filterIsInstance<java.net.Inet4Address>()
-                                .mapNotNull { it.hostAddress }
-                        }.getOrDefault(emptyList())
-                    }
-                    addresses.distinct().forEach { add(ProbeTarget(host, it)) }
+                    // Keep the curated DC2 IPv4 candidates, but always add addresses
+                    // from the selected Android Network DNS result. IPv6 is admitted
+                    // only for DIRECT; AWG source verification is still IPv4-only.
+                    val pinnedIpv4 = if (hostIndex == 0) route.websocketIpv4Candidates else emptyList()
+                    val resolved = runCatching {
+                        resolveHost(host)
+                            .filter { it is java.net.Inet4Address || (allowIpv6DirectRoute && routeLabel == "direct" && it is java.net.Inet6Address) }
+                            .mapNotNull { it.hostAddress }
+                    }.getOrDefault(emptyList())
+                    (pinnedIpv4 + resolved).distinct().forEach { add(ProbeTarget(host, it)) }
                 }
             }.distinctBy { "${it.host}|${it.address}" }
 
@@ -753,6 +756,7 @@ class MtProtoProxyServer(
             useNegativeCache = true,
             tlsHandshakeTimeoutMillis = 2_000,
             dcId = route.dcId,
+            allowIpv6 = allowIpv6DirectRoute && routeLabel == "direct",
         )
         val preferredHost = lastKnownGoodWebSocketByDc[route.dcId]
         val orderedHosts = buildList {
