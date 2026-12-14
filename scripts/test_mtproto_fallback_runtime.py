@@ -31,12 +31,13 @@ required_service = [
     "prepareSocket = binding.prepareSocket",
     "verifyConnected = binding.verifyConnected",
     'routeName = "awg"',
-    'routeName = "direct"',
     "buildSelectedRouteBinding(prefs)",
 ]
 missing = [token for token in required_service if token not in service]
 if missing:
     raise SystemExit("AWG explicit native-TCP route configuration missing: " + ", ".join(missing))
+if 'routeName = if (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) "direct_wss" else "direct"' not in service:
+    raise SystemExit("Physical MTProto routes must distinguish DIRECT_WSS from legacy direct mode")
 
 policy = Path(
     "core/src/main/kotlin/com/kotestrategyz/core/MtProtoFallbackPolicy.kt"
