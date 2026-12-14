@@ -98,6 +98,9 @@ jobs:
       - name: Test settings backup and event-log privacy
         run: python3 scripts/test_backup_event_log_privacy.py
 
+      - name: Test APK build is opt-in
+        run: python3 scripts/test_apk_build_gate.py
+
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
