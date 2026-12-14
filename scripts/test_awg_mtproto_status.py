@@ -55,7 +55,8 @@ if missing:
 # Fallback permission must be computed from the explicit preference and route
 # admission policy, not hard-coded differently for AWG and physical mode.
 for item in [
-    "val directTcpAllowed = com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(",
+    "val directTcpAllowed = mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&",
+    "com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(",
     'allowDirectTcp = prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)',
     "allowDirectTcpFallback = directTcpAllowed",
 ]:
@@ -63,6 +64,8 @@ for item in [
         raise SystemExit(f"MTProto TCP fallback policy wiring is missing: {item}")
 if "allowDirectTcpFallback = true" in service or "allowDirectTcpFallback = false" in service:
     raise SystemExit("MTProto TCP fallback must not be hard-coded per route")
+if "mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS" not in service:
+    raise SystemExit("DIRECT_WSS must force native TCP fallback off regardless of global opt-in")
 
 # Native TCP is an explicit user opt-in for both route modes and remains off by default.
 required_fallback_ui = [
