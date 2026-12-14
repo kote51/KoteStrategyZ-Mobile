@@ -39,6 +39,7 @@ class AmneziaMtProtoRelayService : Service() {
     private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
     @Volatile private var lastAutoRouteEvaluationAtMs = 0L
+    @Volatile private var lastModeEvaluationAtMs = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
     @Volatile private var selectedRoute: SelectedRouteBinding? = null
 
@@ -170,18 +171,48 @@ class AmneziaMtProtoRelayService : Service() {
                 )
                 var lastProbeAt = SystemClock.elapsedRealtime()
                 while (isActive) {
+                    val now = SystemClock.elapsedRealtime()
+                    val activeBinding = selectedRoute
+                    val desiredMode = readRouteMode(prefs)
+                    if (now - lastModeEvaluationAtMs >= 2_000L &&
+                        (activeBinding == null || activeBinding.mode != desiredMode)) {
+                        lastModeEvaluationAtMs = now
+                        val candidate = runCatching { buildSelectedRouteBinding(prefs) }.getOrNull()
+                        if (candidate != null) {
+                            selectedRoute = candidate
+                            restartListener(settings, "ROUTE_MODE_CHANGED", candidate)
+                            KszEventLog.record(applicationContext, "mtproto_route_mode_applied", details = mapOf(
+                                "mode" to candidate.mode.name, "route" to candidate.routeName,
+                            ))
+                            val modeProbe = runHealthProbe(settings, timeoutMillis = 8_000)
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_healthy", modeProbe.passed)
+                                .putString("ksz_mtproto_proxy_state", if (modeProbe.passed) "READY" else "DEGRADED")
+                                .putString("ksz_mtproto_proxy_error", if (modeProbe.passed) "" else modeProbe.detail.take(160))
+                                .apply()
+                        } else if (activeBinding != null && activeBinding.mode != desiredMode) {
+                            runCatching { relay?.close() }
+                            relay = null
+                            selectedRoute = null
+                            prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                                .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                                .putString("ksz_mtproto_proxy_error", "ROUTE_MODE_UNAVAILABLE")
+                                .apply()
+                        }
+                    }
+
                     // AUTO continuously prefers AWG when it returns, but falls back
                     // to a verified physical Network when the AWG route disappears.
-                    if (binding.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
-                        SystemClock.elapsedRealtime() - lastAutoRouteEvaluationAtMs >= 5_000L) {
-                        lastAutoRouteEvaluationAtMs = SystemClock.elapsedRealtime()
-                        val activeBinding = selectedRoute
+                    val currentBinding = selectedRoute
+                    if (currentBinding?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+                        now - lastAutoRouteEvaluationAtMs >= 5_000L) {
+                        lastAutoRouteEvaluationAtMs = now
                         val candidate = runCatching { buildSelectedRouteBinding(prefs) }.getOrNull()
-                        if (activeBinding != null && candidate != null && candidate.route != activeBinding.route) {
+                        if (candidate != null && candidate.route != currentBinding.route) {
                             selectedRoute = candidate
                             restartListener(settings, "AUTO_ROUTE_SWITCH", candidate)
                             KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
-                                "from" to activeBinding.routeName, "to" to candidate.routeName,
+                                "from" to currentBinding.routeName, "to" to candidate.routeName,
                             ))
                             val switchedProbe = runHealthProbe(settings, timeoutMillis = 8_000)
                             prefs.edit()
@@ -451,13 +482,17 @@ class AmneziaMtProtoRelayService : Service() {
 
     /** Serialize all end-to-end checks so a slow probe cannot overlap the next one. */
     /** Build one immutable routing binding so DNS and every socket use the same Android Network. */
-    private fun buildSelectedRouteBinding(prefs: android.content.SharedPreferences): SelectedRouteBinding {
-        val mode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY")
+    private fun readRouteMode(prefs: android.content.SharedPreferences): com.kotestrategyz.core.MtProtoRouteMode =
+        prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY")
             ?.let { raw -> runCatching { com.kotestrategyz.core.MtProtoRouteMode.valueOf(raw.trim().uppercase()) }.getOrNull() }
             ?: com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY
+
+    private fun buildSelectedRouteBinding(prefs: android.content.SharedPreferences): SelectedRouteBinding {
+        val mode = readRouteMode(prefs)
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: throw java.io.IOException("MTPROTO_CONNECTIVITY_MANAGER_UNAVAILABLE")
-        val awgReady = AmneziaWgController.isRunning() && hasUsableAwgNetwork()
+        val awgReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
+            AmneziaWgController.isRunning() && hasUsableAwgNetwork()
         val physical = runCatching { MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity) }.getOrNull()
         val physicalReady = physical?.isReady() == true
         val decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
