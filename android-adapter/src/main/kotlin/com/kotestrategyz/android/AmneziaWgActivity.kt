@@ -880,12 +880,12 @@ class AmneziaWgActivity : AppCompatActivity() {
                         .setNegativeButton("Отмена", null)
                         .setPositiveButton("Удалить") { _, _ ->
                             lifecycleScope.launch {
-                                val removed = withContext(Dispatchers.IO) {
+                                withContext(Dispatchers.IO) {
                                     SavedWhitelistSnapshotsStore.delete(applicationContext, source.id)
                                     SavedWhitelistSourcesStore.delete(applicationContext, source.id)
                                 }
                                 refreshWhitelistSourcesLabel()
-                                showStatus(if (removed == Unit) "Источник удалён." else "Источник удалён.")
+                                showStatus("Источник удалён.")
                             }
                         }
                         .show()
