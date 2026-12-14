@@ -9,6 +9,74 @@ class SafeStrategyControllerTest {
     private fun profile(id: String, service: ServiceId) =
         StrategyProfile(id, service, listOf("ciadpi", "-q", id))
 
+    private fun successfulEvidence(
+        service: ServiceId,
+        profileId: String,
+        completedAtMs: Long,
+        latencyMs: Long = 10,
+    ) = StrategyProbeEvidence(
+        service = service,
+        strategyProfileId = profileId,
+        steps = StrategyProbeStage.values().map {
+            StrategyProbeStep(it, StrategyProbeStatus.PASS, latencyMs)
+        },
+        completedAtMs = completedAtMs,
+    )
+
+    @Test
+    fun automaticTrialUsesUntestedCandidatesBeforePreviouslySuccessfulOnes() {
+        val controller = SafeStrategyController(
+            listOf(
+                profile("yt-safe", ServiceId.YOUTUBE),
+                profile("yt-known-fast", ServiceId.YOUTUBE),
+                profile("yt-untested", ServiceId.YOUTUBE),
+            )
+        )
+        val decision = controller.beginTrial(
+            ServiceId.YOUTUBE,
+            ServiceHealth.DEGRADED,
+            emptySet(),
+            20_000,
+            probeEvidence = listOf(
+                successfulEvidence(ServiceId.YOUTUBE, "yt-known-fast", 10_000, 1),
+            ),
+        )
+        assertEquals(StrategyTrialAction.TEST_CANDIDATE, decision.action)
+        assertEquals("yt-untested", decision.candidateProfile?.id)
+        assertEquals("yt-safe", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+    }
+
+    @Test
+    fun lastKnownGoodIsRevalidatedBeforeOtherCandidatesAfterACommit() {
+        val controller = SafeStrategyController(
+            listOf(
+                profile("yt-safe", ServiceId.YOUTUBE),
+                profile("yt-first-alt", ServiceId.YOUTUBE),
+                profile("yt-other", ServiceId.YOUTUBE),
+            )
+        )
+        val first = controller.beginTrial(
+            ServiceId.YOUTUBE, ServiceHealth.DEGRADED, emptySet(), 1
+        )
+        assertEquals("yt-first-alt", first.candidateProfile?.id)
+        val evidence = mapOf(ServiceId.YOUTUBE to true)
+        controller.recordCandidateEvidence(ServiceId.YOUTUBE, "yt-first-alt", evidence, 2)
+        controller.recordCandidateEvidence(ServiceId.YOUTUBE, "yt-first-alt", evidence, 3)
+
+        // The candidate is committed in the controller, but is not last-known-good
+        // until live application is confirmed. Revalidation must try the old LKG.
+        val next = controller.beginTrial(
+            ServiceId.YOUTUBE,
+            ServiceHealth.DEGRADED,
+            emptySet(),
+            4,
+            probeEvidence = listOf(
+                successfulEvidence(ServiceId.YOUTUBE, "yt-first-alt", 3),
+            ),
+        )
+        assertEquals("yt-safe", next.candidateProfile?.id)
+    }
+
     @Test
     fun candidateMustPassTargetAndAllHealthyGuardServicesTwice() {
         val controller = SafeStrategyController(
