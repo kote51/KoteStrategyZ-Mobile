@@ -792,6 +792,13 @@ class AmneziaMtProtoRelayService : Service() {
             "event" to event,
             "network_kind" to details.first,
         ))
+        // Existing Telegram sessions were established on the previous underlay.
+        // Close them before resetting route state so they cannot keep using stale
+        // upstream sockets while the listener is being rebound to the new network.
+        val invalidatedSessions = relay?.invalidateUpstreamSessions() ?: 0
+        KszEventLog.record(this, "mtproto_handover_sessions_invalidated", details = mapOf(
+            "sessions" to invalidatedSessions.toString(),
+        ))
         relay?.resetUpstreamCircuitBreaker("underlay_network_changed")
         scope.launch {
             delay(1_500)
