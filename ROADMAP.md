@@ -1,7 +1,8 @@
 # KSZ Roadmap
 
-Branch: `feature/telegram-multi-transport-engine`  
-Status: actively tracked roadmap. All unchecked items remain planned until verified.
+Branch: `main`  
+Baseline: `9f844c71a4b0b6c642544a0d9d94339e7f3906ff` (KSZ 44 integration).  
+Status: actively tracked roadmap. All unchecked items remain planned until verified. The previous `main` is preserved as `backup/main-before-ksz44-2026-12-14`.
 
 ## Work tracking rules
 
@@ -16,11 +17,16 @@ Only mark an item `[x]` when its stated acceptance criteria pass. A code change,
 
 ## 0. Stabilize the current build (first priority)
 
-- [x] Complete and verify GitHub Actions run #1151 for commit `a431f22ba72ef3676f21982bc00cc8b4b06f76e5`; run succeeded (build-engine job and all required steps).
-- [x] Confirm the Android APK is built, uploaded, available as artifact `KSZ-Android-0.7.1-ksz-alpha` (artifact `16498983789`, 61,711,564 bytes), and matches the intended code commit `a431f22`; subsequent branch commits through `e33a60e` changed documentation only. SHA-256: `f41ec3a9d15f5baeb8566fe84a58376d1ff0ba3a3f8c1d72e4391ba156c50a66`. Never present an in-progress or failed workflow as a release.
-- [~] Validate the AWG underlay-handover fix: CI regression wiring passes and the code invalidates stale upstream client sessions while preserving the local MTProto listener; real-device Wi-Fi/mobile handover acceptance is still pending.
-- [~] Re-run the full portable-core and Android APK workflows after the DNS/TUN foundation changes; the new source and native-engine hook must pass CI before the current branch build can be called stable.
-- [x] Keep PR #3 open as a draft. Verified open, draft=true, not merged. Do not merge without explicit approval.
+- [x] Preserve the pre-integration main branch as `backup/main-before-ksz44-2026-12-14` before moving `main` to the KSZ 44 integration.
+- [x] Set `main` to integration commit `9f844c71a4b0b6c642544a0d9d94339e7f3906ff`; verify that `main` and `work/ksz-44-next` point to the same commit at the time of integration.
+- [x] Complete pre-merge Android engine CI and portable core tests for the integration candidate.
+- [x] Complete post-switch portable core workflow for the new `main` (run `49391918318`).
+- [~] Complete post-switch Android engine workflow for `main` (run `49391918381`); Android source compilation and any remaining workflow steps must finish successfully before this gate is closed.
+- [ ] Run a manual APK build with `build_apk=true`; verify universal and ABI-specific artifacts, signing certificate, alignment, checksums, and source commit before calling the build a release candidate.
+- [~] Validate AWG underlay handover and MTProto recovery on real devices; automated wiring tests do not replace Wi-Fi/mobile acceptance.
+- [ ] Complete real-device installation, startup, service access, reconnect, and rollback acceptance on Android 9+ and current Android versions.
+
+Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc00cc8b4b06f76e5` is not an artifact of the current `main` commit and must not be presented as the current build. APK assembly in the current Android workflow is opt-in and does not run during ordinary CI.
 
 ## 1. TUN integration in the existing AmneziaWG path
 
