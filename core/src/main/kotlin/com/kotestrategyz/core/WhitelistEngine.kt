@@ -191,6 +191,18 @@ object WhitelistNormalizer {
         return ascii
     }
 
+    private fun canonicalNetwork(address: ByteArray, prefix: Int): String {
+        val network = address.copyOf()
+        var remaining = prefix
+        for (index in network.indices) {
+            val bits = remaining.coerceIn(0, 8)
+            val mask = if (bits == 0) 0 else (0xff shl (8 - bits)) and 0xff
+            network[index] = (network[index].toInt() and mask).toByte()
+            remaining -= bits
+        }
+        return InetAddress.getByAddress(network).hostAddress.substringBefore('%').lowercase(Locale.ROOT)
+    }
+
     fun normalizeCidr(raw: String): String? {
         val value = raw.trim()
         if (value.isBlank() || value.any { it.isWhitespace() } || value.contains('%')) return null
@@ -202,12 +214,13 @@ object WhitelistNormalizer {
             ipv4Pattern.matches(address) -> {
                 val octets = address.split('.').map { it.toIntOrNull() ?: return null }
                 if (octets.any { it !in 0..255 } || prefix !in 0..32) return null
-                "${octets.joinToString(".")}/$prefix"
+                val bytes = octets.map { it.toByte() }.toByteArray()
+                "${canonicalNetwork(bytes, prefix)}/$prefix"
             }
             address.contains(':') -> {
                 val parsed = runCatching { InetAddress.getByName(address) }.getOrNull()
                 if (parsed !is Inet6Address || prefix !in 0..128) return null
-                val canonical = parsed.hostAddress?.substringBefore('%')?.lowercase(Locale.ROOT) ?: return null
+                val canonical = canonicalNetwork(parsed.address, prefix)
                 "$canonical/$prefix"
             }
             else -> null
@@ -246,6 +259,12 @@ class WhitelistEngine {
 
     @Synchronized
     fun install(snapshot: WhitelistSnapshot): Boolean {
+        if (!snapshot.sourceId.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")) ||
+            snapshot.revision.isBlank() || snapshot.revision.length > 128 ||
+            !snapshot.contentSha256.matches(Regex("^[a-fA-F0-9]{64}$")) ||
+            snapshot.rules.any { it.sourceId != snapshot.sourceId || it.sourceTier != snapshot.sourceTier } ||
+            snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size != snapshot.rules.size
+        ) return false
         val previous = snapshots[snapshot.sourceId]
         if (previous != null && snapshot.revision == previous.revision &&
             snapshot.contentSha256 == previous.contentSha256) return false
