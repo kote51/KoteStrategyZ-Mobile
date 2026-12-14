@@ -401,34 +401,29 @@ class MtProtoProxyServer(
             return selected
         }
 
-        // Fast path: no probe, no DNS lookup, and no candidate scan.
-        val cached = MtProtoLastGoodRouteStore.load(eventContext, route.dcId)
-        if (cached != null) {
-            try {
-                return openLastGood(cached)
-            } catch (error: Exception) {
-                MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
-                record("mtproto_last_good_route_failed", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "candidate_host" to cached.host,
-                    "candidate_ip" to cached.ip, "reason" to error.javaClass.simpleName,
-                ))
-            }
-        }
-
-        // Only cold starts / expired or failed routes serialize selection.
+        // Serialize admission and route selection together. The circuit breaker
+        // must gate even a persisted last-good route; otherwise a warm cache can
+        // silently bypass OPEN cooldown and create unbounded upstream attempts.
         relaySelectionLock.lock()
         try {
-            // Another client may have populated the cache while this client waited.
-            val refreshed = MtProtoLastGoodRouteStore.load(eventContext, route.dcId)
-            if (refreshed != null) {
-                try { return openLastGood(refreshed) }
-                catch (error: Exception) {
-                    MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
-                    record("mtproto_last_good_route_failed", "WARN", mapOf(
-                        "dc" to route.dcId.toString(), "candidate_host" to refreshed.host,
-                        "candidate_ip" to refreshed.ip, "reason" to error.javaClass.simpleName,
-                    ))
-                }
+            val admission = circuitBreaker.acquire()
+            if (admission.halfOpen) {
+                val snapshot = circuitBreaker.snapshot()
+                record("mtproto_relay_circuit_half_open_probe", details = mapOf(
+                    "dc" to route.dcId.toString(),
+                    "wait_ms" to snapshot.waitMs.toString(),
+                    "failures" to snapshot.failures.toString(),
+                ))
+            }
+            if (!admission.allowed) {
+                // An OPEN circuit must suppress all network work, including
+                // cached-route connects, until its one bounded half-open probe.
+                record("mtproto_dc_skipped", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "reason" to (admission.reason ?: "circuit_open"),
+                    "remaining_ms" to admission.remainingMs.toString(),
+                ))
+                throw IOException("MTPROTO_CIRCUIT_OPEN")
             }
 
             // If the tunnel is temporarily rebuilding, keep this accepted
@@ -441,25 +436,19 @@ class MtProtoProxyServer(
                 throw IOException("MTPROTO_TUNNEL_DOWN")
             }
 
-            val admission = circuitBreaker.acquire()
-            if (admission.halfOpen) {
-                val snapshot = circuitBreaker.snapshot()
-                record("mtproto_relay_circuit_half_open_probe", details = mapOf(
-                    "dc" to route.dcId.toString(),
-                    "wait_ms" to snapshot.waitMs.toString(),
-                    "failures" to snapshot.failures.toString(),
-                ))
-            }
-            if (!admission.allowed) {
-                // An OPEN circuit must suppress all network work until its
-                // bounded half-open window. Do not turn each new local client
-                // connection into another WSS race.
-                record("mtproto_dc_skipped", "WARN", mapOf(
-                    "dc" to route.dcId.toString(),
-                    "reason" to (admission.reason ?: "circuit_open"),
-                    "remaining_ms" to admission.remainingMs.toString(),
-                ))
-                throw IOException("MTPROTO_CIRCUIT_OPEN")
+            // Reuse a known-good route only after circuit admission. A half-open
+            // admission grants exactly one cached-route attempt or WSS candidate race.
+            val cached = MtProtoLastGoodRouteStore.load(eventContext, route.dcId)
+            if (cached != null) {
+                try {
+                    return openLastGood(cached)
+                } catch (error: Exception) {
+                    MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
+                    record("mtproto_last_good_route_failed", "WARN", mapOf(
+                        "dc" to route.dcId.toString(), "candidate_host" to cached.host,
+                        "candidate_ip" to cached.ip, "reason" to error.javaClass.simpleName,
+                    ))
+                }
             }
 
             val targets = buildList {
