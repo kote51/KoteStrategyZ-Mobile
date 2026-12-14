@@ -244,7 +244,7 @@ jobs:
             mv "$tmp" "$apk"
             "$APKSIGNER" sign --ks "$KSZ_STORE_FILE" --ks-key-alias "$KSZ_KEY_ALIAS" \
               --ks-pass env:KSZ_STORE_PASSWORD --key-pass env:KSZ_KEY_PASSWORD \
-              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$apk"
+              --min-sdk-version 28 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled false "$apk"
           done
 
       - name: Verify every APK signature and alignment
