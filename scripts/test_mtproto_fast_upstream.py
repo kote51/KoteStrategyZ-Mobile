@@ -28,6 +28,22 @@ for required in (
 ):
     if required not in physical_route:
         raise SystemExit(f"Physical MTProto route must remain pinned and fail-closed: {required}")
+for method, required in (
+    ("fun resolveHost(host: String)", "requireStillValidated()"),
+    ("fun bindSocket(socket: Socket)", "requireStillValidated()"),
+    ("fun verifySocketSource(socket: Socket)", "requireStillValidated()"),
+    ("fun isReady()", "requireStillValidated()"),
+):
+    method_start = physical_route.index(method)
+    method_end = physical_route.find("\n    }", method_start)
+    method_body = physical_route[method_start:method_end if method_end >= 0 else len(physical_route)]
+    if required not in method_body:
+        raise SystemExit(f"Physical route must revalidate before {method.split('(')[0]}")
+
+for forbidden in ("connectivity.activeNetwork", "InetAddress.getAllByName", "SocketFactory.getDefault"):
+    if forbidden in physical_route:
+        raise SystemExit(f"Physical MTProto route must not use an unbound default-network API: {forbidden}")
+
 if "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS" not in service:
     raise SystemExit("DIRECT_ONLY must surface unavailable/ambiguous physical-route failure")
 if "physicalNetworkBindingVerified = physical != null" not in service:
