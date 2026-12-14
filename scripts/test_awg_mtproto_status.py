@@ -125,6 +125,20 @@ for item in [
     if item not in activity:
         raise SystemExit(f"AmneziaWG profile manager UI is missing: {item}")
 
+recovery_patch = (root / "scripts/patch-dpi-startup-recovery.py").read_text(encoding="utf-8")
+for item in [
+    "AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)",
+    "runCatching { startMtProtoProxy() }",
+    "KszEventLog.record(this, \"dpi_start_succeeded\"",
+]:
+    if item not in recovery_patch:
+        raise SystemExit(f"Final ByeDPI startup patch lost MTProto handover: {item}")
+handover_at = recovery_patch.index("AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)")
+status_at = recovery_patch.index("updateStatus(ServiceStatus.Connected)", handover_at)
+listener_at = recovery_patch.index("runCatching { startMtProtoProxy() }", status_at)
+if not (handover_at < status_at < listener_at):
+    raise SystemExit("ByeDPI startup must close standalone relay before opening embedded listener")
+
 prepare_script = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
 for item in [
     "MtProtoPhysicalNetworkRoute.selectUniqueValidated(connectivity)",
@@ -132,7 +146,6 @@ for item in [
     "resolveHost = { host -> physicalRoute.resolveHost(host) }",
     'routeLabel = "direct"',
     "ACTION_RECONFIGURE_MTPROTO", "ACTION_STOP_MTPROTO",
-    "AmneziaMtProtoRelayService.stopStandaloneAndAwait(applicationContext)",
     "AmneziaMtProtoRelayService.start(applicationContext)",
     'routeMode != "AWG_ONLY"',
     'restartMtProtoProxy("NETWORK_CHANGED")',
