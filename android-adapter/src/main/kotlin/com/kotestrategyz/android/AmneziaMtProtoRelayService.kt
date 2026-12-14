@@ -650,7 +650,8 @@ class AmneziaMtProtoRelayService : Service() {
         } else {
             com.kotestrategyz.core.MtProtoNetworkMode.PHYSICAL_NETWORK
         }
-        val directTcpAllowed = com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(
+        val directTcpAllowed = mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&
+            com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(
             com.kotestrategyz.core.MtProtoFallbackAvailability(
                 mode = fallbackNetworkMode,
                 physicalNetworkValidated = physicalReady,
@@ -676,7 +677,7 @@ class AmneziaMtProtoRelayService : Service() {
                 SelectedRouteBinding(
                     mode = mode,
                     route = decision,
-                    routeName = "direct",
+                    routeName = if (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) "direct_wss" else "direct",
                     prepareSocket = { socket -> selected.bindSocket(socket) },
                     verifyConnected = { socket -> selected.verifySocketSource(socket) },
                     resolveHost = { host -> selected.resolveHost(host) },
@@ -687,7 +688,8 @@ class AmneziaMtProtoRelayService : Service() {
             com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
                 when (mode) {
                     com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY -> "MTPROTO_AWG_ROUTE_UNAVAILABLE"
-                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS"
+                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY,
+                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS"
                     com.kotestrategyz.core.MtProtoRouteMode.AUTO -> "MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE"
                 }
             )
