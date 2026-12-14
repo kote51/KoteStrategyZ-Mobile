@@ -27,4 +27,17 @@ for forbidden in ("SharedPreferences", "Log.d(", "Log.i(", "KszEventLog.record")
     if forbidden in source:
         raise SystemExit("Whitelist snapshot store must not persist to preferences or log feed contents: " + forbidden)
 
-print("Encrypted atomic whitelist snapshot storage contract passed.")
+
+source_registry = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedWhitelistSourcesStore.kt").read_text(encoding="utf-8")
+activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
+
+for item in ("WhitelistSourceTier.COMMUNITY", "WhitelistSourceRegistry", "AtomicFile", "noBackupFilesDir"):
+    if item not in source_registry:
+        raise SystemExit("Community whitelist source registry contract missing: " + item)
+if "WhitelistSourceTier.KSZ_VERIFIED" in source_registry:
+    raise SystemExit("User-managed sources must never self-promote to KSZ_VERIFIED")
+for item in ("showWhitelistSourcesDialog", "refreshWhitelistSource", "Сохранить снимок", "Маршруты не изменены"):
+    if item not in activity:
+        raise SystemExit("Whitelist source-manager UI contract missing: " + item)
+
+print("Encrypted whitelist storage and community source-manager contracts passed.")
