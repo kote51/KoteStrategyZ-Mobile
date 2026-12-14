@@ -10,6 +10,7 @@ The portable `:core` module now contains a provenance-aware whitelist pipeline:
 4. `WhitelistValidator` rejects the entire feed if any entry is invalid or duplicated; it never returns a partially accepted list.
 5. `WhitelistRepository` downloads over the existing HTTPS-only transport, rejects redirects through that transport, verifies an optional pinned digest, computes a content digest, and binds the manifest to its registered source ID.
 6. `WhitelistEngine` installs immutable per-source snapshots. Failed loads do not call install, stale snapshots and trust-tier changes are rejected, and the previous good snapshot remains active.
+7. The AmneziaWG screen can register COMMUNITY HTTPS sources, refresh them, preview added/removed entries, and save a validated snapshot. Source metadata is stored atomically; snapshots are AES-GCM encrypted in Android Keystore-backed app-private storage.
 
 Community data is visible through `allRules()`, but `routingRules()` excludes it by default. A caller must explicitly opt in with `routingRules(includeCommunity = true)`. A source cannot promote itself from COMMUNITY to KSZ_VERIFIED by publishing a new manifest.
 
@@ -40,7 +41,7 @@ The maximum downloaded payload is 2 MiB and the maximum entry count is 50,000. I
 - `iamkuper/amnezia-discord-config`: service-specific Discord route data; keep it separate from a general national whitelist and validate its exact schema before use.
 - `nikita29a/FreeProxyList` and `kort0881/vpn-vless-configs-russia`: public proxy configuration sources, not whitelist data. They are untrusted endpoint credentials and are not imported by this subsystem.
 
-No upstream list is currently enabled by default. A source must pass license review, schema validation, and KSZ live tests before it can be promoted to KSZ_VERIFIED.
+No upstream list is currently enabled by default. User-added feeds remain COMMUNITY and do not alter active routes. A source must pass license review, schema validation, and KSZ live tests before it can be promoted to KSZ_VERIFIED. The downloader rejects HTTP redirects, so use direct HTTPS raw-file URLs rather than GitHub release-asset redirect URLs.
 
 ## KSZ manifest example
 
@@ -61,4 +62,4 @@ The example ranges are documentation-only and must not be used as live routing d
 
 ## Next integration stage
 
-This core pipeline is not yet connected to Android profile UI or the live AWG route table. The next step is a user-visible source manager and a staged apply operation: preview diff, validate, probe, ask for approval, apply atomically, and retain rollback to the last known-good snapshot. Regional/operator validation belongs to the separate Network Probe subsystem.
+The source-manager UI and encrypted snapshot storage are present, but saved lists are not yet connected to the live AWG route table. The next step is the concrete Android route-applier adapter: preview diff, validate, run a real route probe, ask for approval, apply atomically, and retain rollback to the last known-good snapshot. Regional/operator validation belongs to the separate Network Probe subsystem.
