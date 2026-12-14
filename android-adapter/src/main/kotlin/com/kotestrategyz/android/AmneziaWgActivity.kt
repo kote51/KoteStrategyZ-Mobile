@@ -817,6 +817,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         addField("name", "Название профиля", "Например: Мой сервер", "Новый профиль")
         addField("endpoint", "Сервер · адрес:порт", "vpn.example.com:51820")
         addField("server_key", "Публичный ключ сервера", "Base64 public key")
+        addField("psk", "PresharedKey · необязательно", "Base64 PSK", "")
         addField("address", "Адрес клиента", "10.8.0.2/32")
         addField("dns", "DNS", "1.1.1.1")
         addField("allowed", "Разрешённые IP", "0.0.0.0/0, ::/0", "0.0.0.0/0, ::/0")
@@ -852,6 +853,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                             clientAddress = fields.getValue("address").text.toString(),
                             dns = fields.getValue("dns").text.toString(),
                             allowedIps = fields.getValue("allowed").text.toString(),
+                            presharedKey = fields.getValue("psk").text.toString(),
                             jc = fields.getValue("jc").text.toString(),
                             jmin = fields.getValue("jmin").text.toString(),
                             jmax = fields.getValue("jmax").text.toString(),
