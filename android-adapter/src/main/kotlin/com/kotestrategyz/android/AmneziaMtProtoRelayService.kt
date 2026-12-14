@@ -551,61 +551,37 @@ class AmneziaMtProtoRelayService : Service() {
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         val capabilities = connectivity?.getNetworkCapabilities(network)
         val details = knownDetails ?: capabilities?.let(::underlayDetails) ?: ("unknown" to false)
-        val kind = details.first
-        val validated = details.second
-        KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN",
-            mapOf("event" to event, "network" to id, "kind" to kind, "validated" to validated.toString()))
+        KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN", mapOf(
+            "event" to event, "network" to id, "kind" to details.first, "validated" to details.second.toString(),
+        ))
         relay?.resetUpstreamCircuitBreaker("underlay_network_changed")
         scope.launch {
-            // Collapse bursts of Android callbacks (available/capabilities/lost)
-            // into one recovery attempt, then serialize against the watchdog.
             delay(1_500)
             relayRestartMutex.withLock {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUnderlayRecoveryAt < 1_500L) return@withLock
                 lastUnderlayRecoveryAt = now
-                if (!AmneziaWgController.isRunning() || relay == null) return@withLock
+                if (relay == null) return@withLock
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
                 prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
                     .putString("ksz_mtproto_proxy_state", "RECOVERING")
-                    .putString("ksz_mtproto_proxy_error", "Смена сети: проверяем маршрут через AmneziaWG")
+                    .putString("ksz_mtproto_proxy_error", "Смена сети: перепроверяем выбранный маршрут")
                     .apply()
                 runCatching {
+                    val previous = selectedRoute
+                        ?: throw java.io.IOException("MTPROTO_ROUTE_NOT_SELECTED")
+                    // Re-select the route after handover. AUTO may move AWG <-> physical;
+                    // DIRECT_ONLY never selects AWG, and AWG_ONLY never selects physical.
+                    val next = buildSelectedRouteBinding(prefs)
+                    selectedRoute = next
                     val secret = MtProtoSecretStore(prefs).loadOrCreate()
                     val settings = MtProtoProxySettings(secretHex = secret)
-
-                    // Android may report the new Wi-Fi/cellular network before the
-                    // AWG VPN Network and its routes are ready. Do not probe during
-                    // that gap: wait for a uniquely identifiable, live AWG network.
-                    var routeReady = false
-                    for (check in 0 until 60) {
-                        if (hasUsableAwgNetwork()) {
-                            routeReady = true
-                            break
-                        }
-                        delay(500)
-                    }
-                    if (!routeReady) {
-                        throw java.io.IOException("AWG_ROUTE_NOT_READY_AFTER_UNDERLAY_CHANGE")
-                    }
-                    awgRouteReadyAtMs = SystemClock.elapsedRealtime()
-                    relay?.resetUpstreamCircuitBreaker("awg_route_ready_after_handover")
-                    KszEventLog.record(applicationContext, "mtproto_awg_route_ready_after_handover")
-
-                    // A successful route rebuild does not migrate sockets that were
-                    // already bound to the old Android underlay. Drop accepted client
-                    // sessions so their upstream transports close, but preserve the
-                    // loopback listener and its stable local port for Telegram.
-                    val invalidatedSessions = relay?.invalidateUpstreamSessions() ?: 0
-                    KszEventLog.record(applicationContext, "mtproto_awg_stale_sessions_invalidated",
-                        details = mapOf(
-                            "reason" to "underlay_network_changed",
-                            "sessions" to invalidatedSessions.toString(),
-                            "listener_preserved" to "true",
-                        ))
-
-                    // Probe only after the listener and all future upstream sockets
-                    // are attached to the newly available AWG route.
+                    restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)
+                    KszEventLog.record(applicationContext, "mtproto_route_reselected_after_handover", details = mapOf(
+                        "mode" to next.mode.name,
+                        "previous_route" to previous.routeName,
+                        "route" to next.routeName,
+                    ))
                     var probe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
                     for (attempt in 1..3) {
                         probe = runHealthProbe(settings, timeoutMillis = 8_000)
@@ -619,7 +595,7 @@ class AmneziaMtProtoRelayService : Service() {
                         .apply()
                     if (!probe.passed) {
                         KszEventLog.record(applicationContext, "mtproto_network_recovery_probe_exhausted", "WARN",
-                            mapOf("detail" to probe.detail.take(100)))
+                            mapOf("route" to next.routeName, "detail" to probe.detail.take(100)))
                     }
                 }.onFailure { error ->
                     prefs.edit().putString("ksz_mtproto_proxy_state", "RECOVERY_FAILED")
