@@ -27,7 +27,10 @@ object KszEventLog {
         "detail", "probe_detail", "latency_ms", "max_attempts", "failure_stage", "tcp_elapsed_ms", "tls_elapsed_ms", "wait_ms", "waited_ms", "error_type", "settings_count", "skipped_sensitive", "remaining_ms", "failures", "retry_in_ms", "suppressed",
         "address", "family", "ipv4_count", "ipv6_ignored", "argument_count", "bind_vpn", "tls_profile", "host",
         "handshake_age_s", "uptime_ms", "cause", "stage",
-        "event", "kind", "validated", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count", "bytes", "expected_bytes", "received_bytes", "elapsed_ms", "timeout_ms", "candidate_host", "candidate_ip", "tls_protocol", "sni", "http_status", "code", "reason", "after_bytes"
+        "event", "kind", "validated", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count", "bytes", "expected_bytes", "received_bytes", "elapsed_ms", "timeout_ms", "candidate_host", "candidate_ip", "tls_protocol", "sni", "http_status", "code", "reason", "after_bytes",
+        // MTProto relay lifecycle and handshake diagnostics.
+        "action", "route_mode", "service_owner", "startup_complete", "start_id",
+        "client_port", "secret_configured"
     )
 
     fun record(
@@ -47,7 +50,7 @@ object KszEventLog {
             append(" [").append(safeLevel).append("] ")
             append(safeEvent)
             if (safeDetails.isNotEmpty()) append(' ').append(safeDetails)
-            append('\n')
+            append('\\n')
         }
         synchronized(lock) {
             runCatching {
@@ -64,7 +67,7 @@ object KszEventLog {
                             raf.seek(raf.length() - keep)
                             raf.readFully(tail)
                             // Drop a partial first line after truncation.
-                            val firstLineEnd = tail.indexOf('\n'.code.toByte())
+                            val firstLineEnd = tail.indexOf('\\n'.code.toByte())
                             val start = if (firstLineEnd >= 0) firstLineEnd + 1 else tail.size
                             raf.setLength(0)
                             if (start < tail.size) raf.write(tail, start, tail.size - start)
@@ -110,8 +113,8 @@ object KszEventLog {
     fun readMtProto(context: Context): String = read(context)
         .lineSequence()
         .filter { it.substringAfter("] ", "").startsWith("mtproto_") }
-        .joinToString("\n")
-        .let { if (it.isBlank()) "" else "$it\n" }
+        .joinToString("\\n")
+        .let { if (it.isBlank()) "" else "$it\\n" }
 
     fun read(context: Context): String = synchronized(lock) {
         runCatching {
@@ -135,7 +138,7 @@ object KszEventLog {
 
     private fun safeToken(value: String, maxLength: Int): String {
         val normalized = value
-            .replace(Regex("(?i)((?:private.?key|preshared.?key|api.?key|access.?key|client.?secret|password|token|secret|authorization|cookie|credential)\\s*[:=]\\s*)\\S+"), "$1[REDACTED]")
+            .replace(Regex("(?i)((?:private.?key|preshared.?key|api.?key|access.?key|client.?secret|password|token|secret|authorization|cookie|credential)\\\\s*[:=]\\\\s*)\\\\S+"), "$1[REDACTED]")
             .replace(Regex("[^A-Za-z0-9_.:/-]"), "_")
             .take(maxLength)
         return normalized.ifBlank { "unknown" }
