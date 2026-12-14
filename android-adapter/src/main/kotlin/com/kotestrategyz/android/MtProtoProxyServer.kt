@@ -570,10 +570,10 @@ class MtProtoProxyServer(
         // negative cache can outlive the 30-second circuit and prevent recovery.
         val eligible = targets.filterNot { target ->
             val failed = !bypassNegativeCache &&
-                MtProtoWsFailureCache.isFailed(eventContext, target.host, target.address)
+                MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)
             if (failed) record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                 "endpoint" to target.host, "address" to target.address,
-                "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, target.host, target.address).toString(),
+                "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address).toString(),
             ))
             failed
         }.take(3)
@@ -594,6 +594,8 @@ class MtProtoProxyServer(
                         verifyConnected = verifyConnected,
                         resolveHost = resolveHost,
                         useNegativeCache = !bypassNegativeCache,
+                        tlsHandshakeTimeoutMillis = 2_000,
+                        dcId = route.dcId,
                     )
                     try {
                         val connection = connector.connect(host = target.host, path = route.websocketPath, connectAddress = target.address)
@@ -705,6 +707,8 @@ class MtProtoProxyServer(
             verifyConnected = verifyConnected,
             resolveHost = resolveHost,
             useNegativeCache = true,
+            tlsHandshakeTimeoutMillis = 2_000,
+            dcId = route.dcId,
         )
         val preferredHost = lastKnownGoodWebSocketByDc[route.dcId]
         val orderedHosts = buildList {
@@ -732,8 +736,8 @@ class MtProtoProxyServer(
         onAttemptStarted: () -> Unit,
     ): ProbeTarget? {
         for (target in targets) {
-            if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
-                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, target.address)
+            if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)) {
+                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address)
                 diagnostics += "wss@${target.address}:NEGATIVE_CACHE"
                 record("mtproto_dc_skipped", "WARN", mapOf(
                     "dc" to route.dcId.toString(), "reason" to "negative_cache", "remaining_ms" to remaining.toString(),
