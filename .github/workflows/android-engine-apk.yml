@@ -92,6 +92,9 @@ jobs:
       - name: Test network profile persistence and privacy
         run: python3 scripts/test_network_profile_store.py
 
+      - name: Test encrypted whitelist snapshot storage
+        run: python3 scripts/test_whitelist_storage.py
+
       - name: Test MTProto fallback route admission
         run: python3 scripts/test_mtproto_fallback_runtime.py
 
