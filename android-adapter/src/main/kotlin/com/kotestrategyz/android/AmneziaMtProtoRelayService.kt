@@ -207,10 +207,15 @@ class AmneziaMtProtoRelayService : Service() {
                     if (now - lastModeEvaluationAtMs >= 2_000L &&
                         (activeBinding == null || activeBinding.mode != desiredMode)) {
                         lastModeEvaluationAtMs = now
-                        val candidate = runCatching { buildSelectedRouteBinding(prefs) }.getOrNull()
+                        val candidate = runCatching {
+                            relayRestartMutex.withLock {
+                                val next = buildSelectedRouteBinding(prefs)
+                                selectedRoute = next
+                                restartListener(settings, "ROUTE_MODE_CHANGED", next)
+                                next
+                            }
+                        }.getOrNull()
                         if (candidate != null) {
-                            selectedRoute = candidate
-                            restartListener(settings, "ROUTE_MODE_CHANGED", candidate)
                             KszEventLog.record(applicationContext, "mtproto_route_mode_applied", details = mapOf(
                                 "mode" to candidate.mode.name, "route" to candidate.routeName,
                             ))
@@ -221,13 +226,17 @@ class AmneziaMtProtoRelayService : Service() {
                                 .putString("ksz_mtproto_proxy_error", if (modeProbe.passed) "" else modeProbe.detail.take(160))
                                 .apply()
                         } else if (activeBinding != null && activeBinding.mode != desiredMode) {
-                            runCatching { relay?.close() }
-                            relay = null
-                            selectedRoute = null
-                            prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
-                                .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
-                                .putString("ksz_mtproto_proxy_error", "ROUTE_MODE_UNAVAILABLE")
-                                .apply()
+                            relayRestartMutex.withLock {
+                                if (selectedRoute?.mode != desiredMode) {
+                                    runCatching { relay?.close() }
+                                    relay = null
+                                    selectedRoute = null
+                                    prefs.edit().putBoolean("ksz_mtproto_proxy_healthy", false)
+                                        .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                                        .putString("ksz_mtproto_proxy_error", "ROUTE_MODE_UNAVAILABLE")
+                                        .apply()
+                                }
+                            }
                         }
                     }
 
@@ -237,10 +246,20 @@ class AmneziaMtProtoRelayService : Service() {
                     if (currentBinding?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
                         now - lastAutoRouteEvaluationAtMs >= 5_000L) {
                         lastAutoRouteEvaluationAtMs = now
-                        val candidate = runCatching { buildSelectedRouteBinding(prefs) }.getOrNull()
-                        if (candidate != null && candidate.route != currentBinding.route) {
-                            selectedRoute = candidate
-                            restartListener(settings, "AUTO_ROUTE_SWITCH", candidate)
+                        val candidate = runCatching {
+                            relayRestartMutex.withLock {
+                                val latest = selectedRoute
+                                val next = buildSelectedRouteBinding(prefs)
+                                if (latest?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+                                    next.route != latest.route
+                                ) {
+                                    selectedRoute = next
+                                    restartListener(settings, "AUTO_ROUTE_SWITCH", next)
+                                    next
+                                } else null
+                            }
+                        }.getOrNull()
+                        if (candidate != null) {
                             KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
                                 "from" to currentBinding.routeName, "to" to candidate.routeName,
                             ))
