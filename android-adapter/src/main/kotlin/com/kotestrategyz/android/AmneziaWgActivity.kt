@@ -957,9 +957,9 @@ class AmneziaWgActivity : AppCompatActivity() {
                 }
                 previewForm.addView(probeInput, LinearLayout.LayoutParams(-1, dp(48)))
                 val tlsNameInput = EditText(this@AmneziaWgActivity).apply {
-                    hint = "TLS hostname / SNI, например www.cloudflare.com"
+                    hint = "TLS hostname / SNI, например cloudflare-dns.com"
                     setSingleLine(true)
-                    setText("www.cloudflare.com")
+                    setText("cloudflare-dns.com")
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                     textSize = 14f
                     setTextColor(Color.WHITE)
