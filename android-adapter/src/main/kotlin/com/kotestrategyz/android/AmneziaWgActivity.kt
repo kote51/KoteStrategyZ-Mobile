@@ -1,12 +1,15 @@
 package com.kotestrategyz.android
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.Gravity
+import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
@@ -31,6 +34,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
     private lateinit var profilesAction: Button
+    private lateinit var generatorAction: Button
     private lateinit var handshakeValue: TextView
     private lateinit var networkValue: TextView
     private lateinit var receivedValue: TextView
@@ -253,6 +257,23 @@ class AmneziaWgActivity : AppCompatActivity() {
             setOnClickListener { showProfilesDialog() }
         }
         content.addView(profilesAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+
+        generatorAction = Button(this).apply {
+            text = "Создать конфиг для своего AWG-сервера"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(3, 18, 30))
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(54, 211, 239), dp(14))
+            setOnClickListener {
+                if (AmneziaWgController.isRunning()) {
+                    showStatus("Сначала отключи текущий туннель, затем создай новый профиль.")
+                } else {
+                    showConfigBuilderDialog()
+                }
+            }
+        }
+        content.addView(generatorAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
         setContentView(scroll)
         refreshSavedLabel()
@@ -690,6 +711,184 @@ class AmneziaWgActivity : AppCompatActivity() {
             "Подключить последний успешный конфиг"
         }
         savedAction.isEnabled = saved != null && !busy
+    }
+
+    private fun showProfilesDialog() {
+        val profiles = try {
+            SavedAmneziaProfilesStore.list(applicationContext)
+        } catch (error: Exception) {
+            showStatus("Не удалось открыть хранилище конфигов: ${error.message ?: error.javaClass.simpleName}")
+            return
+        }
+        if (profiles.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Мои конфиги AmneziaWG")
+                .setMessage("Пока нет сохранённых профилей. Импортируй .conf или создай профиль для своего сервера.")
+                .setPositiveButton("Добавить файл") { _, _ -> importAction.performClick() }
+                .setNegativeButton("Закрыть", null)
+                .show()
+            return
+        }
+        val labels = profiles.map { profile ->
+            val state = if (profile.lastSuccessfulAtMs > 0L) " · проверен" else " · импортирован"
+            profile.displayName + state
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Мои конфиги AmneziaWG")
+            .setItems(labels) { _, index -> showProfileActions(profiles[index]) }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun showProfileActions(profile: SavedAmneziaProfilesStore.Profile) {
+        val actions = arrayOf("Подключить", "Переименовать", "Удалить")
+        AlertDialog.Builder(this)
+            .setTitle(profile.displayName)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> {
+                        if (AmneziaWgController.isRunning()) {
+                            showStatus("Сначала отключи текущий туннель.")
+                        } else {
+                            connect(profile.config, profile.displayName)
+                        }
+                    }
+                    1 -> {
+                        val editor = EditText(this).apply {
+                            setText(profile.displayName)
+                            setSelection(text.length)
+                            hint = "Название профиля"
+                        }
+                        AlertDialog.Builder(this)
+                            .setTitle("Переименовать конфиг")
+                            .setView(editor)
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Сохранить") { _, _ ->
+                                runCatching {
+                                    SavedAmneziaProfilesStore.rename(applicationContext, profile.id, editor.text.toString())
+                                }.onSuccess { refreshSavedLabel() }
+                                    .onFailure { showStatus("Не удалось переименовать: ${it.message ?: it.javaClass.simpleName}") }
+                            }
+                            .show()
+                    }
+                    2 -> AlertDialog.Builder(this)
+                        .setTitle("Удалить профиль?")
+                        .setMessage("«${profile.displayName}» будет удалён из зашифрованного хранилища KSZ.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Удалить") { _, _ ->
+                            runCatching { SavedAmneziaProfilesStore.delete(applicationContext, profile.id) }
+                                .onSuccess { refreshSavedLabel() }
+                                .onFailure { showStatus("Не удалось удалить: ${it.message ?: it.javaClass.simpleName}") }
+                        }
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun showConfigBuilderDialog() {
+        val fields = LinkedHashMap<String, EditText>()
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        fun addField(key: String, label: String, hint: String, initial: String = "", numeric: Boolean = false) {
+            form.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.rgb(159, 178, 200))
+                setPadding(0, dp(8), 0, dp(3))
+            })
+            val edit = EditText(this).apply {
+                setSingleLine(true)
+                setText(initial)
+                this.hint = hint
+                textSize = 14f
+                inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.rgb(120, 143, 165))
+            }
+            fields[key] = edit
+            form.addView(edit, LinearLayout.LayoutParams(-1, dp(46)))
+        }
+        addField("name", "Название профиля", "Например: Мой сервер", "Новый профиль")
+        addField("endpoint", "Сервер · адрес:порт", "vpn.example.com:51820")
+        addField("server_key", "Публичный ключ сервера", "Base64 public key")
+        addField("address", "Адрес клиента", "10.8.0.2/32")
+        addField("dns", "DNS", "1.1.1.1")
+        addField("allowed", "Разрешённые IP", "0.0.0.0/0, ::/0", "0.0.0.0/0, ::/0")
+        addField("jc", "Jc", "1–128", "5", true)
+        addField("jmin", "Jmin", "1–1279", "64", true)
+        addField("jmax", "Jmax", "больше Jmin, максимум 1280", "1024", true)
+        addField("s1", "S1", "0–1132", "64", true)
+        addField("s2", "S2", "0–1188; не равно S1 + 56", "64", true)
+        addField("h1", "H1", "Уникальное число", "", true)
+        addField("h2", "H2", "Уникальное число", "", true)
+        addField("h3", "H3", "Уникальное число", "", true)
+        addField("h4", "H4", "Уникальное число", "", true)
+        addField("mtu", "MTU", "576–9000", "1280", true)
+        addField("keepalive", "PersistentKeepalive", "0–65535", "25", true)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(form)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Создать клиентский AWG-конфиг")
+            .setView(scroll)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Создать", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    val generated = AmneziaWgConfigGenerator.generate(
+                        AmneziaWgConfigGenerator.Input(
+                            endpoint = fields.getValue("endpoint").text.toString(),
+                            serverPublicKey = fields.getValue("server_key").text.toString(),
+                            clientAddress = fields.getValue("address").text.toString(),
+                            dns = fields.getValue("dns").text.toString(),
+                            allowedIps = fields.getValue("allowed").text.toString(),
+                            jc = fields.getValue("jc").text.toString(),
+                            jmin = fields.getValue("jmin").text.toString(),
+                            jmax = fields.getValue("jmax").text.toString(),
+                            s1 = fields.getValue("s1").text.toString(),
+                            s2 = fields.getValue("s2").text.toString(),
+                            h1 = fields.getValue("h1").text.toString(),
+                            h2 = fields.getValue("h2").text.toString(),
+                            h3 = fields.getValue("h3").text.toString(),
+                            h4 = fields.getValue("h4").text.toString(),
+                            mtu = fields.getValue("mtu").text.toString(),
+                            persistentKeepalive = fields.getValue("keepalive").text.toString(),
+                        )
+                    )
+                    val profileName = fields.getValue("name").text.toString().ifBlank { "Новый AWG-профиль" }
+                    val profile = SavedAmneziaProfilesStore.upsert(applicationContext, generated.config, profileName)
+                    KszEventLog.record(applicationContext, "awg_profile_generated", details = mapOf(
+                        "profile_id" to profile.id,
+                        "storage" to "encrypted_local",
+                        "generator" to "client_awg_v1",
+                    ))
+                    refreshSavedLabel()
+                    dialog.dismiss()
+                    AlertDialog.Builder(this)
+                        .setTitle("Ключ клиента создан")
+                        .setMessage(
+                            "Профиль сохранён зашифрованным на телефоне. Сначала добавь этот публичный ключ на своём AWG-сервере, назначь адресу клиента доступ и только потом подключай профиль.\n\nПубличный ключ клиента:\n${generated.clientPublicKey}\n\nГенератор создаёт базовый AWG-профиль; параметры маскировки должны совпадать с сервером."
+                        )
+                        .setPositiveButton("Скопировать public key") { _, _ ->
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("AmneziaWG client public key", generated.clientPublicKey))
+                            showStatus("Публичный ключ скопирован. Добавь его на сервере.")
+                        }
+                        .setNegativeButton("Готово", null)
+                        .show()
+                } catch (error: Exception) {
+                    showStatus("Не удалось создать конфиг: ${error.message ?: error.javaClass.simpleName}")
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
