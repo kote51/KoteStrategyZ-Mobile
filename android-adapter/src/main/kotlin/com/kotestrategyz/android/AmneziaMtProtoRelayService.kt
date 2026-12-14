@@ -179,6 +179,7 @@ class AmneziaMtProtoRelayService : Service() {
                         awaitUpstreamReady = binding.awaitUpstreamReady,
                         allowDirectTcpFallback = binding.allowDirectTcpFallback,
                         routeLabel = binding.routeName,
+                        allowIpv6DirectRoute = true,
                     )
                     server.start()
                     val published = synchronized(underlayRecoveryStateLock) {
