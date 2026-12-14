@@ -79,4 +79,62 @@ object WhitelistAwgConfigPlanner {
         }
         Plan(lines.joinToString("\n"), added, unchanged)
     }
+
+    /**
+     * Checks a literal IP probe target against the single peer's AllowedIPs.
+     * Hostnames are deliberately rejected: resolving them outside the candidate
+     * tunnel could validate the wrong route.
+     */
+    fun isProbeTargetCovered(configText: String, target: String): Result<Boolean> = runCatching {
+        require(configText.isNotBlank() && configText.length <= MAX_CONFIG_CHARS) {
+            "AWG_CONFIG_SIZE_INVALID"
+        }
+        val literal = target.trim()
+        require(literal.isNotEmpty() && literal.matches(Regex("[0-9a-fA-F:.]+"))) {
+            "AWG_PROBE_TARGET_MUST_BE_LITERAL_IP"
+        }
+        val address = java.net.InetAddress.getByName(literal)
+        require(
+            (address is java.net.Inet4Address && literal.contains('.')) ||
+                (address is java.net.Inet6Address && literal.contains(':'))
+        ) { "AWG_PROBE_TARGET_INVALID" }
+
+        val lines = configText.split("\\n")
+        var inPeer = false
+        var peerCount = 0
+        val allowedValues = mutableListOf<String>()
+        lines.forEach { raw ->
+            val line = raw.trim()
+            if (line.startsWith("[") && line.endsWith("]")) {
+                inPeer = line.equals("[Peer]", ignoreCase = true)
+                if (inPeer) peerCount++
+            } else if (inPeer) {
+                val keyValue = line.substringBefore('#')
+                if (keyValue.substringBefore('=').trim().equals("AllowedIPs", ignoreCase = true)) {
+                    require(keyValue.contains('=')) { "AWG_ALLOWEDIPS_ENTRY_INVALID" }
+                    allowedValues += keyValue.substringAfter('=').split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                }
+            }
+        }
+        require(peerCount == 1) { "AWG_CONFIG_SINGLE_PEER_REQUIRED" }
+        require(allowedValues.isNotEmpty()) { "AWG_ALLOWEDIPS_ENTRY_MISSING" }
+        val targetBytes = address.address
+        allowedValues.any { cidr ->
+            val normalizedCidr = WhitelistNormalizer.normalizeCidr(cidr)
+                ?: throw IllegalArgumentException("AWG_ALLOWEDIPS_CIDR_INVALID")
+            val networkText = normalizedCidr.substringBefore('/')
+            val prefix = normalizedCidr.substringAfter('/').toInt()
+            val network = java.net.InetAddress.getByName(networkText).address
+            if (network.size != targetBytes.size) false
+            else {
+                val fullBytes = prefix / 8
+                val remainingBits = prefix % 8
+                (0 until fullBytes).all { network[it] == targetBytes[it] } &&
+                    (remainingBits == 0 ||
+                        ((network[fullBytes].toInt() xor targetBytes[fullBytes].toInt()) and
+                            (0xff shl (8 - remainingBits))) == 0)
+            }
+        }
+    }
+
 }
