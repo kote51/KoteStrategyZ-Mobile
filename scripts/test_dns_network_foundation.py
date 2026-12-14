@@ -63,6 +63,14 @@ if "physical network path" not in diagnostics_contract or "does not claim that a
     raise SystemExit("Network diagnostics must explicitly preserve the physical-underlay boundary")
 
 for item in [
+    "Самопроверка и восстановление MTProto",
+    "AmneziaMtProtoRelayService.recover(this@NetworkDiagnosticsActivity)",
+    "Конфигурации не меняются. В AWG_ONLY прямой обход не включается.",
+]:
+    if item not in activity:
+        raise SystemExit(f"Diagnostics self-repair control is missing: {item}")
+
+for item in [
     "private fun setConnectionIndicator(color: Int, message: String)",
     "successfulTlsHosts", "successfulTcpHosts", "totalTestedHosts",
     "setConnectionIndicator(Color.rgb(22, 163, 74)",
