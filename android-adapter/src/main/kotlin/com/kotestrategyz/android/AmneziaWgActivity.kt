@@ -46,6 +46,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var telegramState: TextView
     private lateinit var telegramLight: TextView
     private lateinit var routeModeAction: Button
+    private lateinit var directTcpAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -216,6 +217,16 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         content.addView(routeModeAction, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
 
+        directTcpAction = Button(this).apply {
+            text = mtProtoDirectTcpFallbackLabel()
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.rgb(220, 232, 245))
+            background = roundedBackground(Color.rgb(17, 35, 54), dp(14), Color.rgb(35, 65, 91), dp(1))
+            setOnClickListener { showMtProtoDirectTcpFallbackDialog() }
+        }
+        content.addView(directTcpAction, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
+
         savedAction = Button(this).apply {
             text = "Подключить последний успешный конфиг"
             isAllCaps = false
@@ -350,6 +361,39 @@ class AmneziaWgActivity : AppCompatActivity() {
         "AUTO" -> "Маршрут MTProto: Авто (AWG → прямая сеть)"
         "DIRECT_ONLY" -> "Маршрут MTProto: Только физическая сеть"
         else -> "Маршрут MTProto: Только AmneziaWG"
+    }
+
+    private fun mtProtoDirectTcpFallbackEnabled(): Boolean =
+        mainPreferences().getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)
+
+    private fun mtProtoDirectTcpFallbackLabel(): String =
+        "Прямой TCP fallback: " + if (mtProtoDirectTcpFallbackEnabled()) "включён" else "выключен"
+
+    private fun showMtProtoDirectTcpFallbackDialog() {
+        val enabled = mtProtoDirectTcpFallbackEnabled()
+        AlertDialog.Builder(this)
+            .setTitle("Прямой TCP fallback для Telegram")
+            .setMessage(
+                "После неудачи WSS разрешает обычное TCP-соединение к Telegram DC. " +
+                    "В режиме AmneziaWG сокет остаётся внутри AWG; в режиме физической сети он " +
+                    "привязывается к выбранной проверенной Android Network. По умолчанию выключено."
+            )
+            .setPositiveButton(if (enabled) "Выключить" else "Включить") { dialog, _ ->
+                mainPreferences().edit()
+                    .putBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", !enabled)
+                    .apply()
+                directTcpAction.text = mtProtoDirectTcpFallbackLabel()
+                runCatching { AmneziaMtProtoRelayService.start(applicationContext) }
+                    .onFailure { showStatus("Не удалось применить MTProto fallback: ${it.message ?: it.javaClass.simpleName}") }
+                showStatus(if (enabled) {
+                    "Прямой TCP fallback выключен. WSS остаётся основным транспортом."
+                } else {
+                    "Прямой TCP fallback включён по явному разрешению. Перепроверяю маршрут."
+                })
+                dialog.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun showMtProtoRouteModeDialog() {
