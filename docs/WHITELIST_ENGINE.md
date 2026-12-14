@@ -1,0 +1,64 @@
+# KSZ whitelist engine
+
+## Current implementation
+
+The portable `:core` module now contains a provenance-aware whitelist pipeline:
+
+1. `WhitelistSourceRegistry` holds explicit source definitions, including maintainer, license, HTTPS URL, trust tier, format, enabled state, and optional SHA-256 pin.
+2. `WhitelistManifestDecoder` reads a bounded KSZ manifest, Amnezia JSON, or plain domain/CIDR text. It never executes remote content.
+3. `WhitelistNormalizer` canonicalizes IDN domains and IPv4/IPv6 CIDRs. It rejects malformed values, wildcard domains, local/reverse-DNS zones from Amnezia exports, and default routes.
+4. `WhitelistValidator` rejects the entire feed if any entry is invalid or duplicated; it never returns a partially accepted list.
+5. `WhitelistRepository` downloads over the existing HTTPS-only transport, rejects redirects through that transport, verifies an optional pinned digest, computes a content digest, and binds the manifest to its registered source ID.
+6. `WhitelistEngine` installs immutable per-source snapshots. Failed loads do not call install, stale snapshots and trust-tier changes are rejected, and the previous good snapshot remains active.
+
+Community data is visible through `allRules()`, but `routingRules()` excludes it by default. A caller must explicitly opt in with `routingRules(includeCommunity = true)`. A source cannot promote itself from COMMUNITY to KSZ_VERIFIED by publishing a new manifest.
+
+## Supported source formats
+
+- `KSZ_MANIFEST`: JSON object with `schemaVersion: 1`, `sourceId`, `revision`, and `entries`. Each entry has `type` (`DOMAIN` or `IP_CIDR`), `value`, and optional `reason`.
+- `AMNEZIA_JSON`: Amnezia array format. `hostname` is interpreted as a domain or CIDR; the optional `ip` and `ips` fields are not trusted as routing data. Local and reverse-DNS zones are ignored.
+- `DOMAIN_TEXT`: one domain per line; blank lines and text after `#` are ignored.
+- `CIDR_TEXT`: one CIDR per line; blank lines and text after `#` are ignored.
+
+The maximum downloaded payload is 2 MiB and the maximum entry count is 50,000. IPv4 and IPv6 CIDRs are canonicalized to their network address. Prefix length zero is rejected to prevent a feed from installing a default route.
+
+## Source trust and onboarding rules
+
+- OFFICIAL means a source is published by the relevant service or network operator and its ownership can be verified. It does not mean every route is correct for every provider.
+- COMMUNITY means a third-party list. It remains excluded from routing until the user opts in and is still subject to validation and live probes.
+- KSZ_VERIFIED means KSZ has independently tested a specific revision against recorded region/operator/access-type probes. It is a KSZ assessment, not an upstream claim.
+- Every source needs a named maintainer and an explicit license record. A missing license is not treated as permission to redistribute.
+- Content hashes identify exact snapshots. A mutable feed may omit a fixed hash pin, but the downloaded digest is still recorded. Updates must never silently replace user-approved configuration.
+- VPN subscription links and proxy credentials are not whitelist data and must never be imported by these adapters.
+
+## Reviewed upstream candidates (not enabled automatically)
+
+- `lib4u/amnezia-tunneling-ru`: offers Amnezia JSON domain data and a compact IPv4 CIDR list recommended by its README for Android/iOS. Its README says the data is generated from v2fly domain/geoip datasets. The repository's license status must be resolved before redistributing or enabling it as a bundled source.
+- `V3nilla/IPSets-For-Bypass-in-Russia`: its README describes the IP set as addresses that became inaccessible and says it is based on Flowseal zapret. This is a DPI/blocklist candidate, not a direct-route whitelist; do not feed it into this whitelist engine.
+- `igareck/vpn-configs-for-russia`: contains separately named whitelist files as well as VPN subscription material. Only explicitly identified whitelist files may be evaluated; never ingest the subscription/config files as routes. Verify the applicable license and each file's semantics first.
+- `Flowseal/zapret-discord-youtube` and `romanvht/ByeByeDPI`: strategy/runtime references, not whitelist feeds.
+- `iamkuper/amnezia-discord-config`: service-specific Discord route data; keep it separate from a general national whitelist and validate its exact schema before use.
+- `nikita29a/FreeProxyList` and `kort0881/vpn-vless-configs-russia`: public proxy configuration sources, not whitelist data. They are untrusted endpoint credentials and are not imported by this subsystem.
+
+No upstream list is currently enabled by default. A source must pass license review, schema validation, and KSZ live tests before it can be promoted to KSZ_VERIFIED.
+
+## KSZ manifest example
+
+```json
+{
+  "schemaVersion": 1,
+  "sourceId": "ksz-russian-services",
+  "revision": "2026-12-14.1",
+  "updatedAt": "2026-12-14T00:00:00Z",
+  "entries": [
+    { "type": "DOMAIN", "value": "example.ru", "reason": "service endpoint" },
+    { "type": "IP_CIDR", "value": "203.0.113.0/24", "reason": "verified service network" }
+  ]
+}
+```
+
+The example ranges are documentation-only and must not be used as live routing data.
+
+## Next integration stage
+
+This core pipeline is not yet connected to Android profile UI or the live AWG route table. The next step is a user-visible source manager and a staged apply operation: preview diff, validate, probe, ask for approval, apply atomically, and retain rollback to the last known-good snapshot. Regional/operator validation belongs to the separate Network Probe subsystem.
