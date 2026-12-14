@@ -204,4 +204,12 @@ class AwgConfigApplyCoordinatorTest {
         assertTrue(runtime.replacements.isEmpty())
     }
 
+
+    @Test fun handshakeFreshnessRejectsPreviousHandshakeEvenWithinRestartSecond() {
+        assertFalse(AwgHandshakeFreshness.isFresh(1_800_000_000L, 1_800_000_000L, 1_800_000_000L))
+        assertFalse(AwgHandshakeFreshness.isFresh(1_800_000_000L, 1_800_000_001L, 1_799_999_999L))
+        assertTrue(AwgHandshakeFreshness.isFresh(1_800_000_001L, 1_800_000_000L, 1_800_000_000L))
+        assertFalse(AwgHandshakeFreshness.isFresh(0L, 1_800_000_000L, 0L))
+    }
+
 }
