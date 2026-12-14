@@ -233,14 +233,14 @@ startup_end = service.index("startupComplete = true", startup_start)
 startup = service[startup_start:startup_end]
 for item in [
     "while (true)", "startupGeneration = underlayChangeGeneration.get()",
-    "val candidateBinding = buildSelectedRouteBinding(prefs)", "candidate.start()",
-    "synchronized(underlayRecoveryStateLock)", "selectedRoute = candidateBinding",
-    "relay = candidate", "candidate.close()", "mtproto_startup_route_superseded",
+    "val binding = buildSelectedRouteBinding(prefs)", "server.start()",
+    "synchronized(underlayRecoveryStateLock)", "selectedRoute = binding",
+    "relay = server", "server.close()", "mtproto_startup_route_superseded",
     "startupStatePublished", "mtproto_startup_probe_superseded",
 ]:
     if item not in startup:
         raise SystemExit(f"MTProto startup route publication is not generation-fenced: {item}")
-if startup.index("candidate.start()") > startup.index("synchronized(underlayRecoveryStateLock)"):
+if startup.index("server.start()") > startup.index("synchronized(underlayRecoveryStateLock)"):
     raise SystemExit("MTProto startup must verify the generation after opening and before publishing the relay")
 
 event_log_contract = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
