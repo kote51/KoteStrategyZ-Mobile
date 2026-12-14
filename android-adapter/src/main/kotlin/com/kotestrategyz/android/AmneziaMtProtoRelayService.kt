@@ -651,6 +651,8 @@ class AmneziaMtProtoRelayService : Service() {
                 "stage" to stage,
             ))
         }
+        val wasHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false) &&
+            prefs.getString("ksz_mtproto_proxy_state", "") == "READY"
 
         val started = synchronized(underlayRecoveryStateLock) {
             if (!isCurrentGeneration()) {
@@ -668,8 +670,6 @@ class AmneziaMtProtoRelayService : Service() {
             recordSuperseded("start")
             return
         }
-        val wasHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false) &&
-            prefs.getString("ksz_mtproto_proxy_state", "") == "READY"
         KszEventLog.record(applicationContext, "mtproto_self_check_started", details = mapOf(
             "mode" to mode.name, "recovery_generation" to recoveryGeneration.toString(),
         ))
