@@ -139,14 +139,19 @@ object AmneziaWgController {
                 "AMNEZIAWG_DID_NOT_START"
             }
             KszEventLog.record(context, "awg_connected")
-            // The local relay can use AWG only when the profile routes Telegram's
-            // IPv4 endpoints through the tunnel. Refuse to claim AWG fallback for split
-            // profiles that do not cover those destinations.
-            if (routesAllIpv4ThroughAwg(configText)) {
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+            // AUTO may use the physical route when a split AWG profile does not cover
+            // Telegram's IPv4 destinations. AWG_ONLY must fail closed in that case.
+            val awgCoversTelegram = routesAllIpv4ThroughAwg(configText)
+            prefs.edit().putBoolean("ksz_mtproto_awg_routes_all_ipv4", awgCoversTelegram).apply()
+            val routeMode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+            if (awgCoversTelegram || routeMode == "AUTO" || routeMode == "DIRECT_ONLY") {
                 runCatching { AmneziaMtProtoRelayService.start(context.applicationContext) }
-                    .onFailure { KszEventLog.record(context, "mtproto_awg_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
+                    .onFailure { KszEventLog.record(context, "mtproto_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
             } else {
-                KszEventLog.record(context, "mtproto_awg_relay_skipped", "WARN", mapOf("reason" to "AWG_PROFILE_DOES_NOT_ROUTE_ALL_IPV4"))
+                KszEventLog.record(context, "mtproto_relay_skipped", "WARN", mapOf(
+                    "reason" to "AWG_PROFILE_DOES_NOT_ROUTE_ALL_IPV4", "mode" to routeMode,
+                ))
             }
         } catch (error: Exception) {
             KszEventLog.record(context, "awg_connect_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
@@ -203,7 +208,16 @@ object AmneziaWgController {
         }
         context?.let {
             KszEventLog.record(it, "awg_disconnect_requested")
-            AmneziaMtProtoRelayService.stop(it.applicationContext)
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(it.applicationContext)
+            prefs.edit().putBoolean("ksz_mtproto_awg_routes_all_ipv4", false).apply()
+            val routeMode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+            if (routeMode == "AWG_ONLY") {
+                AmneziaMtProtoRelayService.stop(it.applicationContext)
+            } else {
+                // AUTO keeps the relay alive and switches to a verified physical Network;
+                // DIRECT_ONLY was never using the AWG tunnel for upstream sockets.
+                KszEventLog.record(it, "mtproto_relay_kept_after_awg_disconnect", details = mapOf("mode" to routeMode))
+            }
         }
         if (runCatching { activeBackend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)) {
             activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
