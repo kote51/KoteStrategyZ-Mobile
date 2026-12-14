@@ -298,3 +298,21 @@ if failure_handler.find("underlayChangeGeneration.get() != recoveryGeneration") 
     raise SystemExit("Stale handover failure must not close a newer route")
 if failure_handler.find("relay = null") < 0 or failure_handler.find("selectedRoute = null") < 0:
     raise SystemExit("Current handover failure leaves a stale relay binding active")
+
+
+# AUTO route changes are fenced by the underlay generation and publish the
+# selected binding only after the replacement listener has started.
+auto_start = service.index("// AUTO continuously prefers AWG")
+auto_end = service.index("if (relay?.isRunning() != true)", auto_start)
+auto_block = service[auto_start:auto_end]
+for item in [
+    "val generation = underlayChangeGeneration.get()",
+    'throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")',
+    'restartListener(settings, "AUTO_ROUTE_SWITCH", next)',
+    "selectedRoute = next",
+    "AUTO_ROUTE_SWITCH_FAILED",
+]:
+    if item not in auto_block:
+        raise SystemExit(f"AUTO route switch must be generation-fenced: {item}")
+if auto_block.index('restartListener(settings, "AUTO_ROUTE_SWITCH", next)') > auto_block.index("selectedRoute = next"):
+    raise SystemExit("AUTO must publish selectedRoute only after listener restart succeeds")
