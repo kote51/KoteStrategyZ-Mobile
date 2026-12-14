@@ -494,11 +494,21 @@ class MtProtoProxyServer(
                     // only for DIRECT; AWG source verification is still IPv4-only.
                     val pinnedIpv4 = if (hostIndex == 0) route.websocketIpv4Candidates else emptyList()
                     val resolved = runCatching {
-                        resolveHost(host)
-                            .filter { it is java.net.Inet4Address || (allowIpv6DirectRoute && routeLabel == "direct" && it is java.net.Inet6Address) }
-                            .mapNotNull { it.hostAddress }
+                        resolveHost(host).filter {
+                            it is java.net.Inet4Address ||
+                                (allowIpv6DirectRoute && routeLabel == "direct" && it is java.net.Inet6Address)
+                        }
                     }.getOrDefault(emptyList())
-                    (pinnedIpv4 + resolved).distinct().forEach { add(ProbeTarget(host, it)) }
+                    val ipv4 = (pinnedIpv4 + resolved.filterIsInstance<java.net.Inet4Address>()
+                        .mapNotNull { it.hostAddress }).distinct()
+                    val ipv6 = resolved.filterIsInstance<java.net.Inet6Address>()
+                        .mapNotNull { it.hostAddress }.distinct()
+                    // Interleave families so a slow IPv4 path cannot postpone the
+                    // first IPv6 attempt behind several three-second timeouts.
+                    repeat(maxOf(ipv4.size, ipv6.size)) { index ->
+                        if (index < ipv4.size) add(ProbeTarget(host, ipv4[index]))
+                        if (index < ipv6.size) add(ProbeTarget(host, ipv6[index]))
+                    }
                 }
             }.distinctBy { "${it.host}|${it.address}" }
 
