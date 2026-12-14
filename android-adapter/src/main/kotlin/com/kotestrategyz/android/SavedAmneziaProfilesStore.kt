@@ -24,6 +24,7 @@ object SavedAmneziaProfilesStore {
     private const val PREFS = "ksz_awg_profiles_v1"
     private const val PAYLOAD = "encrypted_profiles"
     private const val KEY_ALIAS = "com.kotestrategyz.mobile.awg.profiles.v1"
+    private const val FILE_NAME = "ksz-awg-profiles-v1.enc"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val IV_LENGTH = 12
     private const val TAG_BITS = 128
