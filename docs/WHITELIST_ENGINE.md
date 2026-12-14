@@ -14,6 +14,14 @@ The portable `:core` module now contains a provenance-aware whitelist pipeline:
 
 Community data is visible through `allRules()`, but `routingRules()` excludes it by default. A caller must explicitly opt in with `routingRules(includeCommunity = true)`. A source cannot promote itself from COMMUNITY to KSZ_VERIFIED by publishing a new manifest.
 
+Every source also has a semantic `WhitelistPurpose`, independent of file format and trust tier:
+- `DIRECT_BYPASS`: destinations intentionally routed through a bypass tunnel. This is the only purpose admitted by `routingRules()`.
+- `ALLOW_ONLY`: destinations allowed by a restrictive allow-only policy. It must never be treated as a bypass list.
+- `DPI_BLOCKLIST`: blocked/filtered destinations used as input to DPI strategy logic. It must never become an AWG route list.
+- `UNCLASSIFIED`: default for new and legacy sources; inert and excluded from routing.
+
+The purpose is copied onto every normalized rule and snapshot, validated for consistency, and persisted in both source metadata and encrypted snapshots. Older stored data without a purpose is read as `UNCLASSIFIED`, not guessed. The current source-manager UI still creates unclassified sources; purpose selection and the live route adapter are deliberately not enabled yet.
+
 ## Supported source formats
 
 - `KSZ_MANIFEST`: JSON object with `schemaVersion: 1`, `sourceId`, `revision`, and `entries`. Each entry has `type` (`DOMAIN` or `IP_CIDR`), `value`, and optional `reason`.
@@ -62,4 +70,4 @@ The example ranges are documentation-only and must not be used as live routing d
 
 ## Next integration stage
 
-The source-manager UI and encrypted snapshot storage are present, but saved lists are not yet connected to the live AWG route table. The next step is the concrete Android route-applier adapter: preview diff, validate, run a real route probe, ask for approval, apply atomically, and retain rollback to the last known-good snapshot. Regional/operator validation belongs to the separate Network Probe subsystem.
+The source-manager UI and encrypted snapshot storage are present, and semantic purpose isolation now prevents allow-only or DPI blocklists from entering the bypass route set. Saved lists are not yet connected to the live AWG route table. The next step is purpose-aware source classification in the UI, followed by the concrete Android route-applier adapter: preview diff, validate, run a real route probe, ask for approval, apply atomically, and retain rollback to the last known-good snapshot. Regional/operator validation belongs to the separate Network Probe subsystem.
