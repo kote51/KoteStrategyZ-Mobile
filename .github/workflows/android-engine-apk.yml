@@ -58,6 +58,9 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
 
+      - name: Verify Android 9 minimum SDK policy
+        run: python3 scripts/test_min_sdk_policy.py
+
       - name: Run portable core tests
         uses: gradle/actions/setup-gradle@v4
         with:
