@@ -8,6 +8,12 @@ package com.kotestrategyz.core
  * tunnel with the supplied config. [persistActiveConfig] must write encrypted
  * app-private storage and must not log or expose the config text.
  */
+data class AwgProbeTarget(
+    val address: String,
+    val tlsServerName: String,
+    val port: Int = 443,
+)
+
 interface AwgConfigRuntime {
     /** Last-known-good config loaded from encrypted storage, not a live backend dump. */
     fun activeConfig(): String?
@@ -16,6 +22,8 @@ interface AwgConfigRuntime {
     fun awaitHandshake(timeoutMs: Long): Boolean
     /** Must probe through the AWG tunnel, not the physical underlay. */
     fun probeThroughTunnel(): Boolean
+    /** Probe a literal IP routed by the candidate, with TLS identity checked against tlsServerName. */
+    fun probeThroughTunnel(target: AwgProbeTarget): Boolean = probeThroughTunnel()
     fun persistActiveConfig(configText: String)
 
     /**
@@ -57,7 +65,11 @@ class AwgConfigApplyCoordinator(
     }
 
     @Synchronized
-    fun apply(candidateConfig: String, userApproved: Boolean): AwgConfigApplyResult {
+    fun apply(
+        candidateConfig: String,
+        userApproved: Boolean,
+        probeTarget: AwgProbeTarget? = null,
+    ): AwgConfigApplyResult {
         if (!userApproved) return AwgConfigApplyResult(AwgConfigApplyStatus.APPROVAL_REQUIRED)
         if (!runtime.isTunnelUp()) return AwgConfigApplyResult(AwgConfigApplyStatus.TUNNEL_NOT_UP)
 
@@ -71,12 +83,28 @@ class AwgConfigApplyCoordinator(
         ) {
             return AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_REJECTED, "AWG_CANDIDATE_INVALID_OR_UNCHANGED")
         }
+        if (probeTarget != null) {
+            if (probeTarget.port !in 1..65535 ||
+                !probeTarget.tlsServerName.matches(Regex("(?i)^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"))
+            ) return AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_REJECTED, "AWG_PROBE_TLS_NAME_INVALID")
+            val candidateCoverage = WhitelistAwgConfigPlanner.isProbeTargetCovered(candidateConfig, probeTarget.address)
+            if (candidateCoverage.getOrNull() != true) {
+                return AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_REJECTED, "AWG_PROBE_TARGET_NOT_COVERED_BY_CANDIDATE")
+            }
+            val previousCoverage = WhitelistAwgConfigPlanner.isProbeTargetCovered(previous, probeTarget.address)
+            if (previousCoverage.getOrNull() != true) {
+                return AwgConfigApplyResult(AwgConfigApplyStatus.CANDIDATE_REJECTED, "AWG_PROBE_TARGET_NOT_COVERED_BY_PREVIOUS")
+            }
+        }
+
+        fun probe(): Boolean = if (probeTarget == null) runtime.probeThroughTunnel()
+            else runtime.probeThroughTunnel(probeTarget)
 
         return try {
             runtime.replaceConfig(candidateConfig)
             check(runtime.isTunnelUp()) { "AWG_CANDIDATE_TUNNEL_DOWN" }
             check(runtime.awaitHandshake(handshakeTimeoutMs)) { "AWG_CANDIDATE_HANDSHAKE_FAILED" }
-            check(runtime.probeThroughTunnel()) { "AWG_CANDIDATE_PROBE_FAILED" }
+            check(probe()) { "AWG_CANDIDATE_PROBE_FAILED" }
             runtime.persistActiveConfig(candidateConfig)
             AwgConfigApplyResult(AwgConfigApplyStatus.APPLIED)
         } catch (candidateError: Exception) {
@@ -87,7 +115,7 @@ class AwgConfigApplyCoordinator(
                 runtime.replaceConfig(previous)
                 runtime.isTunnelUp() &&
                     runtime.awaitHandshake(handshakeTimeoutMs) &&
-                    runtime.probeThroughTunnel()
+                    probe()
             }.getOrDefault(false)
             if (!restored) {
                 AwgConfigApplyResult(AwgConfigApplyStatus.ROLLBACK_FAILED, reason)
