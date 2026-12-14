@@ -98,10 +98,19 @@ for item in [
         raise SystemExit(f"Encrypted AmneziaWG multi-profile storage is missing: {item}")
 if "getSharedPreferences(" in profiles_store:
     raise SystemExit("Encrypted AWG profile library must use atomic no-backup file storage, not large SharedPreferences blobs")
+generator = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgConfigGenerator.kt").read_text(encoding="utf-8")
+for item in [
+    "KeyPair()", "Key.fromBase64", "AWG_HEADER_VALUES_MUST_BE_UNIQUE",
+    "VpnConfigParser.parse(config)", "VpnProtocol.AMNEZIA_WG",
+    "AWG_SERVER_PUBLIC_KEY_INVALID", "AWG_GENERATED_CONFIG_INVALID",
+]:
+    if item not in generator:
+        raise SystemExit(f"AmneziaWG client config generator validation is missing: {item}")
 for item in [
     "showProfilesDialog()", "showProfileActions(profile:", "SavedAmneziaProfilesStore.upsert(",
     "SavedAmneziaProfilesStore.markSuccessful(", "SavedAmneziaProfilesStore.rename(",
-    "SavedAmneziaProfilesStore.delete(",
+    "SavedAmneziaProfilesStore.delete(", "showConfigBuilderDialog()",
+    "AmneziaWgConfigGenerator.generate(", "awg_profile_generated", "Скопировать public key",
 ]:
     if item not in activity:
         raise SystemExit(f"AmneziaWG profile manager UI is missing: {item}")
