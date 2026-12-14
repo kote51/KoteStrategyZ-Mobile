@@ -10,6 +10,7 @@ activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Am
 connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 tls_matrix = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/TelegramTlsMatrixProbe.kt").read_text(encoding="utf-8")
 route_catalog = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoDcRouteCatalog.kt").read_text(encoding="utf-8")
+last_good_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoLastGoodRouteStore.kt").read_text(encoding="utf-8")
 candidate_probe = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoCandidateProbe.kt").read_text(encoding="utf-8")
 
 required_service = [
