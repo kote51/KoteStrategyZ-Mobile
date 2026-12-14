@@ -30,48 +30,81 @@ import java.util.concurrent.ConcurrentHashMap
  * Android routes them through the active AWG tunnel.
  */
 internal object MtProtoWsFailureCache {
-    private const val TTL_MS = 10 * 60 * 1000L
-    // A DNS/WSS sweep can discover many host/IP pairs. Keep this volatile
-    // negative cache bounded so transient outages cannot grow it indefinitely.
+    private const val FAILURE_WINDOW_MS = 60_000L
+    private const val BLOCK_MS = 120_000L
+    private const val WSS_FAILURE_THRESHOLD = 3
+    // The cache is process-local, LRU-bounded, and scoped to the real underlay.
     const val MAX_ENTRIES = 128
+
+    private data class FailureRecord(
+        var failures: Int,
+        var windowStartedAtMs: Long,
+        var lastFailureAtMs: Long,
+        var blockedUntilMs: Long,
+        var lastReason: String,
+    )
+
     private val lock = Any()
-    private val failedUntil = java.util.LinkedHashMap<String, Long>(16, 0.75f, true)
+    private val failures = java.util.LinkedHashMap<String, FailureRecord>(16, 0.75f, true)
 
     fun isFailed(context: Context?, address: String): Boolean =
-        isFailed(context, "", address)
+        isFailed(context, 0, "", address)
 
-    fun isFailed(context: Context?, host: String, address: String): Boolean {
-        val cacheKey = key(context, host, address)
+    fun isFailed(context: Context?, host: String, address: String): Boolean =
+        isFailed(context, 0, host, address)
+
+    fun isFailed(context: Context?, dcId: Int, host: String, address: String): Boolean {
+        val cacheKey = key(context, dcId, host, address)
         val now = android.os.SystemClock.elapsedRealtime()
         synchronized(lock) {
             pruneExpired(now)
-            val until = failedUntil[cacheKey] ?: return false
-            if (until <= now) {
-                failedUntil.remove(cacheKey)
-                return false
-            }
-            return true
+            val record = failures[cacheKey] ?: return false
+            return record.blockedUntilMs > now
         }
     }
 
-    // Compatibility for non-WSS legacy probes; new WSS paths use host+IP and
-    // only cache the two explicitly classified failures below.
     @Deprecated("Only stage-classified host/IP failures may enter the negative cache")
     fun markFailed(context: Context?, address: String) {
-        // Unclassified failures are intentionally not cached.
+        // Unclassified legacy failures are intentionally not cached.
     }
 
     fun markFailed(context: Context?, host: String, address: String, error: Throwable) {
+        markFailed(context, 0, host, address, "unknown", error)
+    }
+
+    fun markFailed(
+        context: Context?,
+        dcId: Int,
+        host: String,
+        address: String,
+        stage: String,
+        error: Throwable,
+    ) {
         val hostnameFailure = error is SSLException &&
             error.message.orEmpty().contains("hostname verification", ignoreCase = true)
-        val tcpTimeout = error is SocketTimeoutException
-        if (address.isBlank() || !(hostnameFailure || tcpTimeout)) return
+        val classifiedTimeout = error is SocketTimeoutException &&
+            stage in setOf("tcp_connect", "tls_handshake")
+        if (address.isBlank() || !(hostnameFailure || classifiedTimeout)) return
+
         val now = android.os.SystemClock.elapsedRealtime()
+        val cacheKey = key(context, dcId, host, address)
         synchronized(lock) {
             pruneExpired(now)
-            failedUntil[key(context, host, address)] = now + TTL_MS
-            while (failedUntil.size > MAX_ENTRIES) {
-                val eldest = failedUntil.entries.iterator()
+            val current = failures[cacheKey]
+            val record = if (current == null || now - current.windowStartedAtMs > FAILURE_WINDOW_MS) {
+                FailureRecord(1, now, now, 0L, failureReason(stage, error))
+            } else {
+                current.failures += 1
+                current.lastFailureAtMs = now
+                current.lastReason = failureReason(stage, error)
+                current
+            }
+            if (record.failures >= WSS_FAILURE_THRESHOLD) {
+                record.blockedUntilMs = now + BLOCK_MS
+            }
+            failures[cacheKey] = record
+            while (failures.size > MAX_ENTRIES) {
+                val eldest = failures.entries.iterator()
                 if (!eldest.hasNext()) break
                 eldest.next()
                 eldest.remove()
@@ -79,39 +112,50 @@ internal object MtProtoWsFailureCache {
         }
     }
 
+    /** A completed TLS + HTTP 101 connection proves this WSS endpoint is alive. */
+    fun markSucceeded(context: Context?, dcId: Int, host: String, address: String) {
+        synchronized(lock) { failures.remove(key(context, dcId, host, address)) }
+    }
+
     fun clearAll() {
-        synchronized(lock) { failedUntil.clear() }
+        synchronized(lock) { failures.clear() }
     }
 
     fun remainingMillis(context: Context?, address: String): Long =
-        remainingMillis(context, "", address)
+        remainingMillis(context, 0, "", address)
 
-    fun remainingMillis(context: Context?, host: String, address: String): Long {
-        val cacheKey = key(context, host, address)
+    fun remainingMillis(context: Context?, host: String, address: String): Long =
+        remainingMillis(context, 0, host, address)
+
+    fun remainingMillis(context: Context?, dcId: Int, host: String, address: String): Long {
+        val cacheKey = key(context, dcId, host, address)
         val now = android.os.SystemClock.elapsedRealtime()
         synchronized(lock) {
             pruneExpired(now)
-            val until = failedUntil[cacheKey] ?: return 0L
-            val remaining = until - now
-            if (remaining <= 0L) failedUntil.remove(cacheKey)
-            return remaining.coerceAtLeast(0L)
+            return ((failures[cacheKey]?.blockedUntilMs ?: 0L) - now).coerceAtLeast(0L)
         }
     }
 
     internal fun entryCount(): Int = synchronized(lock) {
         pruneExpired(android.os.SystemClock.elapsedRealtime())
-        failedUntil.size
+        failures.size
     }
 
     private fun pruneExpired(now: Long) {
-        val iterator = failedUntil.entries.iterator()
+        val iterator = failures.entries.iterator()
         while (iterator.hasNext()) {
-            if (iterator.next().value <= now) iterator.remove()
+            val record = iterator.next().value
+            val blockExpired = record.blockedUntilMs > 0L && record.blockedUntilMs <= now
+            val failureWindowExpired = now - record.lastFailureAtMs > FAILURE_WINDOW_MS
+            if (blockExpired || failureWindowExpired) iterator.remove()
         }
     }
 
-    private fun key(context: Context?, host: String, address: String): String =
-        "${networkKey(context)}|${host.lowercase(java.util.Locale.US)}|$address|443"
+    private fun failureReason(stage: String, error: Throwable): String =
+        "${stage}:${error.javaClass.simpleName}".take(96)
+
+    private fun key(context: Context?, dcId: Int, host: String, address: String): String =
+        "${networkKey(context)}|dc=$dcId|wss|${host.lowercase(java.util.Locale.US)}|$address|443"
 
     private fun networkKey(context: Context?): String {
         val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -142,6 +186,7 @@ class MtProtoTlsWebSocketConnector(
     private val resolveHost: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
     private val tlsHandshakeTimeoutMillis: Int = 3_000,
     private val useNegativeCache: Boolean = true,
+    private val dcId: Int = 0,
 ) {
     fun connect(
         host: String,
@@ -172,10 +217,10 @@ class MtProtoTlsWebSocketConnector(
         var lastError: Exception? = null
         for (address in ipv4.distinctBy { it.hostAddress }) {
             val addressText = address.hostAddress.orEmpty()
-            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, host, addressText)) {
+            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText)) {
                 record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                     "endpoint" to host, "address" to addressText,
-                    "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, host, addressText).toString(),
+                    "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, dcId, host, addressText).toString(),
                 ))
                 continue
             }
@@ -277,6 +322,7 @@ class MtProtoTlsWebSocketConnector(
                 if (protocol != null && protocol != "binary") throw IOException("Unexpected WebSocket subprotocol")
                 if (headers.containsKey("sec-websocket-extensions")) throw IOException("Unexpected WebSocket extension")
                 tls.soTimeout = 0
+                MtProtoWsFailureCache.markSucceeded(eventContext, dcId, host, addressText)
                 record("mtproto_ws_upgrade_succeeded", details = mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
@@ -292,11 +338,8 @@ class MtProtoTlsWebSocketConnector(
                 }
             } catch (error: Exception) {
                 lastError = error
-                val cacheTcpTimeout = failureStage == "tcp_connect" && error is SocketTimeoutException
-                val cacheHostnameFailure = failureStage == "tls_handshake" &&
-                    error is SSLException && error.message.orEmpty().contains("hostname verification", ignoreCase = true)
-                if (useNegativeCache && (cacheTcpTimeout || cacheHostnameFailure)) {
-                    MtProtoWsFailureCache.markFailed(eventContext, host, addressText, error)
+                if (useNegativeCache) {
+                    MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error)
                 }
                 record("mtproto_ws_connect_failed", "WARN", mapOf(
                     "endpoint" to host,
