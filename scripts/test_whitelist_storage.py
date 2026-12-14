@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+from pathlib import Path
+
+source = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedWhitelistSnapshotsStore.kt").read_text(encoding="utf-8")
+
+required = [
+    "AES/GCM/NoPadding",
+    "AndroidKeyStore",
+    "KeyGenParameterSpec",
+    "AtomicFile",
+    "noBackupFilesDir",
+    "MAX_FILE_BYTES",
+    "MAX_SNAPSHOTS",
+    "MAX_RULES_PER_SNAPSHOT",
+    "MAX_TOTAL_RULES",
+    "WhitelistNormalizer.normalize",
+    "WHITELIST_TIER_CHANGE_REQUIRES_REVIEW",
+    "WHITELIST_STORE_DUPLICATE_SOURCE",
+    "atomic.finishWrite(output)",
+    "atomic.failWrite(output)",
+]
+missing = [item for item in required if item not in source]
+if missing:
+    raise SystemExit("Encrypted whitelist snapshot storage contract missing: " + ", ".join(missing))
+
+for forbidden in ("SharedPreferences", "Log.d(", "Log.i(", "KszEventLog.record"):
+    if forbidden in source:
+        raise SystemExit("Whitelist snapshot store must not persist to preferences or log feed contents: " + forbidden)
+
+print("Encrypted atomic whitelist snapshot storage contract passed.")
