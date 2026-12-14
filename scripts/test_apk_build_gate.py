@@ -23,6 +23,10 @@ for name in (
     if "workflow_dispatch" not in block or "inputs.build_apk == true" not in block:
         raise SystemExit(f"Release step is not gated by build_apk: {name}")
 
+compile_only = workflow.split("- name: Compile Android sources without assembling APK\n", 1)[1].split("\n      - name:", 1)[0]
+if ":app:compileDebugSources" not in compile_only or "assemble" in compile_only:
+    raise SystemExit("Development CI must compile Android sources without assembling an APK")
+
 normalize = workflow.split("- name: Normalize APK signing schemes for Android compatibility\n", 1)[1].split("\n      - name:", 1)[0]
 if "workflow_dispatch" not in normalize or "inputs.build_apk == true" not in normalize:
     raise SystemExit("APK signing normalization must be gated by build_apk")
