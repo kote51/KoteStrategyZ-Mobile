@@ -83,6 +83,14 @@ class WhitelistEngineTest {
         assertTrue(WhitelistValidator.validate(cidrSource, cidrs).isValid)
     }
 
+    @Test fun validatorRejectsAnEmptyFeedInsteadOfClearingActiveRules() {
+        val src = source()
+        val empty = WhitelistManifest(src.id, "r-empty", null, emptyList())
+        val result = WhitelistValidator.validate(src, empty)
+        assertFalse(result.isValid)
+        assertTrue(result.accepted.isEmpty())
+    }
+
     @Test fun decoderRejectsMalformedSchemaAndOversizedManifest() {
         assertTrue(WhitelistManifestDecoder.decode("{").isFailure)
         assertTrue(WhitelistManifestDecoder.decode("""{"schemaVersion":2}""").isFailure)
@@ -198,7 +206,10 @@ class WhitelistEngineTest {
             revision = "r1",
             contentSha256 = "a".repeat(64),
             loadedAtEpochMs = 1000,
-            rules = emptyList(),
+            rules = listOf(WhitelistRule(
+                WhitelistRuleType.DOMAIN, "example.com", "community-feed",
+                WhitelistSourceTier.COMMUNITY, "",
+            )),
         )
         val engine = WhitelistEngine()
         assertTrue(engine.install(snapshot))
@@ -213,7 +224,10 @@ class WhitelistEngineTest {
             revision = "r1",
             contentSha256 = "a".repeat(64),
             loadedAtEpochMs = 1000,
-            rules = emptyList(),
+            rules = listOf(WhitelistRule(
+                WhitelistRuleType.DOMAIN, "example.com", "community-feed",
+                WhitelistSourceTier.COMMUNITY, "",
+            )),
         )
         val engine = WhitelistEngine()
         assertTrue(engine.install(snapshot))
