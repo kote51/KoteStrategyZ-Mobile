@@ -13,6 +13,7 @@ object AmneziaWgConfigGenerator {
         val clientAddress: String,
         val dns: String,
         val allowedIps: String,
+        val presharedKey: String = "",
         val jc: String,
         val jmin: String,
         val jmax: String,
@@ -36,6 +37,9 @@ object AmneziaWgConfigGenerator {
         require(input.allowedIps.isNotBlank()) { "AWG_ALLOWED_IPS_REQUIRED" }
         val serverPublicKey = Key.fromBase64(input.serverPublicKey.trim())
         require(serverPublicKey.toBase64() == input.serverPublicKey.trim()) { "AWG_SERVER_PUBLIC_KEY_INVALID" }
+        val presharedKey = input.presharedKey.trim().takeIf { it.isNotBlank() }?.let {
+            Key.fromBase64(it).toBase64()
+        }
 
         val jc = input.jc.toIntOrNull()?.also { require(it in 1..128) } ?: error("AWG_JC_INVALID")
         val jmin = input.jmin.toIntOrNull()?.also { require(it in 1..1279) } ?: error("AWG_JMIN_INVALID")
@@ -70,6 +74,7 @@ object AmneziaWgConfigGenerator {
             appendLine()
             appendLine("[Peer]")
             appendLine("PublicKey = ${serverPublicKey.toBase64()}")
+            if (presharedKey != null) appendLine("PresharedKey = $presharedKey")
             appendLine("Endpoint = $endpoint")
             appendLine("AllowedIPs = ${input.allowedIps.trim()}")
             appendLine("PersistentKeepalive = $keepalive")
