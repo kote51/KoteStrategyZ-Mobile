@@ -871,11 +871,12 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun showWhitelistSourceActions(source: com.kotestrategyz.core.WhitelistSource) {
         AlertDialog.Builder(this)
             .setTitle(source.name)
-            .setItems(arrayOf("Обновить и проверить", "Изменить назначение данных", "Удалить источник")) { _, which ->
+            .setItems(arrayOf("Обновить и проверить", "Изменить назначение данных", "Предпросмотр AWG-маршрутов", "Удалить источник")) { _, which ->
                 when (which) {
                     0 -> refreshWhitelistSource(source)
                     1 -> showWhitelistPurposeDialog(source)
-                    2 -> AlertDialog.Builder(this)
+                    2 -> previewAwgRoutes(source)
+                    3 -> AlertDialog.Builder(this)
                         .setTitle("Удалить источник?")
                         .setMessage("Источник «${source.name}» и его сохранённый снимок будут удалены. Маршруты VPN не изменятся.")
                         .setNegativeButton("Отмена", null)
@@ -896,6 +897,49 @@ class AmneziaWgActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Build a read-only AllowedIPs diff. This action never restarts or edits the live tunnel. */
+    private fun previewAwgRoutes(source: com.kotestrategyz.core.WhitelistSource) {
+        if (!AmneziaWgController.isRunning()) {
+            showStatus("Для предпросмотра нужен активный AWG-туннель.")
+            return
+        }
+        showStatus("Готовлю предварительный план маршрутов…")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snapshot = SavedWhitelistSnapshotsStore.get(applicationContext, source.id)
+                        ?: error("WHITELIST_SNAPSHOT_NOT_FOUND")
+                    val active = SavedAmneziaConfigStore.load(applicationContext)?.text
+                        ?: error("AWG_LAST_GOOD_CONFIG_NOT_FOUND")
+                    com.kotestrategyz.core.WhitelistAwgConfigPlanner.plan(active, snapshot.rules).getOrThrow()
+                }
+            }
+            result.onFailure { error ->
+                showStatus("План не построен: ${error.message ?: error.javaClass.simpleName}")
+            }.onSuccess { plan ->
+                val added = plan.addedCidrs.take(40)
+                val message = buildString {
+                    append("Источник: ${source.name}\n")
+                    append("Назначение: ${whitelistPurposeLabel(source.purpose)}\n")
+                    append("Новых CIDR: ${plan.addedCidrs.size}\n")
+                    append("Уже присутствуют: ${plan.unchangedCidrs.size}\n\n")
+                    if (added.isNotEmpty()) {
+                        append("Будут добавлены в AllowedIPs:\n")
+                        append(added.joinToString("\n"))
+                        if (plan.addedCidrs.size > added.size) append("\n… и ещё ${plan.addedCidrs.size - added.size}")
+                    } else {
+                        append("Новых CIDR нет: текущий AllowedIPs уже содержит все правила снимка.")
+                    }
+                    append("\n\nЭто только просмотр. Конфиг, сохранённый профиль и активный туннель не изменены. Проверка целевого узла и применение пока недоступны.")
+                }
+                AlertDialog.Builder(this@AmneziaWgActivity)
+                    .setTitle("Предпросмотр AWG · без применения")
+                    .setMessage(message)
+                    .setPositiveButton("Понятно", null)
+                    .show()
+            }
+        }
+    }
     private fun whitelistPurposeLabel(purpose: com.kotestrategyz.core.WhitelistPurpose): String =
         when (purpose) {
             com.kotestrategyz.core.WhitelistPurpose.DIRECT_BYPASS -> "Обход блокировок · DIRECT_BYPASS"
