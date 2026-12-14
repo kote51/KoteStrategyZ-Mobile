@@ -272,9 +272,19 @@ class MtProtoProxyServer(
             DataInputStream(client.getInputStream()).readFully(handshake)
             val localSecret = settings.secretBytes()
             val parsed = MtProtoHandshakeInspector.inspect(handshake, localSecret)
-                ?: throw IOException(
-                    "INVALID_MTPROTO_HANDSHAKE:${MtProtoHandshakeInspector.failureReason(handshake, localSecret)}"
-                )
+            if (parsed == null) {
+                val failureReason = MtProtoHandshakeInspector.failureReason(handshake, localSecret)
+                // Keep diagnostics useful without ever logging the secret or
+                // raw Obfuscated2 header bytes.
+                record("mtproto_client_handshake_rejected", "WARN", mapOf(
+                    "reason" to failureReason,
+                    "received_bytes" to handshake.size.toString(),
+                    "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
+                    "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
+                    "client_port" to client.port.toString(),
+                ))
+                throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
+            }
             clientDcId = parsed.dcId
             clientConnectedAtMs = android.os.SystemClock.elapsedRealtime()
             record("mtproto_client_connected", details = mapOf("dc" to parsed.dcId.toString()))
