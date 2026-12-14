@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -29,6 +30,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var savedAction: Button
     private lateinit var importAction: Button
+    private lateinit var profilesAction: Button
     private lateinit var handshakeValue: TextView
     private lateinit var networkValue: TextView
     private lateinit var receivedValue: TextView
@@ -236,6 +238,21 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
         }
         content.addView(importAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+
+        profilesAction = Button(this).apply {
+            text = "Мои конфиги · ${SavedAmneziaProfilesStore.list(applicationContext).size}"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(216, 235, 248))
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            stateListAnimator = null
+            backgroundTintList = null
+            background = roundedBackground(Color.rgb(17, 39, 62), dp(14), Color.rgb(57, 111, 143), dp(1))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { showProfilesDialog() }
+        }
+        content.addView(profilesAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
         setContentView(scroll)
         refreshSavedLabel()
@@ -452,8 +469,14 @@ class AmneziaWgActivity : AppCompatActivity() {
                 require(parsed.summary?.protocol == com.kotestrategyz.core.VpnProtocol.AMNEZIA_WG) {
                     "Это обычный WireGuard-конфиг, а не AmneziaWG. Нужен экспорт именно AmneziaWG (.conf)."
                 }
+                val savedProfile = SavedAmneziaProfilesStore.upsert(this@AmneziaWgActivity, config, fileName)
+                KszEventLog.record(this@AmneziaWgActivity, "awg_profile_imported", details = mapOf(
+                    "profile_id" to savedProfile.id,
+                    "storage" to "encrypted_local",
+                ))
 
                 withContext(Dispatchers.Main) {
+                    profilesAction.text = "Мои конфиги · ${SavedAmneziaProfilesStore.list(applicationContext).size}"
                     statusPinned = false
                     status.text = "Конфиг «$fileName» проверен. Запрашиваю разрешение VPN…"
                     val permission = AmneziaWgController.authorizationIntent(this@AmneziaWgActivity)
@@ -484,6 +507,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 var saved = false
                 if (peerConfirmed) {
                     // Replace last-known-good only after a fresh peer handshake.
+                    SavedAmneziaProfilesStore.markSuccessful(applicationContext, config, displayName)
                     SavedAmneziaConfigStore.save(applicationContext, config, displayName)
                     KszEventLog.record(applicationContext, "awg_last_known_good_saved")
                     saved = true
@@ -654,6 +678,10 @@ class AmneziaWgActivity : AppCompatActivity() {
     }
 
     private fun refreshSavedLabel() {
+        if (::profilesAction.isInitialized) {
+            val count = runCatching { SavedAmneziaProfilesStore.list(applicationContext).size }.getOrDefault(0)
+            profilesAction.text = "Мои конфиги · $count"
+        }
         if (!::savedAction.isInitialized || AmneziaWgController.isRunning()) return
         val saved = runCatching { SavedAmneziaConfigStore.load(applicationContext) }.getOrNull()
         savedAction.text = if (saved != null) {
