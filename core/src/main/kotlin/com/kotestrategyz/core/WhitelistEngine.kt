@@ -369,6 +369,7 @@ class WhitelistEngine {
         if (!isValidSnapshot(snapshot)) return false
         val previous = snapshots[snapshot.sourceId]
         if (previous != null && snapshot.sourceTier != previous.sourceTier) return false
+        if (previous != null && snapshot.purpose != previous.purpose) return false
         if (previous != null && snapshot.revision == previous.revision &&
             snapshot.contentSha256 == previous.contentSha256) return false
         if (previous != null && snapshot.loadedAtEpochMs < previous.loadedAtEpochMs) return false
