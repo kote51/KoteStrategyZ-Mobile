@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       build_apk:
-        description: "Build and upload APKs (enable only for final release validation)"
+        description: "Build and upload APKs"
         required: true
         type: boolean
-        default: false
+        default: true
   pull_request:
     branches: [ main, 'baseline/good-awg-mtproto', 'baseline/ksz-0.7.1-pr32', 'fix/dpi-probe-recovery-preserve-ui', 'work/ksz-44-next' ]
   push:
@@ -105,7 +105,7 @@ jobs:
       - name: Test settings backup and event-log privacy
         run: python3 scripts/test_backup_event_log_privacy.py
 
-      - name: Test APK build is opt-in
+      - name: Test APK build trigger policy
         run: python3 scripts/test_apk_build_gate.py
 
       - name: Fetch engine source
@@ -155,7 +155,7 @@ jobs:
           ./gradlew --no-daemon :app:compileDebugSources
 
       - name: Prepare release signing
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         id: signing
         env:
           KSZ_KEYSTORE_BASE64: ${{ secrets.KSZ_KEYSTORE_BASE64 }}
@@ -187,7 +187,7 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         working-directory: engine/ByeDPIAndroid
         run: |
           chmod +x gradlew
@@ -202,7 +202,7 @@ jobs:
 
 
       - name: Build per-ABI APKs
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         working-directory: engine/ByeDPIAndroid
         run: |
           set -euo pipefail
@@ -233,7 +233,7 @@ jobs:
           done
 
       - name: Normalize APK signing schemes for Android compatibility
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true && steps.signing.outputs.ready == 'true' }}
+        if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true)) && steps.signing.outputs.ready == 'true' }}
         run: |
           set -euo pipefail
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
@@ -248,7 +248,7 @@ jobs:
           done
 
       - name: Verify every APK signature and alignment
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         run: |
           set -euo pipefail
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
@@ -269,7 +269,7 @@ jobs:
           done
 
       - name: Stage APK and source
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         run: |
           mkdir -p dist
           cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
@@ -283,7 +283,7 @@ jobs:
           tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/awg scripts/report-apk-size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         uses: actions/upload-artifact@v4
         with:
           name: KSZ-Android-0.7.1-ksz-alpha
