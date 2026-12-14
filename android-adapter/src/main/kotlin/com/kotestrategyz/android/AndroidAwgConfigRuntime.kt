@@ -74,7 +74,13 @@ class AndroidAwgConfigRuntime(
         val displayName = runCatching { SavedAmneziaConfigStore.load(appContext)?.displayName }
             .getOrNull() ?: "Последний успешный конфиг"
         SavedAmneziaConfigStore.save(appContext, configText, displayName)
+        AmneziaWgController.refreshDependentRoutesAfterVerifiedConfig(appContext, configText)
         KszEventLog.record(appContext, "awg_transaction_profile_saved")
+    }
+
+    override fun onConfigRestored(configText: String) {
+        AmneziaWgController.refreshDependentRoutesAfterVerifiedConfig(appContext, configText)
+        KszEventLog.record(appContext, "awg_transaction_dependent_routes_restored")
     }
 
     @Suppress("DEPRECATION")
