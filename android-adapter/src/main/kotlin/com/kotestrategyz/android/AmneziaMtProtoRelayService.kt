@@ -128,6 +128,10 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RECOVER && startJob?.isActive == true) {
+            scope.launch { selfCheckAndRepair() }
+            return START_NOT_STICKY
+        }
         // Android may redeliver START intents while the relay is already
         // starting/running. Never create a second listener or duplicate health loop.
         if (startJob?.isActive == true) {
@@ -568,6 +572,72 @@ class AmneziaMtProtoRelayService : Service() {
         return binding
     }
 
+    private suspend fun selfCheckAndRepair() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        val mode = readRouteMode(prefs)
+        KszEventLog.record(applicationContext, "mtproto_self_check_started", details = mapOf("mode" to mode.name))
+        prefs.edit()
+            .putBoolean("ksz_mtproto_proxy_healthy", false)
+            .putString("ksz_mtproto_proxy_state", "RECOVERING")
+            .putString("ksz_mtproto_proxy_error", "Самопроверка MTProto")
+            .apply()
+        try {
+            val binding = buildSelectedRouteBinding(prefs)
+            val settings = MtProtoProxySettings(secretHex = MtProtoSecretStore(prefs).loadOrCreate())
+            val current = selectedRoute
+            val currentIsHealthy = relay?.isRunning() == true &&
+                current?.mode == binding.mode &&
+                current.routeName == binding.routeName &&
+                prefs.getString("ksz_mtproto_proxy_state", "") == "READY"
+            if (currentIsHealthy) {
+                val currentProbe = runHealthProbe(settings, timeoutMillis = 10_000)
+                if (currentProbe.passed) {
+                    prefs.edit()
+                        .putBoolean("ksz_mtproto_proxy_running", true)
+                        .putBoolean("ksz_mtproto_proxy_healthy", true)
+                        .putString("ksz_mtproto_proxy_state", "READY")
+                        .putString("ksz_mtproto_proxy_error", "")
+                        .apply()
+                    KszEventLog.record(applicationContext, "mtproto_self_check_passed", details = mapOf(
+                        "mode" to binding.mode.name, "route" to binding.routeName,
+                        "duration_ms" to currentProbe.latencyMs.toString(),
+                    ))
+                    return
+                }
+            }
+            relayRestartMutex.withLock {
+                selectedRoute = binding
+                restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)
+            }
+            val probe = runHealthProbe(settings, timeoutMillis = 10_000)
+            prefs.edit()
+                .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
+                .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
+                .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                .apply()
+            KszEventLog.record(
+                applicationContext,
+                if (probe.passed) "mtproto_self_repair_completed" else "mtproto_self_repair_upstream_failed",
+                if (probe.passed) "INFO" else "WARN",
+                mapOf(
+                    "mode" to binding.mode.name, "route" to binding.routeName,
+                    "duration_ms" to probe.latencyMs.toString(), "detail" to probe.detail.take(120),
+                ),
+            )
+        } catch (failure: Exception) {
+            prefs.edit()
+                .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                .putBoolean("ksz_mtproto_proxy_healthy", false)
+                .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                .putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName)
+                .apply()
+            KszEventLog.record(applicationContext, "mtproto_self_repair_failed", "ERROR", mapOf(
+                "mode" to mode.name, "reason" to failure.javaClass.simpleName,
+            ))
+        }
+    }
+
     private suspend fun runHealthProbe(
         settings: MtProtoProxySettings,
         timeoutMillis: Int = 25_000,
@@ -762,6 +832,17 @@ class AmneziaMtProtoRelayService : Service() {
 
         const val ACTION_RECONFIGURE_MTPROTO = "com.kotestrategyz.mobile.action.RECONFIGURE_MTPROTO"
         const val ACTION_STOP_MTPROTO = "com.kotestrategyz.mobile.action.STOP_MTPROTO"
+        const val ACTION_RECOVER = "com.kotestrategyz.mobile.action.RECOVER_MTPROTO"
+
+        fun recover(context: android.content.Context) {
+            if (appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN) {
+                context.startService(Intent(context, ByeDpiVpnService::class.java).setAction(ACTION_RECONFIGURE_MTPROTO))
+                return
+            }
+            val intent = Intent(context, AmneziaMtProtoRelayService::class.java).setAction(ACTION_RECOVER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+        }
 
         fun start(context: android.content.Context) {
             // ByeDPI's VpnService already owns the foreground notification and
