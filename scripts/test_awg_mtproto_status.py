@@ -21,7 +21,16 @@ required_service = [
     "verifyAwgSocketSource",
     "getLinkProperties(awgNetwork)?.linkAddresses",
     "connectivity.allNetworks.forEach",
+    "buildSelectedRouteBinding",
+    "MtProtoRouteModePolicy.select",
+    "prepareSocket = { socket -> prepareAwgSocket(socket) }",
     "verifyConnected = { socket -> verifyAwgSocketSource(socket) }",
+    "resolveHost = { host -> resolveAwgHost(host) }",
+    "physical.bindSocket(socket)",
+    "physical.verifySocketSource(socket)",
+    "physical.resolveHost(host)",
+    "allowDirectTcpFallback = false",
+    "allowDirectTcpFallback = true",
     "relayRestartMutex.withLock",
     "lastUnderlayRecoveryAt",
     "delay(1_500)",
@@ -115,12 +124,13 @@ if "mtproto_ws_close_received" not in connector:
 
 callback_start = service.index("private fun onUnderlayNetworkChanged")
 callback_end = service.index("@Synchronized", callback_start)
-if "restartListener(" in service[callback_start:callback_end]:
-    raise SystemExit("Underlay changes must not restart the loopback MTProto listener")
-if "relay?.invalidateUpstreamSessions()" not in service[callback_start:callback_end]:
-    raise SystemExit("Underlay changes must invalidate stale upstream sessions without replacing the listener")
-if "fun invalidateUpstreamSessions(): Int" not in server or '"listener_preserved" to "true"' not in server:
-    raise SystemExit("MTProto relay must close stale client/upstream sessions while preserving its loopback listener")
+callback = service[callback_start:callback_end]
+if 'val next = buildSelectedRouteBinding(prefs)' not in callback:
+    raise SystemExit("Underlay changes must re-select the configured MTProto route")
+if 'selectedRoute = next' not in callback or 'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)' not in callback:
+    raise SystemExit("Underlay changes must rebuild the listener with the newly selected Network binding")
+if 'previous.routeName' not in callback or '"route" to next.routeName' not in callback:
+    raise SystemExit("Route handover must be visible in the event journal")
 
 if "verifyConnected.invoke(socket)" not in server or "VPN_SOCKET_LEAK_BLOCKED" not in server:
     raise SystemExit("TCP fallback must verify the connected VPN source before use")
@@ -228,8 +238,8 @@ if "buildsHttpUpgradeWithRealCrLfTerminators" not in (root / "core/src/test/kotl
     raise SystemExit("WebSocket Upgrade request must have a CRLF unit test")
 if "candidate.close()" not in connector or "mtproto_ws_tls_ready" not in connector:
     raise SystemExit("WSS TLS retry must close failed sockets and log TLS completion")
-if "AWG_ROUTE_NOT_READY_AFTER_UNDERLAY_CHANGE" not in service or "mtproto_awg_route_ready_after_handover" not in service:
-    raise SystemExit("AWG handover must wait for the new VPN route before probing")
+if "mtproto_route_reselected_after_handover" not in service or "buildSelectedRouteBinding(prefs)" not in service:
+    raise SystemExit("Route handover must reselect and bind DNS/sockets to the new route before probing")
 if "for (attempt in 1..3)" not in service or "timeoutMillis = 8_000" not in service:
     raise SystemExit("AWG handover must retry short protocol probes on fresh sockets")
 
