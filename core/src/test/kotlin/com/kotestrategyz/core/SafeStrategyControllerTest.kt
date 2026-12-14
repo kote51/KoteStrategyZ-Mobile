@@ -47,7 +47,7 @@ class SafeStrategyControllerTest {
     }
 
     @Test
-    fun lastKnownGoodIsRevalidatedBeforeOtherCandidatesAfterACommit() {
+    fun controllerKeepsTrialOpenUntilLiveApplyIsConfirmed() {
         val controller = SafeStrategyController(
             listOf(
                 profile("yt-safe", ServiceId.YOUTUBE),
@@ -61,19 +61,33 @@ class SafeStrategyControllerTest {
         assertEquals("yt-first-alt", first.candidateProfile?.id)
         val evidence = mapOf(ServiceId.YOUTUBE to true)
         controller.recordCandidateEvidence(ServiceId.YOUTUBE, "yt-first-alt", evidence, 2)
-        controller.recordCandidateEvidence(ServiceId.YOUTUBE, "yt-first-alt", evidence, 3)
+        val committed = controller.recordCandidateEvidence(
+            ServiceId.YOUTUBE, "yt-first-alt", evidence, 3
+        )
+        assertEquals(StrategyTrialAction.COMMIT_CANDIDATE, committed.action)
 
-        // The candidate is committed in the controller, but is not last-known-good
-        // until live application is confirmed. Revalidation must try the old LKG.
+        // Commit is only a proposal. Until the live engine confirms apply,
+        // another trial must not start and last-known-good must remain intact.
+        val whileApplying = controller.beginTrial(
+            ServiceId.YOUTUBE, ServiceHealth.DEGRADED, emptySet(), 4
+        )
+        assertEquals(StrategyTrialAction.NONE, whileApplying.action)
+        assertEquals("TRIAL_ALREADY_RUNNING", whileApplying.reason)
+        assertEquals("yt-first-alt", whileApplying.candidateProfile?.id)
+
+        controller.confirmLiveApply(ServiceId.YOUTUBE)
+        assertEquals("yt-first-alt", controller.activeProfile(ServiceId.YOUTUBE)?.id)
+
         val next = controller.beginTrial(
             ServiceId.YOUTUBE,
             ServiceHealth.DEGRADED,
             emptySet(),
-            4,
+            5,
             probeEvidence = listOf(
                 successfulEvidence(ServiceId.YOUTUBE, "yt-first-alt", 3),
             ),
         )
+        assertEquals(StrategyTrialAction.TEST_CANDIDATE, next.action)
         assertEquals("yt-safe", next.candidateProfile?.id)
     }
 
