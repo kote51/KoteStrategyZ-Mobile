@@ -82,3 +82,10 @@ Saved lists are not yet connected to the live AWG route table. The Android GoBac
 The portable core now includes `AwgConfigApplyCoordinator`, a fail-closed transaction around an already reviewed candidate. It requires explicit approval, a live tunnel, and a previous last-known-good config. The platform adapter must replace the config through the existing GoBackend tunnel, verify the new handshake, and run a probe bound to that tunnel. Only after both checks pass may it persist the candidate as the active encrypted profile.
 
 If restart, handshake, or tunnel-bound probe fails, the coordinator attempts to restore the previous config and verifies its handshake and probe. A failed rollback is reported distinctly; it is never described as recovered. The coordinator is not yet wired to the Android UI or GoBackend. The Android adapter must implement the runtime contract and must not use a physical-network probe as proof of AWG reachability. Candidate and previous config text are never included in result values or diagnostic reasons.
+
+
+### Android GoBackend adapter status
+
+An Android-side runtime adapter now uses the existing `AmneziaWgController` backend instance for a controlled DOWN/UP replacement. It fingerprints the in-memory active config (SHA-256 only) and refuses to start a transaction unless the encrypted last-known-good config matches the live tunnel. The adapter waits for a fresh peer handshake and performs a TLS probe through the uniquely identified `kszawg` Android VPN Network; it verifies the socket source address belongs to that VPN interface. It never accepts a physical-network fallback as success.
+
+This adapter is not yet exposed in the UI and is not automatically invoked. Its default probe target is `www.cloudflare.com:443`; split-tunnel profiles that do not route that target will fail closed. A later UI must let the user review/select an appropriate probe target that is actually covered by the candidate routes before enabling application. The candidate is persisted only after the core transaction reports successful handshake and VPN-bound TLS verification.
