@@ -34,6 +34,8 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var runButton: Button
     private lateinit var autoApplyToggle: CheckBox
     private lateinit var profileStatus: TextView
+    private lateinit var connectionLight: TextView
+    private lateinit var connectionHealth: TextView
     private lateinit var profileAutoToggle: CheckBox
     private var networkMonitor: KoteNetworkMonitor? = null
     private val profileRuntime by lazy { NetworkProfileRuntime(this) }
@@ -73,6 +75,16 @@ class NetworkDiagnosticsActivity : Activity() {
             setPadding(0, dp(12), 0, 0)
         }
         root.addView(profileStatus)
+        val healthRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        connectionLight = label("●", 22, Color.rgb(255, 181, 71), true)
+        connectionHealth = label("Качество физической сети: ожидает проверки", 13, Color.rgb(159, 178, 200), false)
+        healthRow.addView(connectionLight, LinearLayout.LayoutParams(dp(28), dp(32)))
+        healthRow.addView(connectionHealth, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(healthRow)
         val saveNetworkProfileButton = Button(this).apply {
             text = "Сохранить профиль текущей сети"
             isAllCaps = false
@@ -297,8 +309,10 @@ class NetworkDiagnosticsActivity : Activity() {
                 profileStatus.post {
                     profileStatus.text = "Профиль сети: ${decision.profile.strategyProfileId} · ${decision.profile.ipFamilyMode}\n${decision.reason}. Маршруты не менялись."
                 }
+                setConnectionIndicator(Color.rgb(255, 181, 71), "Сеть подтверждена; ожидает диагностики")
             } else if (snapshots.isEmpty()) {
                 profileStatus.post { profileStatus.text = "Профиль сети: нет подтверждённой физической сети." }
+                setConnectionIndicator(Color.rgb(220, 38, 38), "Нет подтверждённой физической сети")
             }
         }).also { monitor ->
             runCatching { monitor.start(); monitor.refreshAll() }
@@ -441,6 +455,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun runDiagnostics() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
+        setConnectionIndicator(Color.rgb(255, 181, 71), "Проверка DNS, TCP и TLS…")
         KszEventLog.record(this, "network_diagnostics_started")
         latestReport = ""
         val startedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
@@ -460,6 +475,7 @@ class NetworkDiagnosticsActivity : Activity() {
                 }
                 if (networks.isEmpty()) {
                     KszEventLog.record(this, "network_diagnostics_no_validated_network", "WARN")
+                    setConnectionIndicator(Color.rgb(220, 38, 38), "Нет подтверждённой физической сети")
                     publish("Нет подтверждённой физической сети с доступом в Интернет.")
                     return@execute
                 }
@@ -475,6 +491,9 @@ class NetworkDiagnosticsActivity : Activity() {
                 val diagnosticProfileRuntime = NetworkProfileRuntime(this)
                 val hosts = listOf("www.youtube.com", "discord.com", "api.telegram.org")
                 val report = StringBuilder()
+                var totalTestedHosts = 0
+                var successfulTcpHosts = 0
+                var successfulTlsHosts = 0
                 networks.forEachIndexed { index, network ->
                     val caps = connectivity.getNetworkCapabilities(network) ?: return@forEachIndexed
                     val snapshot = NetworkSnapshot.from(network, caps, connectivity.getLinkProperties(network))
@@ -503,7 +522,11 @@ class NetworkDiagnosticsActivity : Activity() {
                         timeoutMillis = 2500,
                         minimumSuccessfulHosts = 2,
                     )
-                    (result.ipv4 + result.ipv6).forEach { item ->
+                    val testedHosts = result.ipv4 + result.ipv6
+                    totalTestedHosts += testedHosts.size
+                    successfulTcpHosts += testedHosts.count { it.tcp.success }
+                    successfulTlsHosts += testedHosts.count { it.tls.success }
+                    testedHosts.forEach { item ->
                         listOf("DNS" to item.dns, "TCP" to item.tcp, "TLS" to item.tls)
                             .forEach { (stage, step) ->
                                 KszEventLog.record(this, "network_probe_result",
@@ -526,10 +549,20 @@ class NetworkDiagnosticsActivity : Activity() {
                         .append(" · критерий доступности: TCP · ${result.decision.reason}")
                         .append("\nМаршруты AWG не изменялись; автоматического обхода VPN нет.\n")
                 }
+                val requiredSuccesses = maxOf(2, (totalTestedHosts + 1) / 2)
+                when {
+                    totalTestedHosts == 0 -> setConnectionIndicator(Color.rgb(220, 38, 38), "Нет результатов сетевой проверки")
+                    successfulTlsHosts >= requiredSuccesses ->
+                        setConnectionIndicator(Color.rgb(22, 163, 74), "Хорошо: DNS, TCP и TLS проходят")
+                    successfulTcpHosts >= requiredSuccesses ->
+                        setConnectionIndicator(Color.rgb(255, 181, 71), "Частично: TCP проходит, TLS требует внимания")
+                    else -> setConnectionIndicator(Color.rgb(220, 38, 38), "Плохо: большинство TCP-проверок не проходит")
+                }
                 KszEventLog.record(this, "network_diagnostics_completed")
                 publish(report.toString().ifBlank { "Не удалось получить сведения о физических сетях." })
             } catch (error: Exception) {
                 KszEventLog.record(this, "network_diagnostics_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
+                setConnectionIndicator(Color.rgb(220, 38, 38), "Диагностика завершилась ошибкой")
                 publish("Ошибка диагностики: ${error.javaClass.simpleName}: ${error.message}")
             }
         }
@@ -559,6 +592,13 @@ class NetworkDiagnosticsActivity : Activity() {
             if (failedStage != null) report.append("; ПЕРВЫЙ СБОЙ: ").append(failedStage.name)
         }
         report.append("\n")
+    }
+
+    private fun setConnectionIndicator(color: Int, message: String) {
+        runOnUiThread {
+            if (::connectionLight.isInitialized) connectionLight.setTextColor(color)
+            if (::connectionHealth.isInitialized) connectionHealth.text = message
+        }
     }
 
     private fun publish(value: String) {
