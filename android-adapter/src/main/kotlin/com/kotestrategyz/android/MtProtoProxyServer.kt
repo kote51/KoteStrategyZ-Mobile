@@ -43,6 +43,7 @@ class MtProtoProxyServer(
     private val awaitUpstreamReady: (() -> Boolean)? = null,
     /** Native Telegram TCP is opt-in; WSS remains the default transport. */
     private val allowDirectTcpFallback: Boolean = false,
+    private val routeLabel: String = "unspecified",
 ) : Closeable {
     private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
     private val running = AtomicBoolean(false)
@@ -1101,7 +1102,7 @@ class MtProtoProxyServer(
     }
 
     private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {
-        eventContext?.let { KszEventLog.record(it, event, level, details) }
+        eventContext?.let { KszEventLog.record(it, event, level, mapOf("route" to routeLabel) + details) }
     }
 
     companion object {
