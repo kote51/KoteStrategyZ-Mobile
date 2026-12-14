@@ -38,6 +38,7 @@ class AmneziaMtProtoRelayService : Service() {
     private val relayRestartMutex = Mutex()
     private val healthProbeMutex = Mutex()
     @Volatile private var lastUnderlayRecoveryAt = 0L
+    @Volatile private var lastAutoRouteEvaluationAtMs = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
     @Volatile private var selectedRoute: SelectedRouteBinding? = null
 
@@ -169,6 +170,27 @@ class AmneziaMtProtoRelayService : Service() {
                 )
                 var lastProbeAt = SystemClock.elapsedRealtime()
                 while (isActive) {
+                    // AUTO continuously prefers AWG when it returns, but falls back
+                    // to a verified physical Network when the AWG route disappears.
+                    if (binding.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+                        SystemClock.elapsedRealtime() - lastAutoRouteEvaluationAtMs >= 5_000L) {
+                        lastAutoRouteEvaluationAtMs = SystemClock.elapsedRealtime()
+                        val activeBinding = selectedRoute
+                        val candidate = runCatching { buildSelectedRouteBinding(prefs) }.getOrNull()
+                        if (activeBinding != null && candidate != null && candidate.route != activeBinding.route) {
+                            selectedRoute = candidate
+                            restartListener(settings, "AUTO_ROUTE_SWITCH", candidate)
+                            KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
+                                "from" to activeBinding.routeName, "to" to candidate.routeName,
+                            ))
+                            val switchedProbe = runHealthProbe(settings, timeoutMillis = 8_000)
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_healthy", switchedProbe.passed)
+                                .putString("ksz_mtproto_proxy_state", if (switchedProbe.passed) "READY" else "DEGRADED")
+                                .putString("ksz_mtproto_proxy_error", if (switchedProbe.passed) "" else switchedProbe.detail.take(160))
+                                .apply()
+                        }
+                    }
                     if (relay?.isRunning() != true) {
                         relayRestartMutex.withLock {
                             if (relay?.isRunning() != true && selectedRoute?.awaitUpstreamReady?.invoke() == true) {
@@ -478,10 +500,6 @@ class AmneziaMtProtoRelayService : Service() {
                 }
             )
         }
-        KszEventLog.record(applicationContext, "mtproto_route_binding_created", details = mapOf(
-            "mode" to mode.name, "route" to binding.routeName,
-            "physical_candidates" to if (physical == null) "0_or_ambiguous" else "1",
-        ))
         return binding
     }
 
