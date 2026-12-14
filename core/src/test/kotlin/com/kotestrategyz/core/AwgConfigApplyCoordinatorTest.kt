@@ -176,4 +176,30 @@ class AwgConfigApplyCoordinatorTest {
         assertTrue(runtime.replacements.isEmpty())
     }
 
+
+    @Test fun targetProbeIsReusedToVerifyRollback() {
+        val previous = awgConfig("10.20.0.0/16, 10.30.0.0/16", "old.example")
+        val candidate = awgConfig("10.30.0.0/16, 10.20.0.0/16", "new.example")
+        val runtime = FakeRuntime(active = previous, candidateProbe = false)
+        val target = AwgProbeTarget("10.30.1.2", "probe.example.org")
+        val result = AwgConfigApplyCoordinator(runtime).apply(candidate, true, target)
+        assertEquals(AwgConfigApplyStatus.CANDIDATE_FAILED_ROLLED_BACK, result.status)
+        assertEquals(listOf(target, target), runtime.routedProbeTargets)
+        assertEquals(listOf(candidate, previous), runtime.replacements)
+    }
+
+    @Test fun targetNotCoveredByCandidateIsRejectedBeforeRestart() {
+        val previous = awgConfig("10.20.0.0/16, 10.30.0.0/16", "old.example")
+        val candidate = awgConfig("10.20.0.0/16", "new.example")
+        val runtime = FakeRuntime(active = previous)
+        val result = AwgConfigApplyCoordinator(runtime).apply(
+            candidate,
+            true,
+            AwgProbeTarget("10.30.1.2", "probe.example.org"),
+        )
+        assertEquals(AwgConfigApplyStatus.CANDIDATE_REJECTED, result.status)
+        assertEquals("AWG_PROBE_TARGET_NOT_COVERED_BY_CANDIDATE", result.reason)
+        assertTrue(runtime.replacements.isEmpty())
+    }
+
 }
