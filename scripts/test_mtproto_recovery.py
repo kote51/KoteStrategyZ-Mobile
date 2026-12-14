@@ -202,3 +202,29 @@ if "if (!running.compareAndSet(true, false)) return" in server:
     raise SystemExit("MTProto close must release the socket even after running was cleared")
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
+
+
+# Both MTProto caches are bounded: volatile WSS failures use an LRU cap,
+# while persistent last-good routes are limited to Telegram DC 1..5 and TTL.
+connector = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
+for item in [
+    "const val MAX_ENTRIES = 128",
+    "LinkedHashMap<String, Long>(16, 0.75f, true)",
+    "pruneExpired(now)",
+    "while (failedUntil.size > MAX_ENTRIES)",
+    "eldest.remove()",
+]:
+    if item not in connector:
+        raise SystemExit(f"MTProto WSS negative cache is not bounded: {item}")
+if "private fun pruneExpired(now: Long)" not in connector:
+    raise SystemExit("MTProto WSS negative cache does not prune expired entries")
+
+last_good = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoLastGoodRouteStore.kt").read_text(encoding="utf-8")
+for item in [
+    "if (dcId !in 1..5)",
+    "private fun prune(",
+    "now - savedAt !in 0..TTL_MS",
+    'transport != "wss"',
+]:
+    if item not in last_good:
+        raise SystemExit(f"Persistent MTProto route cache lacks bound/validation: {item}")
