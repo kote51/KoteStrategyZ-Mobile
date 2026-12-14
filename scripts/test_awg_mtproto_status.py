@@ -412,8 +412,10 @@ for item in ['failureStage = "tcp_connect"', 'failureStage = "tls_handshake"', '
 if "val deadline = started + timeoutMillis" not in probe or "remainingTimeout(deadline)" not in probe:
     raise SystemExit("MTProto local health probe does not enforce one total timeout deadline")
 
-if "for (address in ipv4.distinctBy" not in connector or "failureStage = \"tls_handshake\"" not in connector:
-    raise SystemExit("WSS must retry the complete TCP/TLS/Upgrade chain for each IPv4 address")
+if "for (address in addresses.distinctBy" not in connector or "failureStage = \"tls_handshake\"" not in connector:
+    raise SystemExit("WSS must retry the complete TCP/TLS/Upgrade chain for every permitted address family")
+if "it is Inet4Address || (allowIpv6 && it is Inet6Address)" not in connector:
+    raise SystemExit("WSS address filtering must keep IPv4 and gate IPv6 behind the route policy")
 for item in [
     "mtproto_ws_tls_client_hello_started",
     "mtproto_ws_tls_handshake_failed",
