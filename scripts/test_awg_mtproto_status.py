@@ -89,13 +89,15 @@ if "vpnNetworks.singleOrNull()?.first" in service:
 profiles_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedAmneziaProfilesStore.kt").read_text(encoding="utf-8")
 for item in [
     '"AES/GCM/NoPadding"', '"AndroidKeyStore"', "MAX_PROFILES = 20",
-    "MAX_TOTAL_CHARS = 1024 * 1024", "fun list(context: Context)",
+    "MAX_TOTAL_CHARS = 1024 * 1024", "AtomicFile", "noBackupFilesDir",\n    "file.startWrite()", "file.finishWrite(output)", "file.failWrite(output)",\n    "fun list(context: Context)",
     "fun upsert(context: Context", "fun markSuccessful(context: Context",
     "fun rename(context: Context", "fun delete(context: Context",
     "SavedAmneziaConfigStore.load(context)", "persist(context, listOf(migrated))",
 ]:
     if item not in profiles_store:
         raise SystemExit(f"Encrypted AmneziaWG multi-profile storage is missing: {item}")
+if "getSharedPreferences(" in profiles_store:
+    raise SystemExit("Encrypted AWG profile library must use atomic no-backup file storage, not large SharedPreferences blobs")
 for item in [
     "showProfilesDialog()", "showProfileActions(profile:", "SavedAmneziaProfilesStore.upsert(",
     "SavedAmneziaProfilesStore.markSuccessful(", "SavedAmneziaProfilesStore.rename(",
