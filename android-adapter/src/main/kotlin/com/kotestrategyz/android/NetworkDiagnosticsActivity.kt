@@ -571,13 +571,14 @@ class NetworkDiagnosticsActivity : Activity() {
                         .append(" · критерий доступности: TCP · ${result.decision.reason}")
                         .append("\nМаршруты AWG не изменялись; автоматического обхода VPN нет.\n")
                 }
-                val requiredSuccesses = maxOf(2, (totalTestedHosts + 1) / 2)
+                val greenThreshold = maxOf(2, (totalTestedHosts * 3 + 3) / 4)
+                val warningThreshold = maxOf(1, (totalTestedHosts + 1) / 2)
                 when {
                     totalTestedHosts == 0 -> setConnectionIndicator(Color.rgb(220, 38, 38), "Нет результатов сетевой проверки")
-                    successfulTlsHosts >= requiredSuccesses ->
+                    successfulTlsHosts >= greenThreshold ->
                         setConnectionIndicator(Color.rgb(22, 163, 74), "Хорошо: DNS, TCP и TLS проходят")
-                    successfulTcpHosts >= requiredSuccesses ->
-                        setConnectionIndicator(Color.rgb(255, 181, 71), "Частично: TCP проходит, TLS требует внимания")
+                    successfulTlsHosts >= warningThreshold || successfulTcpHosts >= warningThreshold ->
+                        setConnectionIndicator(Color.rgb(255, 181, 71), "Частично: часть проверок проходит, TLS требует внимания")
                     else -> setConnectionIndicator(Color.rgb(220, 38, 38), "Плохо: большинство TCP-проверок не проходит")
                 }
                 KszEventLog.record(this, "network_diagnostics_completed")
