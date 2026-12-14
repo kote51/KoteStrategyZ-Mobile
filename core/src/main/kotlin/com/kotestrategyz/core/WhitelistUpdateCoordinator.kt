@@ -13,6 +13,7 @@ enum class WhitelistApplyStatus {
     APPROVAL_REQUIRED,
     PROBE_REQUIRED,
     INVALID_CANDIDATE,
+    PURPOSE_NOT_ROUTABLE,
     PREVIEW_STALE,
     NO_CHANGES,
     ROUTE_APPLY_FAILED,
@@ -66,6 +67,9 @@ class WhitelistUpdateCoordinator(
 
         val candidate = preview.candidate
         if (!engine.isValidSnapshot(candidate)) return WhitelistApplyResult(WhitelistApplyStatus.INVALID_CANDIDATE)
+        if (candidate.purpose != WhitelistPurpose.DIRECT_BYPASS) {
+            return WhitelistApplyResult(WhitelistApplyStatus.PURPOSE_NOT_ROUTABLE)
+        }
         val previous = engine.snapshot(candidate.sourceId)
         if (previous?.revision != preview.expectedPreviousRevision ||
             previous?.contentSha256 != preview.expectedPreviousSha256
@@ -73,7 +77,7 @@ class WhitelistUpdateCoordinator(
             return WhitelistApplyResult(WhitelistApplyStatus.PREVIEW_STALE)
         }
 
-        if (previous != null && previous.sourceTier != candidate.sourceTier) {
+        if (previous != null && (previous.sourceTier != candidate.sourceTier || previous.purpose != candidate.purpose)) {
             return WhitelistApplyResult(WhitelistApplyStatus.PREVIEW_STALE)
         }
         if (previous != null && previous.revision == candidate.revision &&
