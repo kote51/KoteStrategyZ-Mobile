@@ -31,19 +31,27 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal object MtProtoWsFailureCache {
     private const val TTL_MS = 10 * 60 * 1000L
-    private val failedUntil = ConcurrentHashMap<String, Long>()
+    // A DNS/WSS sweep can discover many host/IP pairs. Keep this volatile
+    // negative cache bounded so transient outages cannot grow it indefinitely.
+    const val MAX_ENTRIES = 128
+    private val lock = Any()
+    private val failedUntil = java.util.LinkedHashMap<String, Long>(16, 0.75f, true)
 
     fun isFailed(context: Context?, address: String): Boolean =
         isFailed(context, "", address)
 
     fun isFailed(context: Context?, host: String, address: String): Boolean {
-        val key = key(context, host, address)
-        val until = failedUntil[key] ?: return false
-        if (until <= android.os.SystemClock.elapsedRealtime()) {
-            failedUntil.remove(key, until)
-            return false
+        val cacheKey = key(context, host, address)
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            pruneExpired(now)
+            val until = failedUntil[cacheKey] ?: return false
+            if (until <= now) {
+                failedUntil.remove(cacheKey)
+                return false
+            }
+            return true
         }
-        return true
     }
 
     // Compatibility for non-WSS legacy probes; new WSS paths use host+IP and
@@ -58,22 +66,48 @@ internal object MtProtoWsFailureCache {
             error.message.orEmpty().contains("hostname verification", ignoreCase = true)
         val tcpTimeout = error is SocketTimeoutException
         if (address.isBlank() || !(hostnameFailure || tcpTimeout)) return
-        failedUntil[key(context, host, address)] = android.os.SystemClock.elapsedRealtime() + TTL_MS
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            pruneExpired(now)
+            failedUntil[key(context, host, address)] = now + TTL_MS
+            while (failedUntil.size > MAX_ENTRIES) {
+                val eldest = failedUntil.entries.iterator()
+                if (!eldest.hasNext()) break
+                eldest.next()
+                eldest.remove()
+            }
+        }
     }
 
     fun clearAll() {
-        failedUntil.clear()
+        synchronized(lock) { failedUntil.clear() }
     }
 
     fun remainingMillis(context: Context?, address: String): Long =
         remainingMillis(context, "", address)
 
     fun remainingMillis(context: Context?, host: String, address: String): Long {
-        val key = key(context, host, address)
-        val until = failedUntil[key] ?: return 0L
-        val remaining = until - android.os.SystemClock.elapsedRealtime()
-        if (remaining <= 0L) failedUntil.remove(key, until)
-        return remaining.coerceAtLeast(0L)
+        val cacheKey = key(context, host, address)
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            pruneExpired(now)
+            val until = failedUntil[cacheKey] ?: return 0L
+            val remaining = until - now
+            if (remaining <= 0L) failedUntil.remove(cacheKey)
+            return remaining.coerceAtLeast(0L)
+        }
+    }
+
+    internal fun entryCount(): Int = synchronized(lock) {
+        pruneExpired(android.os.SystemClock.elapsedRealtime())
+        failedUntil.size
+    }
+
+    private fun pruneExpired(now: Long) {
+        val iterator = failedUntil.entries.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next().value <= now) iterator.remove()
+        }
     }
 
     private fun key(context: Context?, host: String, address: String): String =
