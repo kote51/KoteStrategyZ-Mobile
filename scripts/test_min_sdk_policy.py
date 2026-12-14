@@ -16,4 +16,6 @@ if "# minSdk is Android 9 (API 28): V2 is the minimum required scheme." not in w
     raise SystemExit("APK signature compatibility policy must document Android 9 / API 28")
 if "Test Android 9+ compatibility" not in roadmap:
     raise SystemExit("Roadmap must declare Android 9+ as the compatibility floor")
+if "Android 7+" in roadmap:
+    raise SystemExit("Roadmap still advertises Android 7+ compatibility")
 print("Android 9 minimum SDK policy passed.")
