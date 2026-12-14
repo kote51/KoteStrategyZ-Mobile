@@ -222,8 +222,23 @@ for item in [
         raise SystemExit(f"MTProto self-repair is not generation-fenced and serialized: {item}")
 if self_repair.index("val recoveryGeneration = underlayChangeGeneration.get()") > self_repair.index("buildSelectedRouteBinding(prefs)"):
     raise SystemExit("MTProto self-repair must capture its underlay generation before selecting a route")
-if self_repair.index("underlayRecoveryStateLock") > self_repair.index('"READY"'):
+if self_repair.index('val published = synchronized(underlayRecoveryStateLock)', self_repair.index("val probe = runHealthProbe")) > self_repair.index('putString("ksz_mtproto_proxy_state", if (probe.passed) "READY"'):
     raise SystemExit("MTProto self-repair health publication must be fenced by the shared underlay state lock")
+
+startup_start = service.index("startJob = scope.launch")
+startup_end = service.index("startupComplete = true", startup_start)
+startup = service[startup_start:startup_end]
+for item in [
+    "while (true)", "startupGeneration = underlayChangeGeneration.get()",
+    "val candidateBinding = buildSelectedRouteBinding(prefs)", "candidate.start()",
+    "synchronized(underlayRecoveryStateLock)", "selectedRoute = candidateBinding",
+    "relay = candidate", "candidate.close()", "mtproto_startup_route_superseded",
+    "startupStatePublished", "mtproto_startup_probe_superseded",
+]:
+    if item not in startup:
+        raise SystemExit(f"MTProto startup route publication is not generation-fenced: {item}")
+if startup.index("candidate.start()") > startup.index("synchronized(underlayRecoveryStateLock)"):
+    raise SystemExit("MTProto startup must verify the generation after opening and before publishing the relay")
 
 event_log_contract = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for key in ['"source"', '"vpn_address_count"', '"route"']:
