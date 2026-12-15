@@ -32,13 +32,13 @@ Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc0
 
 - [x] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code. Audit recorded in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`: the pinned AWG Go loop reads outbound packets in `device/send.go:RoutineReadFromTUN()` and writes decrypted inbound packets in `device/receive.go`; the Android TUN FD is passed through `awgTurnOn()`. ByeDPI/hev owns a separate, mutually exclusive `VpnService`; it is not the AWG packet loop.
 - [ ] Wire the existing `PacketClassificationPipeline` into real TUN packet processing; classification alone is not packet interception or forwarding.
-- [ ] Implement packet handling with clear ownership, bounded queues/buffers, cancellation, backpressure, and safe shutdown/restart behavior.
-- [ ] Intercept DNS traffic (UDP and TCP port 53) at the packet boundary and pass it to the internal DNS manager.
-- [ ] Preserve the existing VPN ownership and traffic path. Do not create a second independent Android `VpnService` or TUN interface.
-- [ ] Ensure resolver transport is routed through AmneziaWG, with explicit loop prevention and no unintended DNS leakage or physical-network bypass.
+- [~] Add bounded asynchronous UDP DoH workers and a bounded gVisor TCP DNS stack inside the existing AWG packet path, with cancellation and AWG shutdown cleanup. General packet-classification integration, whole-path backpressure, and full restart-state acceptance remain pending.
+- [~] Intercept UDP/TCP port 53 at the AWG packet boundary and forward DNS messages through the bounded DoH proxies. Integration with the expandable internal DNS provider manager remains pending.
+- [x] Preserve the existing VPN ownership and traffic path: DNS interception is patched into the existing AmneziaWG userspace TUN loop; no second independent Android `VpnService` or TUN interface is introduced.
+- [~] Require a matching DoH socket tuple whose opening SYN was observed at the AWG TUN reader, and fail closed when that TUN-entry proof is absent. Peer egress and physical-interface leak absence are not yet proven.
 - [ ] Explicitly exclude/mark internal resolver transport flows so they cannot be intercepted recursively.
-- [ ] Preserve non-DNS traffic behavior and existing app functionality.
-- [ ] Handle IPv4 and IPv6 packets, TCP fallback, fragmentation/MTU constraints, malformed packets, and resource limits safely.
+- [~] Non-DNS packets continue through the existing AWG packet path in the patch; full device-level regression and traffic-preservation acceptance remain pending.
+- [~] Implement bounded IPv4/IPv6 UDP and TCP DNS parsing/forwarding, selected fragment tracking, malformed-frame rejection, and MTU-aware response handling. Unsupported IPv6 extension/fragment cases and complete device-level acceptance remain pending.
 - [ ] Add a clear TUN state machine and watchdog for a stalled packet loop, without creating competing restart loops.
 
 ## 2. Expandable DNS provider manager
