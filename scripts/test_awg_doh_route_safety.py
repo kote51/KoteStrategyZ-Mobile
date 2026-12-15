@@ -51,6 +51,23 @@ if "device.kszInterceptDNS(elem.packet)" not in send_loop:
     raise SystemExit("UDP/53 interception is not wired into the AWG TUN reader")
 if "device.kszInterceptTCPDNS(elem.packet)" not in send_loop:
     raise SystemExit("TCP/53 interception is not wired into the AWG TUN reader")
+
+# DNS interception must happen at the TUN boundary before AllowedIPs peer
+# selection. A future patch that moves either hook below the lookup could
+# silently restore a physical-underlay fallback for split routes.
+observe_at = send_loop.find("device.kszObserveDoHBootstrapPacket(elem.packet)")
+udp_at = send_loop.find("device.kszInterceptDNS(elem.packet)")
+tcp_at = send_loop.find("device.kszInterceptTCPDNS(elem.packet)")
+peer_lookup_at = send_loop.find("peer = device.allowedips.Lookup(dst)")
+if min(observe_at, udp_at, tcp_at, peer_lookup_at) < 0 or not (observe_at < udp_at < tcp_at < peer_lookup_at):
+    raise SystemExit("DoH route proof and UDP/TCP DNS interception must run before AllowedIPs peer selection")
+for marker in (
+    "if device.kszInterceptDNS(elem.packet) {",
+    "if device.kszInterceptTCPDNS(elem.packet) {",
+):
+    start = send_loop.find(marker)
+    if start < 0 or "continue" not in send_loop[start:send_loop.find("}", start) + 1]:
+        raise SystemExit("Intercepted DNS packets must leave the ordinary AllowedIPs path without plaintext fallback")
 if "kszDoHQueue = make(chan []byte, 64)" not in device_source:
     raise SystemExit("Bounded UDP DoH worker queue is not initialized with the AWG Device")
 
