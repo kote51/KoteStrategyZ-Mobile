@@ -94,5 +94,5 @@ if "device.kszInterceptDNS(elem.packet)" not in source:
     source = source.replace(needle, replacement, 1)
     send.write_text(source, encoding="utf-8")
 
-print("KSZ UDP DNS-over-HTTPS interception wired into the existing AWG TUN loop (fail-closed)")
+print("KSZ UDP and TCP DNS-over-HTTPS interception wired into the existing AWG TUN loop (fail-closed)")
 
