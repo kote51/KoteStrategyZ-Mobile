@@ -88,9 +88,9 @@ once(
 )
 once(
     "    public static class VpnService extends android.net.VpnService {\n"
-    "        @Nullable private volatile GoBackend owner;\n",
+    "        @Nullable private GoBackend owner;\n",
     "    public static class VpnService extends android.net.VpnService {\n"
-    "        @Nullable private GoBackend owner;\n"
+    "        @Nullable private volatile GoBackend owner;\n"
     "        @Nullable private ConnectivityManager connectivityManager;\n"
     "        @Nullable private ConnectivityManager.NetworkCallback underlayCallback;\n\n"
     "        private void registerUnderlayCallback() {\n"
