@@ -33,10 +33,53 @@ if replace_line not in mod_text:
     consumer_go_mod.write_text(mod_text, encoding="utf-8")
 
 repo_root = Path(__file__).resolve().parents[1]
-for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go"):
+for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go"):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
         raise SystemExit(f"KSZ inspector source missing: {src}")
     (device / name).write_bytes(src.read_bytes())
 
-print("KSZ read-only DNS packet observer wired into AmneziaWG RoutineReadFromTUN")
+
+# Wire the bounded UDP DoH proxy into the same AWG-owned TUN packet loop.
+device_go = device / "device.go"
+ds = device_go.read_text(encoding="utf-8")
+field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
+field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n"
+if "kszDoHQueue chan []byte" not in ds:
+    if field_anchor not in ds:
+        raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
+    ds = ds.replace(field_anchor, field_add, 1)
+init_anchor = "\tdevice.closed = make(chan struct{})\n"
+if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
+    if init_anchor not in ds:
+        raise SystemExit("Pinned AWG Device initialization anchor changed")
+    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tgo device.kszDoHWorker()\n", 1)
+device_go.write_text(ds, encoding="utf-8")
+
+receive = device / "receive.go"
+rs = receive.read_text(encoding="utf-8")
+write_anchor = "\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)\n"
+write_replacement = "\t\t\tdevice.kszTunWriteMu.Lock()\n\t\t\t_, err := device.tun.device.Write(bufs, MessageTransportOffsetContent)\n\t\t\tdevice.kszTunWriteMu.Unlock()\n"
+if "device.kszTunWriteMu.Lock()" not in rs:
+    if write_anchor not in rs:
+        raise SystemExit("Pinned AWG inbound TUN write anchor changed")
+    rs = rs.replace(write_anchor, write_replacement, 1)
+receive.write_text(rs, encoding="utf-8")
+
+needle = "\t\t\telem.packet = bufs[i][offset : offset+sizes[i]]\n\t\t\telem.padding = padding\n"
+replacement = needle + (
+    '\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\n'
+    '\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
+    '\t\t\t}\n'
+    '\t\t\tif device.kszInterceptDNS(elem.packet) {\n'
+    '\t\t\t\tcontinue // handled asynchronously; failure is fail-closed, never plaintext DNS fallback\n'
+    '\t\t\t}\n'
+)
+if "device.kszInterceptDNS(elem.packet)" not in source:
+    if needle not in source:
+        raise SystemExit("Pinned AWG TUN read-loop anchor changed; refusing DoH packet interception")
+    source = source.replace(needle, replacement, 1)
+    send.write_text(source, encoding="utf-8")
+
+print("KSZ UDP DNS-over-HTTPS interception wired into the existing AWG TUN loop (fail-closed)")
+
