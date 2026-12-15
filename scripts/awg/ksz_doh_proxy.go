@@ -105,11 +105,12 @@ func kszDNSName(msg []byte, start int) (int, string, bool) {
 		pos++
 		if n == 0 {
 			if !jumped { next = pos }
-			if len(labels) > 255 { return 0, "", false }
+			if len(labels) >= 255 { return 0, "", false }
+			labels = append(labels, 0)
 			return next, string(labels), true
 		}
-		if pos+n > len(msg) || len(labels)+n+1 > 255 { return 0, "", false }
-		if len(labels) != 0 { labels = append(labels, '.') }
+		if pos+n > len(msg) || len(labels)+n+2 > 255 { return 0, "", false }
+		labels = append(labels, byte(n))
 		for _, c := range msg[pos:pos+n] {
 			if c >= 'A' && c <= 'Z' { c += 'a' - 'A' }
 			labels = append(labels, c)
