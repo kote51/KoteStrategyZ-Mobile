@@ -54,12 +54,22 @@ if "go device.kszDoHWorker()" not in device_source:
     raise SystemExit("UDP DoH workers are not started with the AWG Device")
 if "kszDoHRouteProof kszDoHRouteProof" not in patcher:
     raise SystemExit("DoH route proof state is not attached to the AWG Device")
+if "kszDoHProviders *kszDoHProviderManager" not in patcher or "device.kszDoHProviders = newKSZDoHProviderManager()" not in patcher:
+    raise SystemExit("Per-tunnel DoH provider manager is not initialized with the AWG Device")
+for provider in ("cloudflare-dns.com", "dns.google", "dns.quad9.net", "dns.adguard-dns.com"):
+    if provider not in proxy:
+        raise SystemExit("DoH provider missing from AWG runtime: " + provider)
+for item in ("selectProvider(time.Now(), excluded)", "manager.reportFailure(provider.id, time.Now())", "manager.reportSuccess(provider.id, time.Since(started))"):
+    if item not in proxy:
+        raise SystemExit("AWG DoH health selection/failover contract missing: " + item)
 if "kszDoHQuery(device, ctx, query)" not in tcp_proxy:
     raise SystemExit("TCP DNS DoH queries do not carry the AWG route proof context")
 for test in (
     "TestKSZDoHRouteProofRequiresMatchingTUNObservedSYN",
     "TestKSZDoHRouteProofRejectsWrongFlowAndExpires",
     "TestKSZDoHRouteProofIsBounded",
+    "TestKSZDoHProviderCatalogAndFailover",
+    "TestKSZDoHProviderBackoffAndExclusion",
 ):
     if test not in proxy_tests:
         raise SystemExit("Missing DoH route proof regression test: " + test)
