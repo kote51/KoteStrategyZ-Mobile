@@ -52,6 +52,7 @@ for test in (
     "TestKSZTCPDNSPacketParserBoundsTrailingPadding",
     "TestKSZTCPDNSProxyStartsDualStackListener",
     "TestKSZTCPDNSProxyAcceptsIPv4AndIPv6TCPConnections",
+    "TestKSZTCPDNSProxyForwardsFramedDNSOverIPv4AndIPv6",
     "TestKSZTCPDNSLengthPrefixedQueryRoundTrip",
     "TestKSZTCPDNSRejectsInvalidLengthsAndTruncatedFrames",
 ):
