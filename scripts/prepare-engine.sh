@@ -17,6 +17,24 @@ else
   git -C "$ENGINE_DIR" submodule update --init --recursive
 fi
 
+# Upgrade only the native ByeDPI core to the revision pinned by Roman's v1.8.3.
+# Keep KSZ's existing Android wrapper/JNI package and per-service process model:
+# replacing the whole app runtime would collapse the isolated KSZ workers.
+BYEDPI_CORE_REF="ba532298de7b28cfe854aea83d061369d13ca290"
+BYEDPI_CORE_DIR="${ENGINE_DIR}/app/src/main/cpp/byedpi"
+if [[ ! -d "$BYEDPI_CORE_DIR/.git" ]]; then
+  echo "ByeDPI native submodule missing: $BYEDPI_CORE_DIR" >&2
+  exit 1
+fi
+git -C "$BYEDPI_CORE_DIR" fetch --depth 1 origin "$BYEDPI_CORE_REF"
+git -C "$BYEDPI_CORE_DIR" checkout --detach "$BYEDPI_CORE_REF"
+ACTUAL_BYEDPI_CORE_REF="$(git -C "$BYEDPI_CORE_DIR" rev-parse HEAD)"
+if [[ "$ACTUAL_BYEDPI_CORE_REF" != "$BYEDPI_CORE_REF" ]]; then
+  echo "ByeDPI native core pin mismatch: expected $BYEDPI_CORE_REF, got $ACTUAL_BYEDPI_CORE_REF" >&2
+  exit 1
+fi
+echo "KSZ ByeDPI native core pinned: $ACTUAL_BYEDPI_CORE_REF"
+
 # Official AmneziaWG 3.1 Android userspace engine (Apache-2.0), pinned to a release tag.
 AWG_REF="v3.1.20260814"
 AWG_SOURCE="${ENGINE_DIR}/awg-upstream"
