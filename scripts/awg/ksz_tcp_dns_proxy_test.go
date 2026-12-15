@@ -368,3 +368,41 @@ func TestKSZTCPDNSProxyRejectsMismatchedDoHResponse(t *testing.T) {
 		t.Fatal("TCP DNS proxy forwarded a response with a mismatched transaction ID")
 	}
 }
+
+func TestKSZTCPDNSProxyDropsQueryWhenAWGRouteIsUnavailable(t *testing.T) {
+	proxy, err := newKSZTCPDNSProxy(nil, 1500)
+	if err != nil { t.Fatalf("dual-stack TCP DNS proxy failed to start: %v", err) }
+	proxy.endpoint.RemoveNotify(proxy.notifyHandle)
+	proxy.notifyHandle = nil
+	proxy.routeAvailable = func() bool { return false }
+	queryForwarded := false
+	proxy.doHQuery = func(_ context.Context, query []byte) ([]byte, error) {
+		queryForwarded = true
+		response := append([]byte(nil), query...)
+		response[2] |= 0x80
+		return response, nil
+	}
+	defer proxy.Close()
+
+	source := netip.MustParseAddr("10.0.0.5")
+	destination := netip.MustParseAddr("1.1.1.1")
+	if err := proxy.ensureLocalAddress(source); err != nil { t.Fatalf("register client address: %v", err) }
+	if err := proxy.ensureLocalAddress(destination); err != nil { t.Fatalf("register DNS address: %v", err) }
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	local := tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFromSlice(source.AsSlice()), Port: 53012}
+	remote := tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFromSlice(destination.AsSlice()), Port: 53}
+	conn, err := gonet.DialTCPWithBind(ctx, proxy.stack, local, remote, ipv4.ProtocolNumber)
+	if err != nil { t.Fatalf("TCP handshake to local DNS listener failed: %v", err) }
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	query := append([]byte(nil), testKSZIPv4DNSQuery()[28:]...)
+	if err := kszWriteTCPDNSMessage(conn, query); err != nil { t.Fatalf("write DNS-over-TCP query: %v", err) }
+	var prefix [2]byte
+	if _, err := io.ReadFull(conn, prefix[:]); err == nil {
+		t.Fatal("TCP DNS proxy returned a response while the AWG route was unavailable")
+	}
+	if queryForwarded {
+		t.Fatal("TCP DNS query reached the DoH handler without verified AWG route availability")
+	}
+}
