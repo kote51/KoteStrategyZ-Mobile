@@ -136,6 +136,7 @@ status_helper = activity.parent / "KszDashboardStatus.kt"
 status_helper.write_text("""package io.github.dovecoteescapee.byedpi.activities
 
 import android.content.Context
+import android.os.Build
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.view.View
