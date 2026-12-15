@@ -109,7 +109,7 @@ class MtProtoProxyServer(
                             }
                             clients[client] = true
                             val sessionId = "mt${sessionSequence.incrementAndGet()}"
-                            record("mtproto_client_connected", details = mapOf("session_id" to sessionId))
+                            record("mtproto_client_socket_accepted", details = mapOf("session_id" to sessionId))
                             try {
                                 workerPool.execute {
                                     try {
