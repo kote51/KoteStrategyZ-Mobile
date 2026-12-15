@@ -208,3 +208,46 @@ func TestKSZDoHRouteProofIsBounded(t *testing.T) {
 		t.Fatal("route proof tracker accepted an entry beyond its fixed capacity")
 	}
 }
+
+
+func TestKSZDoHProviderCatalogAndFailover(t *testing.T) {
+	if len(kszDoHProviders) != 4 {
+		t.Fatalf("provider count=%d, want 4", len(kszDoHProviders))
+	}
+	seen := make(map[string]bool)
+	for _, provider := range kszDoHProviders {
+		if provider.id == "" || provider.host == "" || provider.url != "https://"+provider.host+"/dns-query" || len(provider.bootstrap) == 0 {
+			t.Fatalf("invalid DoH provider definition: %+v", provider)
+		}
+		if seen[provider.id] { t.Fatalf("duplicate DoH provider id %q", provider.id) }
+		seen[provider.id] = true
+		for _, literal := range provider.bootstrap {
+			ip, err := netip.ParseAddr(literal)
+			if err != nil || !kszIsDoHBootstrapIP(ip) { t.Fatalf("provider %s has invalid bootstrap %q", provider.id, literal) }
+		}
+	}
+
+	manager := newKSZDoHProviderManager()
+	now := time.Unix(1_800_000_000, 0)
+	first := manager.selectProvider(now, nil)
+	if first == nil || first.id != "cloudflare" { t.Fatalf("initial provider=%v, want cloudflare", first) }
+	manager.reportFailure(first.id, now)
+	second := manager.selectProvider(now, nil)
+	if second == nil || second.id == first.id { t.Fatalf("provider failover selected %v after %s failed", second, first.id) }
+	manager.reportSuccess(second.id, 125*time.Millisecond)
+	active := manager.selectProvider(now, nil)
+	if active == nil || active.id != second.id { t.Fatalf("healthy active provider=%v, want %s", active, second.id) }
+}
+
+func TestKSZDoHProviderBackoffAndExclusion(t *testing.T) {
+	manager := newKSZDoHProviderManager()
+	now := time.Unix(1_800_000_000, 0)
+	first := manager.selectProvider(now, nil)
+	if first == nil { t.Fatal("no initial provider") }
+	manager.reportFailure(first.id, now)
+	if got := manager.selectProvider(now, map[string]bool{ "google": true, "quad9": true, "adguard": true }); got != nil {
+		t.Fatalf("failed provider was not quarantined during backoff: %s", got.id)
+	}
+	retry := manager.selectProvider(now.Add(kszDoHProviderBackoff), nil)
+	if retry == nil { t.Fatal("provider did not become eligible after bounded backoff") }
+}
