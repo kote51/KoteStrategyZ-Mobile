@@ -33,7 +33,7 @@ Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc0
 - [x] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code. Audit recorded in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`: the pinned AWG Go loop reads outbound packets in `device/send.go:RoutineReadFromTUN()` and writes decrypted inbound packets in `device/receive.go`; the Android TUN FD is passed through `awgTurnOn()`. ByeDPI/hev owns a separate, mutually exclusive `VpnService`; it is not the AWG packet loop.
 - [ ] Wire the existing `PacketClassificationPipeline` into real TUN packet processing; classification alone is not packet interception or forwarding.
 - [~] Add bounded asynchronous UDP DoH workers and a bounded gVisor TCP DNS stack inside the existing AWG packet path, with cancellation and AWG shutdown cleanup. General packet-classification integration, whole-path backpressure, and full restart-state acceptance remain pending.
-- [~] Intercept UDP/TCP port 53 at the AWG packet boundary and forward DNS messages through the bounded DoH proxies. Integration with the expandable internal DNS provider manager remains pending.
+- [~] Intercept UDP/TCP port 53 at the AWG packet boundary and forward DNS messages through the bounded DoH proxies. The AWG Go runtime now uses a per-tunnel four-provider health selector with route-gated bootstrap, per-provider timeouts, failover, and bounded backoff; bridging Android manual pinning and persistent Kotlin health settings remains pending.
 - [x] Preserve the existing VPN ownership and traffic path: DNS interception is patched into the existing AmneziaWG userspace TUN loop; no second independent Android `VpnService` or TUN interface is introduced.
 - [~] Require a matching DoH socket tuple whose opening SYN was observed at the AWG TUN reader, and fail closed when that TUN-entry proof is absent. Peer egress and physical-interface leak absence are not yet proven.
 - [ ] Explicitly exclude/mark internal resolver transport flows so they cannot be intercepted recursively.
@@ -45,7 +45,7 @@ Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc0
 
 Build a provider registry that can be extended without redesigning the app. Initial providers to investigate and support where technically compatible:
 
-- [~] Add a portable provider catalog and resolver-selection policy with manual pinning, latency EWMA, bounded exponential backoff, and automatic failover selection. The initial catalog contains four public DoH providers (Cloudflare, Google Public DNS, Quad9, AdGuard); CI verification is pending. This is policy/catalog code only, not active network I/O.
+- [~] Maintain matching Android and AWG Go endpoint catalogs for four public DoH providers (Cloudflare, Google Public DNS, Quad9, AdGuard). The AWG Go runtime performs active route-proof-gated queries, health-based automatic failover, 2-second per-provider attempt limits, and bounded exponential backoff. Kotlin manual pinning is not yet transmitted to the native runtime; live-device route verification remains pending.
 - [ ] Comss.one
 - [ ] Zapret DNS (as a distinct targeted/selective DNS profile where applicable; do not assume it is a generic interchangeable resolver)
 - [ ] Cloudflare
@@ -70,7 +70,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 
 - [~] Maintain a configurable resolver pool and health state per provider/endpoint. Portable per-provider health state is implemented; Android endpoint probing is not wired yet.
 - [~] Accept measured latency, success/failure, and probe timestamps into the health controller; actual AWG-bound probe execution and timeout sampling remain pending.
-- [~] Implement policy-level healthy-provider selection, failover, bounded exponential cooldown, and retry admission; live resolver switching and periodic network probes remain pending.
+- [~] Implement AWG runtime healthy-provider selection, live query failover, bounded exponential cooldown, and retry admission. Periodic active probes, persisted cross-session health, and handover validation remain pending.
 - [ ] Respect DNS TTL/cache semantics; distinguish positive and negative caching and invalidate stale state safely.
 - [~] Add failure/recovery sample thresholds and cooldowns to the portable policy; active-traffic hysteresis validation remains pending.
 - [ ] Record active resolver, transport, latency, failure reason, switch reason, and failover/recovery events without logging secrets.
