@@ -114,7 +114,7 @@ for token in [
 ]:
     if token not in network_snapshot:
         raise SystemExit(f"Physical network handover monitor contract missing: {token}")
-if "apply=selection_only_no_route_change" not in network_activity:
+if '"apply" to "selection_only_no_route_change"' not in network_activity:
     raise SystemExit("Network profile observation must not silently mutate active AWG routes")
 if "startNetworkProfileMonitor()" not in network_activity:
     raise SystemExit("Diagnostics activity must start its physical network monitor")
