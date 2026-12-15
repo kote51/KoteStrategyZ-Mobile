@@ -11,7 +11,7 @@ required = [
     'builder.addRoute("::", 0);',
     "KSZ_SYSTEM_DNS_FAIL_CLOSED_ROUTES",
     "builder.addRoute(addr, addr.getAddress().length * 8);",
-    "WireGuard drops it",
+    "packet is dropped rather than sent",
 ]
 missing = [item for item in required if item not in source]
 if missing:
