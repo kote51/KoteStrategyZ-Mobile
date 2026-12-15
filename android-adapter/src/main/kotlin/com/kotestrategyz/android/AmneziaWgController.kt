@@ -2,27 +2,7 @@ package com.kotestrategyz.android
 
 import android.content.Context
 import android.net.VpnService
-import android.net.C        activeBackend.setUnderlayChangeListener { event, tunnelUp, validatedCount, wifi, cellular, ipv4Count, ipv6Count ->
-            val transports = buildList {
-                if (wifi) add("wifi")
-                if (cellular) add("cellular")
-            }.ifEmpty { listOf("none") }.joinToString("+")
-            KszEventLog.record(context.applicationContext, "awg_underlay_observed",
-                if (event == "LOST" || validatedCount == 0) "WARN" else "INFO",
-                mapOf(
-                    "event" to event,
-                    "tunnel_up" to tunnelUp.toString(),
-                    "validated" to validatedCount.toString(),
-                    "transport" to transports,
-                    "ipv4_count" to ipv4Count.toString(),
-                    "ipv6_count" to ipv6Count.toString(),
-                ),
-            )
-        }
-        check(activeBackend.getState(tunnel) != Tunnel.State.UP) {
-            "AMNEZIAWG_ALREADY_RUNNING"
-        }
-onnectivityManager
+import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
@@ -178,6 +158,26 @@ object AmneziaWgController {
         stopByeDpiAndAwait(context.applicationContext)
 
         val activeBackend = backend ?: GoBackend(context.applicationContext).also { backend = it }
+        check(activeBackend.getState(tunnel) != Tunnel.State.UP) {
+            "AMNEZIAWG_ALREADY_RUNNING"
+        }
+        activeBackend.setUnderlayChangeListener { event, tunnelUp, validatedCount, wifi, cellular, ipv4Count, ipv6Count ->
+            val transports = buildList {
+                if (wifi) add("wifi")
+                if (cellular) add("cellular")
+            }.ifEmpty { listOf("none") }.joinToString("+")
+            KszEventLog.record(context.applicationContext, "awg_underlay_observed",
+                if (event == "LOST" || validatedCount == 0) "WARN" else "INFO",
+                mapOf(
+                    "event" to event,
+                    "tunnel_up" to tunnelUp.toString(),
+                    "validated" to validatedCount.toString(),
+                    "transport" to transports,
+                    "ipv4_count" to ipv4Count.toString(),
+                    "ipv6_count" to ipv6Count.toString(),
+                ),
+            )
+        }
         try {
             activeBackend.setState(tunnel, Tunnel.State.UP, config)
             check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
