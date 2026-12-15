@@ -62,3 +62,16 @@ For each item/block, record:
 - Duplicate/stale PRs were closed without deleting their source branches: `#6, #7, #8, #9, #10, #18, #25, #47, #41, #38, #33, #37, #54, #39, #20, #21, #22, #23, #24`. Fourteen PRs remain open and were retained because their diffs contain potentially unique runtime, routing, security, diagnostics, or roadmap material. The repository currently lists 74 branches; branch deletion has not been performed, and backup/baseline branches remain protected.
 
 - Commit `eb12c16634f66d32d502d103cb73841b8cd3e8fb` adds a regression guard that checks UDP and TCP DNS interception plus bounded UDP DoH worker initialization in the generated AWG TUN packet loop. Its DoH route-safety and DNS network-foundation steps passed in Android Engine run `49540654775`; Android source compilation was still running when this note was prepared.
+
+
+## DoH provider runtime progress — 2026-12-15
+
+- Added a per-AWG-Device Go DoH provider manager for Cloudflare, Google Public DNS, Quad9, and AdGuard.
+- Each provider has explicit IPv4 and IPv6 bootstrap literals; socket dial attempts are restricted to provider bootstrap addresses covered by the active AWG AllowedIPs.
+- TLS SNI and HTTPS endpoint hostname are provider-specific; plaintext fallback is not used.
+- Resolver sockets disable keep-alive and HTTP/2 multiplexing. Each provider attempt is bounded to 2 seconds inside the existing 8-second DNS request deadline.
+- Successful queries update per-tunnel active-provider latency; failures enter bounded exponential backoff and the same DNS query may fail over to another eligible provider.
+- Added deterministic Go tests for catalog shape, automatic failover, cooldown/retry admission, and IPv6 TUN-observed bootstrap SYN proof.
+- Android-facing Kotlin catalog is checked against the Go runtime catalog by the route-safety regression script. Kotlin manual pinning and persisted Kotlin health are not yet bridged into native runtime.
+- Android Engine run `49542561906` on commit `32905adc99016972d9e64a5e4d84a5545e464cd7`: AWG Go DoH/TCP DNS tests and route-safety regression passed; Android source compilation was still running when this note was prepared. This run predates the strengthened retry-after-backoff assertion and final catalog parity check; those are queued for a later run.
+- No APK was built, and no physical-device packet capture or leak verification has been performed.
