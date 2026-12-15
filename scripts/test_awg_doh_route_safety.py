@@ -43,7 +43,7 @@ if "device.kszObserveDoHBootstrapPacket(elem.packet)" not in patcher:
     raise SystemExit("DoH bootstrap SYN is not observed in the AWG TUN packet loop")
 if "kszDoHRouteProof kszDoHRouteProof" not in patcher:
     raise SystemExit("DoH route proof state is not attached to the AWG Device")
-if "kszDoHQuery(p.device, ctx, query)" not in tcp_proxy:
+if "kszDoHQuery(device, ctx, query)" not in tcp_proxy:
     raise SystemExit("TCP DNS DoH queries do not carry the AWG route proof context")
 for test in (
     "TestKSZDoHRouteProofRequiresMatchingTUNObservedSYN",
