@@ -78,8 +78,107 @@ func kszParseUDPDNSQuery(p []byte) (kszDNSPacket, bool) {
 	out.dnsOffset = out.udpOffset+8
 	out.dnsEnd = out.udpOffset+udpLen
 	dns := p[out.dnsOffset:out.dnsEnd]
-	if len(dns) > kszDoHMaxDNS || len(dns) < 12 || dns[2]&0x80 != 0 { return out, false }
+	if !kszValidateDNSQuery(dns) { return out, false }
 	return out, true
+}
+
+// kszDNSName decodes a DNS name while bounding compression-pointer traversal.
+// It returns the next byte after the encoded name and a canonical, lower-case name.
+func kszDNSName(msg []byte, start int) (int, string, bool) {
+	if start < 0 || start >= len(msg) { return 0, "", false }
+	pos, next, jumped, steps := start, 0, false, 0
+	labels := make([]byte, 0, 64)
+	for {
+		if pos >= len(msg) || steps > 128 { return 0, "", false }
+		steps++
+		n := int(msg[pos])
+		if n&0xc0 == 0xc0 {
+			if pos+1 >= len(msg) { return 0, "", false }
+			target := ((n & 0x3f) << 8) | int(msg[pos+1])
+			// Compression pointers must point backward; this also prevents loops.
+			if target >= pos || target >= len(msg) { return 0, "", false }
+			if !jumped { next = pos + 2; jumped = true }
+			pos = target
+			continue
+		}
+		if n&0xc0 != 0 || n > 63 { return 0, "", false }
+		pos++
+		if n == 0 {
+			if !jumped { next = pos }
+			if len(labels) > 255 { return 0, "", false }
+			return next, string(labels), true
+		}
+		if pos+n > len(msg) || len(labels)+n+1 > 255 { return 0, "", false }
+		if len(labels) != 0 { labels = append(labels, '.') }
+		for _, c := range msg[pos:pos+n] {
+			if c >= 'A' && c <= 'Z' { c += 'a' - 'A' }
+			labels = append(labels, c)
+		}
+		pos += n
+	}
+}
+
+type kszDNSQuestion struct { name string; qtype, qclass uint16 }
+
+func kszDNSQuestions(msg []byte) ([]kszDNSQuestion, int, bool) {
+	if len(msg) < 12 { return nil, 0, false }
+	count := int(binary.BigEndian.Uint16(msg[4:6]))
+	if count < 1 || count > 16 { return nil, 0, false }
+	questions := make([]kszDNSQuestion, 0, count)
+	pos := 12
+	for i := 0; i < count; i++ {
+		next, name, ok := kszDNSName(msg, pos)
+		if !ok || next+4 > len(msg) { return nil, 0, false }
+		questions = append(questions, kszDNSQuestion{name: name, qtype: binary.BigEndian.Uint16(msg[next:next+2]), qclass: binary.BigEndian.Uint16(msg[next+2:next+4])})
+		pos = next + 4
+	}
+	return questions, pos, true
+}
+
+// kszDNSMessageEnd validates all counted sections and rejects trailing or
+// truncated bytes. RDATA is opaque but its declared length must be in bounds.
+func kszDNSMessageEnd(msg []byte) (int, bool) {
+	if len(msg) < 12 { return 0, false }
+	_, pos, ok := kszDNSQuestions(msg)
+	if !ok { return 0, false }
+	counts := []int{int(binary.BigEndian.Uint16(msg[6:8])), int(binary.BigEndian.Uint16(msg[8:10])), int(binary.BigEndian.Uint16(msg[10:12]))}
+	for _, count := range counts {
+		for i := 0; i < count; i++ {
+			next, _, valid := kszDNSName(msg, pos)
+			if !valid || next+10 > len(msg) { return 0, false }
+			rdlen := int(binary.BigEndian.Uint16(msg[next+8:next+10]))
+			pos = next + 10
+			if rdlen > len(msg)-pos { return 0, false }
+			pos += rdlen
+		}
+	}
+	if pos != len(msg) { return 0, false }
+	return pos, true
+}
+
+func kszValidateDNSQuery(msg []byte) bool {
+	if len(msg) < 12 || len(msg) > kszDoHMaxDNS || msg[2]&0x80 != 0 { return false }
+	// The reserved Z bit must be clear; AD/CD remain permitted.
+	if binary.BigEndian.Uint16(msg[2:4])&0x0040 != 0 { return false }
+	_, ok := kszDNSMessageEnd(msg)
+	return ok
+}
+
+func kszValidateDNSResponse(query, response []byte) bool {
+	if !kszValidateDNSQuery(query) || len(response) < 12 || len(response) > kszDoHMaxDNS { return false }
+	qflags := binary.BigEndian.Uint16(query[2:4])
+	rflags := binary.BigEndian.Uint16(response[2:4])
+	if rflags&0x8000 == 0 || rflags&0x0040 != 0 { return false }
+	if binary.BigEndian.Uint16(query[:2]) != binary.BigEndian.Uint16(response[:2]) { return false }
+	if (qflags&0x7800) != (rflags&0x7800) { return false }
+	qQuestions, _, qok := kszDNSQuestions(query)
+	rQuestions, _, rok := kszDNSQuestions(response)
+	if !qok || !rok || len(qQuestions) != len(rQuestions) { return false }
+	for i := range qQuestions {
+		if qQuestions[i] != rQuestions[i] { return false }
+	}
+	_, ok := kszDNSMessageEnd(response)
+	return ok
 }
 
 func kszDNSQuestionEnd(msg []byte) (int, bool) {
@@ -201,7 +300,7 @@ func kszDoHQuery(ctx context.Context, dns []byte) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/dns-message" { return nil, errors.New("DOH_RESPONSE_REJECTED") }
 	body, err := io.ReadAll(io.LimitReader(resp.Body, kszDoHMaxDNS+1))
 	if err != nil { return nil, err }
-	if len(body) < 12 || len(body) > kszDoHMaxDNS || body[2]&0x80 == 0 { return nil, errors.New("DOH_DNS_MESSAGE_INVALID") }
+	if !kszValidateDNSResponse(dns, body) { return nil, errors.New("DOH_DNS_MESSAGE_INVALID") }
 	return body, nil
 }
 
@@ -254,9 +353,7 @@ func (device *Device) kszDoHWorker() {
 			response, err := kszDoHQuery(ctx, query)
 			close(stopCancel)
 			cancel()
-			if err == nil && (len(response) < 2 || !bytes.Equal(response[:2], query[:2])) {
-				err = errors.New("DOH_DNS_TRANSACTION_ID_MISMATCH")
-			}
+
 			if err != nil {
 				device.log.Errorf("KSZ DoH request failed; DNS packet dropped (fail-closed): %v", err)
 				continue
