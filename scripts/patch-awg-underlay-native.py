@@ -25,9 +25,13 @@ backend = once(backend,
 """, "volatile tunnel and handle fields")
 backend = once(backend,
 """        @Nullable private ConnectivityManager.NetworkCallback underlayCallback;
+        @Nullable private ConnectivityManager.NetworkCallback physicalUnderlayCallback;
+        @Nullable private Network defaultUnderlayNetwork;
 
 """,
 """        @Nullable private ConnectivityManager.NetworkCallback underlayCallback;
+        @Nullable private ConnectivityManager.NetworkCallback physicalUnderlayCallback;
+        @Nullable private Network defaultUnderlayNetwork;
         @Nullable private String lastUnderlaySnapshot;
 
 """, "snapshot deduplication field")
