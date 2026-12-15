@@ -37,45 +37,47 @@ var (
 	errKSZTCPDNSUnavailable  = errors.New("KSZ_TCP_DNS_PROXY_UNAVAILABLE")
 )
 
-type kszTCPDNSPacket struct {
-	destination netip.Addr
-	protocol    tcpip.NetworkProtocolNumber
+type kszTCPDNSFragmentKey struct {
+	version uint8
+	source, destination netip.Addr
+	identification uint32
 }
 
-type kszTCPDNSProxy struct {
-	device    *Device
-	stack     *stack.Stack
-	endpoint  *channel.Endpoint
-	notifyHandle *channel.NotificationHandle
-	listeners []*gonet.TCPListener
-	mtu       int
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closed    chan struct{}
-	closeOnce sync.Once
-	wg        sync.WaitGroup
-
-	addressMu sync.Mutex
-	addresses map[netip.Addr]struct{}
-	active    atomic.Int32
-	outbound  chan []byte
+type kszTCPDNSPacket struct {
+	destination netip.Addr
+	protocol tcpip.NetworkProtocolNumber
+	fragmentKey kszTCPDNSFragmentKey
+	fragmented bool
+	firstFragment bool
 }
 
 func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 	var out kszTCPDNSPacket
-	if len(packet) < 40 {
+	if len(packet) < 20 {
 		return out, false
 	}
 	switch packet[0] >> 4 {
 	case 4:
 		headerLen := int(packet[0]&0x0f) * 4
 		totalLen := int(binary.BigEndian.Uint16(packet[2:4]))
-		if headerLen < 20 || totalLen < headerLen+20 || totalLen > len(packet) || packet[9] != 6 {
+		if headerLen < 20 || totalLen < headerLen+8 || totalLen > len(packet) || packet[9] != 6 {
 			return out, false
 		}
-		// Fragmented IP packets remain on the ordinary AWG route until
-		// fragment association/reassembly is explicitly supported here.
-		if binary.BigEndian.Uint16(packet[6:8])&0x3fff != 0 {
+		source, sourceOK := netip.AddrFromSlice(packet[12:16])
+		destination, destinationOK := netip.AddrFromSlice(packet[16:20])
+		if !sourceOK || !destinationOK {
+			return out, false
+		}
+		fragmentField := binary.BigEndian.Uint16(packet[6:8])
+		fragmentOffset := fragmentField & 0x1fff
+		moreFragments := fragmentField&0x2000 != 0
+		if fragmentOffset != 0 {
+			out.protocol = header.IPv4ProtocolNumber
+			out.fragmented = true
+			out.fragmentKey = kszTCPDNSFragmentKey{version: 4, source: source, destination: destination, identification: uint32(binary.BigEndian.Uint16(packet[4:6]))}
+			return out, true
+		}
+		if totalLen < headerLen+20 {
 			return out, false
 		}
 		tcpOffset := headerLen
@@ -83,21 +85,27 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 		if tcpLen < 20 || tcpOffset+tcpLen > totalLen || binary.BigEndian.Uint16(packet[tcpOffset+2:tcpOffset+4]) != 53 {
 			return out, false
 		}
-		addr, ok := netip.AddrFromSlice(packet[16:20])
-		if !ok {
-			return out, false
+		out.destination, out.protocol = destination, header.IPv4ProtocolNumber
+		if moreFragments {
+			out.fragmented, out.firstFragment = true, true
+			out.fragmentKey = kszTCPDNSFragmentKey{version: 4, source: source, destination: destination, identification: uint32(binary.BigEndian.Uint16(packet[4:6]))}
 		}
-		out.destination, out.protocol = addr, header.IPv4ProtocolNumber
 		return out, true
 	case 6:
+		if len(packet) < 40 {
+			return out, false
+		}
 		payloadLen := int(binary.BigEndian.Uint16(packet[4:6]))
 		totalLen := 40 + payloadLen
-		if payloadLen < 20 || totalLen > len(packet) {
+		if payloadLen < 8 || totalLen > len(packet) {
+			return out, false
+		}
+		source, sourceOK := netip.AddrFromSlice(packet[8:24])
+		destination, destinationOK := netip.AddrFromSlice(packet[24:40])
+		if !sourceOK || !destinationOK {
 			return out, false
 		}
 		next, offset, count := packet[6], 40, 0
-		// Only bounded Hop-by-Hop and Destination Options are accepted.
-		// IPv6 Fragment and unknown extension headers stay on the AWG path.
 		for next == 0 || next == 60 {
 			if count >= 8 || offset+2 > totalLen {
 				return out, false
@@ -109,6 +117,27 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 			next, offset = packet[offset], offset+extLen
 			count++
 		}
+		fragmented, firstFragment := false, false
+		var fragmentKey kszTCPDNSFragmentKey
+		if next == 44 {
+			if offset+8 > totalLen || packet[offset] != 6 {
+				return out, false
+			}
+			fragmentField := binary.BigEndian.Uint16(packet[offset+2:offset+4])
+			fragmentOffset := fragmentField & 0xfff8
+			moreFragments := fragmentField&1 != 0
+			identification := binary.BigEndian.Uint32(packet[offset+4:offset+8])
+			offset += 8
+			next = 6
+			fragmentKey = kszTCPDNSFragmentKey{version: 6, source: source, destination: destination, identification: identification}
+			if fragmentOffset != 0 {
+				out.protocol = header.IPv6ProtocolNumber
+				out.fragmented = true
+				out.fragmentKey = fragmentKey
+				return out, true
+			}
+			fragmented, firstFragment = moreFragments, moreFragments
+		}
 		if next != 6 || offset+20 > totalLen {
 			return out, false
 		}
@@ -116,15 +145,53 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 		if tcpLen < 20 || offset+tcpLen > totalLen || binary.BigEndian.Uint16(packet[offset+2:offset+4]) != 53 {
 			return out, false
 		}
-		addr, ok := netip.AddrFromSlice(packet[24:40])
-		if !ok {
-			return out, false
-		}
-		out.destination, out.protocol = addr, header.IPv6ProtocolNumber
+		out.destination, out.protocol = destination, header.IPv6ProtocolNumber
+		out.fragmented, out.firstFragment, out.fragmentKey = fragmented, firstFragment, fragmentKey
 		return out, true
 	default:
 		return out, false
 	}
+}
+
+type kszTCPDNSFragmentTracker struct {
+	mu sync.Mutex
+	entries map[kszTCPDNSFragmentKey]time.Time
+}
+
+func (t *kszTCPDNSFragmentTracker) remember(key kszTCPDNSFragmentKey, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.entries == nil {
+		t.entries = make(map[kszTCPDNSFragmentKey]time.Time)
+	}
+	for existing, expiry := range t.entries {
+		if !expiry.After(now) {
+			delete(t.entries, existing)
+		}
+	}
+	if expiry, ok := t.entries[key]; ok && expiry.After(now) {
+		t.entries[key] = now.Add(15 * time.Second)
+		return true
+	}
+	if len(t.entries) >= 256 {
+		return false
+	}
+	t.entries[key] = now.Add(15 * time.Second)
+	return true
+}
+
+func (t *kszTCPDNSFragmentTracker) contains(key kszTCPDNSFragmentKey, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	expiry, ok := t.entries[key]
+	if !ok {
+		return false
+	}
+	if !expiry.After(now) {
+		delete(t.entries, key)
+		return false
+	}
+	return true
 }
 
 func kszReadTCPDNSMessage(r io.Reader) ([]byte, error) {
@@ -395,11 +462,22 @@ func (device *Device) kszInterceptTCPDNS(packet []byte) bool {
 	if !ok {
 		return false
 	}
+	proxy := device.kszTCPDNS
+	if meta.fragmented {
+		if meta.firstFragment {
+			if proxy == nil || !proxy.fragments.remember(meta.fragmentKey, time.Now()) {
+				device.log.Verbosef("KSZ TCP DNS fragment tracker full or unavailable; first fragment dropped (fail-closed)")
+				return true
+			}
+		} else if proxy == nil || !proxy.fragments.contains(meta.fragmentKey, time.Now()) {
+			// Unknown non-first fragments belong to ordinary AWG traffic.
+			return false
+		}
+	}
 	if !device.isUp() || !device.kszDoHBootstrapRouted() {
 		device.log.Verbosef("KSZ TCP DNS blocked: AWG route unavailable (fail-closed)")
 		return true
 	}
-	proxy := device.kszTCPDNS
 	if proxy == nil {
 		device.log.Errorf("KSZ TCP DNS proxy unavailable; packet dropped (fail-closed)")
 		return true
