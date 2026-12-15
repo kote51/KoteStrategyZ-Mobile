@@ -13,6 +13,7 @@ proxy = (engine / "awg-tunnel/tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.g
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
 patcher = (root / "scripts/patch-awg-tun-inspector.py").read_text(encoding="utf-8")
 proxy_tests = (root / "scripts/awg/ksz_doh_proxy_test.go").read_text(encoding="utf-8")
+catalog = (root / "core/src/main/kotlin/com/kotestrategyz/core/DnsProviderCatalog.kt").read_text(encoding="utf-8")
 awg_device = engine / "awg-tunnel/tools/libwg-go/amneziawg-go/device"
 send_loop = (awg_device / "send.go").read_text(encoding="utf-8")
 device_source = (awg_device / "device.go").read_text(encoding="utf-8")
@@ -59,6 +60,11 @@ if "kszDoHProviders *kszDoHProviderManager" not in patcher or "device.kszDoHProv
 for provider in ("cloudflare-dns.com", "dns.google", "dns.quad9.net", "dns.adguard-dns.com"):
     if provider not in proxy:
         raise SystemExit("DoH provider missing from AWG runtime: " + provider)
+for item in ("cloudflare", "google", "quad9", "adguard", "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query", "https://dns.quad9.net/dns-query", "https://dns.adguard-dns.com/dns-query"):
+    if item not in catalog:
+        raise SystemExit("Android DNS provider catalog is missing runtime-mirrored entry: " + item)
+    if item in ("cloudflare", "google", "quad9", "adguard") and item not in proxy:
+        raise SystemExit("AWG runtime provider catalog is out of sync: " + item)
 for bootstrap in ("2606:4700:4700::1111", "2001:4860:4860::8888", "2620:fe::fe", "2a10:50c0::ad1:ff"):
     if bootstrap not in proxy:
         raise SystemExit("IPv6 DoH bootstrap missing from AWG runtime: " + bootstrap)
