@@ -184,6 +184,8 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 		HandleLocal:        true,
 	})
 	if tcpipErr := p.stack.CreateNIC(1, p.endpoint); tcpipErr != nil {
+		p.stack.Close()
+		p.endpoint.Close()
 		cancel()
 		return nil, errors.New("KSZ_TCP_DNS_STACK_NIC_FAILED")
 	}
@@ -191,7 +193,9 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 	p.stack.AddRoute(tcpip.Route{Destination: header.IPv6EmptySubnet, NIC: 1})
 	sack := tcpip.TCPSACKEnabled(true)
 	if tcpipErr := p.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &sack); tcpipErr != nil {
+		p.stack.RemoveNIC(1)
 		p.stack.Close()
+		p.endpoint.Close()
 		cancel()
 		return nil, errors.New("KSZ_TCP_DNS_STACK_TCP_OPTION_FAILED")
 	}
