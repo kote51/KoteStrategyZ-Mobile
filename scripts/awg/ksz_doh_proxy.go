@@ -26,7 +26,7 @@ const (
 	kszDoHTimeout = 8 * time.Second
 )
 
-var kszDoHBootstrap = []string{"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"}
+var kszDoHBootstrap = []string{"1.1.1.1", "1.0.0.1"}
 
 type kszDNSPacket struct {
 	ipVersion int
@@ -176,6 +176,16 @@ func (device *Device) kszInterceptDNS(packet []byte) bool {
 	}
 }
 
+func (device *Device) kszDoHBootstrapRouted() bool {
+	// Require every literal bootstrap endpoint to be covered by an AWG peer
+	// AllowedIP before opening a socket. Missing routes fail closed.
+	for _, literal := range kszDoHBootstrap {
+		ip, err := netip.ParseAddr(literal)
+		if err != nil || device.allowedips.Lookup(ip.AsSlice()) == nil { return false }
+	}
+	return true
+}
+
 func (device *Device) kszDoHWorker() {
 	for {
 		select {
@@ -183,12 +193,24 @@ func (device *Device) kszDoHWorker() {
 			return
 		case packet := <-device.kszDoHQueue:
 			meta, ok := kszParseUDPDNSQuery(packet); if !ok { continue }
-			response, err := kszDoHQuery(packet[meta.dnsOffset:meta.ipPayloadEnd])
+			if !device.kszDoHBootstrapRouted() {
+				device.log.Errorf("KSZ DoH blocked: bootstrap endpoints are not covered by AWG AllowedIPs (fail-closed)")
+				continue
+			}
+			query := packet[meta.dnsOffset:meta.ipPayloadEnd]
+			response, err := kszDoHQuery(query)
+			if err == nil && (len(response) < 2 || !bytes.Equal(response[:2], query[:2])) {
+				err = errors.New("DOH_DNS_TRANSACTION_ID_MISMATCH")
+			}
 			if err != nil {
 				device.log.Errorf("KSZ DoH request failed; DNS packet dropped (fail-closed): %v", err)
 				continue
 			}
 			reply, ok := kszBuildDNSReply(packet, response); if !ok { continue }
+			if mtu := int(device.tun.mtu.Load()); mtu > 0 && len(reply) > mtu {
+				device.log.Errorf("KSZ DoH reply exceeds TUN MTU; DNS packet dropped (fail-closed)")
+				continue
+			}
 			device.kszTunWriteMu.Lock()
 			_, err = device.tun.device.Write([][]byte{reply}, 0)
 			device.kszTunWriteMu.Unlock()
