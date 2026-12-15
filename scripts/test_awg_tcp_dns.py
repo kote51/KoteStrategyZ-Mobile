@@ -50,6 +50,7 @@ for test in (
     "TestKSZTCPDNSOutOfOrderFragmentsStayOnOneAWGPath",
     "TestKSZTCPDNSAcceptsShortFirstFragmentsWithDNSDestinationPort",
     "TestKSZTCPDNSPacketParserBoundsTrailingPadding",
+    "TestKSZTCPDNSProxyStartsDualStackListener",
     "TestKSZTCPDNSLengthPrefixedQueryRoundTrip",
     "TestKSZTCPDNSRejectsInvalidLengthsAndTruncatedFrames",
 ):
