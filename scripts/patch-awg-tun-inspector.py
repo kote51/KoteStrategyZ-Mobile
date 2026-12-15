@@ -69,6 +69,11 @@ if "device.kszTCPDNS.Close()" not in ds:
     if close_anchor not in ds:
         raise SystemExit("Pinned AWG Device close anchor changed")
     ds = ds.replace(close_anchor, "\tif device.kszTCPDNS != nil { device.kszTCPDNS.Close() }\n" + close_anchor, 1)
+serialized_close = "\tdevice.kszTunWriteMu.Lock()\n\tdevice.tun.device.Close()\n\tdevice.kszTunWriteMu.Unlock()\n"
+if serialized_close not in ds:
+    if close_anchor not in ds:
+        raise SystemExit("Pinned AWG TUN close anchor changed; refusing unsynchronized shutdown")
+    ds = ds.replace(close_anchor, serialized_close, 1)
 device_go.write_text(ds, encoding="utf-8")
 
 receive = device / "receive.go"
