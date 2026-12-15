@@ -13,6 +13,9 @@ proxy = (engine / "awg-tunnel/tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.g
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
 patcher = (root / "scripts/patch-awg-tun-inspector.py").read_text(encoding="utf-8")
 proxy_tests = (root / "scripts/awg/ksz_doh_proxy_test.go").read_text(encoding="utf-8")
+awg_device = engine / "awg-tunnel/tools/libwg-go/amneziawg-go/device"
+send_loop = (awg_device / "send.go").read_text(encoding="utf-8")
+device_source = (awg_device / "device.go").read_text(encoding="utf-8")
 tcp_proxy = (root / "scripts/awg/ksz_tcp_dns_proxy.go").read_text(encoding="utf-8")
 
 required_controller = [
@@ -41,6 +44,14 @@ for item in (
         raise SystemExit("DoH TUN route proof contract missing: " + item)
 if "device.kszObserveDoHBootstrapPacket(elem.packet)" not in patcher:
     raise SystemExit("DoH bootstrap SYN is not observed in the AWG TUN packet loop")
+if "device.kszInterceptDNS(elem.packet)" not in send_loop:
+    raise SystemExit("UDP/53 interception is not wired into the AWG TUN reader")
+if "device.kszInterceptTCPDNS(elem.packet)" not in send_loop:
+    raise SystemExit("TCP/53 interception is not wired into the AWG TUN reader")
+if "kszDoHQueue = make(chan []byte, 64)" not in device_source:
+    raise SystemExit("Bounded UDP DoH worker queue is not initialized with the AWG Device")
+if "go device.kszDoHWorker()" not in device_source:
+    raise SystemExit("UDP DoH workers are not started with the AWG Device")
 if "kszDoHRouteProof kszDoHRouteProof" not in patcher:
     raise SystemExit("DoH route proof state is not attached to the AWG Device")
 if "kszDoHQuery(device, ctx, query)" not in tcp_proxy:
