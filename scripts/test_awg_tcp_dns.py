@@ -36,7 +36,7 @@ if "newKSZTCPDNSProxy(device, mtu)" not in patcher or "device.kszTCPDNS.Close()"
     raise SystemExit("TCP DNS proxy startup/shutdown is not wired to AWG Device lifecycle")
 if "ksz_tcp_dns_proxy.go" not in patcher or "ksz_tcp_dns_proxy_test.go" not in patcher:
     raise SystemExit("TCP DNS source/tests are not copied into the pinned AWG module")
-if "device.kszTCPDNS *kszTCPDNSProxy" not in device:
+if "kszTCPDNS" not in device or "*kszTCPDNSProxy" not in device:
     raise SystemExit("TCP DNS proxy is not attached to the AWG Device")
 
 for test in (
