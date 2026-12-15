@@ -56,6 +56,16 @@ if "kszDoHQueue = make(chan []byte, 64)" not in device_source:
 
 if "device.kszTunWriteMu.Lock()\n\tdevice.tun.device.Close()\n\tdevice.kszTunWriteMu.Unlock()" not in device_source:
     raise SystemExit("AWG TUN shutdown is not serialized with injected DNS replies")
+if "device.kszDoHCancel()" not in device_source or "device.kszDoHWorkers.Wait()" not in device_source:
+    raise SystemExit("UDP DoH workers are not canceled and joined before AWG TUN shutdown")
+if not (device_source.find("device.kszDoHCancel()") < device_source.find("device.kszDoHWorkers.Wait()") < device_source.find("device.kszTCPDNS.Close()") < device_source.find("device.tun.device.Close()")):
+    raise SystemExit("AWG shutdown order must cancel/join UDP DoH before closing TCP DNS and TUN")
+if "device.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())" not in patcher:
+    raise SystemExit("AWG Device does not create a dedicated cancellable DoH lifecycle context")
+if "device.kszDoHWorkers.Add(4)" not in patcher or "defer device.kszDoHWorkers.Done()" not in patcher:
+    raise SystemExit("All UDP DoH workers must be tracked by the AWG Device wait group")
+if "case <-device.kszDoHCtx.Done():" not in proxy or "context.WithTimeout(device.kszDoHCtx, kszDoHTimeout)" not in proxy:
+    raise SystemExit("UDP DoH worker requests are not canceled immediately with AWG shutdown")
 if device_source.find("device.kszTCPDNS.Close()") < 0 or device_source.find("device.kszTCPDNS.Close()") > device_source.find("device.tun.device.Close()"):
     raise SystemExit("TCP DNS proxy must be closed before the AWG TUN descriptor")
 if "device.isClosed() || !device.isUp() || !device.kszDoHBootstrapRouted()" not in proxy:
