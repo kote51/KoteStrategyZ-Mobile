@@ -15,7 +15,7 @@ func testKSZIPv4DNSQuery() []byte {
 	copy(p[16:20], []byte{1,1,1,1})
 	binary.BigEndian.PutUint16(p[20:22], 53000)
 	binary.BigEndian.PutUint16(p[22:24], 53)
-	binary.BigEndian.PutUint16(p[24:26], 25)
+	binary.BigEndian.PutUint16(p[24:26], 27)
 	binary.BigEndian.PutUint16(p[28:30], 0x1234)
 	binary.BigEndian.PutUint16(p[30:32], 0x0100)
 	binary.BigEndian.PutUint16(p[32:34], 1)
