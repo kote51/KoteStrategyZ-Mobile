@@ -147,7 +147,7 @@ if "val currentListenerMatches = relay?.isRunning() == true" not in repair_body:
     raise SystemExit("MTProto self-repair must distinguish a live local listener from upstream health")
 if '"listener_kept" to "true"' not in repair_body or '"mtproto_self_check_upstream_unavailable"' not in repair_body:
     raise SystemExit("MTProto upstream failure must be reported without restarting a healthy local listener")
-if repair_body.index("if (currentListenerMatches)") > repair_body.index("restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)"):
+if repair_body.index("if (currentListenerMatches)") > repair_body.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)'):
     raise SystemExit("MTProto must check and retain a matching listener before considering restart")
 
 for marker in [
