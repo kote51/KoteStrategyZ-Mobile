@@ -249,8 +249,8 @@ func TestKSZDoHProviderBackoffAndExclusion(t *testing.T) {
 	if got := manager.selectProvider(now, map[string]bool{ "google": true, "quad9": true, "adguard": true }); got != nil {
 		t.Fatalf("failed provider was not quarantined during backoff: %s", got.id)
 	}
-	retry := manager.selectProvider(now.Add(kszDoHProviderBackoff), nil)
-	if retry == nil { t.Fatal("provider did not become eligible after bounded backoff") }
+	retry := manager.selectProvider(now.Add(kszDoHProviderBackoff), map[string]bool{ "google": true, "quad9": true, "adguard": true })
+	if retry == nil || retry.id != first.id { t.Fatalf("failed provider did not become eligible after bounded backoff: %v", retry) }
 }
 
 
