@@ -43,6 +43,7 @@ for token in (
         raise SystemExit(f"AWG Device is missing underlay lifecycle state: {token}")
 for token in (
     "func (device *Device) NotifyUnderlayChanged()",
+    "device.kszTunWriteMu.Lock()",
     "device.kszDoHRouteProof.reset()",
     "context.AfterFunc(underlayCtx, cancel)",
     "generation != device.kszDoHUnderlayGeneration.Load()",
