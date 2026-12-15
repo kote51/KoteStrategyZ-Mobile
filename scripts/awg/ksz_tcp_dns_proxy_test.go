@@ -132,9 +132,11 @@ func TestKSZTCPDNSFragmentTrackerIsBoundedAndExpires(t *testing.T) {
 	if !tracker.rememberFirst(key, now) || !tracker.observeContinuation(key, now.Add(29*time.Second)) {
 		t.Fatal("in-order DNS fragment set was not retained")
 	}
-	if tracker.observeContinuation(key, now.Add(31*time.Second)) {
-		t.Fatal("expired fragment key was retained")
-	}
+	tracker.mu.Lock()
+	tracker.prune(now.Add(60 * time.Second))
+	_, retained := tracker.entries[key]
+	tracker.mu.Unlock()
+	if retained { t.Fatal("expired fragment key was retained after its refreshed deadline") }
 	for i := uint32(0); i < 256; i++ {
 		k := key
 		k.identification = i + 100
@@ -232,4 +234,11 @@ func TestKSZTCPDNSPacketParserBoundsTrailingPadding(t *testing.T) {
 	meta, ok := kszParseTCPDNSPacket(packet)
 	if !ok { t.Fatal("valid packet with trailing TUN padding was rejected") }
 	if meta.packetEnd != 40 { t.Fatalf("IP packet boundary=%d, want 40", meta.packetEnd) }
+}
+
+func TestKSZTCPDNSProxyStartsDualStackListener(t *testing.T) {
+	proxy, err := newKSZTCPDNSProxy(nil, 1500)
+	if err != nil { t.Fatalf("dual-stack TCP DNS proxy failed to start: %v", err) }
+	defer proxy.Close()
+	if len(proxy.listeners) != 1 { t.Fatalf("listener count=%d, want one dual-stack listener", len(proxy.listeners)) }
 }
