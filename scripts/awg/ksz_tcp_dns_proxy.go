@@ -321,6 +321,10 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 	return p, nil
 }
 
+func (p *kszTCPDNSProxy) logVerbosef(format string, args ...interface{}) {
+	if p.device != nil && p.device.log != nil { p.logVerbosef(format, args...) }
+}
+
 func (p *kszTCPDNSProxy) WriteNotify() {
 	for {
 		packet := p.endpoint.Read()
@@ -351,6 +355,7 @@ func (p *kszTCPDNSProxy) writeLoop() {
 		case <-p.closed:
 			return
 		case packet := <-p.outbound:
+			if p.device == nil { continue } // test-only stack instances have no TUN writer.
 			p.device.kszTunWriteMu.Lock()
 			_, err := p.device.tun.device.Write([][]byte{packet}, 0)
 			p.device.kszTunWriteMu.Unlock()
