@@ -322,7 +322,7 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 }
 
 func (p *kszTCPDNSProxy) logVerbosef(format string, args ...interface{}) {
-	if p.device != nil && p.device.log != nil { p.logVerbosef(format, args...) }
+	if p.device != nil && p.device.log != nil { p.device.log.Verbosef(format, args...) }
 }
 
 func (p *kszTCPDNSProxy) WriteNotify() {
