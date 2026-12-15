@@ -252,3 +252,30 @@ func TestKSZDoHProviderBackoffAndExclusion(t *testing.T) {
 	retry := manager.selectProvider(now.Add(kszDoHProviderBackoff), nil)
 	if retry == nil { t.Fatal("provider did not become eligible after bounded backoff") }
 }
+
+
+func testKSZDoHIPv6BootstrapSYN(sourcePort uint16) []byte {
+	packet := make([]byte, 60)
+	packet[0], packet[6], packet[7] = 0x60, 6, 64
+	binary.BigEndian.PutUint16(packet[4:6], 20)
+	source := netip.MustParseAddr("2001:db8::2")
+	destination := netip.MustParseAddr("2606:4700:4700::1111")
+	copy(packet[8:24], source.AsSlice())
+	copy(packet[24:40], destination.AsSlice())
+	binary.BigEndian.PutUint16(packet[40:42], sourcePort)
+	binary.BigEndian.PutUint16(packet[42:44], 443)
+	packet[52], packet[53] = 0x50, 0x02
+	return packet
+}
+
+func TestKSZDoHRouteProofSupportsIPv6Bootstrap(t *testing.T) {
+	proof := kszDoHRouteProof{}
+	now := time.Now()
+	local := &net.TCPAddr{IP: net.ParseIP("2001:db8::2"), Port: 53005}
+	remote := &net.TCPAddr{IP: net.ParseIP("2606:4700:4700::1111"), Port: 443}
+	if proof.confirm(local, remote, now) { t.Fatal("IPv6 socket accepted without a TUN-observed SYN") }
+	proof.observe(testKSZDoHIPv6BootstrapSYN(53005), now)
+	if !proof.confirm(local, remote, now.Add(time.Millisecond)) {
+		t.Fatal("matching IPv6 TUN-observed bootstrap SYN was not confirmed")
+	}
+}
