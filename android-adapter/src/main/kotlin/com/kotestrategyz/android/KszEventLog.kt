@@ -27,7 +27,7 @@ object KszEventLog {
         "detail", "probe_detail", "latency_ms", "max_attempts", "failure_stage", "tcp_elapsed_ms", "tls_elapsed_ms", "tcp_attempts", "wait_ms", "waited_ms", "error_type", "settings_count", "skipped_sensitive", "remaining_ms", "failures", "retry_in_ms", "suppressed",
         "address", "family", "ipv4_count", "ipv6_ignored", "argument_count", "bind_vpn", "tls_profile", "host",
         "handshake_age_s", "uptime_ms", "cause", "stage",
-        "event", "kind", "validated", "vpn_candidates", "session", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count", "bytes", "expected_bytes", "received_bytes", "elapsed_ms", "timeout_ms", "candidate_host", "candidate_ip", "tls_protocol", "sni", "http_status", "code", "reason", "after_bytes",
+        "event", "kind", "validated", "vpn_candidates", "session", "session_id", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count", "bytes", "expected_bytes", "received_bytes", "elapsed_ms", "timeout_ms", "candidate_host", "candidate_ip", "tls_protocol", "sni", "http_status", "code", "reason", "after_bytes",
         // MTProto relay lifecycle and handshake diagnostics.
         "action", "route_mode", "service_owner", "startup_complete", "start_id",
         "client_port", "secret_configured"
