@@ -55,6 +55,17 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
      android:layout_marginTop="15dp" android:gravity="center" android:textColor="#9CB1C9" android:textSize="12sp" tools:text="127.0.0.1:1080"/>
    </LinearLayout>
   </com.google.android.material.card.MaterialCardView>
+  <com.google.android.material.card.MaterialCardView android:id="@+id/network_status_card" android:layout_width="match_parent"
+   android:layout_height="wrap_content" android:layout_marginTop="12dp" app:cardBackgroundColor="#101F32"
+   app:cardCornerRadius="18dp" app:cardElevation="0dp" app:strokeColor="#29465F" app:strokeWidth="1dp">
+   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="LIVE NETWORK STATUS" android:textColor="#61DDF5" android:textSize="10sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/network_underlay_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:text="Физическая сеть: проверка…" android:textColor="#F4F8FF" android:textSize="13sp"/>
+    <TextView android:id="@+id/network_ip_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="IP: проверка…" android:textColor="#9CB1C9" android:textSize="12sp"/>
+    <TextView android:id="@+id/network_awg_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="AmneziaWG: неизвестно" android:textColor="#9CB1C9" android:textSize="12sp"/>
+    <TextView android:id="@+id/network_mtproto_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="MTProto: неизвестно" android:textColor="#9CB1C9" android:textSize="12sp"/>
+   </LinearLayout>
+  </com.google.android.material.card.MaterialCardView>
   <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="28dp"
    android:letterSpacing="0.14" android:text="ИНСТРУМЕНТЫ" android:textColor="#8EA6BF" android:textSize="10sp" android:textStyle="bold"/>
   <com.google.android.material.card.MaterialCardView android:id="@+id/awg_card" android:layout_width="match_parent"
@@ -120,4 +131,73 @@ if src.count(anchor)!=1:
 if "KszPremiumMotion.apply(binding.root)" not in src:
     src=src.replace(anchor,anchor+"\n        KszPremiumMotion.apply(binding.root)",1)
 activity.write_text(src,encoding="utf-8")
+# Add a live, read-only network snapshot to the dashboard. It is refreshed on resume.
+status_helper = activity.parent / "KszDashboardStatus.kt"
+status_helper.write_text("""package io.github.dovecoteescapee.byedpi.activities
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.view.View
+import android.widget.TextView
+import androidx.preference.PreferenceManager
+import com.kotestrategyz.android.AmneziaWgController
+
+object KszDashboardStatus {
+    fun refresh(context: Context, root: View) {
+        val underlay = root.findViewById<TextView>(R.id.network_underlay_status) ?: return
+        val ip = root.findViewById<TextView>(R.id.network_ip_status) ?: return
+        val awg = root.findViewById<TextView>(R.id.network_awg_status) ?: return
+        val mtproto = root.findViewById<TextView>(R.id.network_mtproto_status) ?: return
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val network = cm?.activeNetwork
+        val caps = network?.let { cm.getNetworkCapabilities(it) }
+        val link = network?.let { cm.getLinkProperties(it) }
+        val transport = when {
+            caps == null -> "нет активной сети"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN-интерфейс"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "мобильная сеть"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "другая сеть"
+        }
+        val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        underlay.text = "Сеть: $transport · " + if (validated) "интернет подтверждён" else "интернет не подтверждён"
+        val v4 = link?.linkAddresses?.any { it.address is java.net.Inet4Address } == true
+        val v6 = link?.linkAddresses?.any { it.address is java.net.Inet6Address } == true
+        ip.text = "IP: " + listOfNotNull(if (v4) "IPv4" else null, if (v6) "IPv6" else null).ifEmpty { listOf("не определён") }.joinToString(" + ")
+        val tunnelUp = runCatching { AmneziaWgController.isRunning() }.getOrDefault(false)
+        awg.text = "AmneziaWG: " + if (tunnelUp) "туннель поднят" else "отключён"
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val state = prefs.getString("ksz_mtproto_proxy_state", "UNKNOWN") ?: "UNKNOWN"
+        val running = prefs.getBoolean("ksz_mtproto_proxy_running", false)
+        val label = when (state) {
+            "READY" -> if (running) "готов" else "состояние не подтверждено"
+            "STARTING" -> "запускается"
+            "RECOVERING" -> "восстанавливается"
+            "DEGRADED" -> "работает с ограничениями"
+            "FAILED", "ROUTE_ERROR" -> "ошибка"
+            "STOPPED" -> "остановлен"
+            else -> "неизвестно"
+        }
+        mtproto.text = "MTProto: $label"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) underlay.text = "Сеть: API ниже 23 — статус ограничен"
+    }
+}
+""", encoding="utf-8")
+anchor = "        KszPremiumMotion.apply(binding.root)"
+if anchor not in src:
+    raise SystemExit("Premium motion anchor missing for dashboard refresh")
+if "KszDashboardStatus.refresh(this, binding.root)" not in src:
+    src = src.replace(anchor, anchor + "\n        KszDashboardStatus.refresh(this, binding.root)", 1)
+resume = """    override fun onResume() {
+        super.onResume()
+        updateStatus()
+    }"""
+if resume not in src:
+    raise SystemExit("MainActivity onResume contract changed")
+src = src.replace(resume, resume.replace("        updateStatus()", "        updateStatus()\n        KszDashboardStatus.refresh(this, binding.root)"), 1)
+activity.write_text(src, encoding="utf-8")
+
 print("KSZ premium dashboard and staggered entrance motion applied")
