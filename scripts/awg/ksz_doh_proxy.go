@@ -538,6 +538,24 @@ func (device *Device) kszInterceptDNS(packet []byte) bool {
 	}
 }
 
+var errKSZDoHRouteUnavailable = errors.New("KSZ_DOH_AWG_ROUTE_UNAVAILABLE")
+
+// kszDoHQueryWithRouteCheck gates both sides of an asynchronous UDP DNS request.
+// A route that disappears while DoH is in flight must never produce a TUN reply.
+func kszDoHQueryWithRouteCheck(ctx context.Context, routeAvailable func() bool, query func(context.Context, []byte) ([]byte, error), dns []byte) ([]byte, error) {
+	if routeAvailable == nil || !routeAvailable() {
+		return nil, errKSZDoHRouteUnavailable
+	}
+	response, err := query(ctx, dns)
+	if err != nil {
+		return nil, err
+	}
+	if !routeAvailable() {
+		return nil, errKSZDoHRouteUnavailable
+	}
+	return response, nil
+}
+
 func (device *Device) kszDoHWorker() {
 	for {
 		select {
@@ -545,10 +563,6 @@ func (device *Device) kszDoHWorker() {
 			return
 		case packet := <-device.kszDoHQueue:
 			meta, ok := kszParseUDPDNSQuery(packet); if !ok { continue }
-			if !device.isUp() || !device.kszDoHBootstrapRouted() {
-				device.log.Errorf("KSZ DoH blocked: AWG is down or bootstrap endpoints are not covered by AllowedIPs (fail-closed)")
-				continue
-			}
 			query := packet[meta.dnsOffset:meta.dnsEnd]
 			ctx, cancel := context.WithTimeout(context.Background(), kszDoHTimeout)
 			stopCancel := make(chan struct{})
@@ -560,16 +574,19 @@ func (device *Device) kszDoHWorker() {
 				case <-stopCancel:
 				}
 			}()
-			response, err := kszDoHQuery(device, ctx, query)
+			response, err := kszDoHQueryWithRouteCheck(ctx,
+				func() bool { return device.isUp() && device.kszDoHBootstrapRouted() },
+				func(ctx context.Context, dns []byte) ([]byte, error) { return kszDoHQuery(device, ctx, dns) },
+				query)
 			close(stopCancel)
 			cancel()
 
 			if err != nil {
-				device.log.Errorf("KSZ DoH request failed; DNS packet dropped (fail-closed): %v", err)
-				continue
-			}
-			if !device.isUp() || !device.kszDoHBootstrapRouted() {
-				device.log.Errorf("KSZ DoH reply discarded after AWG route/state changed")
+				if errors.Is(err, errKSZDoHRouteUnavailable) {
+					device.log.Errorf("KSZ DoH blocked or reply discarded because AWG route/state is unavailable (fail-closed)")
+				} else {
+					device.log.Errorf("KSZ DoH request failed; DNS packet dropped (fail-closed): %v", err)
+				}
 				continue
 			}
 			reply, ok := kszBuildDNSReply(packet, response); if !ok { continue }
