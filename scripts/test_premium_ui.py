@@ -10,8 +10,9 @@ engine = Path(sys.argv[1]) if len(sys.argv) > 1 else repo / "engine/ByeDPIAndroi
 layout = engine / "app/src/main/res/layout/activity_main.xml"
 activity = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt"
 motion = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt"
+status_helper = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszDashboardStatus.kt"
 
-for path in (layout, activity, motion):
+for path in (layout, activity, motion, status_helper):
     if not path.is_file():
         raise SystemExit(f"Required generated Android file missing: {path}")
 
@@ -28,6 +29,7 @@ layout_ids = {
 }
 source = activity.read_text(encoding="utf-8")
 motion_source = motion.read_text(encoding="utf-8")
+status_source = status_helper.read_text(encoding="utf-8")
 
 # Every ViewBinding reference in MainActivity must have a matching view in XML.
 binding_refs = {name for name in re.findall(r"binding\.([A-Za-z_][A-Za-z0-9_]*)", source) if not name.startswith("_") and not name.lower().endswith("binding")}
@@ -65,6 +67,22 @@ if "DecelerateInterpolator" not in motion_source or "setStartDelay" not in motio
 for token in ("onCreateOptionsMenu", "onOptionsItemSelected"):
     if token not in source:
         raise SystemExit(f"Existing Android menu lifecycle missing: {token}")
+
+
+# The dashboard must expose live network facts and refresh on every resume.
+for view_id in ("network_underlay_status", "network_ip_status", "network_awg_status", "network_mtproto_status"):
+    if view_id not in layout_ids:
+        raise SystemExit(f"Live network status view missing: {view_id}")
+for token in (
+    "ConnectivityManager", "NET_CAPABILITY_VALIDATED", "Inet4Address",
+    "Inet6Address", "AmneziaWgController.isRunning",
+    "ksz_mtproto_proxy_state", "ksz_mtproto_proxy_running",
+    '"READY"', '"DEGRADED"', '"RECOVERING"', '"ROUTE_ERROR"', '"STOPPED"',
+):
+    if token not in status_source:
+        raise SystemExit(f"Live dashboard status source missing required signal: {token}")
+if "KszDashboardStatus.refresh(this, binding.root)" not in source:
+    raise SystemExit("Live dashboard status is not refreshed from MainActivity")
 
 print(
     "KSZ premium UI contract OK: "
