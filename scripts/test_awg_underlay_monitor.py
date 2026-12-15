@@ -37,7 +37,7 @@ for token in required_backend:
 
 if backend.count("connectivityManager.registerDefaultNetworkCallback(") != 1 or backend.count("connectivityManager.registerNetworkCallback(") != 1:
     raise SystemExit("AWG underlay callback must be registered exactly once per VpnService instance")
-if backend.count("connectivityManager.unregisterNetworkCallback(underlayCallback)") != 1 or backend.count("connectivityManager.unregisterNetworkCallback(physicalUnderlayCallback)") != 1:
+if backend.count("connectivityManager.unregisterNetworkCallback(underlayCallback)") != 2 or backend.count("connectivityManager.unregisterNetworkCallback(physicalUnderlayCallback)") != 2:
     raise SystemExit("AWG underlay callback must be unregistered on VpnService teardown")
 
 for token in [
