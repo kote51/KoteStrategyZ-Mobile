@@ -22,6 +22,7 @@ import (
 const (
 	kszDoHMaxDNS = 4096
 	kszDoHTimeout = 8 * time.Second
+	kszDoHAttemptTimeout = 2 * time.Second
 	kszDoHProviderBackoff = 1 * time.Second
 	kszDoHProviderMaxBackoff = 5 * time.Minute
 )
@@ -34,10 +35,10 @@ type kszDoHProvider struct {
 }
 
 var kszDoHProviders = []kszDoHProvider{
-	{id: "cloudflare", host: "cloudflare-dns.com", url: "https://cloudflare-dns.com/dns-query", bootstrap: []string{"1.1.1.1", "1.0.0.1"}},
-	{id: "google", host: "dns.google", url: "https://dns.google/dns-query", bootstrap: []string{"8.8.8.8", "8.8.4.4"}},
-	{id: "quad9", host: "dns.quad9.net", url: "https://dns.quad9.net/dns-query", bootstrap: []string{"9.9.9.9", "149.112.112.112"}},
-	{id: "adguard", host: "dns.adguard-dns.com", url: "https://dns.adguard-dns.com/dns-query", bootstrap: []string{"94.140.14.14", "94.140.15.15"}},
+	{id: "cloudflare", host: "cloudflare-dns.com", url: "https://cloudflare-dns.com/dns-query", bootstrap: []string{"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"}},
+	{id: "google", host: "dns.google", url: "https://dns.google/dns-query", bootstrap: []string{"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"}},
+	{id: "quad9", host: "dns.quad9.net", url: "https://dns.quad9.net/dns-query", bootstrap: []string{"9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"}},
+	{id: "adguard", host: "dns.adguard-dns.com", url: "https://dns.adguard-dns.com/dns-query", bootstrap: []string{"94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"}},
 }
 
 type kszDoHProviderHealth struct {
@@ -157,20 +158,37 @@ func (p *kszDoHRouteProof) prune(now time.Time) {
 }
 
 func (p *kszDoHRouteProof) observe(packet []byte, now time.Time) {
-	if len(packet) < 40 || packet[0]>>4 != 4 { return }
-	headerLen := int(packet[0]&0x0f) * 4
-	totalLen := int(binary.BigEndian.Uint16(packet[2:4]))
-	if headerLen < 20 || totalLen < headerLen+20 || totalLen > len(packet) || packet[9] != 6 { return }
-	// The initial SYN must be a complete, unfragmented IPv4/TCP header.
-	if binary.BigEndian.Uint16(packet[6:8])&0x3fff != 0 { return }
-	tcpOffset := headerLen
+	if len(packet) < 40 { return }
+	version := packet[0] >> 4
+	var tcpOffset, totalLen int
+	var source, destination netip.Addr
+	var sourceOK, destinationOK bool
+	switch version {
+	case 4:
+		headerLen := int(packet[0]&0x0f) * 4
+		totalLen = int(binary.BigEndian.Uint16(packet[2:4]))
+		if headerLen < 20 || totalLen < headerLen+20 || totalLen > len(packet) || packet[9] != 6 { return }
+		// The initial SYN must be a complete, unfragmented IPv4/TCP header.
+		if binary.BigEndian.Uint16(packet[6:8])&0x3fff != 0 { return }
+		tcpOffset = headerLen
+		source, sourceOK = netip.AddrFromSlice(packet[12:16])
+		destination, destinationOK = netip.AddrFromSlice(packet[16:20])
+	case 6:
+		totalLen = 40 + int(binary.BigEndian.Uint16(packet[4:6]))
+		if totalLen < 60 || totalLen > len(packet) || packet[6] != 6 { return }
+		// Only a direct IPv6/TCP header is admitted as route proof. Extension
+		// and fragment headers are rejected rather than parsed ambiguously.
+		tcpOffset = 40
+		source, sourceOK = netip.AddrFromSlice(packet[8:24])
+		destination, destinationOK = netip.AddrFromSlice(packet[24:40])
+	default:
+		return
+	}
 	tcpHeaderLen := int(packet[tcpOffset+12]>>4) * 4
 	if tcpHeaderLen < 20 || tcpOffset+tcpHeaderLen > totalLen { return }
 	if binary.BigEndian.Uint16(packet[tcpOffset+2:tcpOffset+4]) != 443 { return }
 	flags := packet[tcpOffset+13]
 	if flags&0x02 == 0 || flags&0x10 != 0 { return } // SYN set, ACK clear.
-	source, sourceOK := netip.AddrFromSlice(packet[12:16])
-	destination, destinationOK := netip.AddrFromSlice(packet[16:20])
 	if !sourceOK || !destinationOK || !kszIsDoHBootstrapIP(destination) { return }
 	key := kszDoHRouteProofKey{
 		source: source.Unmap(),
@@ -497,7 +515,9 @@ func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error
 		if provider == nil { break }
 		excluded[provider.id] = true
 		started := time.Now()
-		response, err := kszDoHQueryProvider(device, ctx, dns, provider)
+		attemptCtx, cancel := context.WithTimeout(ctx, kszDoHAttemptTimeout)
+		response, err := kszDoHQueryProvider(device, attemptCtx, dns, provider)
+		cancel()
 		if err == nil {
 			manager.reportSuccess(provider.id, time.Since(started))
 			device.log.Verbosef("KSZ DoH provider selected provider=%s latency_ms=%d", provider.id, time.Since(started).Milliseconds())
