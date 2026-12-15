@@ -54,11 +54,11 @@ if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
     ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n", 1)
+proxy_anchor = "\tdevice.tun.mtu.Store(int32(mtu))\n"
 if "newKSZTCPDNSProxy(device, mtu)" not in ds:
-    queue_anchor = "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n"
-    if queue_anchor not in ds:
-        raise SystemExit("Pinned AWG DNS worker initialization anchor changed")
-    ds = ds.replace(queue_anchor, queue_anchor + "\tif proxy, err := newKSZTCPDNSProxy(device, mtu); err != nil {\n\t\tdevice.log.Errorf(\"KSZ TCP DNS proxy unavailable; TCP/53 will fail closed: %v\", err)\n\t} else {\n\t\tdevice.kszTCPDNS = proxy\n\t}\n", 1)
+    if proxy_anchor not in ds:
+        raise SystemExit("Pinned AWG MTU initialization anchor changed")
+    ds = ds.replace(proxy_anchor, proxy_anchor + "\tif proxy, err := newKSZTCPDNSProxy(device, mtu); err != nil {\n\t\tdevice.log.Errorf(\"KSZ TCP DNS proxy unavailable; TCP/53 will fail closed: %v\", err)\n\t} else {\n\t\tdevice.kszTCPDNS = proxy\n\t}\n", 1)
 close_anchor = "\tdevice.tun.device.Close()\n"
 if "device.kszTCPDNS.Close()" not in ds:
     if close_anchor not in ds:
