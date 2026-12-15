@@ -1,10 +1,10 @@
 # KSZ Roadmap Execution Baseline
 
-- Execution branch: `work/ksz-0-25-full-roadmap`
-- Base branch: `work/ksz-45-mtproto-route-modes`
-- Base commit: `0d64717ddf5a2196b6b64d4a2c7a864d70aa9565`
-- Baseline PR #54 (head `work/ksz-45-mtproto-route-modes`, base `main`) was closed without merging on 2026-12-15; the execution branch remains based on the recorded base commit above, and `main` remains unchanged.
-- `main` is unchanged.
+- Active working branch: `work/ksz-45-mtproto-route-modes`.
+- Historical baseline commit: `0d64717ddf5a2196b6b64d4a2c7a864d70aa9565`.
+- The former execution branch `work/ksz-0-25-full-roadmap` was fast-forwarded into the active branch on 2026-12-15: all 27 commits were preserved in history without cherry-picking or force-pushing.
+- The active branch was then updated with the CI trigger and roadmap-reference corrections recorded below.
+- Baseline PR #54 (head `work/ksz-45-mtproto-route-modes`, base `main`) was closed without merging on 2026-12-15. `main` remains unchanged; its verified head at consolidation was `be06586729e65b3124be9ea686294f3ef1d80c21`.
 - Baseline CI for the base commit: Android engine workflow run `49502947049` — success; portable core tests run `49502947093` — success.
 
 ## Scope correction
@@ -14,9 +14,9 @@ The checked-in `ROADMAP.md` currently contains sections **0 through 26**, not on
 ## Working rules
 
 1. Preserve all existing functionality. Audit before replacing or refactoring.
-2. Work only on this execution branch until a complete block is verified.
-3. No additional experimental branches.
-4. Do not merge to `main`. Integrate verified blocks back into `work/ksz-45-mtproto-route-modes` only after review and regression checks.
+2. Work directly on `work/ksz-45-mtproto-route-modes`; do not create side branches for new implementation work.
+3. Keep `main` unchanged unless the user explicitly authorizes a release/integration.
+4. Review and test each block on the active branch before claiming it complete.
 5. Mark roadmap items complete only when their stated acceptance criteria and evidence pass. A green build or source-level test alone does not prove routing, privacy, security, service connectivity, or real-device behavior.
 6. For every block, record commits, CI runs, test names/results, limitations, and required real-device acceptance.
 7. Do not claim a DPI bypass, DNS leak prevention, AWG route, or Telegram service success without end-to-end evidence.
@@ -59,7 +59,7 @@ For each item/block, record:
 - Android Engine workflow run `49539393474`: SUCCESS. Android 9 minimum policy, MTProto/DPI/UI/privacy contract checks, AWG UDP/TCP DNS-over-DoH route-safety checks, and Android source compilation passed. APK build/sign/verification/upload steps were skipped by design; this is not a release artifact.
 - Portable Core Tests run `49539393573`: SUCCESS.
 - These hosted CI results do not prove physical-interface leak absence, AWG peer egress, live Telegram access, or real-device handover behavior.
-- Duplicate/stale PRs were closed without deleting their source branches: `#6, #7, #8, #9, #10, #18, #25, #47, #41, #38, #33, #37, #54, #39, #20, #21, #22, #23, #24`. Fourteen PRs remain open and were retained because their diffs contain potentially unique runtime, routing, security, diagnostics, or roadmap material. The repository currently lists 74 branches; branch deletion has not been performed, and backup/baseline branches remain protected.
+- Duplicate/stale PRs were closed without deleting their source branches: `#6, #7, #8, #9, #10, #18, #25, #47, #41, #38, #33, #37, #54, #39, #20, #21, #22, #23, #24`. Twelve PRs remain open and were retained because their diffs contain potentially unique runtime, routing, security, diagnostics, or roadmap material. The repository currently lists 74 branches; branch deletion has not been performed, and backup/baseline branches remain protected.
 
 - Commit `eb12c16634f66d32d502d103cb73841b8cd3e8fb` adds a regression guard that checks UDP and TCP DNS interception plus bounded UDP DoH worker initialization in the generated AWG TUN packet loop. Its DoH route-safety and DNS network-foundation steps passed in Android Engine run `49540654775`; Android source compilation was still running when this note was prepared.
 
@@ -75,3 +75,15 @@ For each item/block, record:
 - Android-facing Kotlin catalog is checked against the Go runtime catalog by the route-safety regression script. Kotlin manual pinning and persisted Kotlin health are not yet bridged into native runtime.
 - Android Engine run `49542561906` on commit `32905adc99016972d9e64a5e4d84a5545e464cd7`: SUCCESS. AWG Go DoH/TCP DNS tests, route-safety regression, all portable core checks, Android 9 minimum policy, and Android source compilation passed. APK build/sign/upload steps were skipped by design. This run predates the strengthened retry-after-backoff assertion and final catalog parity check; later runs are queued for those test-only additions.
 - No APK was built, and no physical-device packet capture or leak verification has been performed.
+
+
+## Single-branch consolidation — 2026-12-15
+
+- Active branch: `work/ksz-45-mtproto-route-modes`, current commit after consolidation and workflow/documentation corrections: `2d933369bfc2b145a117f12c508b72ba712511b0`.
+- The 27 commits from `work/ksz-0-25-full-roadmap` were fast-forwarded from the former active head `765fc414606019c707eb91d9b9c18687c925844a`; no history rewrite or cherry-pick was used.
+- The fast-forward included 11 changed files covering Android/Core workflows, ROADMAP tracking, DNS provider selection/failover, IPv6 bootstrap, gVisor TCP DNS and regression tests.
+- Fixed both push workflow filters so Android Engine and Portable Core CI run on `work/ksz-45-mtproto-route-modes`, not the retired execution branch. Android APK assembly remains opt-in via workflow_dispatch; ordinary CI compiles sources and does not publish an APK.
+- Portable Core run `49550363232`: SUCCESS on the active branch. Android Engine run `49550369314`: in progress at the time of this update; source compilation and remaining steps are not yet confirmed.
+- Closed PRs #42 and #32 only after comparing their heads against the active branch and confirming zero commits ahead; their content is already contained in the active branch. Twelve other open PRs have non-zero unique diffs and remain open pending file-by-file audit; do not close or delete them blindly.
+- The repository lists 74 branches. Branch deletion has not been performed; preserve backup/baseline branches and review each remaining branch before removal.
+- No APK artifact exists for the active-branch CI runs. A manual APK build, signing/alignment checks, checksum verification and device installation are still required.
