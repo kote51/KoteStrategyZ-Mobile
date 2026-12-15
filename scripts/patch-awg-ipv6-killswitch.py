@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
-"""Patch the pinned AmneziaWG Android builder to fail closed for unrouted IPv6."""
+"""Patch the pinned AmneziaWG Android builder for IPv6 and system-DNS fail-closed routing."""
 from pathlib import Path
 import sys
 
 target = Path(sys.argv[1])
 source = target.read_text(encoding="utf-8")
-marker = "KSZ_IPV6_FAIL_CLOSED_ROUTE"
-if marker in source:
-    if 'builder.addRoute("::", 0);' not in source:
-        raise SystemExit("KSZ IPv6 route marker exists but route enforcement is missing")
-    print("AmneziaWG IPv6 fail-closed route already present.")
-    raise SystemExit(0)
 
-old = """            boolean sawDefaultRoute = false;
+ipv6_marker = "KSZ_IPV6_FAIL_CLOSED_ROUTE"
+ipv6_old = """            boolean sawDefaultRoute = false;
             for (final Peer peer : config.getPeers()) {
                 for (final InetNetwork addr : peer.getAllowedIps()) {
                     if (addr.getMask() == 0)
@@ -27,7 +22,7 @@ old = """            boolean sawDefaultRoute = false;
                 builder.allowFamily(OsConstants.AF_INET6);
             }
 """
-new = """            boolean sawDefaultRoute = false;
+ipv6_new = """            boolean sawDefaultRoute = false;
             boolean sawIpv6DefaultRoute = false;
             for (final Peer peer : config.getPeers()) {
                 for (final InetNetwork addr : peer.getAllowedIps()) {
@@ -41,24 +36,44 @@ new = """            boolean sawDefaultRoute = false;
             }
 
             // KSZ_IPV6_FAIL_CLOSED_ROUTE
-            // Android implicitly permits an address family when an interface address,
-            // DNS server, or route of that family is configured. Split profiles can
-            // therefore leak IPv6 when the upstream backend calls allowFamily(AF_INET6).
-            // Capture all IPv6 in the existing AWG TUN unless the peer explicitly has
-            // an IPv6 default AllowedIP. WireGuard's AllowedIPs lookup then forwards
-            // only destinations authorized by the peer; unmatched IPv6 is dropped.
+            // Capture IPv6 in the existing AWG TUN when no peer IPv6 default exists.
+            // AllowedIPs remains authoritative: unmatched destinations are dropped.
             if (!sawIpv6DefaultRoute) {
                 builder.addRoute("::", 0);
-                Log.i(TAG, "KSZ IPv6 fail-closed: profile has no IPv6 default AllowedIP; unmatched IPv6 packets are dropped");
+                Log.i(TAG, "KSZ IPv6 fail-closed: unmatched IPv6 packets are dropped");
             }
 
-            // "Kill-switch" semantics. Never allow an un-routed IPv6 family to fall
-            // through to the physical underlay; the explicit ::/0 route above captures it.
+            // Preserve split IPv4 routing; never allow an unrouted IPv6 family to escape.
             if (!(sawDefaultRoute && config.getPeers().size() == 1)) {
                 builder.allowFamily(OsConstants.AF_INET);
             }
 """
-if source.count(old) != 1:
-    raise SystemExit("Pinned GoBackend route block changed; refusing unsafe IPv6 patch")
-target.write_text(source.replace(old, new, 1), encoding="utf-8")
-print("Patched pinned AmneziaWG GoBackend with an IPv6 fail-closed route.")
+if ipv6_marker not in source:
+    if source.count(ipv6_old) != 1:
+        raise SystemExit("Pinned GoBackend IPv6 route block changed; refusing unsafe patch")
+    source = source.replace(ipv6_old, ipv6_new, 1)
+elif 'builder.addRoute("::", 0);' not in source:
+    raise SystemExit("KSZ IPv6 marker exists but route enforcement is missing")
+
+dns_marker = "KSZ_SYSTEM_DNS_FAIL_CLOSED_ROUTES"
+dns_old = """            for (final InetAddress addr : config.getInterface().getDnsServers())
+                builder.addDnsServer(addr.getHostAddress());
+"""
+dns_new = """            // KSZ_SYSTEM_DNS_FAIL_CLOSED_ROUTES
+            // Route Android's configured system resolvers into the AWG-owned TUN.
+            // If a resolver is outside peer AllowedIPs, WireGuard drops it rather
+            // than letting Android send it over the physical underlay.
+            for (final InetAddress addr : config.getInterface().getDnsServers()) {
+                builder.addDnsServer(addr.getHostAddress());
+                builder.addRoute(addr, addr.getAddress().length * 8);
+            }
+"""
+if dns_marker not in source:
+    if source.count(dns_old) != 1:
+        raise SystemExit("Pinned GoBackend DNS server block changed; refusing unsafe patch")
+    source = source.replace(dns_old, dns_new, 1)
+elif "builder.addRoute(addr, addr.getAddress().length * 8);" not in source:
+    raise SystemExit("KSZ system-DNS marker exists but resolver routes are missing")
+
+target.write_text(source, encoding="utf-8")
+print("Patched pinned AmneziaWG GoBackend with IPv6 and system-DNS fail-closed routes.")
