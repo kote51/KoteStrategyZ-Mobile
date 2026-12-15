@@ -91,24 +91,26 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 		fragmentField := binary.BigEndian.Uint16(packet[6:8])
 		fragmentOffset := fragmentField & 0x1fff
 		moreFragments := fragmentField&0x2000 != 0
+		fragmentKey := kszTCPDNSFragmentKey{version: 4, source: source, destination: destination, identification: uint32(binary.BigEndian.Uint16(packet[4:6]))}
+		out.destination, out.protocol = destination, header.IPv4ProtocolNumber
 		if fragmentOffset != 0 {
-			out.protocol = header.IPv4ProtocolNumber
-			out.fragmented = true
-			out.fragmentKey = kszTCPDNSFragmentKey{version: 4, source: source, destination: destination, identification: uint32(binary.BigEndian.Uint16(packet[4:6]))}
+			// Non-initial fragments still need the destination address so gVisor
+			// can reassemble them against the local DNS endpoint.
+			out.fragmented, out.fragmentKey = true, fragmentKey
 			return out, true
 		}
-		if totalLen < headerLen+20 {
+		// The destination port is in the first four TCP bytes. A fragmented
+		// first segment may not contain the full TCP header; gVisor validates
+		// it after IP reassembly.
+		if totalLen < headerLen+4 || binary.BigEndian.Uint16(packet[headerLen+2:headerLen+4]) != 53 {
 			return out, false
 		}
-		tcpOffset := headerLen
-		tcpLen := int(packet[tcpOffset+12]>>4) * 4
-		if tcpLen < 20 || tcpOffset+tcpLen > totalLen || binary.BigEndian.Uint16(packet[tcpOffset+2:tcpOffset+4]) != 53 {
-			return out, false
-		}
-		out.destination, out.protocol = destination, header.IPv4ProtocolNumber
 		if moreFragments {
-			out.fragmented, out.firstFragment = true, true
-			out.fragmentKey = kszTCPDNSFragmentKey{version: 4, source: source, destination: destination, identification: uint32(binary.BigEndian.Uint16(packet[4:6]))}
+			out.fragmented, out.firstFragment, out.fragmentKey = true, true, fragmentKey
+		} else {
+			if totalLen < headerLen+20 { return out, false }
+			tcpLen := int(packet[headerLen+12]>>4) * 4
+			if tcpLen < 20 || headerLen+tcpLen > totalLen { return out, false }
 		}
 		return out, true
 	case 6:
@@ -151,19 +153,19 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 			next = 6
 			fragmentKey = kszTCPDNSFragmentKey{version: 6, source: source, destination: destination, identification: identification}
 			if fragmentOffset != 0 {
-				out.protocol = header.IPv6ProtocolNumber
-				out.fragmented = true
-				out.fragmentKey = fragmentKey
+				out.destination, out.protocol = destination, header.IPv6ProtocolNumber
+				out.fragmented, out.fragmentKey = true, fragmentKey
 				return out, true
 			}
 			fragmented, firstFragment = moreFragments, moreFragments
 		}
-		if next != 6 || offset+20 > totalLen {
+		if next != 6 || offset+4 > totalLen || binary.BigEndian.Uint16(packet[offset+2:offset+4]) != 53 {
 			return out, false
 		}
-		tcpLen := int(packet[offset+12]>>4) * 4
-		if tcpLen < 20 || offset+tcpLen > totalLen || binary.BigEndian.Uint16(packet[offset+2:offset+4]) != 53 {
-			return out, false
+		if !fragmented {
+			if offset+20 > totalLen { return out, false }
+			tcpLen := int(packet[offset+12]>>4) * 4
+			if tcpLen < 20 || offset+tcpLen > totalLen { return out, false }
 		}
 		out.destination, out.protocol = destination, header.IPv6ProtocolNumber
 		out.fragmented, out.firstFragment, out.fragmentKey = fragmented, firstFragment, fragmentKey
@@ -173,45 +175,58 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 	}
 }
 
+type kszTCPDNSFragmentState struct {
+	expires time.Time
+	firstSeen bool
+	bypass bool
+}
+
 type kszTCPDNSFragmentTracker struct {
 	mu sync.Mutex
-	entries map[kszTCPDNSFragmentKey]time.Time
+	entries map[kszTCPDNSFragmentKey]kszTCPDNSFragmentState
 }
 
-func (t *kszTCPDNSFragmentTracker) remember(key kszTCPDNSFragmentKey, now time.Time) bool {
+func (t *kszTCPDNSFragmentTracker) prune(now time.Time) {
+	for key, state := range t.entries {
+		if !state.expires.After(now) { delete(t.entries, key) }
+	}
+}
+
+// rememberFirst admits a DNS first fragment only when no continuation was
+// already sent down the ordinary AWG path. Mixed handling would corrupt the
+// TCP stream, so out-of-order fragment sets are consistently passed through.
+func (t *kszTCPDNSFragmentTracker) rememberFirst(key kszTCPDNSFragmentKey, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.entries == nil {
-		t.entries = make(map[kszTCPDNSFragmentKey]time.Time)
+	if t.entries == nil { t.entries = make(map[kszTCPDNSFragmentKey]kszTCPDNSFragmentState) }
+	t.prune(now)
+	if state, ok := t.entries[key]; ok {
+		state.expires = now.Add(30 * time.Second)
+		if !state.firstSeen { state.bypass = true }
+		t.entries[key] = state
+		return state.firstSeen && !state.bypass
 	}
-	for existing, expiry := range t.entries {
-		if !expiry.After(now) {
-			delete(t.entries, existing)
-		}
-	}
-	if expiry, ok := t.entries[key]; ok && expiry.After(now) {
-		t.entries[key] = now.Add(30 * time.Second)
-		return true
-	}
-	if len(t.entries) >= 256 {
-		return false
-	}
-	t.entries[key] = now.Add(30 * time.Second)
+	if len(t.entries) >= 256 { return false }
+	t.entries[key] = kszTCPDNSFragmentState{expires: now.Add(30 * time.Second), firstSeen: true}
 	return true
 }
 
-func (t *kszTCPDNSFragmentTracker) contains(key kszTCPDNSFragmentKey, now time.Time) bool {
+// observeContinuation tracks fragments that arrive before the first fragment.
+// Such a set is kept on the normal AWG path when its first fragment appears.
+func (t *kszTCPDNSFragmentTracker) observeContinuation(key kszTCPDNSFragmentKey, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	expiry, ok := t.entries[key]
+	if t.entries == nil { t.entries = make(map[kszTCPDNSFragmentKey]kszTCPDNSFragmentState) }
+	t.prune(now)
+	state, ok := t.entries[key]
 	if !ok {
+		if len(t.entries) >= 256 { return false }
+		 t.entries[key] = kszTCPDNSFragmentState{expires: now.Add(30 * time.Second)}
 		return false
 	}
-	if !expiry.After(now) {
-		delete(t.entries, key)
-		return false
-	}
-	return true
+	state.expires = now.Add(30 * time.Second)
+	t.entries[key] = state
+	return state.firstSeen && !state.bypass
 }
 
 func kszReadTCPDNSMessage(r io.Reader) ([]byte, error) {
@@ -484,13 +499,18 @@ func (device *Device) kszInterceptTCPDNS(packet []byte) bool {
 	}
 	proxy := device.kszTCPDNS
 	if meta.fragmented {
+		if proxy == nil {
+			// Without the local TCP stack, do not partially divert a fragmented
+			// flow. It remains on the existing AWG route as one coherent stream.
+			return false
+		}
 		if meta.firstFragment {
-			if proxy == nil || !proxy.fragments.remember(meta.fragmentKey, time.Now()) {
-				device.log.Verbosef("KSZ TCP DNS fragment tracker full or unavailable; first fragment dropped (fail-closed)")
-				return true
+			if !proxy.fragments.rememberFirst(meta.fragmentKey, time.Now()) {
+				device.log.Verbosef("KSZ TCP DNS fragment set is out of order or tracker is full; retaining AWG path")
+				return false
 			}
-		} else if proxy == nil || !proxy.fragments.contains(meta.fragmentKey, time.Now()) {
-			// Unknown non-first fragments belong to ordinary AWG traffic.
+		} else if !proxy.fragments.observeContinuation(meta.fragmentKey, time.Now()) {
+			// Unclassified or out-of-order fragments remain on ordinary AWG.
 			return false
 		}
 	}
