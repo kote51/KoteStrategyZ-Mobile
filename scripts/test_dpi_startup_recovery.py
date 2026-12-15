@@ -48,6 +48,13 @@ if start_method.index(guard) > start_method.index("readyServicePorts = startServ
 
 manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
 probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Socks5ServiceProbe.kt").read_text(encoding="utf-8")
+candidate_service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZStrategyTestService.kt").read_text(encoding="utf-8")
+if 'ByeDpiProxyCmdPreferences(commandArgs)' not in candidate_service:
+    raise SystemExit("DPI candidate probe must pass argv directly, matching the live engine")
+if 'joinToString(" ")' in candidate_service:
+    raise SystemExit("DPI candidate probe must not reparse arguments as a shell command")
+if 'listOf("ciadpi", "-i", "127.0.0.1", "-p", TEST_PORT.toString())' not in candidate_service:
+    raise SystemExit("DPI candidate probe argv must include the same executable/listener arguments as live workers")
 if "timeoutMillis = 2_500" not in manager or "maxAttempts = 1" not in manager:
     raise SystemExit("DPI click-to-connect must use a bounded single startup probe")
 if "probeTelegramMtProto(proxyHost, proxyPort, profileId, timeoutMillis)" in probe:

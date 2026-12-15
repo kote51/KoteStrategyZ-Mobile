@@ -94,10 +94,13 @@ class KSZStrategyTestService : Service() {
         require(profileId.isNotBlank())
         require(strategyArgs.isNotEmpty())
         val proxy = ByeDpiProxy()
-        val command = (listOf("-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
-            .joinToString(" ")
-            .replace("{sni}", serviceSni(targetService))
-        val proxyPreferences = ByeDpiProxyCmdPreferences(command)
+        // Match the live worker exactly: pass argv boundaries directly.
+        // The string constructor reparses a shell-like command and can reject
+        // otherwise valid tokens, producing false-negative candidate results.
+        val commandArgs = (listOf("ciadpi", "-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
+            .map { token -> token.replace("{sni}", serviceSni(targetService)) }
+            .toTypedArray()
+        val proxyPreferences = ByeDpiProxyCmdPreferences(commandArgs)
         val proxyJob = scope.launch { proxy.startProxy(proxyPreferences) }
 
         try {
