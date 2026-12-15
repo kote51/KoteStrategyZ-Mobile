@@ -124,6 +124,12 @@ jobs:
       - name: Apply KSZ DPI visual system
         run: python3 scripts/apply-ksz-dpi-visuals.py engine/ByeDPIAndroid
 
+      - name: Apply shared KSZ semantic color tokens
+        run: python3 scripts/apply-ksz-theme-tokens.py engine/ByeDPIAndroid
+
+      - name: Verify KSZ semantic theme tokens
+        run: python3 scripts/test_ksz_theme_tokens.py engine/ByeDPIAndroid
+
       - name: Verify KSZ DPI visual system
         run: python3 scripts/test_ksz_dpi_visuals.py engine/ByeDPIAndroid
 
