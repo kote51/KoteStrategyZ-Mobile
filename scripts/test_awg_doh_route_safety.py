@@ -11,6 +11,9 @@ engine = Path(sys.argv[1])
 controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 proxy = (engine / "awg-tunnel/tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text(encoding="utf-8")
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
+patcher = (root / "scripts/patch-awg-tun-inspector.py").read_text(encoding="utf-8")
+proxy_tests = (root / "scripts/awg/ksz_doh_proxy_test.go").read_text(encoding="utf-8")
+tcp_proxy = (root / "scripts/awg/ksz_tcp_dns_proxy.go").read_text(encoding="utf-8")
 
 required_controller = [
     "appPackage !in excludedApps",
@@ -28,6 +31,27 @@ if "ForceAttemptHTTP2: false" not in proxy:
     raise SystemExit("DoH transport must use non-multiplexed per-query sockets")
 if "ForceAttemptHTTP2: true" in proxy:
     raise SystemExit("HTTP/2 connection reuse can retain a stale resolver route")
+for item in (
+    "kszDoHRouteProofContextKey{}",
+    "DOH_AWG_TUN_ROUTE_NOT_OBSERVED",
+    "device.kszDoHRouteProof.confirm(conn.LocalAddr(), conn.RemoteAddr(), time.Now())",
+    "func (device *Device) kszObserveDoHBootstrapPacket",
+):
+    if item not in proxy:
+        raise SystemExit("DoH TUN route proof contract missing: " + item)
+if "device.kszObserveDoHBootstrapPacket(elem.packet)" not in patcher:
+    raise SystemExit("DoH bootstrap SYN is not observed in the AWG TUN packet loop")
+if "kszDoHRouteProof kszDoHRouteProof" not in patcher:
+    raise SystemExit("DoH route proof state is not attached to the AWG Device")
+if "kszDoHQuery(p.device, ctx, query)" not in tcp_proxy:
+    raise SystemExit("TCP DNS DoH queries do not carry the AWG route proof context")
+for test in (
+    "TestKSZDoHRouteProofRequiresMatchingTUNObservedSYN",
+    "TestKSZDoHRouteProofRejectsWrongFlowAndExpires",
+    "TestKSZDoHRouteProofIsBounded",
+):
+    if test not in proxy_tests:
+        raise SystemExit("Missing DoH route proof regression test: " + test)
 if 'scripts/test_awg_doh_route_safety.py "$ENGINE_DIR"' not in prepare:
     raise SystemExit("DoH route safety test is not part of engine preparation")
 
