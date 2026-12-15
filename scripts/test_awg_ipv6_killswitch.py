@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static integration check for the pinned AmneziaWG IPv6 fail-closed patch."""
+"""Static integration check for KSZ AWG IPv6 and system-DNS route guards."""
 from pathlib import Path
 import sys
 
@@ -9,17 +9,27 @@ required = [
     "boolean sawIpv6DefaultRoute = false;",
     "if (!sawIpv6DefaultRoute)",
     'builder.addRoute("::", 0);',
-    "WireGuard's AllowedIPs lookup",
+    "KSZ_SYSTEM_DNS_FAIL_CLOSED_ROUTES",
+    "builder.addRoute(addr, addr.getAddress().length * 8);",
+    "WireGuard drops it",
 ]
 missing = [item for item in required if item not in source]
 if missing:
-    raise SystemExit("AWG IPv6 fail-closed integration check failed: " + ", ".join(missing))
+    raise SystemExit("AWG leak-guard integration check failed: " + ", ".join(missing))
 
 start = source.index("KSZ_IPV6_FAIL_CLOSED_ROUTE")
 end = source.index("builder.setMtu", start)
 block = source[start:end]
 if "builder.allowFamily(OsConstants.AF_INET6)" in block:
-    raise SystemExit("AWG IPv6 fail-closed integration check failed: IPv6 bypass is still enabled")
-if block.index('builder.addRoute("::", 0);') > block.index("// \"Kill-switch\" semantics"):
+    raise SystemExit("AWG leak-guard integration check failed: IPv6 bypass is still enabled")
+if block.index('builder.addRoute("::", 0);') > block.index('// "Kill-switch" semantics'):
     raise SystemExit("AWG IPv6 fail-closed route is installed after family policy")
-print("AWG IPv6 fail-closed integration check passed.")
+
+dns_start = source.index("KSZ_SYSTEM_DNS_FAIL_CLOSED_ROUTES")
+dns_end = source.index("for (final String dnsSearchDomain", dns_start)
+dns_block = source[dns_start:dns_end]
+if "builder.addDnsServer(addr.getHostAddress());" not in dns_block:
+    raise SystemExit("AWG leak-guard integration check failed: Android DNS configuration was removed")
+if "builder.addRoute(addr, addr.getAddress().length * 8);" not in dns_block:
+    raise SystemExit("AWG leak-guard integration check failed: system resolver host route is missing")
+print("AWG IPv6 and system-DNS fail-closed integration checks passed.")
