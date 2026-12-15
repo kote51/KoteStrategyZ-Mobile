@@ -4,6 +4,7 @@ package device
 import (
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 )
