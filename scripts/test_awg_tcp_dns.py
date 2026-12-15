@@ -18,6 +18,7 @@ required_source = [
     "kszTCPDNSMaxConnections = 64",
     "kszTCPDNSMaxAddresses   = 16",
     "kszTCPDNSQueueSize      = 128",
+    "kszTCPDNSFragmentTracker",
     "gonet.ListenTCP",
     "kszReadTCPDNSMessage",
     "kszWriteTCPDNSMessage",
@@ -41,7 +42,8 @@ if "kszTCPDNS" not in device or "*kszTCPDNSProxy" not in device:
 
 for test in (
     "TestKSZTCPDNSPacketParserIPv4AndIPv6",
-    "TestKSZTCPDNSPacketParserRejectsOtherAndFragmentedTraffic",
+    "TestKSZTCPDNSPacketParserRejectsOtherTrafficAndTracksFragments",
+    "TestKSZTCPDNSFragmentTrackerIsBoundedAndExpires",
     "TestKSZTCPDNSLengthPrefixedQueryRoundTrip",
     "TestKSZTCPDNSRejectsInvalidLengthsAndTruncatedFrames",
 ):
