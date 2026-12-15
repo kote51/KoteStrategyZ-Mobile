@@ -216,10 +216,10 @@ proxy = once(proxy,
 	ctx = queryCtx
 """, "generation-bound DoH query")
 proxy = once(proxy,
-"""		return response, nil
+"""			return response, nil
 """,
-"""		if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
-		return response, nil
+"""			if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
+			return response, nil
 """, "post-query generation check")
 proxy = once(proxy,
 """			ctx, cancel := context.WithTimeout(device.kszDoHCtx, kszDoHTimeout)
