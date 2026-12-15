@@ -18,6 +18,7 @@ def once(source, old, new, label):
 
 backend = once(backend,
 """    @Nullable private Tunnel currentTunnel;
+    private int currentTunnelHandle = -1;
 """,
 """    @Nullable private volatile Tunnel currentTunnel;
     private volatile int currentTunnelHandle = -1;
