@@ -8,9 +8,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.text.InputType
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
 import android.widget.LinearLayout
@@ -47,6 +50,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var telegramLight: TextView
     private lateinit var routeModeAction: Button
     private lateinit var directTcpAction: Button
+    private lateinit var appSplitAction: Button
     private var pendingConfig: String? = null
     private var pendingConfigName: String = "AmneziaWG.conf"
     private var busy = false
@@ -227,6 +231,16 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         content.addView(directTcpAction, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
 
+        appSplitAction = Button(this).apply {
+            text = "Раздельная маршрутизация приложений"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.rgb(220, 232, 245))
+            background = roundedBackground(Color.rgb(17, 39, 62), dp(14), Color.rgb(57, 111, 143), dp(1))
+            setOnClickListener { showAppSplitRoutingDialog() }
+        }
+        content.addView(appSplitAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+
         savedAction = Button(this).apply {
             text = "Подключить последний успешный конфиг"
             isAllCaps = false
@@ -323,6 +337,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         KszTypography.applyRecursively(scroll)
         setContentView(scroll)
         refreshSavedLabel()
+        refreshAppSplitLabel()
     }
 
     private fun metricValue(initial: String) = TextView(this).apply {
@@ -349,6 +364,104 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     /** The relay service stores its running flag and encrypted secret in default app preferences. */
     private fun mainPreferences() = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+
+    private fun showAppSplitRoutingDialog() {
+        val choices = arrayOf("Только выбранные приложения через AWG", "Все через AWG, кроме выбранных", "Сбросить правило")
+        AlertDialog.Builder(this).setTitle("Раздельная маршрутизация").setItems(choices) { dialog, which ->
+            dialog.dismiss()
+            when (which) {
+                0 -> showInstalledAppsForSplit(AwgAppSplitRouting.Mode.INCLUDE_ONLY)
+                1 -> showInstalledAppsForSplit(AwgAppSplitRouting.Mode.EXCLUDE_SELECTED)
+                2 -> {
+                    AwgAppSplitRouting.clear(applicationContext)
+                    refreshAppSplitLabel()
+                    showStatus("Правило сброшено. Переподключи AWG.")
+                }
+            }
+        }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun showInstalledAppsForSplit(mode: AwgAppSplitRouting.Mode) {
+        val apps = AwgAppSplitRouting.installedApps(this)
+        if (apps.isEmpty()) {
+            showStatus("Android не вернул установленные приложения.")
+            return
+        }
+        val selected = AwgAppSplitRouting.load(applicationContext)
+            ?.takeIf { it.mode == mode }?.packages?.toMutableSet() ?: mutableSetOf()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val search = EditText(this).apply { hint = "Поиск приложения или package"; setSingleLine(true) }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val all = Button(this).apply { text = "Выбрать найденные"; isAllCaps = false }
+        val none = Button(this).apply { text = "Снять найденные"; isAllCaps = false }
+        controls.addView(all, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(none, LinearLayout.LayoutParams(0, -2, 1f))
+        val count = TextView(this).apply { setTextColor(Color.LTGRAY) }
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(rows) }
+        panel.addView(search)
+        panel.addView(controls)
+        panel.addView(count)
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(400)))
+        var visible = apps
+        fun render() {
+            val query = search.text.toString().trim().lowercase(java.util.Locale.ROOT)
+            visible = apps.filter {
+                query.isEmpty() || it.label.lowercase(java.util.Locale.ROOT).contains(query) ||
+                    it.packageName.lowercase(java.util.Locale.ROOT).contains(query)
+            }
+            rows.removeAllViews()
+            visible.forEach { app ->
+                val item = CheckBox(this).apply {
+                    text = app.label + " · " + app.packageName
+                    isChecked = app.packageName in selected
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
+                        count.text = "Выбрано: ${selected.size} / найдено: ${visible.size} / всего: ${apps.size}"
+                    }
+                }
+                rows.addView(item)
+            }
+            count.text = "Выбрано: ${selected.size} / найдено: ${visible.size} / всего: ${apps.size}"
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = render()
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        all.setOnClickListener { selected.addAll(visible.map { it.packageName }); render() }
+        none.setOnClickListener { selected.removeAll(visible.map { it.packageName }.toSet()); render() }
+        render()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (mode == AwgAppSplitRouting.Mode.INCLUDE_ONLY) "Через AWG" else "Исключить из AWG")
+            .setView(panel).setPositiveButton("Применить", null).setNegativeButton("Отмена", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    AwgAppSplitRouting.save(applicationContext, AwgAppSplitRouting.Policy(mode, selected.toSet()))
+                }.onSuccess {
+                    dialog.dismiss()
+                    refreshAppSplitLabel()
+                    showStatus("Правило сохранено для ${selected.size} приложений. Переподключи AmneziaWG.")
+                }.onFailure {
+                    showStatus("Не сохранено: ${it.message ?: it.javaClass.simpleName}")
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun refreshAppSplitLabel() {
+        if (!::appSplitAction.isInitialized) return
+        appSplitAction.text = when (AwgAppSplitRouting.load(applicationContext)?.mode) {
+            AwgAppSplitRouting.Mode.INCLUDE_ONLY -> "Маршрутизация · только выбранные"
+            AwgAppSplitRouting.Mode.EXCLUDE_SELECTED -> "Маршрутизация · исключения"
+            null -> "Раздельная маршрутизация приложений"
+        }
+    }
 
     /**
      * Adds the KSZ loopback relay directly to Telegram. The same encrypted
@@ -604,7 +717,8 @@ class AmneziaWgActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val connectStartedAt = System.currentTimeMillis() / 1000L
-                AmneziaWgController.connect(this@AmneziaWgActivity, config)
+                val splitConfig = AwgAppSplitRouting.apply(config, AwgAppSplitRouting.load(applicationContext))
+                AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
                 val peerConfirmed = waitForPeerHandshake(connectStartedAt)
                 var saved = false
                 if (peerConfirmed) {
@@ -672,6 +786,7 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshAppSplitLabel()
         statusRefreshJob?.cancel()
         statusRefreshJob = lifecycleScope.launch {
             while (isActive) {
