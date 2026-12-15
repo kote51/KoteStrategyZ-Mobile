@@ -108,8 +108,8 @@ replacement = """\ttunnelHandlesMu.RLock()
 \thandle, ok := tunnelHandles[tunnelHandle]
 \tif !ok {
 \t\treturn"""
-if api.count(lookup) != 4:
-    raise SystemExit(f"Expected four remaining native handle lookups, found {api.count(lookup)}")
+if api.count(lookup) != 3:
+    raise SystemExit(f"Expected three remaining native handle lookups, found {api.count(lookup)}")
 api = api.replace(lookup, replacement)
 api = once(api,
 """//export awgGetSocketV4
