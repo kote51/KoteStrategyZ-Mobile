@@ -1,7 +1,7 @@
 # KSZ Roadmap
 
-Branch: `main`  
-Baseline: `9f844c71a4b0b6c642544a0d9d94339e7f3906ff` (KSZ 44 integration).  
+Branch: `work/ksz-45-mtproto-route-modes` (active development; `main` remains unchanged).  
+Historical baseline: `9f844c71a4b0b6c642544a0d9d94339e7f3906ff` (KSZ 44 integration).  
 Status: actively tracked roadmap. All unchecked items remain planned until verified. The previous `main` is preserved as `backup/main-before-ksz44-2026-12-14`.
 
 ## Work tracking rules
