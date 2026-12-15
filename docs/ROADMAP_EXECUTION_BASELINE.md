@@ -1,0 +1,53 @@
+# KSZ Roadmap Execution Baseline
+
+- Execution branch: `work/ksz-0-25-full-roadmap`
+- Base branch: `work/ksz-45-mtproto-route-modes`
+- Base commit: `0d64717ddf5a2196b6b64d4a2c7a864d70aa9565`
+- Baseline PR: #54 remains open and unmerged.
+- `main` is unchanged.
+- Baseline CI for the base commit: Android engine workflow run `49502947049` — success; portable core tests run `49502947093` — success.
+
+## Scope correction
+
+The checked-in `ROADMAP.md` currently contains sections **0 through 26**, not only 0 through 25. Section 26 is a separate detailed country-aware split-routing section and overlaps the target already described in section 9. Treat sections 9 and 26 as one coordinated feature area with a single set of acceptance tests; do not silently omit section 26.
+
+## Working rules
+
+1. Preserve all existing functionality. Audit before replacing or refactoring.
+2. Work only on this execution branch until a complete block is verified.
+3. No additional experimental branches.
+4. Do not merge to `main`. Integrate verified blocks back into `work/ksz-45-mtproto-route-modes` only after review and regression checks.
+5. Mark roadmap items complete only when their stated acceptance criteria and evidence pass. A green build or source-level test alone does not prove routing, privacy, security, service connectivity, or real-device behavior.
+6. For every block, record commits, CI runs, test names/results, limitations, and required real-device acceptance.
+7. Do not claim a DPI bypass, DNS leak prevention, AWG route, or Telegram service success without end-to-end evidence.
+
+## Execution phases
+
+| Phase | Roadmap sections | Focus |
+|---|---:|---|
+| A | 0–5 | Build baseline, AWG TUN packet ownership, DNS/DoH, resolver manager/failover, leak protection, IPv4/IPv6 diagnostics |
+| B | 6–8 | MTProto transports/recovery, engine lifecycle, configuration safety and diagnostics |
+| C | 9–12 | Country/service-aware routing, UI, release validation, implementation sequencing |
+| D | 13–16 | Cyber Cat/UI system, Security Center, adaptive intelligence, network profiles |
+| E | 17–21 | Self-repair, update/recovery, performance, compatibility, privacy |
+| F | 22–26 | Developer Lab, Network Radar/Adaptive Core/Health Score, release gates, engineering guarantees, detailed split-routing acceptance |
+
+## Baseline findings
+
+- The current roadmap itself says most network/security/routing items are still planned or partially implemented.
+- Portable DNS provider catalog, resolver health policy, and DNS leak policy are policy foundations; they are not by themselves live resolver I/O or verified AWG routing.
+- Network diagnostics currently include physical-network probes; those results must not be presented as AWG tunnel evidence.
+- The latest branch contains a UDP DNS-over-HTTPS interception implementation in the pinned AWG packet loop, with bounded queue/workers, route checks, transaction-ID validation, IPv6 Hop-by-Hop/Destination Options parsing, MTU truncation handling, and cancellation on AWG shutdown. This is still a milestone, not complete DNS integration: TCP/53, fragment reassembly, device route verification, and real-device leak/recovery tests remain open.
+- MTProto session lifecycle correlation and close-once cleanup are present in the base branch. End-to-end Native TCP/WSS acceptance and real-device recovery still remain open.
+- Existing Android engine and portable core CI for the base commit passed (runs listed above); this does not replace device/network acceptance or APK release verification.
+
+## Completion evidence template
+
+For each item/block, record:
+- Scope and acceptance criteria
+- Implementation commit(s)
+- Automated tests and exact results
+- Android compile/build result
+- Regression results for AWG, MTProto, DPI, DNS, settings, and logging as applicable
+- Real-device/network evidence or explicit reason it remains pending
+- Known limitations and rollback point
