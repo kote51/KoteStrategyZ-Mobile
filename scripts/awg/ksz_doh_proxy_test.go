@@ -50,3 +50,55 @@ func TestKSZDoHRejectsFragmentedAndMalformedDNS(t *testing.T) {
 	binary.BigEndian.PutUint16(p[24:26], 9000)
 	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("oversized UDP length accepted") }
 }
+
+
+func testKSZIPv6DNSQueryWithHopByHop() []byte {
+	p := make([]byte, 40+8+8+19)
+	p[0] = 0x60
+	binary.BigEndian.PutUint16(p[4:6], uint16(len(p)-40))
+	p[6], p[7] = 0, 64 // Hop-by-Hop, hop limit
+	copy(p[8:24], []byte{0x20,1,0x0d,0xb8,0,0,0,0,0,0,0,0,0,0,0,2})
+	copy(p[24:40], []byte{0x20,1,0x0d,0xb8,0,0,0,0,0,0,0,0,0,0,0,1})
+	p[40], p[41] = 17, 0 // UDP, 8-byte extension header
+	binary.BigEndian.PutUint16(p[48:50], 53000)
+	binary.BigEndian.PutUint16(p[50:52], 53)
+	binary.BigEndian.PutUint16(p[52:54], 27)
+	binary.BigEndian.PutUint16(p[56:58], 0x1234)
+	binary.BigEndian.PutUint16(p[58:60], 0x0100)
+	binary.BigEndian.PutUint16(p[60:62], 1)
+	p[68],p[69],p[70],p[71],p[72],p[73],p[74] = 1,'a',0,0,1,0,1
+	return p
+}
+
+func TestKSZDoHParsesIPv6HopByHopAndBuildsReply(t *testing.T) {
+	q := testKSZIPv6DNSQueryWithHopByHop()
+	meta, ok := kszParseUDPDNSQuery(q)
+	if !ok || meta.ipVersion != 6 || meta.udpOffset != 48 { t.Fatal("IPv6 Hop-by-Hop DNS query not parsed") }
+	dns := append([]byte(nil), q[56:75]...)
+	dns[2] = 0x81
+	reply, ok := kszBuildDNSReply(q, dns)
+	if !ok { t.Fatal("IPv6 DNS reply construction failed") }
+	if reply[8] != q[24] || reply[24] != q[8] { t.Fatal("IPv6 source/destination were not reversed") }
+	if reply[40] != 17 || binary.BigEndian.Uint16(reply[48:50]) != 53 { t.Fatal("IPv6 extension header or UDP tuple was not preserved") }
+}
+
+func TestKSZDoHTruncatesOversizedDNSResponseSafely(t *testing.T) {
+	q := testKSZIPv4DNSQuery()
+	response := make([]byte, 300)
+	copy(response, q[28:])
+	response[2] = 0x81
+	binary.BigEndian.PutUint16(response[6:8], 4)
+	truncated, ok := kszTruncateDNSResponse(response, 64)
+	if !ok { t.Fatal("valid DNS response could not be truncated") }
+	if truncated[2]&0x02 == 0 { t.Fatal("TC flag not set") }
+	if len(truncated) != 19 { t.Fatalf("unexpected truncated DNS length: %d", len(truncated)) }
+	if binary.BigEndian.Uint16(truncated[6:8]) != 0 || binary.BigEndian.Uint16(truncated[8:10]) != 0 || binary.BigEndian.Uint16(truncated[10:12]) != 0 {
+		t.Fatal("truncated response retained answer/authority/additional counts")
+	}
+}
+
+func TestKSZDoHRejectsUnsupportedIPv6FragmentHeader(t *testing.T) {
+	p := testKSZIPv6DNSQueryWithHopByHop()
+	p[6] = 44
+	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("IPv6 fragment header must not be intercepted without reassembly") }
+}
