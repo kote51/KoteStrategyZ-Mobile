@@ -74,6 +74,7 @@ for view_id in ("network_underlay_status", "network_ip_status", "network_awg_sta
     if view_id not in layout_ids:
         raise SystemExit(f"Live network status view missing: {view_id}")
 for token in (
+    "io.github.dovecoteescapee.byedpi.R",
     "ConnectivityManager", "NET_CAPABILITY_VALIDATED", "Inet4Address",
     "Inet6Address", "AmneziaWgController.isRunning",
     "ksz_mtproto_proxy_state", "ksz_mtproto_proxy_running",
