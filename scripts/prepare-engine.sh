@@ -70,6 +70,19 @@ if checksum_count != 1:
     raise SystemExit("Expected Linux/amd64 Go checksum entry not found")
 p.write_text(s, encoding="utf-8")
 print("AmneziaWG cross-build compiler pinned to Go 1.25.0 with official SHA-256.")
+# Go 1.25 validates the module graph more strictly for the Android target.
+# Permit the pinned module to add only the graph/checksum metadata required by
+# this target instead of failing with "updates to go.mod needed". Dependency
+# versions remain constrained by the pinned upstream go.mod.
+s, build_count = re.subn(
+    r"^go build -tags linux ",
+    "go build -mod=mod -tags linux ",
+    s, count=1, flags=re.M
+)
+if build_count != 1:
+    raise SystemExit("Could not safely enable module-graph updates for the pinned AWG Android build")
+p.write_text(s, encoding="utf-8")
+
 PY_AWG_GO_VERSION
 
 # Build against a pinned local copy of amneziawg-go so the packet-boundary
