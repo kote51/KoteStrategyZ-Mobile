@@ -70,8 +70,8 @@ if device_source.find("device.kszTCPDNS.Close()") < 0 or device_source.find("dev
     raise SystemExit("TCP DNS proxy must be closed before the AWG TUN descriptor")
 if "device.isClosed() || !device.isUp() || !device.kszDoHBootstrapRouted()" not in proxy:
     raise SystemExit("UDP DoH reply is not revalidated at the final TUN write boundary")
-if "go device.kszDoHWorker()" not in device_source:
-    raise SystemExit("UDP DoH workers are not started with the AWG Device")
+if "device.kszDoHWorkers.Add(4)" not in device_source or "defer device.kszDoHWorkers.Done()" not in device_source:
+    raise SystemExit("Tracked UDP DoH workers are not started with the AWG Device")
 if "kszDoHRouteProof kszDoHRouteProof" not in patcher:
     raise SystemExit("DoH route proof state is not attached to the AWG Device")
 if "kszDoHProviders *kszDoHProviderManager" not in patcher or "device.kszDoHProviders = newKSZDoHProviderManager()" not in patcher:
