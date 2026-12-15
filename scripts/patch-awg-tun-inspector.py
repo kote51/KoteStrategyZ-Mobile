@@ -43,8 +43,10 @@ for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh
 # Wire the bounded UDP DoH proxy into the same AWG-owned TUN packet loop.
 device_go = device / "device.go"
 ds = device_go.read_text(encoding="utf-8")
+if '"context"' not in ds:
+    ds = ds.replace("import (\\n", "import (\\n\\t\\"context\\"\\n", 1)
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
-field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n"
+field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszDoHCtx context.Context\n\tkszDoHCancel context.CancelFunc\n\tkszDoHWorkers sync.WaitGroup\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n"
 if "kszDoHQueue" not in ds:
     if field_anchor not in ds:
         raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
@@ -59,11 +61,21 @@ if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
     ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n", 1)
+if "device.kszDoHCtx, device.kszDoHCancel = context.WithCancel" not in ds:
+    queue_init = "\tdevice.kszDoHQueue = make(chan []byte, 64)\n"
+    if queue_init not in ds:
+        raise SystemExit("KSZ DoH queue initialization anchor changed")
+    ds = ds.replace(queue_init, queue_init + "\tdevice.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())\n\tdevice.kszDoHWorkers.Add(4)\n\tfor i := 0; i < 4; i++ { go func() { defer device.kszDoHWorkers.Done(); device.kszDoHWorker() }() }\n", 1)
 proxy_anchor = "\tdevice.tun.mtu.Store(int32(mtu))\n"
 if "newKSZTCPDNSProxy(device, mtu)" not in ds:
     if proxy_anchor not in ds:
         raise SystemExit("Pinned AWG MTU initialization anchor changed")
     ds = ds.replace(proxy_anchor, proxy_anchor + "\tif proxy, err := newKSZTCPDNSProxy(device, mtu); err != nil {\n\t\tdevice.log.Errorf(\"KSZ TCP DNS proxy unavailable; TCP/53 will fail closed: %v\", err)\n\t} else {\n\t\tdevice.kszTCPDNS = proxy\n\t}\n", 1)
+close_state_anchor = "\tdevice.state.state.Store(uint32(deviceStateClosed))\n"
+if "device.kszDoHCancel()" not in ds:
+    if close_state_anchor not in ds:
+        raise SystemExit("Pinned AWG Device close-state anchor changed")
+    ds = ds.replace(close_state_anchor, close_state_anchor + "\tdevice.kszDoHCancel()\n\tdevice.kszDoHWorkers.Wait()\n", 1)
 close_anchor = "\tdevice.tun.device.Close()\n"
 if "device.kszTCPDNS.Close()" not in ds:
     if close_anchor not in ds:
