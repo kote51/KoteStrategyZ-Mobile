@@ -133,6 +133,16 @@ object AmneziaWgController {
 
         // The official parser understands the full AWG 3.1 configuration grammar.
         val config = Config.parse(BufferedReader(StringReader(configText)))
+        // The native DoH bootstrap sockets are deliberately unprotected so Android
+        // routes them through this VPN. Refuse profiles that exclude KSZ itself;
+        // AllowedIPs alone cannot override Android's per-app VPN exclusion.
+        val appPackage = context.applicationContext.packageName
+        val includedApps = config.getInterface().getIncludedApplications()
+        val excludedApps = config.getInterface().getExcludedApplications()
+        check(
+            appPackage !in excludedApps &&
+                (includedApps.isEmpty() || appPackage in includedApps)
+        ) { "KSZ_DOH_REQUIRES_APP_INCLUDED_IN_AWG" }
         KszEventLog.record(context, "awg_config_validated")
         // Keep only the public peer endpoint for diagnostics; never retain private keys.
         configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)").find(configText)?.groupValues?.get(1)
