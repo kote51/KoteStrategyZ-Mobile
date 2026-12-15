@@ -17,7 +17,7 @@ def once(source, old, new, label):
     return source.replace(old, new, 1)
 
 backend = once(backend,
-"""    @Nullable private Tunnel currentTunnel;
+"""    @Nullable private volatile Tunnel currentTunnel;
     private int currentTunnelHandle = -1;
 """,
 """    @Nullable private volatile Tunnel currentTunnel;
