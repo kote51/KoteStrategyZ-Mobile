@@ -51,6 +51,26 @@ type kszTCPDNSPacket struct {
 	firstFragment bool
 }
 
+type kszTCPDNSProxy struct {
+	device *Device
+	stack *stack.Stack
+	endpoint *channel.Endpoint
+	notifyHandle *channel.NotificationHandle
+	listeners []*gonet.TCPListener
+	mtu int
+	ctx context.Context
+	cancel context.CancelFunc
+	closed chan struct{}
+	closeOnce sync.Once
+	wg sync.WaitGroup
+
+	addressMu sync.Mutex
+	addresses map[netip.Addr]struct{}
+	active atomic.Int32
+	fragments kszTCPDNSFragmentTracker
+	outbound chan []byte
+}
+
 func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 	var out kszTCPDNSPacket
 	if len(packet) < 20 {
