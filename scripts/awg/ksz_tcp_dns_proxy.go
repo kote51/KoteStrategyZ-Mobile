@@ -46,6 +46,7 @@ type kszTCPDNSProxy struct {
 	device    *Device
 	stack     *stack.Stack
 	endpoint  *channel.Endpoint
+	notifyHandle *channel.NotificationHandle
 	listeners []*gonet.TCPListener
 	mtu       int
 	ctx       context.Context
@@ -194,7 +195,7 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 		cancel()
 		return nil, errors.New("KSZ_TCP_DNS_STACK_TCP_OPTION_FAILED")
 	}
-	p.endpoint.AddNotify(p)
+	p.notifyHandle = p.endpoint.AddNotify(p)
 
 	v4, tcpipErr := gonet.ListenTCP(p.stack, tcpip.FullAddress{
 		NIC: 1, Addr: tcpip.AddrFromSlice(netip.IPv4Unspecified().AsSlice()), Port: 53,
@@ -379,7 +380,7 @@ func (p *kszTCPDNSProxy) Close() {
 		}
 		p.stack.RemoveNIC(1)
 		p.stack.Close()
-		p.endpoint.RemoveNotify(p.endpoint.AddNotify(p))
+		if p.notifyHandle != nil { p.endpoint.RemoveNotify(p.notifyHandle) }
 		p.endpoint.Close()
 		p.wg.Wait()
 	})
