@@ -100,20 +100,6 @@ jobs:
           printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true'
           "$ZIPALIGN" -c -v 4 "$APK"
 
-      - name: Verify Android 9-compatible APK signature and alignment
-        run: |
-          set -euo pipefail
-          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
-          APK="engine/ByeDPIAndroid/app/build/outputs/apk/release/app-release.apk"
-          test -x "$APKSIGNER"
-          test -x "$ZIPALIGN"
-          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
-          printf '%s\\n' "$VERIFY_OUTPUT"
-          printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v1 scheme (JAR signing): true'
-          printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
-          printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true'
-          "$ZIPALIGN" -c -v 4 "$APK"
 
       - name: Package APK, checksum and corresponding source
         run: |
