@@ -18,7 +18,8 @@ for token in (
     "private volatile int currentTunnelHandle = -1",
     "awgNotifyUnderlayChanged(backend.currentTunnelHandle)",
     "networkIds.add(network.hashCode() + \":\" + caps.hashCode() + \":\" + (links == null ? 0 : links.hashCode()))",
-    "defaultUnderlayNetwork.hashCode()",
+    "final Network defaultNetwork = defaultUnderlayNetwork",
+    "defaultNetwork.hashCode()",
     "snapshot.equals(lastUnderlaySnapshot)",
 ):
     if token not in backend:
