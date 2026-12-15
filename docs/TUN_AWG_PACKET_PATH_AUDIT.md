@@ -155,3 +155,22 @@ and malformed fragments) without silently breaking non-DNS fragmented traffic.
 Any broader IPv4 fail-closed routing must be evaluated against the product's
 split-routing contract before adoption. Real packet captures on Wi-Fi and
 mobile underlay remain mandatory.
+
+## 2026-12-15 DNS worker shutdown ordering
+
+The pinned upstream Device.Close() transitions the device state to closed,
+then closes the TUN, and only closes device.closed after peer and queue
+shutdown. Using that late channel as the sole cancellation signal allowed
+in-flight UDP DoH requests to continue during early tunnel teardown.
+
+KSZ now gives the UDP DoH workers a dedicated cancellable context. At the
+beginning of Device.Close(), the context is canceled, the TCP DNS proxy is
+closed (canceling its independent request context and listeners), and the
+four tracked UDP workers are joined before the TUN descriptor is closed.
+Injected UDP replies retain the separate kszTunWriteMu serialization and
+final closed/up/route recheck.
+
+This ordering is a code-level lifecycle safeguard, not proof that no DNS
+packet can escape on every Android build or underlay. CI must verify the
+generated pinned-engine patch and Go compilation; real packet captures during
+Wi-Fi/mobile handover and shutdown remain required.
