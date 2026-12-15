@@ -54,6 +54,8 @@ type kszTCPDNSPacket struct {
 
 type kszTCPDNSProxy struct {
 	device *Device
+	doHQuery func(context.Context, []byte) ([]byte, error)
+	routeAvailable func() bool
 	stack *stack.Stack
 	endpoint *channel.Endpoint
 	notifyHandle *channel.NotificationHandle
@@ -280,6 +282,8 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 		closed: make(chan struct{}), addresses: make(map[netip.Addr]struct{}),
 		outbound: make(chan []byte, kszTCPDNSQueueSize),
 	}
+	p.routeAvailable = func() bool { return device != nil && device.isUp() && device.kszDoHBootstrapRouted() }
+	p.doHQuery = func(ctx context.Context, query []byte) ([]byte, error) { return kszDoHQuery(device, ctx, query) }
 	p.endpoint = channel.New(kszTCPDNSQueueSize, uint32(mtu), "")
 	p.stack = stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
@@ -456,18 +460,19 @@ func (p *kszTCPDNSProxy) serveConn(conn net.Conn) {
 			}
 			return
 		}
-		if !p.device.isUp() || !p.device.kszDoHBootstrapRouted() {
+		if p.routeAvailable == nil || !p.routeAvailable() {
 			p.logVerbosef("KSZ TCP DNS blocked: AWG route unavailable (fail-closed)")
 			return
 		}
+		if p.doHQuery == nil { return }
 		ctx, cancel := context.WithTimeout(p.ctx, kszDoHTimeout)
-		response, err := kszDoHQuery(p.device, ctx, query)
+		response, err := p.doHQuery(ctx, query)
 		cancel()
 		if err != nil {
 			p.logVerbosef("KSZ TCP DNS DoH request failed (fail-closed): %v", err)
 			return
 		}
-		if !p.device.isUp() || !p.device.kszDoHBootstrapRouted() {
+		if p.routeAvailable == nil || !p.routeAvailable() {
 			p.logVerbosef("KSZ TCP DNS response discarded after AWG route change")
 			return
 		}
