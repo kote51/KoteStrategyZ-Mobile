@@ -40,6 +40,7 @@ else
   git -C "$AWG_GO_SOURCE" checkout --detach "$AWG_REF"
 fi
 python3 scripts/patch-awg-tun-inspector.py "$AWG_GO_SOURCE"
+python3 scripts/test_awg_doh_route_safety.py "$ENGINE_DIR"
 
 # AGP's per-library D8 transform cannot emit the global synthetic required
 # to desugar Java records. AWG uses one record only for an internal stats DTO;
