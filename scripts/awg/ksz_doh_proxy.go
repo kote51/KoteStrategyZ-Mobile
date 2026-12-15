@@ -167,7 +167,10 @@ func kszGetDoHClient() *http.Client {
 	kszDoHClientOnce.Do(func() {
 		transport := &http.Transport{
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: kszDoHHost},
-			ForceAttemptHTTP2: true,
+			// Never reuse a resolver socket across AWG underlay or route changes.
+			// A fresh socket must traverse the current VPN routing table per query.
+			DisableKeepAlives: true,
+			ForceAttemptHTTP2: false,
 			DisableCompression: true,
 			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				d := net.Dialer{Timeout: 3*time.Second, KeepAlive: 30*time.Second}
