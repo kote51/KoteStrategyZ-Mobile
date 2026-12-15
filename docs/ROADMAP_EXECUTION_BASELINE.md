@@ -3,7 +3,7 @@
 - Execution branch: `work/ksz-0-25-full-roadmap`
 - Base branch: `work/ksz-45-mtproto-route-modes`
 - Base commit: `0d64717ddf5a2196b6b64d4a2c7a864d70aa9565`
-- Baseline PR: #54 remains open and unmerged.
+- Baseline PR #54 (head `work/ksz-45-mtproto-route-modes`, base `main`) was closed without merging on 2026-12-15; the execution branch remains based on the recorded base commit above, and `main` remains unchanged.
 - `main` is unchanged.
 - Baseline CI for the base commit: Android engine workflow run `49502947049` — success; portable core tests run `49502947093` — success.
 
@@ -51,3 +51,12 @@ For each item/block, record:
 - Regression results for AWG, MTProto, DPI, DNS, settings, and logging as applicable
 - Real-device/network evidence or explicit reason it remains pending
 - Known limitations and rollback point
+
+
+## Verification update — 2026-12-15
+
+- Workflow trigger cleanup and duplicate release-verification cleanup were committed on this execution branch: `54ceb07`, `c9572eb`, and `2f08eb5`.
+- Android Engine workflow run `49539393474`: SUCCESS. Android 9 minimum policy, MTProto/DPI/UI/privacy contract checks, AWG UDP/TCP DNS-over-DoH route-safety checks, and Android source compilation passed. APK build/sign/verification/upload steps were skipped by design; this is not a release artifact.
+- Portable Core Tests run `49539393573`: SUCCESS.
+- These hosted CI results do not prove physical-interface leak absence, AWG peer egress, live Telegram access, or real-device handover behavior.
+- Duplicate/stale PRs were closed without deleting their source branches: `#6, #7, #8, #9, #10, #18, #25, #47, #41, #38, #33, #37, #54`. Remaining PRs still require individual diff review before closure or integration.
