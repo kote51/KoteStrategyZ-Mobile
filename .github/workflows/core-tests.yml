@@ -2,7 +2,7 @@ name: KoteStrategyZ portable core tests
 
 on:
   push:
-    branches: [ 'work/ksz-0-25-full-roadmap' ]
+    branches: [ 'work/ksz-45-mtproto-route-modes' ]
     paths:
       - 'core/**'
       - '*.gradle.kts'
