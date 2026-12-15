@@ -75,6 +75,7 @@ for view_id in ("network_underlay_status", "network_ip_status", "network_awg_sta
         raise SystemExit(f"Live network status view missing: {view_id}")
 for token in (
     "io.github.dovecoteescapee.byedpi.R",
+    "import android.os.Build", "Build.VERSION.SDK_INT",
     "ConnectivityManager", "allNetworks", "TRANSPORT_VPN",
     "NET_CAPABILITY_VALIDATED", "getLinkProperties", "Inet4Address",
     "Inet6Address", "AmneziaWgController.isRunning",
