@@ -618,6 +618,8 @@ manifest = root / 'app/src/main/AndroidManifest.xml'
 m = manifest.read_text(encoding='utf-8')
 if 'android.permission.ACCESS_NETWORK_STATE' not in m:
     m = m.replace('    <uses-permission android:name="android.permission.INTERNET" />', '    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />')
+if 'android.permission.QUERY_ALL_PACKAGES' not in m:
+    m = m.replace('    <application', '    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />\n    <application', 1)
 m = m.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/ic_kote_launcher"')
 m = m.replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/ic_kote_launcher"')
 m = m.replace('android:label="@string/app_name"', 'android:label="@string/app_name" android:description="@string/app_description"')
