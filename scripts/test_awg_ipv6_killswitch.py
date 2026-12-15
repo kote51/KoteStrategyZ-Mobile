@@ -22,7 +22,10 @@ end = source.index("builder.setMtu", start)
 block = source[start:end]
 if "builder.allowFamily(OsConstants.AF_INET6)" in block:
     raise SystemExit("AWG leak-guard integration check failed: IPv6 bypass is still enabled")
-if block.index('builder.addRoute("::", 0);') > block.index('// "Kill-switch" semantics'):
+family_policy = block.find("if (!(sawDefaultRoute")
+if family_policy < 0:
+    raise SystemExit("AWG leak-guard integration check failed: IPv4 split-family policy was not found")
+if block.index('builder.addRoute("::", 0);') > family_policy:
     raise SystemExit("AWG IPv6 fail-closed route is installed after family policy")
 
 dns_start = source.index("KSZ_SYSTEM_DNS_FAIL_CLOSED_ROUTES")
