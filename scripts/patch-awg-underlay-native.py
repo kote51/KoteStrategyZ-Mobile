@@ -241,6 +241,8 @@ proxy += """
 // NotifyUnderlayChanged invalidates every socket proof and cancels resolver
 // work associated with the previous physical network, without cycling AWG.
 func (device *Device) NotifyUnderlayChanged() {
+	device.kszTunWriteMu.Lock()
+	defer device.kszTunWriteMu.Unlock()
 	device.kszUnderlayMu.Lock()
 	defer device.kszUnderlayMu.Unlock()
 	device.kszDoHUnderlayGeneration.Add(1)
