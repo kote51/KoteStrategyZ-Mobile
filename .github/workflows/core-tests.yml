@@ -10,12 +10,24 @@ on:
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt'
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt'
       - 'scripts/test_mtproto_fallback_runtime.py'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnostics.kt'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt'
+      - 'scripts/test_mtproto_session_lifecycle.py'
+      - 'scripts/test_event_log_privacy.py'
       - '.github/workflows/core-tests.yml'
   pull_request:
     paths:
       - 'core/**'
       - '*.gradle.kts'
       - 'gradle.properties'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnostics.kt'
+      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt'
+      - 'scripts/test_mtproto_session_lifecycle.py'
+      - 'scripts/test_event_log_privacy.py'
       - '.github/workflows/core-tests.yml'
   workflow_dispatch:
 
@@ -42,3 +54,7 @@ jobs:
         run: gradle --no-daemon clean :core:test
       - name: Check MTProto route admission contract
         run: python3 scripts/test_mtproto_fallback_runtime.py
+      - name: Check MTProto session lifecycle and diagnostics
+        run: python3 scripts/test_mtproto_session_lifecycle.py
+      - name: Check event log privacy
+        run: python3 scripts/test_event_log_privacy.py
