@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"testing"
+	"net/netip"
+	"time"
 
 	"gvisor.dev/gvisor/pkg/tcpip/header"
 )
@@ -49,26 +51,101 @@ func TestKSZTCPDNSPacketParserIPv4AndIPv6(t *testing.T) {
 	}
 }
 
-func TestKSZTCPDNSPacketParserRejectsOtherAndFragmentedTraffic(t *testing.T) {
+func testKSZIPv4TCPDNSFirstFragment() []byte {
+	p := testKSZIPv4TCPDNSPacket()
+	binary.BigEndian.PutUint16(p[4:6], 0x1234)
+	binary.BigEndian.PutUint16(p[6:8], 0x2000)
+	return p
+}
+
+func testKSZIPv4TCPDNSContinuation() []byte {
+	p := make([]byte, 28)
+	p[0] = 0x45
+	binary.BigEndian.PutUint16(p[2:4], uint16(len(p)))
+	binary.BigEndian.PutUint16(p[4:6], 0x1234)
+	binary.BigEndian.PutUint16(p[6:8], 1) // fragment offset: 8 bytes
+	p[8], p[9] = 64, 6
+	copy(p[12:16], []byte{10, 0, 0, 2})
+	copy(p[16:20], []byte{1, 1, 1, 1})
+	return p
+}
+
+func testKSZIPv6TCPDNSFirstFragment() []byte {
+	p := make([]byte, 68)
+	p[0] = 0x60
+	binary.BigEndian.PutUint16(p[4:6], 28)
+	p[6], p[7] = 44, 64
+	copy(p[8:24], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2})
+	copy(p[24:40], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 53})
+	p[40] = 6
+	binary.BigEndian.PutUint16(p[42:44], 1) // first fragment, more fragments
+	binary.BigEndian.PutUint32(p[44:48], 0x12345678)
+	binary.BigEndian.PutUint16(p[48:50], 53000)
+	binary.BigEndian.PutUint16(p[50:52], 53)
+	p[60] = 0x50
+	return p
+}
+
+func testKSZIPv6TCPDNSContinuation() []byte {
+	p := make([]byte, 56)
+	p[0] = 0x60
+	binary.BigEndian.PutUint16(p[4:6], 16)
+	p[6], p[7] = 44, 64
+	copy(p[8:24], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2})
+	copy(p[24:40], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 53})
+	p[40] = 6
+	binary.BigEndian.PutUint16(p[42:44], 8) // non-first fragment offset
+	binary.BigEndian.PutUint32(p[44:48], 0x12345678)
+	return p
+}
+
+func TestKSZTCPDNSPacketParserRejectsOtherTrafficAndTracksFragments(t *testing.T) {
 	p := testKSZIPv4TCPDNSPacket()
 	binary.BigEndian.PutUint16(p[22:24], 443)
 	if _, ok := kszParseTCPDNSPacket(p); ok {
 		t.Fatal("non-DNS TCP packet was intercepted")
 	}
-	p = testKSZIPv4TCPDNSPacket()
-	binary.BigEndian.PutUint16(p[6:8], 0x2000)
-	if _, ok := kszParseTCPDNSPacket(p); ok {
-		t.Fatal("fragmented TCP packet was intercepted without fragment tracking")
+
+	first4, ok := kszParseTCPDNSPacket(testKSZIPv4TCPDNSFirstFragment())
+	if !ok || !first4.fragmented || !first4.firstFragment || first4.fragmentKey.identification != 0x1234 {
+		t.Fatal("IPv4 first DNS fragment was not recognized")
 	}
-	p = testKSZIPv4TCPDNSPacket()
-	p[32] = 0x40
-	if _, ok := kszParseTCPDNSPacket(p); ok {
-		t.Fatal("invalid TCP data offset was accepted")
+	next4, ok := kszParseTCPDNSPacket(testKSZIPv4TCPDNSContinuation())
+	if !ok || !next4.fragmented || next4.firstFragment || next4.fragmentKey != first4.fragmentKey {
+		t.Fatal("IPv4 continuation fragment was not correlated")
 	}
-	p = testKSZIPv6TCPDNSPacket()
-	p[6] = 44
-	if _, ok := kszParseTCPDNSPacket(p); ok {
-		t.Fatal("IPv6 fragment packet was intercepted without fragment tracking")
+
+	first6, ok := kszParseTCPDNSPacket(testKSZIPv6TCPDNSFirstFragment())
+	if !ok || !first6.fragmented || !first6.firstFragment || first6.fragmentKey.identification != 0x12345678 {
+		t.Fatal("IPv6 first DNS fragment was not recognized")
+	}
+	next6, ok := kszParseTCPDNSPacket(testKSZIPv6TCPDNSContinuation())
+	if !ok || !next6.fragmented || next6.firstFragment || next6.fragmentKey != first6.fragmentKey {
+		t.Fatal("IPv6 continuation fragment was not correlated")
+	}
+}
+
+func TestKSZTCPDNSFragmentTrackerIsBoundedAndExpires(t *testing.T) {
+	var tracker kszTCPDNSFragmentTracker
+	now := time.Now()
+	key := kszTCPDNSFragmentKey{version: 4, source: netip.MustParseAddr("10.0.0.2"), destination: netip.MustParseAddr("1.1.1.1"), identification: 7}
+	if !tracker.remember(key, now) || !tracker.contains(key, now.Add(29*time.Second)) {
+		t.Fatal("tracked fragment key was not retained within its lifetime")
+	}
+	if tracker.contains(key, now.Add(31*time.Second)) {
+		t.Fatal("expired fragment key was retained")
+	}
+	for i := uint32(0); i < 256; i++ {
+		k := key
+		k.identification = i + 100
+		if !tracker.remember(k, now) {
+			t.Fatalf("fragment tracker filled unexpectedly at entry %d", i)
+		}
+	}
+	overflow := key
+	overflow.identification = 1000
+	if tracker.remember(overflow, now) {
+		t.Fatal("fragment tracker accepted more than its fixed capacity")
 	}
 }
 
