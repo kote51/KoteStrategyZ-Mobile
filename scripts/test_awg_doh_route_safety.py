@@ -89,7 +89,7 @@ if "case <-device.kszDoHCtx.Done():" not in proxy or "context.WithTimeout(underl
     raise SystemExit("UDP DoH worker requests are not canceled immediately with AWG shutdown")
 if device_source.find("device.kszTCPDNS.Close()") < 0 or device_source.find("device.kszTCPDNS.Close()") > device_source.find("device.tun.device.Close()"):
     raise SystemExit("TCP DNS proxy must be closed before the AWG TUN descriptor")
-if "device.isClosed() || !device.isUp() || !device.kszDoHBootstrapRouted()" not in proxy:
+if "generation != device.kszDoHUnderlayGeneration.Load() || device.isClosed() || !device.isUp() || !device.kszDoHBootstrapRouted()" not in proxy:
     raise SystemExit("UDP DoH reply is not revalidated at the final TUN write boundary")
 if "device.kszDoHWorkers.Add(4)" not in device_source or "defer device.kszDoHWorkers.Done()" not in device_source:
     raise SystemExit("Tracked UDP DoH workers are not started with the AWG Device")
