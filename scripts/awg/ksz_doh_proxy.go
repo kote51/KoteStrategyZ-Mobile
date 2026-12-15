@@ -559,26 +559,18 @@ func kszDoHQueryWithRouteCheck(ctx context.Context, routeAvailable func() bool, 
 func (device *Device) kszDoHWorker() {
 	for {
 		select {
-		case <-device.closed:
+		case <-device.kszDoHCtx.Done():
 			return
 		case packet := <-device.kszDoHQueue:
+			// Cancellation wins over queued work during AWG shutdown.
+			if device.kszDoHCtx.Err() != nil { return }
 			meta, ok := kszParseUDPDNSQuery(packet); if !ok { continue }
 			query := packet[meta.dnsOffset:meta.dnsEnd]
-			ctx, cancel := context.WithTimeout(context.Background(), kszDoHTimeout)
-			stopCancel := make(chan struct{})
-			go func() {
-				select {
-				case <-device.closed:
-					cancel()
-				case <-ctx.Done():
-				case <-stopCancel:
-				}
-			}()
+			ctx, cancel := context.WithTimeout(device.kszDoHCtx, kszDoHTimeout)
 			response, err := kszDoHQueryWithRouteCheck(ctx,
 				func() bool { return device.isUp() && device.kszDoHBootstrapRouted() },
 				func(ctx context.Context, dns []byte) ([]byte, error) { return kszDoHQuery(device, ctx, dns) },
 				query)
-			close(stopCancel)
 			cancel()
 
 			if err != nil {
