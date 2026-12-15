@@ -68,6 +68,16 @@ object AmneziaWgController {
         .digest(configText.toByteArray(Charsets.UTF_8))
         .joinToString("") { byte -> "%02x".format(byte) }
 
+    /** Enforce Android per-app VPN inclusion for every path that installs an AWG profile. */
+    private fun validateKszAppRouting(config: Config, appPackage: String) {
+        val includedApps = config.getInterface().getIncludedApplications()
+        val excludedApps = config.getInterface().getExcludedApplications()
+        check(
+            appPackage !in excludedApps &&
+                (includedApps.isEmpty() || appPackage in includedApps)
+        ) { "KSZ_DOH_REQUIRES_APP_INCLUDED_IN_AWG" }
+    }
+
     fun isRunning(): Boolean = synchronized(lock) {
         val current = backend ?: return@synchronized false
         runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
@@ -137,12 +147,7 @@ object AmneziaWgController {
         // routes them through this VPN. Refuse profiles that exclude KSZ itself;
         // AllowedIPs alone cannot override Android's per-app VPN exclusion.
         val appPackage = context.applicationContext.packageName
-        val includedApps = config.getInterface().getIncludedApplications()
-        val excludedApps = config.getInterface().getExcludedApplications()
-        check(
-            appPackage !in excludedApps &&
-                (includedApps.isEmpty() || appPackage in includedApps)
-        ) { "KSZ_DOH_REQUIRES_APP_INCLUDED_IN_AWG" }
+        validateKszAppRouting(config, appPackage)
         KszEventLog.record(context, "awg_config_validated")
         // Keep only the public peer endpoint for diagnostics; never retain private keys.
         configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)").find(configText)?.groupValues?.get(1)
@@ -211,6 +216,9 @@ object AmneziaWgController {
             "AMNEZIAWG_CONFIG_REQUIRED"
         }
         val parsed = Config.parse(BufferedReader(StringReader(configText)))
+        // Transactional profile replacement must preserve the same per-app VPN
+        // guarantee as initial connect; otherwise unprotected DoH sockets can escape.
+        validateKszAppRouting(parsed, context.applicationContext.packageName)
         val activeBackend = backend ?: error("AMNEZIAWG_BACKEND_UNAVAILABLE")
         val currentState = activeBackend.getState(tunnel)
         check(currentState == Tunnel.State.UP || currentState == Tunnel.State.DOWN) {
