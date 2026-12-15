@@ -54,7 +54,7 @@ if "device.kszInterceptTCPDNS(elem.packet)" not in send_loop:
 if "kszDoHQueue = make(chan []byte, 64)" not in device_source:
     raise SystemExit("Bounded UDP DoH worker queue is not initialized with the AWG Device")
 
-if "device.kszTunWriteMu.Lock()\\n\\tdevice.tun.device.Close()\\n\\tdevice.kszTunWriteMu.Unlock()" not in device_source:
+if "device.kszTunWriteMu.Lock()\n\tdevice.tun.device.Close()\n\tdevice.kszTunWriteMu.Unlock()" not in device_source:
     raise SystemExit("AWG TUN shutdown is not serialized with injected DNS replies")
 if device_source.find("device.kszTCPDNS.Close()") < 0 or device_source.find("device.kszTCPDNS.Close()") > device_source.find("device.tun.device.Close()"):
     raise SystemExit("TCP DNS proxy must be closed before the AWG TUN descriptor")
