@@ -83,6 +83,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [~] Add host routes for configured Android system DNS servers into the AWG TUN; arbitrary hard-coded DNS and app-owned DoH/DoT remain outside this narrow guard.
 - [ ] Verify actual packet routes for DNS and resolver transport; a successful DNS answer alone does not prove it went through AWG.
 - [ ] Prevent DNS leakage to the physical network during startup, reconnect, tunnel loss, network handover, and shutdown.
+- [~] Physical-network monitoring exists in the diagnostics screen, but it is not an always-on AWG handover guard; underlay transition invalidation, resolver cancellation/recovery, and packet-capture acceptance remain open.
 - [ ] Audit IPv4 and IPv6 routing separately, including AAAA queries, IPv6 default routes, and cases where only one IP family is available.
 - [~] Add a pure fail-closed/fail-open DNS route policy that blocks unknown/unverified routes when FAIL_CLOSED is selected; packet-boundary enforcement and user mode integration remain pending.
 - [~] The route policy now returns explicit degraded reasons/actions; UI reporting and enforcement in the live TUN path remain pending.
