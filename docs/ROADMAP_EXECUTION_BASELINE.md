@@ -59,4 +59,6 @@ For each item/block, record:
 - Android Engine workflow run `49539393474`: SUCCESS. Android 9 minimum policy, MTProto/DPI/UI/privacy contract checks, AWG UDP/TCP DNS-over-DoH route-safety checks, and Android source compilation passed. APK build/sign/verification/upload steps were skipped by design; this is not a release artifact.
 - Portable Core Tests run `49539393573`: SUCCESS.
 - These hosted CI results do not prove physical-interface leak absence, AWG peer egress, live Telegram access, or real-device handover behavior.
-- Duplicate/stale PRs were closed without deleting their source branches: `#6, #7, #8, #9, #10, #18, #25, #47, #41, #38, #33, #37, #54`. Remaining PRs still require individual diff review before closure or integration.
+- Duplicate/stale PRs were closed without deleting their source branches: `#6, #7, #8, #9, #10, #18, #25, #47, #41, #38, #33, #37, #54, #39, #20, #21, #22, #23, #24`. Fourteen PRs remain open and were retained because their diffs contain potentially unique runtime, routing, security, diagnostics, or roadmap material. The repository currently lists 74 branches; branch deletion has not been performed, and backup/baseline branches remain protected.
+
+- Commit `eb12c16634f66d32d502d103cb73841b8cd3e8fb` adds a regression guard that checks UDP and TCP DNS interception plus bounded UDP DoH worker initialization in the generated AWG TUN packet loop. Its DoH route-safety and DNS network-foundation steps passed in Android Engine run `49540654775`; Android source compilation was still running when this note was prepared.
