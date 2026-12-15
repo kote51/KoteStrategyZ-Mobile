@@ -264,7 +264,7 @@ def patch_once(relative_path, replacements):
 
 # Extend the pinned ByeDPI native resolver with explicit IPv4 / IPv6 / auto modes.
 patch_once('app/src/main/cpp/byedpi/params.h', [
-    ('    char ipv6;\n', '    int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */\n', 'native IP family field'),
+    ('    bool ipv6;\n', '    int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */\n', 'native IP family field'),
 ])
 patch_once('app/src/main/cpp/utils.c', [
     ("                params.ipv6 = 0;", "                params.ip_family = 4;", 'application IP family option'),
