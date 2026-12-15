@@ -44,7 +44,7 @@ for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh
 device_go = device / "device.go"
 ds = device_go.read_text(encoding="utf-8")
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
-field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n"
+field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n"
 if "kszDoHQueue" not in ds:
     if field_anchor not in ds:
         raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
@@ -58,7 +58,7 @@ init_anchor = "\tdevice.closed = make(chan struct{})\n"
 if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
-    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n", 1)
+    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n", 1)
 proxy_anchor = "\tdevice.tun.mtu.Store(int32(mtu))\n"
 if "newKSZTCPDNSProxy(device, mtu)" not in ds:
     if proxy_anchor not in ds:
