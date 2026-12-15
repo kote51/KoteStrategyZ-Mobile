@@ -38,6 +38,11 @@ once(
     "underlay listener field",
 )
 once(
+    "    @Nullable private Tunnel currentTunnel;\n",
+    "    @Nullable private volatile Tunnel currentTunnel;\n",
+    "volatile tunnel state visibility",
+)
+once(
     "    public GoBackend(final Context context) {\n"
     "        SharedLibraryLoader.loadSharedLibrary(context, \"wg-go\");\n"
     "        this.context = context;\n"
