@@ -351,3 +351,70 @@ func TestKSZDoHRejectsNonInitialIPv4AndIPv6UDPFragments(t *testing.T) {
 	}
 }
 
+
+func TestKSZDoHRouteProofResetInvalidatesObservedSockets(t *testing.T) {
+	proof := kszDoHRouteProof{}
+	now := time.Now()
+	local := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 53005}
+	remote := &net.TCPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 443}
+	proof.observe(testKSZDoHBootstrapSYN(53005), now)
+	proof.reset()
+	if proof.confirm(local, remote, now.Add(time.Millisecond)) {
+		t.Fatal("route proof survived an underlay generation change")
+	}
+}
+
+func TestKSZUnderlayChangeCancelsOldResolverContext(t *testing.T) {
+	device := &Device{}
+	device.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())
+	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
+	oldContext := device.kszUnderlayCtx
+	oldGeneration := device.kszDoHUnderlayGeneration.Load()
+
+	device.NotifyUnderlayChanged()
+	if oldContext.Err() == nil {
+		t.Fatal("old underlay resolver context was not canceled")
+	}
+	newContext, generation := device.kszDoHUnderlaySnapshot()
+	if newContext == nil || newContext.Err() != nil {
+		t.Fatal("new underlay resolver context was not created")
+	}
+	if generation != oldGeneration+1 {
+		t.Fatalf("underlay generation=%d, want %d", generation, oldGeneration+1)
+	}
+	device.kszDoHStopUnderlay()
+	device.kszDoHCancel()
+}
+
+func TestKSZUnderlayChangeCancelsInFlightDoHQuery(t *testing.T) {
+	device := &Device{}
+	device.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())
+	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
+	underlayContext, generation := device.kszDoHUnderlaySnapshot()
+	queryDone := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(underlayContext, time.Minute)
+		defer cancel()
+		_, err := kszDoHQueryWithRouteCheck(ctx,
+			func() bool { return generation == device.kszDoHUnderlayGeneration.Load() },
+			func(ctx context.Context, _ []byte) ([]byte, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+			[]byte{1},
+		)
+		queryDone <- err
+	}()
+
+	device.NotifyUnderlayChanged()
+	select {
+	case err := <-queryDone:
+		if err == nil {
+			t.Fatal("in-flight DoH query survived underlay cancellation")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("in-flight DoH query did not cancel promptly after underlay change")
+	}
+	device.kszDoHStopUnderlay()
+	device.kszDoHCancel()
+}
