@@ -290,7 +290,7 @@ func TestKSZTCPDNSProxyForwardsFramedDNSOverIPv4AndIPv6(t *testing.T) {
 	proxy.notifyHandle = nil
 	proxy.routeAvailable = func() bool { return true }
 	proxy.doHQuery = func(_ context.Context, query []byte) ([]byte, error) {
-		if !kszValidateDNSQuery(query) { t.Fatal("proxy forwarded an invalid DNS query") }
+		if !kszValidateDNSQuery(query) { return nil, errors.New("test received invalid DNS query") }
 		response := append([]byte(nil), query...)
 		response[2] |= 0x80
 		return response, nil
