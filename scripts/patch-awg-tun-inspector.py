@@ -33,7 +33,7 @@ if replace_line not in mod_text:
     consumer_go_mod.write_text(mod_text, encoding="utf-8")
 
 repo_root = Path(__file__).resolve().parents[1]
-for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go"):
+for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go", "ksz_tcp_dns_proxy.go", "ksz_tcp_dns_proxy_test.go"):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
         raise SystemExit(f"KSZ inspector source missing: {src}")
@@ -44,7 +44,7 @@ for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh
 device_go = device / "device.go"
 ds = device_go.read_text(encoding="utf-8")
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
-field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n"
+field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszTCPDNS     *kszTCPDNSProxy\n"
 if "kszDoHQueue" not in ds:
     if field_anchor not in ds:
         raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
@@ -54,6 +54,16 @@ if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
     ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n", 1)
+proxy_anchor = "\tdevice.tun.mtu.Store(int32(mtu))\n"
+if "newKSZTCPDNSProxy(device, mtu)" not in ds:
+    if proxy_anchor not in ds:
+        raise SystemExit("Pinned AWG MTU initialization anchor changed")
+    ds = ds.replace(proxy_anchor, proxy_anchor + "\tif proxy, err := newKSZTCPDNSProxy(device, mtu); err != nil {\n\t\tdevice.log.Errorf(\"KSZ TCP DNS proxy unavailable; TCP/53 will fail closed: %v\", err)\n\t} else {\n\t\tdevice.kszTCPDNS = proxy\n\t}\n", 1)
+close_anchor = "\tdevice.tun.device.Close()\n"
+if "device.kszTCPDNS.Close()" not in ds:
+    if close_anchor not in ds:
+        raise SystemExit("Pinned AWG Device close anchor changed")
+    ds = ds.replace(close_anchor, "\tif device.kszTCPDNS != nil { device.kszTCPDNS.Close() }\n" + close_anchor, 1)
 device_go.write_text(ds, encoding="utf-8")
 
 receive = device / "receive.go"
@@ -74,6 +84,9 @@ replacement = needle + (
     '\t\t\tif device.kszInterceptDNS(elem.packet) {\n'
     '\t\t\t\tcontinue // handled asynchronously; failure is fail-closed, never plaintext DNS fallback\n'
     '\t\t\t}\n'
+    '\t\t\tif device.kszInterceptTCPDNS(elem.packet) {\n'
+    '\t\t\t\tcontinue // terminated by the bounded gVisor TCP DNS proxy; never plaintext fallback\n'
+    '\t\t\t}\n'
 )
 if "device.kszInterceptDNS(elem.packet)" not in source:
     if needle not in source:
@@ -81,5 +94,5 @@ if "device.kszInterceptDNS(elem.packet)" not in source:
     source = source.replace(needle, replacement, 1)
     send.write_text(source, encoding="utf-8")
 
-print("KSZ UDP DNS-over-HTTPS interception wired into the existing AWG TUN loop (fail-closed)")
+print("KSZ UDP and TCP DNS-over-HTTPS interception wired into the existing AWG TUN loop (fail-closed)")
 
