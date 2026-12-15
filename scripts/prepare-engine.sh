@@ -17,10 +17,11 @@ else
   git -C "$ENGINE_DIR" submodule update --init --recursive
 fi
 
-# Upgrade only the native ByeDPI core to the revision pinned by Roman's v1.8.3.
-# Keep KSZ's existing Android wrapper/JNI package and per-service process model:
-# replacing the whole app runtime would collapse the isolated KSZ workers.
-BYEDPI_CORE_REF="ba532298de7b28cfe854aea83d061369d13ca290"
+# Keep the native core at the exact submodule revision declared by the Android v1.2.0 wrapper.
+# Its JNI utils.c directly accesses desync_params fields (file_ptr/file_size/ip_options),
+# so replacing it with an unrelated newer core breaks the wrapper ABI at compile time.
+# Upgrade the core only after an explicit forward-port of the Android JNI adapter.
+BYEDPI_CORE_REF="078842b084853bc30f33eaaec7acc510cf67e560"
 BYEDPI_CORE_DIR="${ENGINE_DIR}/app/src/main/cpp/byedpi"
 if [[ ! -e "$BYEDPI_CORE_DIR/.git" ]]; then
   echo "ByeDPI native submodule missing: $BYEDPI_CORE_DIR" >&2
@@ -264,7 +265,7 @@ def patch_once(relative_path, replacements):
 
 # Extend the pinned ByeDPI native resolver with explicit IPv4 / IPv6 / auto modes.
 patch_once('app/src/main/cpp/byedpi/params.h', [
-    ('    bool ipv6;\n', '    int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */\n', 'native IP family field'),
+    ('    char ipv6;\n', '    int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */\n', 'native IP family field'),
 ])
 patch_once('app/src/main/cpp/utils.c', [
     ("                params.ipv6 = 0;", "                params.ip_family = 4;", 'application IP family option'),
@@ -274,7 +275,7 @@ patch_once('app/src/main/cpp/byedpi/main.c', [
     ('    .ipv6 = 1,\n', '    .ip_family = 0,\n', 'native IP family default'),
     ('    {"no-ipv6",       0, 0, \'X\'},\n', '    {"no-ipv6",       0, 0, \'X\'},\n    {"ipv6-only",     0, 0, \'6\'},\n', 'IPv6-only option'),
     ("        case 'X':\n            params.ipv6 = 0;\n            break;", "        case 'X':\n            params.ip_family = 4;\n            break;\n        case '6':\n            params.ip_family = 6;\n            break;", 'IP family command line options'),
-    ('    if (params.baddr.sa.sa_family != AF_INET6) {\n        params.ipv6 = 0;\n    }', '    if (params.ip_family == 0 && params.baddr.sa.sa_family != AF_INET6) {\n        params.ip_family = 4;\n    }', 'native family default bind handling'),
+    ('    if (params.baddr.sin6_family != AF_INET6) {\n        params.ipv6 = 0;\n    }', '    if (params.ip_family == 0 && params.baddr.sin6_family != AF_INET6) {\n        params.ip_family = 4;\n    }', 'native family default bind handling'),
 ])
 patch_once('app/src/main/cpp/byedpi/proxy.c', [
     ('    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;', '    hints.ai_family = params.ip_family == 4 ? AF_INET : (params.ip_family == 6 ? AF_INET6 : AF_UNSPEC);', 'resolver address family'),
