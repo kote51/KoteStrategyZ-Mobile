@@ -174,3 +174,17 @@ This ordering is a code-level lifecycle safeguard, not proof that no DNS
 packet can escape on every Android build or underlay. CI must verify the
 generated pinned-engine patch and Go compilation; real packet captures during
 Wi-Fi/mobile handover and shutdown remain required.
+
+
+## 2026-12-15 fragmented-packet boundary design review
+
+The pinned upstream `device/send.go:RoutineReadFromTUN()` was inspected directly. The KSZ hook executes after the TUN batch read and before the existing AllowedIPs lookup. The upstream loop then reuses pooled packet buffers and immediately stages packets by peer. This has two consequences for any fragment-aware policy:
+
+- A fragment that must be held for correlation cannot retain the borrowed `elem.packet` slice. It must be copied into bounded owned storage, and its original buffer must not be held across the next TUN read.
+- Releasing held packets later requires preserving the original AWG peer-lookup/encryption path and packet order semantics. A side queue that forwards fragments to the DNS proxy while the rest continue through AllowedIPs would split one IP datagram across handlers and is unsafe.
+
+A first-fragment-only UDP/53 tracker is not sufficient: non-initial fragments can arrive first and contain DNS payload bytes even though they do not carry the UDP destination port. Passing those orphan fragments to ordinary split-route peer selection before seeing the first fragment can expose part of a hard-coded DNS query. Simply dropping every orphan fragment avoids that exposure but can break ordinary non-DNS fragmented traffic. Releasing orphans after a timeout preserves compatibility but cannot guarantee fail-closed behavior if the first fragment arrives after release.
+
+Therefore no partial tracker has been wired into the live packet loop. The next implementation must make the product trade-off explicit and test it end to end: either a strict fragment policy that may drop out-of-order/ambiguous fragments on split profiles, or bounded packet holding with a clearly stated timeout/compatibility limitation. Tests must cover IPv4 and IPv6, UDP and TCP, first/continuation order, duplicate and overlapping fragments, missing first fragments, expiry, capacity exhaustion, malformed headers, and proof that non-fragmented traffic and ordinary non-DNS traffic retain the intended AWG peer-selection path. Do not mark arbitrary DNS fragment protection complete until this is implemented and packet-capture verified.
+
+The current CI success for commits `bb63a2e` and `076e4da` verifies the worker lifecycle and generated-engine checks; it does not validate this fragment policy or real-device leak freedom.
