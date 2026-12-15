@@ -39,7 +39,7 @@ func TestKSZDoHBuildsIPv4ReplyWithSwappedTupleAndChecksums(t *testing.T) {
 	if reply[12] != 1 || reply[16] != 10 { t.Fatal("IP addresses were not reversed") }
 	if binary.BigEndian.Uint16(reply[20:22]) != 53 || binary.BigEndian.Uint16(reply[22:24]) != 53000 { t.Fatal("UDP ports were not reversed") }
 	if kszChecksum(reply[:20]) != 0 { t.Fatal("invalid IPv4 header checksum") }
-	if kszChecksum(append(append([]byte(nil), reply[12:20]...), append([]byte{0,17,0,25}, reply[20:]...)...)) != 0 { t.Fatal("invalid IPv4 UDP checksum") }
+	if kszChecksum(append(append([]byte(nil), reply[12:20]...), append([]byte{0,17,0,27}, reply[20:]...)...)) != 0 { t.Fatal("invalid IPv4 UDP checksum") }
 }
 
 func TestKSZDoHRejectsFragmentedAndMalformedDNS(t *testing.T) {
