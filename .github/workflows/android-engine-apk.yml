@@ -11,7 +11,7 @@ on:
   pull_request:
     branches: [ 'work/ksz-45-mtproto-route-modes' ]
   push:
-    branches: [ 'work/ksz-0-25-full-roadmap' ]
+    branches: [ 'work/ksz-45-mtproto-route-modes' ]
     paths:
       - 'scripts/**'
       - 'core/**'
