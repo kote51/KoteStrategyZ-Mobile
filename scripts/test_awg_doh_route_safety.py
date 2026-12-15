@@ -24,6 +24,8 @@ required_controller = [
     "includedApps.isEmpty() || appPackage in includedApps",
     "KSZ_DOH_REQUIRES_APP_INCLUDED_IN_AWG",
     "AllowedIPs alone cannot override Android's per-app VPN exclusion",
+    "validateKszAppRouting(config, appPackage)",
+    "validateKszAppRouting(parsed, context.applicationContext.packageName)",
 ]
 missing = [item for item in required_controller if item not in controller]
 if missing:
