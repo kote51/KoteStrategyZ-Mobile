@@ -102,3 +102,55 @@ func TestKSZDoHRejectsUnsupportedIPv6FragmentHeader(t *testing.T) {
 	p[6] = 44
 	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("IPv6 fragment header must not be intercepted without reassembly") }
 }
+
+func TestKSZDoHValidatesResponseAgainstOriginalQuery(t *testing.T) {
+	query := append([]byte(nil), testKSZIPv4DNSQuery()[28:]...)
+	response := append([]byte(nil), query...)
+	response[2] |= 0x80
+	if !kszValidateDNSResponse(query, response) { t.Fatal("matching DNS response rejected") }
+
+	bad := append([]byte(nil), response...)
+	bad[1]++
+	if kszValidateDNSResponse(query, bad) { t.Fatal("transaction ID mismatch accepted") }
+	bad = append([]byte(nil), response...)
+	bad[2] = 0x89 // QR plus a different opcode
+	if kszValidateDNSResponse(query, bad) { t.Fatal("opcode mismatch accepted") }
+	bad = append([]byte(nil), response...)
+	bad[13] = 'b'
+	if kszValidateDNSResponse(query, bad) { t.Fatal("question name mismatch accepted") }
+	bad = append([]byte(nil), response...)
+	bad[2] &^= 0x80
+	if kszValidateDNSResponse(query, bad) { t.Fatal("packet without QR bit accepted") }
+}
+
+func TestKSZDoHValidatesDNSRecordBoundariesAndTrailingBytes(t *testing.T) {
+	query := append([]byte(nil), testKSZIPv4DNSQuery()[28:]...)
+	response := append([]byte(nil), query...)
+	response[2] |= 0x80
+	// One A answer whose owner is a compression pointer to the question name.
+	answer := []byte{0xc0, 0x0c, 0x00, 0x01, 0x00, 0x01, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1}
+	response = append(response, answer...)
+	binary.BigEndian.PutUint16(response[6:8], 1)
+	if !kszValidateDNSResponse(query, response) { t.Fatal("valid compressed answer rejected") }
+
+	bad := append([]byte(nil), response...)
+	bad[len(bad)-1] = 1
+	binary.BigEndian.PutUint16(bad[len(bad)-6:len(bad)-4], 20) // RDLENGTH exceeds message
+	if kszValidateDNSResponse(query, bad) { t.Fatal("truncated resource record accepted") }
+	bad = append(append([]byte(nil), response...), 0)
+	if kszValidateDNSResponse(query, bad) { t.Fatal("trailing bytes accepted") }
+}
+
+func TestKSZDoHRejectsMalformedQueriesAndCompressionLoops(t *testing.T) {
+	query := append([]byte(nil), testKSZIPv4DNSQuery()[28:]...)
+	if !kszValidateDNSQuery(query) { t.Fatal("valid DNS query rejected") }
+	bad := append([]byte(nil), query...)
+	bad[12], bad[13] = 0xc0, 0x0c // self-referential compression pointer
+	if kszValidateDNSQuery(bad) { t.Fatal("compression loop accepted") }
+	bad = append([]byte(nil), query...)
+	bad[2] = 0x80
+	if kszValidateDNSQuery(bad) { t.Fatal("query with QR bit accepted") }
+	bad = append([]byte(nil), query...)
+	bad[2] = 0x40
+	if kszValidateDNSQuery(bad) { t.Fatal("reserved DNS Z bit accepted") }
+}
