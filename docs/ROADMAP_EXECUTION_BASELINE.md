@@ -87,3 +87,16 @@ For each item/block, record:
 - Closed PRs #42 and #32 only after comparing their heads against the active branch and confirming zero commits ahead; their content is already contained in the active branch. Twelve other open PRs have non-zero unique diffs and remain open pending file-by-file audit; do not close or delete them blindly.
 - The repository lists 74 branches. Branch deletion has not been performed; preserve backup/baseline branches and review each remaining branch before removal.
 - No APK artifact exists for the active-branch CI runs. A manual APK build, signing/alignment checks, checksum verification and device installation are still required.
+
+
+## AWG installed-app split routing — implementation slice — 2026-12-15
+
+- Integrated the reusable portion of PR #35 directly into the single active branch; no side branch or merge was created.
+- Added `AwgAppSplitRouting`: enumerate installed package entries, validate package identifiers, persist bounded selections, and support INCLUDE_ONLY / EXCLUDE_SELECTED policies.
+- Added `AwgInterfaceConfigEditor`: replace only `IncludedApplications` / `ExcludedApplications` directives inside `[Interface]`, preserving peer configuration, CRLF/newline style, and unrelated interface directives.
+- Added a searchable installed-app picker with select-visible / clear-visible controls in the existing AmneziaWG screen. The selected filter is applied to the runtime config before starting the existing AWG service. The original imported config continues to be stored as the profile source; the runtime-filtered copy is not saved over it.
+- Added generated `QUERY_ALL_PACKAGES` permission to the engine manifest so Android 11+ package visibility does not silently limit the picker to launcher-visible apps. This is a sideloaded-app permission with broad package visibility; Play Store policy eligibility is not claimed.
+- Added portable Kotlin unit tests for replacing include/exclude rules, preserving CRLF and peer sections, and rejecting empty, malformed, oversized selections; added Android source-contract regression checks.
+- Updated ROADMAP sections 9 and 26 to mark only the per-app routing slice as partially implemented. Domain/destination-aware routing, DNS route consistency, route inspection, safe defaults, Wi-Fi/mobile handover and device validation remain open.
+- CI runs after the final integration commit are being tracked separately; no green result is claimed until both portable core and Android Engine runs for the final commit finish.
+- Real-device acceptance is still required: verify app picker completeness, direct-route behavior for excluded apps, tunnel-route behavior for included apps, profile persistence, and reconnection behavior on Xiaomi 15T. This is not a claim that per-domain/service split routing is complete.
