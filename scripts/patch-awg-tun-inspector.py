@@ -84,10 +84,10 @@ replacement = needle + (
     '\t\t\tif device.kszInterceptDNS(elem.packet) {\n'
     '\t\t\t\tcontinue // handled asynchronously; failure is fail-closed, never plaintext DNS fallback\n'
     '\t\t\t}\n'
-)
     '\t\t\tif device.kszInterceptTCPDNS(elem.packet) {\n'
     '\t\t\t\tcontinue // terminated by the bounded gVisor TCP DNS proxy; never plaintext fallback\n'
     '\t\t\t}\n'
+)
 if "device.kszInterceptDNS(elem.packet)" not in source:
     if needle not in source:
         raise SystemExit("Pinned AWG TUN read-loop anchor changed; refusing DoH packet interception")
