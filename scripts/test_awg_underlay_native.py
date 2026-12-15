@@ -20,6 +20,8 @@ for token in (
     "networkIds.add(network.hashCode() + \":\" + caps.hashCode() + \":\" + (links == null ? 0 : links.hashCode()))",
     "final Network defaultNetwork = defaultUnderlayNetwork",
     "defaultNetwork.hashCode()",
+    "defaultCapabilities.hashCode()",
+    "activeInfo.getType()",
     "snapshot.equals(lastUnderlaySnapshot)",
 ):
     if token not in backend:
