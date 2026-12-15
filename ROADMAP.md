@@ -216,14 +216,14 @@ This roadmap records agreed work, not completed implementation. The DNS provider
 
 Design direction: **KSZ Cyber Core / Cybernetic Network Intelligence**. Create an original visual identity for KSZ: a futuristic network-control center with a restrained cyberpunk atmosphere. The design must communicate real system state clearly and must not imitate Amnezia, WireGuard, or another product's interface.
 
-- [~] Document the KSZ brand system in `docs/KSZ_VISUAL_IDENTITY_UX.md` (semantic palette, typography, spacing, surfaces, and contrast rules); Android theme-token integration and contrast verification remain pending.
-- [~] Define the original **Cyber Cat** silhouette, identity, and truthful idle/connecting/active/degraded/error states in `docs/KSZ_VISUAL_IDENTITY_UX.md`; final artwork, launcher icon assets, and density exports remain pending.
-- [ ] Redesign the main dashboard around a clear connection/core status, with compact indicators for AmneziaWG, DNS, MTProto, IPv4/IPv6, and the current network (Wi-Fi/mobile).
-- [ ] Keep the primary AmneziaWG, MTProto, and Diagnostics actions prominent, accessible, and connected to real application handlers and truthful state.
+- [~] Document the KSZ brand system and audit the existing generated UI in `docs/KSZ_VISUAL_IDENTITY_UX.md`; typography and hard-coded palette are partially present, but shared semantic Android theme tokens, light-theme counterparts, and measured contrast verification remain pending.
+- [~] Define the original **Cyber Cat** identity and state language in `docs/KSZ_VISUAL_IDENTITY_UX.md`; a generated vector launcher icon and adaptive/legacy resources already exist via `scripts/apply-cyber-cat-icon.py` and pass CI contract checks. Cinematic concept artwork is exploratory only; final reviewed artwork/export family and in-app state expressions remain pending.
+- [~] A branded main dashboard exists via `scripts/apply-premium-ui.py` and passes its ViewBinding/click-handler contract test; compact truthful live indicators for AWG, DNS, MTProto, IP family, and physical underlay are still missing.
+- [~] Main-screen local protection, AmneziaWG, and Network Lab/Diagnostics actions are wired and contract-tested. MTProto intentionally remains inside the AmneziaWG screen (no duplicate main-screen button); accessibility acceptance and live-state polish remain open.
 - [ ] Create a **Network Intelligence** view that explains the actual device → AWG → resolver/transport path, with live state, latency, and errors. Any illustrative topology must be labelled as conceptual until backed by measured routing data.
 - [ ] Add an interactive route/topology visualization only for paths and components that the app can verify; distinguish verified, unavailable, and inferred links.
-- [ ] Design branded connection, reconnection, DNS failover, and diagnostics-progress animations. Keep them short, informative, and non-blocking; provide reduced-motion and battery-saving behavior.
-- [~] Specify reusable design tokens and component rules in `docs/KSZ_VISUAL_IDENTITY_UX.md`; implementation as Android theme tokens and reusable UI components remains pending.
+- [~] A short dashboard entrance animation and full/light/off preference respecting Android system animation settings are implemented and contract-tested. Event-driven connection/reconnect/DNS-failover/diagnostics animations and battery-saving acceptance remain pending.
+- [~] Reusable design rules are documented and shared typography helper exists; semantic theme-token extraction and consistent reusable components across XML and programmatic screens remain pending.
 - [ ] Support dark and light themes with consistent semantic colors and contrast.
 - [ ] Add optional personalization: accent-color choices, compact/comfortable density, animation controls, and dashboard widget visibility, while keeping safe defaults.
 - [ ] Add a **Network Analytics** screen for history and trends such as latency, resolver switches, transport health, and failure stages; clearly label missing or unavailable measurements.
@@ -234,7 +234,7 @@ Design direction: **KSZ Cyber Core / Cybernetic Network Intelligence**. Create a
 - [ ] Validate the visual system on real devices and multiple screen sizes before treating concept art as final UI specification.
 
 Concept-art deliverables:
-- [ ] 1. KSZ logo and app-icon explorations, including the original Cyber Cat.
+- [~] 1. KSZ vector Cyber Cat launcher icon and adaptive/legacy resource generation exist and pass CI; final logo lockup, reviewed artwork variants, and icon visual QA remain pending.
 - [ ] 2. Main dashboard and connection-state mockups.
 - [ ] 3. Network Intelligence/topology and diagnostics mockups.
 - [ ] 4. DNS provider/failover and MTProto transport-state mockups.
@@ -245,7 +245,7 @@ Concept-art deliverables:
 UX acceptance criteria:
 - [ ] Visual polish must never imply a connection, route, DNS validation, or service health that has not actually been verified.
 - [ ] Status must be communicated with text and/or icons as well as color.
-- [ ] Existing core actions and settings remain available; new design work is additive and regression-tested.
+- [~] Existing dashboard click handlers, options-menu lifecycle, DPI settings host, and MTProto navigation have CI contract coverage; complete screen-by-screen regression and real-device acceptance remain pending.
 - [ ] Animations can be reduced or disabled, and the interface remains usable without them.
 - [ ] Concept art is a design reference, not evidence that the represented functionality has been implemented.
 
