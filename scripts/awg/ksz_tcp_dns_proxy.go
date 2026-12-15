@@ -170,13 +170,13 @@ func (t *kszTCPDNSFragmentTracker) remember(key kszTCPDNSFragmentKey, now time.T
 		}
 	}
 	if expiry, ok := t.entries[key]; ok && expiry.After(now) {
-		t.entries[key] = now.Add(15 * time.Second)
+		t.entries[key] = now.Add(30 * time.Second)
 		return true
 	}
 	if len(t.entries) >= 256 {
 		return false
 	}
-	t.entries[key] = now.Add(15 * time.Second)
+	t.entries[key] = now.Add(30 * time.Second)
 	return true
 }
 
