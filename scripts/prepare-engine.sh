@@ -75,7 +75,7 @@ print("AmneziaWG cross-build compiler pinned to Go 1.25.0 with official SHA-256.
 # this target instead of failing with "updates to go.mod needed". Dependency
 # versions remain constrained by the pinned upstream go.mod.
 s, build_count = re.subn(
-    r"^go build -tags linux ",
+    r"^\\s*go build -tags linux ",
     "go build -mod=mod -tags linux ",
     s, count=1, flags=re.M
 )
