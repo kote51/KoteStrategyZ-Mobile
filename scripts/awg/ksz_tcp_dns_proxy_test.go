@@ -9,6 +9,7 @@ import (
 	"io"
 	"testing"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -375,9 +376,9 @@ func TestKSZTCPDNSProxyDropsQueryWhenAWGRouteIsUnavailable(t *testing.T) {
 	proxy.endpoint.RemoveNotify(proxy.notifyHandle)
 	proxy.notifyHandle = nil
 	proxy.routeAvailable = func() bool { return false }
-	queryForwarded := false
+	var queryForwarded atomic.Bool
 	proxy.doHQuery = func(_ context.Context, query []byte) ([]byte, error) {
-		queryForwarded = true
+		queryForwarded.Store(true)
 		response := append([]byte(nil), query...)
 		response[2] |= 0x80
 		return response, nil
@@ -402,7 +403,7 @@ func TestKSZTCPDNSProxyDropsQueryWhenAWGRouteIsUnavailable(t *testing.T) {
 	if _, err := io.ReadFull(conn, prefix[:]); err == nil {
 		t.Fatal("TCP DNS proxy returned a response while the AWG route was unavailable")
 	}
-	if queryForwarded {
+	if queryForwarded.Load() {
 		t.Fatal("TCP DNS query reached the DoH handler without verified AWG route availability")
 	}
 }
