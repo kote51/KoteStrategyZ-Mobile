@@ -35,7 +35,8 @@ backend = once(backend,
 """            backend.dispatchUnderlayChanged(event, backend.currentTunnel != null, validated, wifi, cellular, ipv4, ipv6);
 """,
 """            final boolean tunnelUp = backend.currentTunnel != null;
-            final String snapshot = networkIds.toString() + ":" + validated + ":" + wifi + ":" + cellular + ":" + ipv4 + ":" + ipv6 + ":" + tunnelUp;
+            final Network defaultNetwork = defaultUnderlayNetwork;
+            final String snapshot = (defaultNetwork == null ? "none" : Integer.toString(defaultNetwork.hashCode())) + ":" + networkIds.toString() + ":" + validated + ":" + wifi + ":" + cellular + ":" + ipv4 + ":" + ipv6 + ":" + tunnelUp;
             if (!event.equals("TUN_UP") && !event.equals("TUN_DOWN") && snapshot.equals(lastUnderlaySnapshot)) return;
             lastUnderlaySnapshot = snapshot;
             backend.dispatchUnderlayChanged(event, tunnelUp, validated, wifi, cellular, ipv4, ipv6);
