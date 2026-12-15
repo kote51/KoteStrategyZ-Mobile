@@ -29,7 +29,7 @@ once(
 once(
     "    @Nullable private StatusCallback statusCallback;\n",
     "    @Nullable private StatusCallback statusCallback;\n"
-    "    @Nullable private UnderlayChangeListener underlayChangeListener;\n\n"
+    "    @Nullable private volatile UnderlayChangeListener underlayChangeListener;\n\n"
     "    public interface UnderlayChangeListener {\n"
     "        void onUnderlayChanged(String event, boolean tunnelUp, int validatedNetworkCount,\n"
     "                               boolean wifiPresent, boolean cellularPresent,\n"
@@ -88,7 +88,7 @@ once(
 )
 once(
     "    public static class VpnService extends android.net.VpnService {\n"
-    "        @Nullable private GoBackend owner;\n",
+    "        @Nullable private volatile GoBackend owner;\n",
     "    public static class VpnService extends android.net.VpnService {\n"
     "        @Nullable private GoBackend owner;\n"
     "        @Nullable private ConnectivityManager connectivityManager;\n"
