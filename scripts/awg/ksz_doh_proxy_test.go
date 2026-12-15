@@ -321,3 +321,33 @@ func TestKSZDoHUDropsResponseWhenAWGRouteChangesDuringQuery(t *testing.T) {
 	if !errors.Is(err, errKSZDoHRouteUnavailable) { t.Fatalf("error=%v, want route-loss rejection", err) }
 	if response != nil { t.Fatal("DNS response was returned after the AWG route disappeared") }
 }
+
+func TestKSZDoHRejectsNonInitialIPv4AndIPv6UDPFragments(t *testing.T) {
+	// IPv4 non-initial fragment: the UDP header is absent, so the parser
+	// must never mistake arbitrary fragment payload for a complete DNS query.
+	v4 := make([]byte, 20+8)
+	v4[0], v4[8], v4[9] = 0x45, 64, 17
+	binary.BigEndian.PutUint16(v4[2:4], uint16(len(v4)))
+	binary.BigEndian.PutUint16(v4[4:6], 0x4321)
+	binary.BigEndian.PutUint16(v4[6:8], 1) // Non-zero fragment offset.
+	copy(v4[12:16], []byte{10, 0, 0, 2})
+	copy(v4[16:20], []byte{1, 1, 1, 1})
+	if _, ok := kszParseUDPDNSQuery(v4); ok {
+		t.Fatal("non-initial IPv4 UDP fragment was accepted as a DNS query")
+	}
+
+	// IPv6 non-initial fragment: the Fragment header identifies UDP as the
+	// original next header, but the fragment itself has no UDP header.
+	v6 := make([]byte, 40+8+8)
+	v6[0], v6[6], v6[7] = 0x60, 44, 64
+	binary.BigEndian.PutUint16(v6[4:6], uint16(len(v6)-40))
+	copy(v6[8:24], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2})
+	copy(v6[24:40], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})
+	v6[40] = 17 // Fragment header's next-header is UDP.
+	binary.BigEndian.PutUint16(v6[42:44], 8) // Non-zero fragment offset.
+	binary.BigEndian.PutUint32(v6[44:48], 0x87654321)
+	if _, ok := kszParseUDPDNSQuery(v6); ok {
+		t.Fatal("non-initial IPv6 UDP fragment was accepted as a DNS query")
+	}
+}
+
