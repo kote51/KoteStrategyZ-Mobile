@@ -60,7 +60,7 @@ init_anchor = "\tdevice.closed = make(chan struct{})\n"
 if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
-    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n", 1)
+    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n", 1)
 if "device.kszDoHCtx, device.kszDoHCancel = context.WithCancel" not in ds:
     queue_init = "\tdevice.kszDoHQueue = make(chan []byte, 64)\n"
     if queue_init not in ds:
