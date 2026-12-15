@@ -156,7 +156,7 @@ object KszDashboardStatus {
         val physical = cm?.allNetworks.orEmpty().mapNotNull { candidate ->
             val candidateCaps = cm?.getNetworkCapabilities(candidate) ?: return@mapNotNull null
             if (candidateCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
-            Triple(candidate, candidateCaps, cm.getLinkProperties(candidate))
+            Triple(candidate, candidateCaps, cm?.getLinkProperties(candidate))
         }.maxByOrNull { (_, candidateCaps, _) ->
             (if (candidateCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0) +
                 (if (candidateCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) 30 else 0) +
