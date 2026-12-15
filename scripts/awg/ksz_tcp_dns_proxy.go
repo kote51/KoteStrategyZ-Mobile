@@ -45,6 +45,7 @@ type kszTCPDNSFragmentKey struct {
 
 type kszTCPDNSPacket struct {
 	destination netip.Addr
+	packetEnd int
 	protocol tcpip.NetworkProtocolNumber
 	fragmentKey kszTCPDNSFragmentKey
 	fragmented bool
@@ -92,7 +93,7 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 		fragmentOffset := fragmentField & 0x1fff
 		moreFragments := fragmentField&0x2000 != 0
 		fragmentKey := kszTCPDNSFragmentKey{version: 4, source: source, destination: destination, identification: uint32(binary.BigEndian.Uint16(packet[4:6]))}
-		out.destination, out.protocol = destination, header.IPv4ProtocolNumber
+		out.destination, out.packetEnd, out.protocol = destination, totalLen, header.IPv4ProtocolNumber
 		if fragmentOffset != 0 {
 			// Non-initial fragments still need the destination address so gVisor
 			// can reassemble them against the local DNS endpoint.
@@ -153,7 +154,7 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 			next = 6
 			fragmentKey = kszTCPDNSFragmentKey{version: 6, source: source, destination: destination, identification: identification}
 			if fragmentOffset != 0 {
-				out.destination, out.protocol = destination, header.IPv6ProtocolNumber
+				out.destination, out.packetEnd, out.protocol = destination, totalLen, header.IPv6ProtocolNumber
 				out.fragmented, out.fragmentKey = true, fragmentKey
 				return out, true
 			}
@@ -167,7 +168,7 @@ func kszParseTCPDNSPacket(packet []byte) (kszTCPDNSPacket, bool) {
 			tcpLen := int(packet[offset+12]>>4) * 4
 			if tcpLen < 20 || offset+tcpLen > totalLen { return out, false }
 		}
-		out.destination, out.protocol = destination, header.IPv6ProtocolNumber
+		out.destination, out.packetEnd, out.protocol = destination, totalLen, header.IPv6ProtocolNumber
 		out.fragmented, out.firstFragment, out.fragmentKey = fragmented, firstFragment, fragmentKey
 		return out, true
 	default:
@@ -396,10 +397,14 @@ func (p *kszTCPDNSProxy) inject(packet []byte, meta kszTCPDNSPacket) error {
 		return errKSZTCPDNSUnavailable
 	default:
 	}
+	if meta.packetEnd < 20 || meta.packetEnd > len(packet) {
+		return errKSZTCPDNSInvalidFrame
+	}
 	if err := p.ensureLocalAddress(meta.destination); err != nil {
 		return err
 	}
-	copyPacket := append([]byte(nil), packet...)
+	// TUN buffers can contain padding; inject only the IP-declared packet.
+	copyPacket := append([]byte(nil), packet[:meta.packetEnd]...)
 	pkb := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(copyPacket)})
 	p.endpoint.InjectInbound(meta.protocol, pkb)
 	return nil
