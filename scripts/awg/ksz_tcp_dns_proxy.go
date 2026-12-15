@@ -472,6 +472,13 @@ func (p *kszTCPDNSProxy) serveConn(conn net.Conn) {
 			p.logVerbosef("KSZ TCP DNS DoH request failed (fail-closed): %v", err)
 			return
 		}
+		// Validate again at the TCP boundary. Production kszDoHQuery already
+		// validates responses, but this prevents future alternate handlers from
+		// injecting a mismatched or malformed DNS message into the client stream.
+		if !kszValidateDNSResponse(query, response) {
+			p.logVerbosef("KSZ TCP DNS response rejected: query/response mismatch or malformed DNS message")
+			return
+		}
 		if p.routeAvailable == nil || !p.routeAvailable() {
 			p.logVerbosef("KSZ TCP DNS response discarded after AWG route change")
 			return

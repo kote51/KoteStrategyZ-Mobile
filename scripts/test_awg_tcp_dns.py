@@ -53,6 +53,7 @@ for test in (
     "TestKSZTCPDNSProxyStartsDualStackListener",
     "TestKSZTCPDNSProxyAcceptsIPv4AndIPv6TCPConnections",
     "TestKSZTCPDNSProxyForwardsFramedDNSOverIPv4AndIPv6",
+    "TestKSZTCPDNSProxyRejectsMismatchedDoHResponse",
     "TestKSZTCPDNSLengthPrefixedQueryRoundTrip",
     "TestKSZTCPDNSRejectsInvalidLengthsAndTruncatedFrames",
 ):
