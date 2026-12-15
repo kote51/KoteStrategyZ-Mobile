@@ -308,7 +308,7 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 	// and reserves port 53 for both IPv4 and IPv6. A second IPv4 wildcard
 	// listener would collide with that same dual-stack reservation.
 	listener, listenErr := gonet.ListenTCP(p.stack, tcpip.FullAddress{
-		NIC: 1, Addr: tcpip.AddrFromSlice(netip.IPv6Unspecified().AsSlice()), Port: 53,
+		NIC: 1, Addr: tcpip.Address{}, Port: 53,
 	}, ipv6.ProtocolNumber)
 	if listenErr != nil {
 		p.Close()
