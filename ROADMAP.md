@@ -99,7 +99,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [ ] Provide a privacy-safe diagnostic report that redacts keys, tokens, credentials, and personal data.
 
 
-Implementation note (2026-12-11): `DnsResolverHealthController` and `DnsLeakProtectionPolicy` provide portable policy foundations only. They do not perform DNS network I/O, bind resolver sockets to AWG, intercept/rewrite DNS packets, or enforce leak blocking yet. `NetworkDiagnostics` currently probes the selected physical Android Network, not the AWG tunnel; that distinction must remain explicit until route evidence is available.
+Implementation note (2026-12-15): the pinned AWG TUN path now intercepts UDP/53 and TCP/53 into a bounded local DNS-over-HTTPS path, and DoH bootstrap sockets require a matching outbound SYN observed at the AWG TUN boundary. UDP/TCP DNS worker shutdown is tied to AWG lifecycle, and configured system DNS resolvers receive explicit host routes. These are source/CI-verified mechanisms, not proof of leak freedom: arbitrary hard-coded DNS destinations, fragmented UDP DNS, unsupported IPv6 extension/fragment cases, app-owned DoH/DoT, per-app exclusions, and physical-network handover still require explicit handling and real packet-capture validation. `DnsLeakProtectionPolicy` remains a pure policy foundation rather than a user-integrated live packet gate. `NetworkDiagnostics` probes the selected physical Android Network, not the AWG tunnel; preserve that distinction until route evidence is available.
 
 ## 6. MTProto transport manager and recovery
 
