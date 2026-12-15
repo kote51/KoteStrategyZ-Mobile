@@ -143,14 +143,6 @@ type kszDoHRouteProof struct {
 	observed map[kszDoHRouteProofKey]time.Time
 }
 
-func kszIsDoHBootstrapIP(ip netip.Addr) bool {
-	for _, literal := range kszDoHBootstrap {
-		candidate, err := netip.ParseAddr(literal)
-		if err == nil && candidate == ip.Unmap() { return true }
-	}
-	return false
-}
-
 func (p *kszDoHRouteProof) prune(now time.Time) {
 	for key, expires := range p.observed {
 		if !expires.After(now) { delete(p.observed, key) }
@@ -544,16 +536,6 @@ func (device *Device) kszInterceptDNS(packet []byte) bool {
 		device.log.Errorf("KSZ DoH queue full; DNS packet dropped (fail-closed)")
 		return true
 	}
-}
-
-func (device *Device) kszDoHBootstrapRouted() bool {
-	// Require every literal bootstrap endpoint to be covered by an AWG peer
-	// AllowedIP before opening a socket. Missing routes fail closed.
-	for _, literal := range kszDoHBootstrap {
-		ip, err := netip.ParseAddr(literal)
-		if err != nil || device.allowedips.Lookup(ip.AsSlice()) == nil { return false }
-	}
-	return true
 }
 
 func (device *Device) kszDoHWorker() {
