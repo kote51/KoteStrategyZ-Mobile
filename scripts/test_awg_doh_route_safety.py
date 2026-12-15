@@ -58,8 +58,8 @@ if "device.kszTunWriteMu.Lock()\n\tdevice.tun.device.Close()\n\tdevice.kszTunWri
     raise SystemExit("AWG TUN shutdown is not serialized with injected DNS replies")
 if "device.kszDoHCancel()" not in device_source or "device.kszDoHWorkers.Wait()" not in device_source:
     raise SystemExit("UDP DoH workers are not canceled and joined before AWG TUN shutdown")
-if not (device_source.find("device.kszDoHCancel()") < device_source.find("device.kszDoHWorkers.Wait()") < device_source.find("device.kszTCPDNS.Close()") < device_source.find("device.tun.device.Close()")):
-    raise SystemExit("AWG shutdown order must cancel/join UDP DoH before closing TCP DNS and TUN")
+if not (device_source.find("device.kszDoHCancel()") < device_source.find("device.kszTCPDNS.Close()") < device_source.find("device.kszDoHWorkers.Wait()") < device_source.find("device.tun.device.Close()")):
+    raise SystemExit("AWG shutdown order must cancel DoH, close TCP DNS, join UDP workers, then close TUN")
 if "device.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())" not in patcher:
     raise SystemExit("AWG Device does not create a dedicated cancellable DoH lifecycle context")
 if "device.kszDoHWorkers.Add(4)" not in patcher or "defer device.kszDoHWorkers.Done()" not in patcher:
