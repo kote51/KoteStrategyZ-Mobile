@@ -73,7 +73,7 @@ jni_path = tunnel_root / "tools/libwg-go/jni.c"
 api = api_path.read_text(encoding="utf-8")
 jni = jni_path.read_text(encoding="utf-8")
 if '"sync"' not in api:
-    api = api.replace('"strings"\n', '"strings"\n\t"sync"\n', 1)
+    api = api.replace('"strings"\n', '"strings"\n	"sync"\n', 1)
 api = once(api,
 """var tunnelHandles map[int32]TunnelHandle
 """,
@@ -81,33 +81,33 @@ api = once(api,
 var tunnelHandlesMu sync.RWMutex
 """, "native handle mutex")
 api = once(api,
-"""\ttunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
+"""	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
 """,
-"""\ttunnelHandlesMu.Lock()
-\ttunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
-\ttunnelHandlesMu.Unlock()
+"""	tunnelHandlesMu.Lock()
+	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
+	tunnelHandlesMu.Unlock()
 """, "native handle insertion")
 api = once(api,
-"""\thandle, ok := tunnelHandles[tunnelHandle]
-\tif !ok {
-\t\treturn
-\t}
-\tdelete(tunnelHandles, tunnelHandle)
+"""	handle, ok := tunnelHandles[tunnelHandle]
+	if !ok {
+		return
+	}
+	delete(tunnelHandles, tunnelHandle)
 """,
-"""\ttunnelHandlesMu.Lock()
-\thandle, ok := tunnelHandles[tunnelHandle]
-\tif ok { delete(tunnelHandles, tunnelHandle) }
-\ttunnelHandlesMu.Unlock()
-\tif !ok { return }
+"""	tunnelHandlesMu.Lock()
+	handle, ok := tunnelHandles[tunnelHandle]
+	if ok { delete(tunnelHandles, tunnelHandle) }
+	tunnelHandlesMu.Unlock()
+	if !ok { return }
 """, "native handle removal")
-lookup = """\thandle, ok := tunnelHandles[tunnelHandle]
-\tif !ok {
-\t\treturn"""
-replacement = """\ttunnelHandlesMu.RLock()
-\tdefer tunnelHandlesMu.RUnlock()
-\thandle, ok := tunnelHandles[tunnelHandle]
-\tif !ok {
-\t\treturn"""
+lookup = """	handle, ok := tunnelHandles[tunnelHandle]
+	if !ok {
+		return"""
+replacement = """	tunnelHandlesMu.RLock()
+	defer tunnelHandlesMu.RUnlock()
+	handle, ok := tunnelHandles[tunnelHandle]
+	if !ok {
+		return"""
 if api.count(lookup) != 3:
     raise SystemExit(f"Expected three remaining native handle lookups, found {api.count(lookup)}")
 api = api.replace(lookup, replacement)
@@ -116,11 +116,11 @@ api = once(api,
 """,
 """//export awgNotifyUnderlayChanged
 func awgNotifyUnderlayChanged(tunnelHandle int32) {
-\ttunnelHandlesMu.RLock()
-\tdefer tunnelHandlesMu.RUnlock()
-\thandle, ok := tunnelHandles[tunnelHandle]
-\tif !ok { return }
-\thandle.device.NotifyUnderlayChanged()
+	tunnelHandlesMu.RLock()
+	defer tunnelHandlesMu.RUnlock()
+	handle, ok := tunnelHandles[tunnelHandle]
+	if !ok { return }
+	handle.device.NotifyUnderlayChanged()
 }
 
 //export awgGetSocketV4
@@ -146,20 +146,20 @@ jni_path.write_text(jni, encoding="utf-8")
 
 device_path = tunnel_root / "tools/libwg-go/amneziawg-go/device/device.go"
 ds = device_path.read_text(encoding="utf-8")
-field_anchor = """\tkszDoHWorkers sync.WaitGroup
+field_anchor = """	kszDoHWorkers sync.WaitGroup
 """
-ds = once(ds, field_anchor, field_anchor + """\tkszUnderlayMu sync.Mutex
-\tkszUnderlayCtx context.Context
-\tkszUnderlayCancel context.CancelFunc
-\tkszUnderlayGeneration atomic.Uint64
+ds = once(ds, field_anchor, field_anchor + """	kszUnderlayMu sync.Mutex
+	kszUnderlayCtx context.Context
+	kszUnderlayCancel context.CancelFunc
+	kszUnderlayGeneration atomic.Uint64
 """, "underlay context fields")
-init_anchor = """\tdevice.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())
+init_anchor = """	device.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())
 """
-ds = once(ds, init_anchor, init_anchor + """\tdevice.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
+ds = once(ds, init_anchor, init_anchor + """	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
 """, "underlay context initialization")
-ds = once(ds, """\tdevice.kszDoHCancel()
-""", """\tdevice.kszDoHStopUnderlay()
-\tdevice.kszDoHCancel()
+ds = once(ds, """	device.kszDoHCancel()
+""", """	device.kszDoHStopUnderlay()
+	device.kszDoHCancel()
 """, "underlay context shutdown")
 device_path.write_text(ds, encoding="utf-8")
 
@@ -169,9 +169,9 @@ proxy = once(proxy,
 """func (p *kszDoHRouteProof) confirm(local, remote net.Addr, now time.Time) bool {
 """,
 """func (p *kszDoHRouteProof) reset() {
-\tp.mu.Lock()
-\tp.observed = make(map[kszDoHRouteProofKey]time.Time)
-\tp.mu.Unlock()
+	p.mu.Lock()
+	p.observed = make(map[kszDoHRouteProofKey]time.Time)
+	p.mu.Unlock()
 }
 
 func (p *kszDoHRouteProof) confirm(local, remote net.Addr, now time.Time) bool {
@@ -180,31 +180,31 @@ proxy = once(proxy,
 """func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error) {
 """,
 """func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error) {
-\tunderlayCtx, generation := device.kszDoHUnderlaySnapshot()
-\tif underlayCtx == nil || underlayCtx.Err() != nil { return nil, errKSZDoHRouteUnavailable }
-\tqueryCtx, cancel := context.WithCancel(ctx)
-\tstopUnderlay := context.AfterFunc(underlayCtx, cancel)
-\tdefer cancel()
-\tdefer stopUnderlay()
-\tif generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
-\tctx = queryCtx
+	underlayCtx, generation := device.kszDoHUnderlaySnapshot()
+	if underlayCtx == nil || underlayCtx.Err() != nil { return nil, errKSZDoHRouteUnavailable }
+	queryCtx, cancel := context.WithCancel(ctx)
+	stopUnderlay := context.AfterFunc(underlayCtx, cancel)
+	defer cancel()
+	defer stopUnderlay()
+	if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
+	ctx = queryCtx
 """, "generation-bound DoH query")
 proxy = once(proxy,
-"""\t\treturn response, nil
+"""		return response, nil
 """,
-"""\t\tif generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
-\t\treturn response, nil
+"""		if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
+		return response, nil
 """, "post-query generation check")
 proxy = once(proxy,
-"""\t\t\tctx, cancel := context.WithTimeout(device.kszDoHCtx, kszDoHTimeout)
-\t\t\tresponse, err := kszDoHQueryWithRouteCheck(ctx,
-\t\t\t\tfunc() bool { return device.isUp() && device.kszDoHBootstrapRouted() },
+"""			ctx, cancel := context.WithTimeout(device.kszDoHCtx, kszDoHTimeout)
+			response, err := kszDoHQueryWithRouteCheck(ctx,
+				func() bool { return device.isUp() && device.kszDoHBootstrapRouted() },
 """,
-"""\t\t\tunderlayCtx, generation := device.kszDoHUnderlaySnapshot()
-\t\t\tif underlayCtx == nil || underlayCtx.Err() != nil { continue }
-\t\t\tctx, cancel := context.WithTimeout(underlayCtx, kszDoHTimeout)
-\t\t\tresponse, err := kszDoHQueryWithRouteCheck(ctx,
-\t\t\t\tfunc() bool { return generation == device.kszDoHUnderlayGeneration.Load() && device.isUp() && device.kszDoHBootstrapRouted() },
+"""			underlayCtx, generation := device.kszDoHUnderlaySnapshot()
+			if underlayCtx == nil || underlayCtx.Err() != nil { continue }
+			ctx, cancel := context.WithTimeout(underlayCtx, kszDoHTimeout)
+			response, err := kszDoHQueryWithRouteCheck(ctx,
+				func() bool { return generation == device.kszDoHUnderlayGeneration.Load() && device.isUp() && device.kszDoHBootstrapRouted() },
 """, "UDP worker generation gate")
 proxy = once(proxy,
 """if device.isClosed() || !device.isUp() || !device.kszDoHBootstrapRouted() {
@@ -215,30 +215,30 @@ proxy += """
 // NotifyUnderlayChanged invalidates every socket proof and cancels resolver
 // work associated with the previous physical network, without cycling AWG.
 func (device *Device) NotifyUnderlayChanged() {
-\tdevice.kszUnderlayMu.Lock()
-\tdefer device.kszUnderlayMu.Unlock()
-\tdevice.kszDoHUnderlayGeneration.Add(1)
-\tdevice.kszDoHRouteProof.reset()
-\tif device.kszUnderlayCancel != nil { device.kszUnderlayCancel() }
-\tif device.isClosed() || device.kszDoHCtx == nil || device.kszDoHCtx.Err() != nil {
-\t\tdevice.kszUnderlayCtx, device.kszUnderlayCancel = nil, nil
-\t\treturn
-\t}
-\tdevice.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
+	device.kszUnderlayMu.Lock()
+	defer device.kszUnderlayMu.Unlock()
+	device.kszDoHUnderlayGeneration.Add(1)
+	device.kszDoHRouteProof.reset()
+	if device.kszUnderlayCancel != nil { device.kszUnderlayCancel() }
+	if device.isClosed() || device.kszDoHCtx == nil || device.kszDoHCtx.Err() != nil {
+		device.kszUnderlayCtx, device.kszUnderlayCancel = nil, nil
+		return
+	}
+	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
 }
 
 func (device *Device) kszDoHUnderlaySnapshot() (context.Context, uint64) {
-\tdevice.kszUnderlayMu.Lock()
-\tdefer device.kszUnderlayMu.Unlock()
-\treturn device.kszUnderlayCtx, device.kszDoHUnderlayGeneration.Load()
+	device.kszUnderlayMu.Lock()
+	defer device.kszUnderlayMu.Unlock()
+	return device.kszUnderlayCtx, device.kszDoHUnderlayGeneration.Load()
 }
 
 func (device *Device) kszDoHStopUnderlay() {
-\tdevice.kszUnderlayMu.Lock()
-\tdefer device.kszUnderlayMu.Unlock()
-\tdevice.kszDoHUnderlayGeneration.Add(1)
-\tif device.kszUnderlayCancel != nil { device.kszUnderlayCancel() }
-\tdevice.kszUnderlayCtx, device.kszUnderlayCancel = nil, nil
+	device.kszUnderlayMu.Lock()
+	defer device.kszUnderlayMu.Unlock()
+	device.kszDoHUnderlayGeneration.Add(1)
+	if device.kszUnderlayCancel != nil { device.kszUnderlayCancel() }
+	device.kszUnderlayCtx, device.kszUnderlayCancel = nil, nil
 }
 """
 proxy_path.write_text(proxy, encoding="utf-8")
