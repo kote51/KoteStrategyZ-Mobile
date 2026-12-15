@@ -597,6 +597,12 @@ func (device *Device) kszDoHWorker() {
 				if !ok || len(reply) > mtu { device.log.Errorf("KSZ truncated DNS reply still exceeds TUN MTU"); continue }
 			}
 			device.kszTunWriteMu.Lock()
+			// Recheck under the same lock used by Device.Close before touching the TUN.
+			if device.isClosed() || !device.isUp() || !device.kszDoHBootstrapRouted() {
+				device.kszTunWriteMu.Unlock()
+				device.log.Errorf("KSZ DoH reply discarded at TUN write boundary because AWG is stopping or its route is unavailable")
+				continue
+			}
 			_, err = device.tun.device.Write([][]byte{reply}, 0)
 			device.kszTunWriteMu.Unlock()
 			if err != nil && !device.isClosed() { device.log.Errorf("KSZ DoH TUN reply injection failed: %v", err) }
