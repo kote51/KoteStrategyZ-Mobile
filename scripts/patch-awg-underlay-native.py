@@ -48,7 +48,7 @@ backend = once(backend,
 """,
 """            int validated = 0, ipv4 = 0, ipv6 = 0;
             boolean wifi = false, cellular = false;
-            final java.util.TreeSet<Integer> networkIds = new java.util.TreeSet<>();
+            final java.util.TreeSet<String> networkIds = new java.util.TreeSet<>();
             for (final Network network : manager.getAllNetworks()) {
 """, "network identity snapshot")
 backend = once(backend,
@@ -56,9 +56,18 @@ backend = once(backend,
                 wifi |= caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
 """,
 """                validated++;
-                networkIds.add(network.hashCode());
                 wifi |= caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-""", "network identity collection")
+""", "validated network snapshot")
+backend = once(backend,
+"""                wifi |= caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                cellular |= caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+                final LinkProperties links = manager.getLinkProperties(network);
+""",
+"""                wifi |= caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                cellular |= caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+                final LinkProperties links = manager.getLinkProperties(network);
+                networkIds.add(network.hashCode() + ":" + caps.hashCode() + ":" + (links == null ? 0 : links.hashCode()));
+""", "link-properties snapshot fingerprint")
 facade = once(facade,
 """    public static native void awgTurnOff(int handle);
 """,
