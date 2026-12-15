@@ -296,3 +296,26 @@ func TestKSZDoHRouteProofSupportsIPv6Bootstrap(t *testing.T) {
 		t.Fatal("matching IPv6 TUN-observed bootstrap SYN was not confirmed")
 	}
 }
+
+func TestKSZDoHUDPQueryBlockedWhenAWGRouteUnavailable(t *testing.T) {
+	called := false
+	_, err := kszDoHQueryWithRouteCheck(context.Background(), func() bool { return false }, func(context.Context, []byte) ([]byte, error) {
+		called = true
+		return []byte("response"), nil
+	}, []byte("query"))
+	if !errors.Is(err, errKSZDoHRouteUnavailable) { t.Fatalf("error=%v, want AWG route unavailable", err) }
+	if called { t.Fatal("DoH query ran without an available AWG route") }
+}
+
+func TestKSZDoHUDropsResponseWhenAWGRouteChangesDuringQuery(t *testing.T) {
+	routeAvailable := true
+	queryCalled := false
+	response, err := kszDoHQueryWithRouteCheck(context.Background(), func() bool { return routeAvailable }, func(_ context.Context, dns []byte) ([]byte, error) {
+		queryCalled = true
+		routeAvailable = false // Simulate tunnel/route loss while the DoH request is in flight.
+		return []byte("valid DNS response"), nil
+	}, []byte("valid DNS query"))
+	if !queryCalled { t.Fatal("DoH query was not started while the route was available") }
+	if !errors.Is(err, errKSZDoHRouteUnavailable) { t.Fatalf("error=%v, want route-loss rejection", err) }
+	if response != nil { t.Fatal("DNS response was returned after the AWG route disappeared") }
+}
