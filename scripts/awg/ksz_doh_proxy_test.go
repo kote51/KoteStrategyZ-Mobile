@@ -151,6 +151,6 @@ func TestKSZDoHRejectsMalformedQueriesAndCompressionLoops(t *testing.T) {
 	bad[2] = 0x80
 	if kszValidateDNSQuery(bad) { t.Fatal("query with QR bit accepted") }
 	bad = append([]byte(nil), query...)
-	bad[2] = 0x40
+	bad[3] = 0x40
 	if kszValidateDNSQuery(bad) { t.Fatal("reserved DNS Z bit accepted") }
 }
