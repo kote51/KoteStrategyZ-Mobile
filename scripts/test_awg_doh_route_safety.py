@@ -85,7 +85,7 @@ if "for i := 0; i < 4; i++ { go device.kszDoHWorker() }" in patcher:
     raise SystemExit("Legacy untracked UDP DoH worker startup must not remain in the patcher")
 if "for i := 0; i < 4; i++ { go func() { defer device.kszDoHWorkers.Done(); device.kszDoHWorker() }() }" not in patcher:
     raise SystemExit("Each UDP DoH worker must be started inside the tracked wait-group wrapper")
-if "case <-device.kszDoHCtx.Done():" not in proxy or "context.WithTimeout(device.kszDoHCtx, kszDoHTimeout)" not in proxy:
+if "case <-device.kszDoHCtx.Done():" not in proxy or "context.WithTimeout(underlayCtx, kszDoHTimeout)" not in proxy or "device.kszDoHUnderlaySnapshot()" not in proxy:
     raise SystemExit("UDP DoH worker requests are not canceled immediately with AWG shutdown")
 if device_source.find("device.kszTCPDNS.Close()") < 0 or device_source.find("device.kszTCPDNS.Close()") > device_source.find("device.tun.device.Close()"):
     raise SystemExit("TCP DNS proxy must be closed before the AWG TUN descriptor")
