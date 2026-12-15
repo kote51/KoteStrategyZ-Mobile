@@ -62,6 +62,7 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="LIVE NETWORK STATUS" android:textColor="#61DDF5" android:textSize="10sp" android:textStyle="bold"/>
     <TextView android:id="@+id/network_underlay_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:text="Физическая сеть: проверка…" android:textColor="#F4F8FF" android:textSize="13sp"/>
     <TextView android:id="@+id/network_ip_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="IP: проверка…" android:textColor="#9CB1C9" android:textSize="12sp"/>
+    <TextView android:id="@+id/network_dns_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="DNS физической сети: проверка…" android:textColor="#9CB1C9" android:textSize="12sp"/>
     <TextView android:id="@+id/network_awg_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="AmneziaWG: неизвестно" android:textColor="#9CB1C9" android:textSize="12sp"/>
     <TextView android:id="@+id/network_mtproto_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="MTProto: неизвестно" android:textColor="#9CB1C9" android:textSize="12sp"/>
    </LinearLayout>
@@ -149,6 +150,7 @@ object KszDashboardStatus {
     fun refresh(context: Context, root: View) {
         val underlay = root.findViewById<TextView>(R.id.network_underlay_status) ?: return
         val ip = root.findViewById<TextView>(R.id.network_ip_status) ?: return
+        val dns = root.findViewById<TextView>(R.id.network_dns_status) ?: return
         val awg = root.findViewById<TextView>(R.id.network_awg_status) ?: return
         val mtproto = root.findViewById<TextView>(R.id.network_mtproto_status) ?: return
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -179,6 +181,8 @@ object KszDashboardStatus {
         val v4 = link?.linkAddresses?.any { it.address is java.net.Inet4Address } == true
         val v6 = link?.linkAddresses?.any { it.address is java.net.Inet6Address } == true
         ip.text = "IP: " + listOfNotNull(if (v4) "IPv4" else null, if (v6) "IPv6" else null).ifEmpty { listOf("не определён") }.joinToString(" + ")
+        val dnsServers = link?.dnsServers.orEmpty().map { it.hostAddress ?: "" }.filter { it.isNotBlank() }
+        dns.text = "DNS физической сети: " + dnsServers.ifEmpty { listOf("не определён") }.joinToString(", ")
         val tunnelUp = runCatching { AmneziaWgController.isRunning() }.getOrDefault(false)
         awg.text = "AmneziaWG: " + if (tunnelUp) "туннель поднят" else "отключён"
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
