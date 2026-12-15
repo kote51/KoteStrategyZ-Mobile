@@ -44,7 +44,7 @@ for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh
 device_go = device / "device.go"
 ds = device_go.read_text(encoding="utf-8")
 if '"context"' not in ds:
-    ds = ds.replace("import (\\n", "import (\\n\\t\\"context\\"\\n", 1)
+    ds = ds.replace("import (\n", "import (\n\t\"context\"\n", 1)
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
 field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszDoHCtx context.Context\n\tkszDoHCancel context.CancelFunc\n\tkszDoHWorkers sync.WaitGroup\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n"
 if "kszDoHQueue" not in ds:
