@@ -41,12 +41,12 @@ func testKSZIPv6TCPDNSPacket() []byte {
 func TestKSZTCPDNSPacketParserIPv4AndIPv6(t *testing.T) {
 	v4 := testKSZIPv4TCPDNSPacket()
 	meta, ok := kszParseTCPDNSPacket(v4)
-	if !ok || meta.protocol != header.IPv4ProtocolNumber || meta.destination.String() != "1.1.1.1" {
+	if !ok || meta.protocol != header.IPv4ProtocolNumber || meta.destination.String() != "1.1.1.1" || meta.packetEnd != len(v4) {
 		t.Fatal("valid IPv4 TCP/53 packet was not recognized")
 	}
 	v6 := testKSZIPv6TCPDNSPacket()
 	meta, ok = kszParseTCPDNSPacket(v6)
-	if !ok || meta.protocol != header.IPv6ProtocolNumber || meta.destination.String() != "2001:db8::35" {
+	if !ok || meta.protocol != header.IPv6ProtocolNumber || meta.destination.String() != "2001:db8::35" || meta.packetEnd != len(v6) {
 		t.Fatal("valid IPv6 TCP/53 packet was not recognized")
 	}
 }
@@ -225,4 +225,11 @@ func TestKSZTCPDNSRejectsInvalidLengthsAndTruncatedFrames(t *testing.T) {
 	if err := kszWriteTCPDNSMessage(&truncated, make([]byte, kszDoHMaxDNS+1)); !errors.Is(err, errKSZTCPDNSInvalidFrame) {
 		t.Fatalf("oversized TCP DNS response was not rejected: %v", err)
 	}
+}
+
+func TestKSZTCPDNSPacketParserBoundsTrailingPadding(t *testing.T) {
+	packet := append(testKSZIPv4TCPDNSPacket(), 0xaa, 0xbb, 0xcc)
+	meta, ok := kszParseTCPDNSPacket(packet)
+	if !ok { t.Fatal("valid packet with trailing TUN padding was rejected") }
+	if meta.packetEnd != 40 { t.Fatalf("IP packet boundary=%d, want 40", meta.packetEnd) }
 }
