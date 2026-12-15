@@ -72,3 +72,31 @@ The Go packet-boundary observer now has additional deterministic cases for:
 - UDP length fields that extend beyond the enclosing IP packet.
 
 These tests run in the existing AmneziaWG Go module test step after the pinned engine source is prepared. They validate parsing/observation only; they do not establish DNS interception, forwarding, or leak prevention.
+
+
+## 2026-12-15 IPv6 fail-closed route guard
+
+The pinned AmneziaWG Android `GoBackend` adds routes from peer `AllowedIPs`.
+Its upstream split-profile branch also calls `allowFamily(AF_INET6)`, which
+Android documents as allowing that family to fall through to the underlying
+network when no VPN route/address/DNS server captures it. IPv6 interface
+addresses and DNS servers also implicitly enable the family.
+
+KSZ now patches the pinned backend during engine preparation:
+
+- Detect whether any peer has an IPv6 default `AllowedIP` (`::/0`).
+- If not, install an Android VPN route for `::/0` in the existing AWG TUN.
+- Do not call `allowFamily(AF_INET6)`; retain the existing IPv4 split-routing
+  behavior.
+- The AWG peer `AllowedIPs` lookup remains authoritative for encryption:
+  IPv6 destinations not allowed by a peer are dropped inside the tunnel rather
+  than sent through the physical network.
+- A build-time integration check verifies the patch is present and that the
+  IPv6 bypass call is absent from the patched route-policy block.
+
+This is a fail-closed IPv6 routing guard, not proof of end-to-end leak freedom.
+It intentionally blocks IPv6 destinations not covered by the configured peer.
+It still requires Android 9+ Wi-Fi/mobile packet-capture tests, including
+per-app VPN exclusions, DNS startup/reconnect/shutdown windows, and IPv4-only
+underlays. Do not mark the roadmap leak-protection item complete until those
+tests pass.
