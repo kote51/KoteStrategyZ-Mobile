@@ -12,6 +12,9 @@ event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszE
 
 required_backend = [
     "interface UnderlayChangeListener",
+    "volatile UnderlayChangeListener underlayChangeListener",
+    "volatile Tunnel currentTunnel",
+    "volatile GoBackend owner",
     "setUnderlayChangeListener",
     "registerUnderlayCallback();",
     "connectivityManager.registerNetworkCallback(",
