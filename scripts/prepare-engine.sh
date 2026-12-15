@@ -49,6 +49,29 @@ fi
 rm -rf "$ENGINE_DIR/awg-tunnel"
 cp -R "$AWG_SOURCE/tunnel" "$ENGINE_DIR/awg-tunnel"
 
+# The pinned AmneziaWG 3.1.20260814 module declares Go 1.25.0, while its
+# bundled cross-build Makefile still downloads Go 1.24.2. That older compiler
+# cannot build the module. Align the Android cross-compiler with go.mod and
+# verify the official Go distribution checksum before extraction.
+python3 - "$ENGINE_DIR/awg-tunnel/tools/libwg-go/Makefile" <<'PY_AWG_GO_VERSION'
+from pathlib import Path
+import re, sys
+p = Path(sys.argv[1])
+s = p.read_text(encoding="utf-8")
+s, version_count = re.subn(r"^GO_VERSION := 1\\.24\\.2$", "GO_VERSION := 1.25.0", s, count=1, flags=re.M)
+if version_count != 1:
+    raise SystemExit("Expected AmneziaWG Go 1.24.2 cross-compiler pin not found")
+s, checksum_count = re.subn(
+    r"^GO_HASH_linux-amd64 := [0-9a-f]{64}$",
+    "GO_HASH_linux-amd64 := 2852af0cb20a13139b3448992e69b868e50ed0f8a1e5940ee1de9e19a123b613",
+    s, count=1, flags=re.M
+)
+if checksum_count != 1:
+    raise SystemExit("Expected Linux/amd64 Go checksum entry not found")
+p.write_text(s, encoding="utf-8")
+print("AmneziaWG cross-build compiler pinned to Go 1.25.0 with official SHA-256.")
+PY_AWG_GO_VERSION
+
 # Build against a pinned local copy of amneziawg-go so the packet-boundary
 # observer is compiled into the existing AWG TUN loop, not a second VPN.
 AWG_GO_SOURCE="$ENGINE_DIR/awg-tunnel/tools/libwg-go/amneziawg-go"
