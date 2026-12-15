@@ -58,7 +58,7 @@ from pathlib import Path
 import re, sys
 p = Path(sys.argv[1])
 s = p.read_text(encoding="utf-8")
-s, version_count = re.subn(r"^GO_VERSION := 1\\.24\\.2$", "GO_VERSION := 1.25.0", s, count=1, flags=re.M)
+s, version_count = re.subn(r"^GO_VERSION := 1\.24\.2$", "GO_VERSION := 1.25.0", s, count=1, flags=re.M)
 if version_count != 1:
     raise SystemExit("Expected AmneziaWG Go 1.24.2 cross-compiler pin not found")
 s, checksum_count = re.subn(
