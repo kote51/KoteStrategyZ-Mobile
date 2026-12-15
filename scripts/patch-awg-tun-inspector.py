@@ -75,7 +75,7 @@ close_state_anchor = "\tdevice.state.state.Store(uint32(deviceStateClosed))\n"
 if "device.kszDoHCancel()" not in ds:
     if close_state_anchor not in ds:
         raise SystemExit("Pinned AWG Device close-state anchor changed")
-    ds = ds.replace(close_state_anchor, close_state_anchor + "\tdevice.kszDoHCancel()\n\tdevice.kszDoHWorkers.Wait()\n", 1)
+    ds = ds.replace(close_state_anchor, close_state_anchor + "\tdevice.kszDoHCancel()\n\tif device.kszTCPDNS != nil { device.kszTCPDNS.Close() }\n\tdevice.kszDoHWorkers.Wait()\n", 1)
 close_anchor = "\tdevice.tun.device.Close()\n"
 if "device.kszTCPDNS.Close()" not in ds:
     if close_anchor not in ds:
