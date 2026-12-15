@@ -20,13 +20,97 @@ import (
 )
 
 const (
-	kszDoHHost = "cloudflare-dns.com"
-	kszDoHURL = "https://cloudflare-dns.com/dns-query"
 	kszDoHMaxDNS = 4096
 	kszDoHTimeout = 8 * time.Second
+	kszDoHProviderBackoff = 1 * time.Second
+	kszDoHProviderMaxBackoff = 5 * time.Minute
 )
 
-var kszDoHBootstrap = []string{"1.1.1.1", "1.0.0.1"}
+type kszDoHProvider struct {
+	id string
+	host string
+	url string
+	bootstrap []string
+}
+
+var kszDoHProviders = []kszDoHProvider{
+	{id: "cloudflare", host: "cloudflare-dns.com", url: "https://cloudflare-dns.com/dns-query", bootstrap: []string{"1.1.1.1", "1.0.0.1"}},
+	{id: "google", host: "dns.google", url: "https://dns.google/dns-query", bootstrap: []string{"8.8.8.8", "8.8.4.4"}},
+	{id: "quad9", host: "dns.quad9.net", url: "https://dns.quad9.net/dns-query", bootstrap: []string{"9.9.9.9", "149.112.112.112"}},
+	{id: "adguard", host: "dns.adguard-dns.com", url: "https://dns.adguard-dns.com/dns-query", bootstrap: []string{"94.140.14.14", "94.140.15.15"}},
+}
+
+type kszDoHProviderHealth struct {
+	failures int
+	retryAfter time.Time
+	latency time.Duration
+}
+
+type kszDoHProviderManager struct {
+	mu sync.Mutex
+	health map[string]kszDoHProviderHealth
+	active string
+}
+
+func newKSZDoHProviderManager() *kszDoHProviderManager {
+	m := &kszDoHProviderManager{health: make(map[string]kszDoHProviderHealth, len(kszDoHProviders))}
+	for _, provider := range kszDoHProviders { m.health[provider.id] = kszDoHProviderHealth{} }
+	return m
+}
+
+func (m *kszDoHProviderManager) selectProvider(now time.Time, excluded map[string]bool) *kszDoHProvider {
+	if m == nil { return nil }
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var selected *kszDoHProvider
+	var selectedHealth kszDoHProviderHealth
+	for i := range kszDoHProviders {
+		provider := &kszDoHProviders[i]
+		state := m.health[provider.id]
+		if excluded[provider.id] || state.retryAfter.After(now) { continue }
+		if provider.id == m.active { return provider }
+		if selected == nil || state.failures < selectedHealth.failures ||
+			(state.failures == selectedHealth.failures && state.latency > 0 &&
+				(selectedHealth.latency == 0 || state.latency < selectedHealth.latency)) {
+			selected, selectedHealth = provider, state
+		}
+	}
+	return selected
+}
+
+func (m *kszDoHProviderManager) reportFailure(providerID string, now time.Time) {
+	if m == nil { return }
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.health[providerID]
+	state.failures++
+	if state.failures > 30 { state.failures = 30 }
+	shift := state.failures - 1
+	if shift > 8 { shift = 8 }
+	backoff := kszDoHProviderBackoff * time.Duration(1<<shift)
+	if backoff > kszDoHProviderMaxBackoff { backoff = kszDoHProviderMaxBackoff }
+	state.retryAfter = now.Add(backoff)
+	m.health[providerID] = state
+	if m.active == providerID { m.active = "" }
+}
+
+func (m *kszDoHProviderManager) reportSuccess(providerID string, latency time.Duration) {
+	if m == nil { return }
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.health[providerID] = kszDoHProviderHealth{latency: latency}
+	m.active = providerID
+}
+
+func kszIsDoHBootstrapIP(ip netip.Addr) bool {
+	for _, provider := range kszDoHProviders {
+		for _, literal := range provider.bootstrap {
+			candidate, err := netip.ParseAddr(literal)
+			if err == nil && candidate == ip.Unmap() { return true }
+		}
+	}
+	return false
+}
 
 type kszDNSPacket struct {
 	ipVersion int
@@ -332,55 +416,64 @@ func kszBuildDNSReply(original, dns []byte) ([]byte, bool) {
 	return out, true
 }
 
-var (
-	kszDoHClientOnce sync.Once
-	kszDoHClient *http.Client
-)
-
-func kszGetDoHClient() *http.Client {
-	kszDoHClientOnce.Do(func() {
-		transport := &http.Transport{
-			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: kszDoHHost},
-			// Never reuse a resolver socket across AWG underlay or route changes.
-			// A fresh socket must traverse the current VPN routing table per query.
-			DisableKeepAlives: true,
-			ForceAttemptHTTP2: false,
-			DisableCompression: true,
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				d := net.Dialer{Timeout: 3*time.Second, KeepAlive: 30*time.Second}
-				device, ok := ctx.Value(kszDoHRouteProofContextKey{}).(*Device)
-				if !ok || device == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
-				var errs []error
-				for _, literal := range kszDoHBootstrap {
-					ip, err := netip.ParseAddr(literal); if err != nil { continue }
-					conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), "443"))
-					if err == nil {
-						if device.kszDoHRouteProof.confirm(conn.LocalAddr(), conn.RemoteAddr(), time.Now()) {
-							device.log.Verbosef("KSZ DoH route proof: bootstrap TCP SYN observed in AWG TUN")
-							return conn, nil
-						}
-						_ = conn.Close()
-						err = errors.New("DOH_AWG_TUN_ROUTE_NOT_OBSERVED")
-					}
-					errs = append(errs, err)
-				}
-				return nil, errors.Join(errs...)
-			},
-		}
-		kszDoHClient = &http.Client{Transport: transport, Timeout: kszDoHTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	})
-	return kszDoHClient
+func kszDoHProviderRouted(device *Device, provider *kszDoHProvider) bool {
+	if device == nil || provider == nil || device.allowedips == nil { return false }
+	for _, literal := range provider.bootstrap {
+		ip, err := netip.ParseAddr(literal)
+		if err == nil && device.allowedips.Lookup(ip.AsSlice()) != nil { return true }
+	}
+	return false
 }
 
-func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error) {
-	if device == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
+func (device *Device) kszDoHBootstrapRouted() bool {
+	for i := range kszDoHProviders {
+		if kszDoHProviderRouted(device, &kszDoHProviders[i]) { return true }
+	}
+	return false
+}
+
+func kszGetDoHClient(device *Device, provider *kszDoHProvider) *http.Client {
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: provider.host},
+		// Never reuse a resolver socket across AWG route/underlay changes.
+		DisableKeepAlives: true,
+		ForceAttemptHTTP2: false,
+		DisableCompression: true,
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			d := net.Dialer{Timeout: 2*time.Second, KeepAlive: 30*time.Second}
+			if device == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
+			var errs []error
+			for _, literal := range provider.bootstrap {
+				ip, err := netip.ParseAddr(literal)
+				if err != nil || device.allowedips.Lookup(ip.AsSlice()) == nil { continue }
+				conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), "443"))
+				if err == nil {
+					if device.kszDoHRouteProof.confirm(conn.LocalAddr(), conn.RemoteAddr(), time.Now()) {
+						device.log.Verbosef("KSZ DoH route proof confirmed provider=%s", provider.id)
+						return conn, nil
+					}
+					_ = conn.Close()
+					err = errors.New("DOH_AWG_TUN_ROUTE_NOT_OBSERVED")
+				}
+				errs = append(errs, err)
+			}
+			if len(errs) == 0 { return nil, errors.New("DOH_PROVIDER_BOOTSTRAP_NOT_ROUTED") }
+			return nil, errors.Join(errs...)
+		},
+	}
+	return &http.Client{Transport: transport, Timeout: kszDoHTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func kszDoHQueryProvider(device *Device, ctx context.Context, dns []byte, provider *kszDoHProvider) ([]byte, error) {
+	if device == nil || provider == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
+	if !kszDoHProviderRouted(device, provider) { return nil, errors.New("DOH_PROVIDER_BOOTSTRAP_NOT_ROUTED") }
 	ctx = context.WithValue(ctx, kszDoHRouteProofContextKey{}, device)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, kszDoHURL, bytes.NewReader(dns))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.url, bytes.NewReader(dns))
 	if err != nil { return nil, err }
 	req.Header.Set("Accept", "application/dns-message")
 	req.Header.Set("Content-Type", "application/dns-message")
 	req.Header.Set("Cache-Control", "no-store")
-	resp, err := kszGetDoHClient().Do(req)
+	resp, err := kszGetDoHClient(device, provider).Do(req)
 	if err != nil { return nil, err }
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/dns-message" { return nil, errors.New("DOH_RESPONSE_REJECTED") }
@@ -388,6 +481,35 @@ func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error
 	if err != nil { return nil, err }
 	if !kszValidateDNSResponse(dns, body) { return nil, errors.New("DOH_DNS_MESSAGE_INVALID") }
 	return body, nil
+}
+
+// kszDoHQuery uses per-tunnel health-based provider selection. A failed
+// endpoint is quarantined with bounded exponential backoff; the next eligible
+// endpoint is tried without ever falling back to plaintext DNS.
+func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error) {
+	if device == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
+	manager := device.kszDoHProviders
+	if manager == nil { return nil, errors.New("DOH_PROVIDER_MANAGER_UNAVAILABLE") }
+	excluded := make(map[string]bool, len(kszDoHProviders))
+	var lastErr error
+	for attempt := 0; attempt < len(kszDoHProviders); attempt++ {
+		provider := manager.selectProvider(time.Now(), excluded)
+		if provider == nil { break }
+		excluded[provider.id] = true
+		started := time.Now()
+		response, err := kszDoHQueryProvider(device, ctx, dns, provider)
+		if err == nil {
+			manager.reportSuccess(provider.id, time.Since(started))
+			device.log.Verbosef("KSZ DoH provider selected provider=%s latency_ms=%d", provider.id, time.Since(started).Milliseconds())
+			return response, nil
+		}
+		lastErr = err
+		manager.reportFailure(provider.id, time.Now())
+		device.log.Errorf("KSZ DoH provider failed provider=%s; trying next eligible provider: %v", provider.id, err)
+		if ctx.Err() != nil { break }
+	}
+	if lastErr == nil { lastErr = errors.New("DOH_NO_HEALTHY_PROVIDER") }
+	return nil, lastErr
 }
 
 func (device *Device) kszInterceptDNS(packet []byte) bool {
