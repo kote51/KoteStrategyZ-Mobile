@@ -143,6 +143,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.preference.PreferenceManager
 import com.kotestrategyz.android.AmneziaWgController
+import io.github.dovecoteescapee.byedpi.R
 
 object KszDashboardStatus {
     fun refresh(context: Context, root: View) {
