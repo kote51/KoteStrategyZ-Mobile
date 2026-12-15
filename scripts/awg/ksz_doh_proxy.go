@@ -34,6 +34,7 @@ type kszDNSPacket struct {
 	ipPayloadEnd int
 	udpOffset int
 	dnsOffset int
+	dnsEnd int
 	source [16]byte
 	destination [16]byte
 }
@@ -65,7 +66,8 @@ func kszParseUDPDNSQuery(p []byte) (kszDNSPacket, bool) {
 	udpLen := int(binary.BigEndian.Uint16(p[out.udpOffset+4:out.udpOffset+6]))
 	if udpLen < 20 || out.udpOffset+udpLen > out.ipPayloadEnd { return out, false }
 	out.dnsOffset = out.udpOffset+8
-	dns := p[out.dnsOffset:out.udpOffset+udpLen]
+	out.dnsEnd = out.udpOffset+udpLen
+	dns := p[out.dnsOffset:out.dnsEnd]
 	if len(dns) > kszDoHMaxDNS || len(dns) < 12 || dns[2]&0x80 != 0 { return out, false }
 	return out, true
 }
@@ -197,7 +199,7 @@ func (device *Device) kszDoHWorker() {
 				device.log.Errorf("KSZ DoH blocked: bootstrap endpoints are not covered by AWG AllowedIPs (fail-closed)")
 				continue
 			}
-			query := packet[meta.dnsOffset:meta.ipPayloadEnd]
+			query := packet[meta.dnsOffset:meta.dnsEnd]
 			response, err := kszDoHQuery(query)
 			if err == nil && (len(response) < 2 || !bytes.Equal(response[:2], query[:2])) {
 				err = errors.New("DOH_DNS_TRANSACTION_ID_MISMATCH")
