@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
   pull_request:
-    branches: [ main, 'baseline/good-awg-mtproto', 'baseline/ksz-0.7.1-pr32', 'fix/dpi-probe-recovery-preserve-ui', 'work/ksz-44-next' ]
+    branches: [ main, 'baseline/good-awg-mtproto', 'baseline/ksz-0.7.1-pr32', 'fix/dpi-probe-recovery-preserve-ui', 'work/ksz-44-next', 'work/ksz-45-mtproto-route-modes' ]
   push:
-    branches: [ main, 'fix/**', 'feature/**' ]
+    branches: [ main, 'fix/**', 'feature/**', 'work/ksz-45-mtproto-route-modes' ]
     paths:
       - 'scripts/**'
       - 'core/**'
