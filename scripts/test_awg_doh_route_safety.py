@@ -59,6 +59,11 @@ if "kszDoHProviders *kszDoHProviderManager" not in patcher or "device.kszDoHProv
 for provider in ("cloudflare-dns.com", "dns.google", "dns.quad9.net", "dns.adguard-dns.com"):
     if provider not in proxy:
         raise SystemExit("DoH provider missing from AWG runtime: " + provider)
+for bootstrap in ("2606:4700:4700::1111", "2001:4860:4860::8888", "2620:fe::fe", "2a10:50c0::ad1:ff"):
+    if bootstrap not in proxy:
+        raise SystemExit("IPv6 DoH bootstrap missing from AWG runtime: " + bootstrap)
+if "kszDoHAttemptTimeout = 2 * time.Second" not in proxy:
+    raise SystemExit("Per-provider DoH attempts are not bounded for failover")
 for item in ("selectProvider(time.Now(), excluded)", "manager.reportFailure(provider.id, time.Now())", "manager.reportSuccess(provider.id, time.Since(started))"):
     if item not in proxy:
         raise SystemExit("AWG DoH health selection/failover contract missing: " + item)
@@ -70,6 +75,7 @@ for test in (
     "TestKSZDoHRouteProofIsBounded",
     "TestKSZDoHProviderCatalogAndFailover",
     "TestKSZDoHProviderBackoffAndExclusion",
+    "TestKSZDoHRouteProofSupportsIPv6Bootstrap",
 ):
     if test not in proxy_tests:
         raise SystemExit("Missing DoH route proof regression test: " + test)
