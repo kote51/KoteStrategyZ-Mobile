@@ -65,9 +65,9 @@ for item in ("cloudflare", "google", "quad9", "adguard", "https://cloudflare-dns
         raise SystemExit("Android DNS provider catalog is missing runtime-mirrored entry: " + item)
     if item in ("cloudflare", "google", "quad9", "adguard") and item not in proxy:
         raise SystemExit("AWG runtime provider catalog is out of sync: " + item)
-for bootstrap in ("2606:4700:4700::1111", "2001:4860:4860::8888", "2620:fe::fe", "2a10:50c0::ad1:ff"):
-    if bootstrap not in proxy:
-        raise SystemExit("IPv6 DoH bootstrap missing from AWG runtime: " + bootstrap)
+for bootstrap in ("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001", "8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844", "9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9", "94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"):
+    if bootstrap not in proxy or bootstrap not in catalog:
+        raise SystemExit("Android/AWG bootstrap catalogs differ or omit endpoint: " + bootstrap)
 if "kszDoHAttemptTimeout = 2 * time.Second" not in proxy:
     raise SystemExit("Per-provider DoH attempts are not bounded for failover")
 for item in ("selectProvider(time.Now(), excluded)", "manager.reportFailure(provider.id, time.Now())", "manager.reportSuccess(provider.id, time.Since(started))"):
