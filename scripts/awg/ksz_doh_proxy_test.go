@@ -7,7 +7,7 @@ import (
 )
 
 func testKSZIPv4DNSQuery() []byte {
-	p := make([]byte, 20+8+17)
+	p := make([]byte, 20+8+19)
 	p[0] = 0x45
 	binary.BigEndian.PutUint16(p[2:4], uint16(len(p)))
 	p[8], p[9] = 64, 17
@@ -19,7 +19,7 @@ func testKSZIPv4DNSQuery() []byte {
 	binary.BigEndian.PutUint16(p[28:30], 0x1234)
 	binary.BigEndian.PutUint16(p[30:32], 0x0100)
 	binary.BigEndian.PutUint16(p[32:34], 1)
-	p[40],p[41],p[42],p[43],p[44] = 1,'a',0,0,1
+	p[40],p[41],p[42],p[43],p[44],p[45],p[46] = 1,'a',0,0,1,0,1
 	return p
 }
 
