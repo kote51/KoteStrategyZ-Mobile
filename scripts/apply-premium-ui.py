@@ -138,7 +138,6 @@ status_helper.write_text("""package io.github.dovecoteescapee.byedpi.activities
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.view.View
 import android.widget.TextView
 import androidx.preference.PreferenceManager
@@ -152,19 +151,30 @@ object KszDashboardStatus {
         val awg = root.findViewById<TextView>(R.id.network_awg_status) ?: return
         val mtproto = root.findViewById<TextView>(R.id.network_mtproto_status) ?: return
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val network = cm?.activeNetwork
-        val caps = network?.let { cm.getNetworkCapabilities(it) }
-        val link = network?.let { cm.getLinkProperties(it) }
+        // activeNetwork may be the VPN itself. Inspect visible non-VPN networks to
+        // report the physical Wi-Fi/cellular/Ethernet underlay instead.
+        val physical = cm?.allNetworks.orEmpty().mapNotNull { candidate ->
+            val candidateCaps = cm?.getNetworkCapabilities(candidate) ?: return@mapNotNull null
+            if (candidateCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+            Triple(candidate, candidateCaps, cm.getLinkProperties(candidate))
+        }.maxByOrNull { (_, candidateCaps, _) ->
+            (if (candidateCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0) +
+                (if (candidateCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) 30 else 0) +
+                (if (candidateCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) 20 else 0) +
+                (if (candidateCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) 10 else 0)
+        }
+        val caps = physical?.second
+        val link = physical?.third
         val transport = when {
-            caps == null -> "нет активной сети"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN-интерфейс"
+            caps == null -> "физическая сеть не найдена"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "мобильная сеть"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-            else -> "другая сеть"
+            else -> "другая физическая сеть"
         }
         val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        underlay.text = "Сеть: $transport · " + if (validated) "интернет подтверждён" else "интернет не подтверждён"
+        underlay.text = if (caps == null) "Физическая сеть: не определена" else
+            "Физическая сеть: $transport · " + if (validated) "интернет подтверждён" else "интернет не подтверждён"
         val v4 = link?.linkAddresses?.any { it.address is java.net.Inet4Address } == true
         val v6 = link?.linkAddresses?.any { it.address is java.net.Inet6Address } == true
         ip.text = "IP: " + listOfNotNull(if (v4) "IPv4" else null, if (v6) "IPv6" else null).ifEmpty { listOf("не определён") }.joinToString(" + ")
