@@ -2,7 +2,7 @@ name: KoteStrategyZ portable core tests
 
 on:
   push:
-    branches: [ main, 'feature/telegram-multi-transport-engine', 'work/ksz-45-mtproto-route-modes' ]
+    branches: [ main, 'feature/telegram-multi-transport-engine', 'work/ksz-45-mtproto-route-modes', 'work/ksz-0-25-full-roadmap' ]
     paths:
       - 'core/**'
       - '*.gradle.kts'
@@ -15,6 +15,7 @@ on:
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt'
       - 'scripts/test_mtproto_session_lifecycle.py'
       - 'scripts/test_event_log_privacy.py'
+      - 'docs/ROADMAP_EXECUTION_BASELINE.md'
       - '.github/workflows/core-tests.yml'
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt'
       - 'scripts/test_mtproto_session_lifecycle.py'
       - 'scripts/test_event_log_privacy.py'
+      - 'docs/ROADMAP_EXECUTION_BASELINE.md'
       - '.github/workflows/core-tests.yml'
   workflow_dispatch:
 
