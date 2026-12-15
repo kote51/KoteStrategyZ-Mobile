@@ -1,10 +1,10 @@
 package com.kotestrategyz.core
 
 /**
- * Verified public DNS-over-HTTPS endpoints. Bootstrap IPs are explicit so a
- * future resolver transport can connect without first resolving its own host.
- * This catalog is metadata only; it does not claim that DoH is routed through
- * AmneziaWG until the Android network-bound transport is wired and verified.
+ * Android-facing metadata for the public DNS-over-HTTPS providers. The AWG Go
+ * runtime maintains a matching endpoint catalog and performs route-proof-gated
+ * provider selection/failover. The contract test keeps these endpoint lists in
+ * sync. This Kotlin catalog does not itself configure runtime pinning yet.
  */
 data class DnsProvider(
     val id: String,
