@@ -96,7 +96,7 @@ func kszDNSName(msg []byte, start int) (int, string, bool) {
 			if pos+1 >= len(msg) { return 0, "", false }
 			target := ((n & 0x3f) << 8) | int(msg[pos+1])
 			// Compression pointers must point backward; this also prevents loops.
-			if target >= pos || target >= len(msg) { return 0, "", false }
+			if target < 12 || target >= pos || target >= len(msg) { return 0, "", false }
 			if !jumped { next = pos + 2; jumped = true }
 			pos = target
 			continue
@@ -182,22 +182,8 @@ func kszValidateDNSResponse(query, response []byte) bool {
 }
 
 func kszDNSQuestionEnd(msg []byte) (int, bool) {
-	if len(msg) < 12 { return 0, false }
-	qd := int(binary.BigEndian.Uint16(msg[4:6]))
-	if qd == 0 { return 12, true }
-	pos := 12
-	for q := 0; q < qd; q++ {
-		for {
-			if pos >= len(msg) { return 0, false }
-			n := int(msg[pos]); pos++
-			if n == 0 { break }
-			if n&0xc0 != 0 || n > 63 || pos+n > len(msg) { return 0, false }
-			pos += n
-		}
-		if pos+4 > len(msg) { return 0, false }
-		pos += 4
-	}
-	return pos, true
+	_, end, ok := kszDNSQuestions(msg)
+	return end, ok
 }
 
 func kszTruncateDNSResponse(msg []byte, maxPayload int) ([]byte, bool) {
