@@ -30,7 +30,7 @@ object KszEventLog {
         "event", "kind", "validated", "vpn_candidates", "session", "session_id", "session_ids", "exact_matches", "source_address", "source", "vpn_address_count", "bytes", "expected_bytes", "received_bytes", "elapsed_ms", "timeout_ms", "candidate_host", "candidate_ip", "tls_protocol", "sni", "http_status", "code", "reason", "after_bytes",
         // MTProto relay lifecycle and handshake diagnostics.
         "action", "route_mode", "service_owner", "startup_complete", "start_id",
-        "client_port", "secret_configured"
+        "client_port", "secret_configured", "tunnel_up", "ipv6_count"
     )
 
     fun record(
