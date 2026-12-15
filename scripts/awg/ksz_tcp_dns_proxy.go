@@ -291,7 +291,7 @@ func (p *kszTCPDNSProxy) ensureLocalAddress(ip netip.Addr) error {
 func (p *kszTCPDNSProxy) inject(packet []byte, meta kszTCPDNSPacket) error {
 	select {
 	case <-p.closed:
-		return errKSZTCPDNSProxyUnavailable
+		return errKSZTCPDNSUnavailable
 	default:
 	}
 	if err := p.ensureLocalAddress(meta.destination); err != nil {
