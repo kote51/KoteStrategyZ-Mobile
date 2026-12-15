@@ -18,6 +18,8 @@ required_backend = [
     "setUnderlayChangeListener",
     "registerUnderlayCallback();",
     "connectivityManager.registerDefaultNetworkCallback(",
+    "connectivityManager.registerNetworkCallback(",
+    "NetworkCapabilities.NET_CAPABILITY_NOT_VPN",
     "@Override public void onAvailable",
     "@Override public void onLost",
     "@Override public void onCapabilitiesChanged",
@@ -33,9 +35,9 @@ for token in required_backend:
     if token not in backend:
         raise SystemExit(f"AWG VpnService underlay observer missing: {token}")
 
-if backend.count("connectivityManager.registerDefaultNetworkCallback(") != 1:
+if backend.count("connectivityManager.registerDefaultNetworkCallback(") != 1 or backend.count("connectivityManager.registerNetworkCallback(") != 1:
     raise SystemExit("AWG underlay callback must be registered exactly once per VpnService instance")
-if backend.count("connectivityManager.unregisterNetworkCallback(underlayCallback)") != 1:
+if backend.count("connectivityManager.unregisterNetworkCallback(underlayCallback)") != 1 or backend.count("connectivityManager.unregisterNetworkCallback(physicalUnderlayCallback)") != 1:
     raise SystemExit("AWG underlay callback must be unregistered on VpnService teardown")
 
 for token in [
