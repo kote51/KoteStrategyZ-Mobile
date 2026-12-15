@@ -70,7 +70,7 @@ for token in ("onCreateOptionsMenu", "onOptionsItemSelected"):
 
 
 # The dashboard must expose live network facts and refresh on every resume.
-for view_id in ("network_underlay_status", "network_ip_status", "network_awg_status", "network_mtproto_status"):
+for view_id in ("network_underlay_status", "network_ip_status", "network_dns_status", "network_awg_status", "network_mtproto_status"):
     if view_id not in layout_ids:
         raise SystemExit(f"Live network status view missing: {view_id}")
 for token in (
@@ -78,7 +78,7 @@ for token in (
     "import android.os.Build", "Build.VERSION.SDK_INT",
     "ConnectivityManager", "allNetworks", "TRANSPORT_VPN",
     "NET_CAPABILITY_VALIDATED", "getLinkProperties", "Inet4Address",
-    "Inet6Address", "AmneziaWgController.isRunning",
+    "Inet6Address", "link?.dnsServers", "DNS физической сети:", "AmneziaWgController.isRunning",
     "ksz_mtproto_proxy_state", "ksz_mtproto_proxy_running",
     '"READY"', '"DEGRADED"', '"RECOVERING"', '"ROUTE_ERROR"', '"STOPPED"',
 ):
