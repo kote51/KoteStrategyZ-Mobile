@@ -22,7 +22,7 @@ fi
 # replacing the whole app runtime would collapse the isolated KSZ workers.
 BYEDPI_CORE_REF="ba532298de7b28cfe854aea83d061369d13ca290"
 BYEDPI_CORE_DIR="${ENGINE_DIR}/app/src/main/cpp/byedpi"
-if [[ ! -d "$BYEDPI_CORE_DIR/.git" ]]; then
+if [[ ! -e "$BYEDPI_CORE_DIR/.git" ]]; then
   echo "ByeDPI native submodule missing: $BYEDPI_CORE_DIR" >&2
   exit 1
 fi
