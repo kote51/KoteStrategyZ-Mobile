@@ -186,9 +186,7 @@ func kszGetDoHClient() *http.Client {
 	return kszDoHClient
 }
 
-func kszDoHQuery(dns []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), kszDoHTimeout)
-	defer cancel()
+func kszDoHQuery(ctx context.Context, dns []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, kszDoHURL, bytes.NewReader(dns))
 	if err != nil { return nil, err }
 	req.Header.Set("Accept", "application/dns-message")
@@ -235,17 +233,33 @@ func (device *Device) kszDoHWorker() {
 			return
 		case packet := <-device.kszDoHQueue:
 			meta, ok := kszParseUDPDNSQuery(packet); if !ok { continue }
-			if !device.kszDoHBootstrapRouted() {
-				device.log.Errorf("KSZ DoH blocked: bootstrap endpoints are not covered by AWG AllowedIPs (fail-closed)")
+			if !device.isUp() || !device.kszDoHBootstrapRouted() {
+				device.log.Errorf("KSZ DoH blocked: AWG is down or bootstrap endpoints are not covered by AllowedIPs (fail-closed)")
 				continue
 			}
 			query := packet[meta.dnsOffset:meta.dnsEnd]
-			response, err := kszDoHQuery(query)
+			ctx, cancel := context.WithTimeout(context.Background(), kszDoHTimeout)
+			stopCancel := make(chan struct{})
+			go func() {
+				select {
+				case <-device.closed:
+					cancel()
+				case <-ctx.Done():
+				case <-stopCancel:
+				}
+			}()
+			response, err := kszDoHQuery(ctx, query)
+			close(stopCancel)
+			cancel()
 			if err == nil && (len(response) < 2 || !bytes.Equal(response[:2], query[:2])) {
 				err = errors.New("DOH_DNS_TRANSACTION_ID_MISMATCH")
 			}
 			if err != nil {
 				device.log.Errorf("KSZ DoH request failed; DNS packet dropped (fail-closed): %v", err)
+				continue
+			}
+			if !device.isUp() || !device.kszDoHBootstrapRouted() {
+				device.log.Errorf("KSZ DoH reply discarded after AWG route/state changed")
 				continue
 			}
 			reply, ok := kszBuildDNSReply(packet, response); if !ok { continue }
