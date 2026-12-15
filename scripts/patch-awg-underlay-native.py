@@ -36,7 +36,11 @@ backend = once(backend,
 """,
 """            final boolean tunnelUp = backend.currentTunnel != null;
             final Network defaultNetwork = defaultUnderlayNetwork;
-            final String snapshot = (defaultNetwork == null ? "none" : Integer.toString(defaultNetwork.hashCode())) + ":" + networkIds.toString() + ":" + validated + ":" + wifi + ":" + cellular + ":" + ipv4 + ":" + ipv6 + ":" + tunnelUp;
+            final NetworkCapabilities defaultCapabilities = defaultNetwork == null ? null : manager.getNetworkCapabilities(defaultNetwork);
+            final LinkProperties defaultLinks = defaultNetwork == null ? null : manager.getLinkProperties(defaultNetwork);
+            final android.net.NetworkInfo activeInfo = manager.getActiveNetworkInfo();
+            final int activeType = activeInfo != null && activeInfo.isConnected() ? activeInfo.getType() : -1;
+            final String snapshot = activeType + ":" + (defaultNetwork == null ? "none" : Integer.toString(defaultNetwork.hashCode())) + ":" + (defaultCapabilities == null ? 0 : defaultCapabilities.hashCode()) + ":" + (defaultLinks == null ? 0 : defaultLinks.hashCode()) + ":" + networkIds.toString() + ":" + validated + ":" + wifi + ":" + cellular + ":" + ipv4 + ":" + ipv6 + ":" + tunnelUp;
             if (!event.equals("TUN_UP") && !event.equals("TUN_DOWN") && snapshot.equals(lastUnderlaySnapshot)) return;
             lastUnderlaySnapshot = snapshot;
             backend.dispatchUnderlayChanged(event, tunnelUp, validated, wifi, cellular, ipv4, ipv6);
