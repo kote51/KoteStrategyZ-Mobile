@@ -456,7 +456,7 @@ func (p *kszTCPDNSProxy) serveConn(conn net.Conn) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(p.ctx, kszDoHTimeout)
-		response, err := kszDoHQuery(ctx, query)
+		response, err := kszDoHQuery(p.device, ctx, query)
 		cancel()
 		if err != nil {
 			p.device.log.Verbosef("KSZ TCP DNS DoH request failed (fail-closed): %v", err)

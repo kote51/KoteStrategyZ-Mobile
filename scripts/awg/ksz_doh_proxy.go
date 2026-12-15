@@ -39,6 +39,94 @@ type kszDNSPacket struct {
 	destination [16]byte
 }
 
+
+// kszDoHRouteProof correlates a connected DoH socket with its outbound SYN
+// observed at the AWG TUN boundary. AllowedIPs configuration alone is not
+// treated as proof that Android actually routed the socket into this tunnel.
+const kszDoHRouteProofTTL = 5 * time.Second
+const kszDoHRouteProofMaxEntries = 256
+
+type kszDoHRouteProofKey struct {
+	source netip.Addr
+	sourcePort uint16
+	destination netip.Addr
+	destinationPort uint16
+}
+
+type kszDoHRouteProof struct {
+	mu sync.Mutex
+	observed map[kszDoHRouteProofKey]time.Time
+}
+
+func kszIsDoHBootstrapIP(ip netip.Addr) bool {
+	for _, literal := range kszDoHBootstrap {
+		candidate, err := netip.ParseAddr(literal)
+		if err == nil && candidate == ip.Unmap() { return true }
+	}
+	return false
+}
+
+func (p *kszDoHRouteProof) prune(now time.Time) {
+	for key, expires := range p.observed {
+		if !expires.After(now) { delete(p.observed, key) }
+	}
+}
+
+func (p *kszDoHRouteProof) observe(packet []byte, now time.Time) {
+	if len(packet) < 40 || packet[0]>>4 != 4 { return }
+	headerLen := int(packet[0]&0x0f) * 4
+	totalLen := int(binary.BigEndian.Uint16(packet[2:4]))
+	if headerLen < 20 || totalLen < headerLen+20 || totalLen > len(packet) || packet[9] != 6 { return }
+	// The initial SYN must be a complete, unfragmented IPv4/TCP header.
+	if binary.BigEndian.Uint16(packet[6:8])&0x3fff != 0 { return }
+	tcpOffset := headerLen
+	tcpHeaderLen := int(packet[tcpOffset+12]>>4) * 4
+	if tcpHeaderLen < 20 || tcpOffset+tcpHeaderLen > totalLen { return }
+	if binary.BigEndian.Uint16(packet[tcpOffset+2:tcpOffset+4]) != 443 { return }
+	flags := packet[tcpOffset+13]
+	if flags&0x02 == 0 || flags&0x10 != 0 { return } // SYN set, ACK clear.
+	source, sourceOK := netip.AddrFromSlice(packet[12:16])
+	destination, destinationOK := netip.AddrFromSlice(packet[16:20])
+	if !sourceOK || !destinationOK || !kszIsDoHBootstrapIP(destination) { return }
+	key := kszDoHRouteProofKey{
+		source: source.Unmap(),
+		sourcePort: binary.BigEndian.Uint16(packet[tcpOffset:tcpOffset+2]),
+		destination: destination.Unmap(),
+		destinationPort: 443,
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.observed == nil { p.observed = make(map[kszDoHRouteProofKey]time.Time) }
+	p.prune(now)
+	if _, exists := p.observed[key]; !exists && len(p.observed) >= kszDoHRouteProofMaxEntries { return }
+	p.observed[key] = now.Add(kszDoHRouteProofTTL)
+}
+
+func (p *kszDoHRouteProof) confirm(local, remote net.Addr, now time.Time) bool {
+	localTCP, localOK := local.(*net.TCPAddr)
+	remoteTCP, remoteOK := remote.(*net.TCPAddr)
+	if !localOK || !remoteOK || localTCP.Port < 1 || localTCP.Port > 65535 || remoteTCP.Port != 443 { return false }
+	source, sourceOK := netip.AddrFromSlice(localTCP.IP)
+	destination, destinationOK := netip.AddrFromSlice(remoteTCP.IP)
+	if !sourceOK || !destinationOK { return false }
+	source, destination = source.Unmap(), destination.Unmap()
+	if !kszIsDoHBootstrapIP(destination) { return false }
+	key := kszDoHRouteProofKey{source: source, sourcePort: uint16(localTCP.Port), destination: destination, destinationPort: uint16(remoteTCP.Port)}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.prune(now)
+	expires, ok := p.observed[key]
+	if !ok || !expires.After(now) { return false }
+	delete(p.observed, key) // A proof is consumed by exactly one socket.
+	return true
+}
+
+type kszDoHRouteProofContextKey struct{}
+
+func (device *Device) kszObserveDoHBootstrapPacket(packet []byte) {
+	device.kszDoHRouteProof.observe(packet, time.Now())
+}
+
 func kszParseUDPDNSQuery(p []byte) (kszDNSPacket, bool) {
 	var out kszDNSPacket
 	if len(p) < 28 { return out, false }
@@ -260,11 +348,20 @@ func kszGetDoHClient() *http.Client {
 			DisableCompression: true,
 			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				d := net.Dialer{Timeout: 3*time.Second, KeepAlive: 30*time.Second}
+				device, ok := ctx.Value(kszDoHRouteProofContextKey{}).(*Device)
+				if !ok || device == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
 				var errs []error
 				for _, literal := range kszDoHBootstrap {
 					ip, err := netip.ParseAddr(literal); if err != nil { continue }
 					conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), "443"))
-					if err == nil { return conn, nil }
+					if err == nil {
+						if device.kszDoHRouteProof.confirm(conn.LocalAddr(), conn.RemoteAddr(), time.Now()) {
+							device.log.Verbosef("KSZ DoH route proof: bootstrap TCP SYN observed in AWG TUN")
+							return conn, nil
+						}
+						_ = conn.Close()
+						err = errors.New("DOH_AWG_TUN_ROUTE_NOT_OBSERVED")
+					}
 					errs = append(errs, err)
 				}
 				return nil, errors.Join(errs...)
@@ -275,7 +372,9 @@ func kszGetDoHClient() *http.Client {
 	return kszDoHClient
 }
 
-func kszDoHQuery(ctx context.Context, dns []byte) ([]byte, error) {
+func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error) {
+	if device == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
+	ctx = context.WithValue(ctx, kszDoHRouteProofContextKey{}, device)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, kszDoHURL, bytes.NewReader(dns))
 	if err != nil { return nil, err }
 	req.Header.Set("Accept", "application/dns-message")
@@ -337,7 +436,7 @@ func (device *Device) kszDoHWorker() {
 				case <-stopCancel:
 				}
 			}()
-			response, err := kszDoHQuery(ctx, query)
+			response, err := kszDoHQuery(device, ctx, query)
 			close(stopCancel)
 			cancel()
 

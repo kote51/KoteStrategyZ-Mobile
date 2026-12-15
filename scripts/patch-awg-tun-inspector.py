@@ -44,11 +44,16 @@ for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh
 device_go = device / "device.go"
 ds = device_go.read_text(encoding="utf-8")
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
-field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszTCPDNS     *kszTCPDNSProxy\n"
+field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n"
 if "kszDoHQueue" not in ds:
     if field_anchor not in ds:
         raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
     ds = ds.replace(field_anchor, field_add, 1)
+if "kszDoHRouteProof kszDoHRouteProof" not in ds:
+    tcp_field = "\tkszTCPDNS     *kszTCPDNSProxy\n"
+    if tcp_field not in ds:
+        raise SystemExit("Pinned AWG Device TCP DNS field anchor changed")
+    ds = ds.replace(tcp_field, tcp_field + "\tkszDoHRouteProof kszDoHRouteProof\n", 1)
 init_anchor = "\tdevice.closed = make(chan struct{})\n"
 if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
@@ -92,7 +97,14 @@ if "device.kszInterceptDNS(elem.packet)" not in source:
     if needle not in source:
         raise SystemExit("Pinned AWG TUN read-loop anchor changed; refusing DoH packet interception")
     source = source.replace(needle, replacement, 1)
-    send.write_text(source, encoding="utf-8")
 
-print("KSZ UDP and TCP DNS-over-HTTPS interception wired into the existing AWG TUN loop (fail-closed)")
+if "device.kszObserveDoHBootstrapPacket(elem.packet)" not in source:
+    route_anchor = "\t\t\tif device.kszInterceptDNS(elem.packet) {"
+    if route_anchor not in source:
+        raise SystemExit("Pinned AWG TUN read-loop DNS interception anchor changed; refusing route proof patch")
+    source = source.replace(route_anchor, "\t\t\tdevice.kszObserveDoHBootstrapPacket(elem.packet)\n" + route_anchor, 1)
+
+send.write_text(source, encoding="utf-8")
+
+print("KSZ UDP/TCP DNS interception and DoH TUN route proof wired into the existing AWG packet loop (fail-closed)")
 
