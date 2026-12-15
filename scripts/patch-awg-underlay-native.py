@@ -186,7 +186,7 @@ field_anchor = """	kszDoHWorkers sync.WaitGroup
 ds = once(ds, field_anchor, field_anchor + """	kszUnderlayMu sync.Mutex
 	kszUnderlayCtx context.Context
 	kszUnderlayCancel context.CancelFunc
-	kszUnderlayGeneration atomic.Uint64
+	kszDoHUnderlayGeneration atomic.Uint64
 """, "underlay context fields")
 init_anchor = """	device.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())
 """
