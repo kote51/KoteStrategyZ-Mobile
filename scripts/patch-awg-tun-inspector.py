@@ -53,7 +53,7 @@ init_anchor = "\tdevice.closed = make(chan struct{})\n"
 if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
-    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tgo device.kszDoHWorker()\n", 1)
+    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tfor i := 0; i < 4; i++ { go device.kszDoHWorker() }\n", 1)
 device_go.write_text(ds, encoding="utf-8")
 
 receive = device / "receive.go"
