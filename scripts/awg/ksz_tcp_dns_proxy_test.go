@@ -129,10 +129,10 @@ func TestKSZTCPDNSFragmentTrackerIsBoundedAndExpires(t *testing.T) {
 	var tracker kszTCPDNSFragmentTracker
 	now := time.Now()
 	key := kszTCPDNSFragmentKey{version: 4, source: netip.MustParseAddr("10.0.0.2"), destination: netip.MustParseAddr("1.1.1.1"), identification: 7}
-	if !tracker.remember(key, now) || !tracker.contains(key, now.Add(14*time.Second)) {
+	if !tracker.remember(key, now) || !tracker.contains(key, now.Add(29*time.Second)) {
 		t.Fatal("tracked fragment key was not retained within its lifetime")
 	}
-	if tracker.contains(key, now.Add(16*time.Second)) {
+	if tracker.contains(key, now.Add(31*time.Second)) {
 		t.Fatal("expired fragment key was retained")
 	}
 	for i := uint32(0); i < 256; i++ {
