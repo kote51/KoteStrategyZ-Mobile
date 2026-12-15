@@ -304,26 +304,20 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 	}
 	p.notifyHandle = p.endpoint.AddNotify(p)
 
-	v4, tcpipErr := gonet.ListenTCP(p.stack, tcpip.FullAddress{
-		NIC: 1, Addr: tcpip.AddrFromSlice(netip.IPv4Unspecified().AsSlice()), Port: 53,
-	}, ipv4.ProtocolNumber)
-	if tcpipErr != nil {
-		p.Close()
-		return nil, errors.New("KSZ_TCP_DNS_IPV4_LISTENER_FAILED")
-	}
-	v6, tcpipErr := gonet.ListenTCP(p.stack, tcpip.FullAddress{
+	// gVisor's IPv6 wildcard TCP socket is dual-stack by default (V6Only=false)
+	// and reserves port 53 for both IPv4 and IPv6. A second IPv4 wildcard
+	// listener would collide with that same dual-stack reservation.
+	listener, listenErr := gonet.ListenTCP(p.stack, tcpip.FullAddress{
 		NIC: 1, Addr: tcpip.AddrFromSlice(netip.IPv6Unspecified().AsSlice()), Port: 53,
 	}, ipv6.ProtocolNumber)
-	if tcpipErr != nil {
-		v4.Close()
+	if listenErr != nil {
 		p.Close()
-		return nil, errors.New("KSZ_TCP_DNS_IPV6_LISTENER_FAILED")
+		return nil, errors.New("KSZ_TCP_DNS_DUAL_STACK_LISTENER_FAILED: " + listenErr.Error())
 	}
-	p.listeners = []*gonet.TCPListener{v4, v6}
-	p.wg.Add(3)
+	p.listeners = []*gonet.TCPListener{listener}
+	p.wg.Add(2)
 	go p.writeLoop()
-	go p.acceptLoop(v4)
-	go p.acceptLoop(v6)
+	go p.acceptLoop(listener)
 	return p, nil
 }
 
