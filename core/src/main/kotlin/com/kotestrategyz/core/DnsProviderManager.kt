@@ -17,8 +17,9 @@ data class DnsSelection(
 )
 
 /**
- * Thread-safe resolver selection policy. Network I/O is deliberately injected
- * by a future Android transport; this class never opens sockets or bypasses AWG.
+ * Thread-safe Android-side resolver selection policy. Network I/O remains in
+ * the AWG Go runtime, which currently performs automatic health-based failover.
+ * This class does not yet transmit manual pinning into the native runtime.
  */
 class DnsProviderManager(
     providers: List<DnsProvider> = DnsProviderCatalog.providers,
