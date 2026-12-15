@@ -8,6 +8,8 @@ diagnostics = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Ne
 activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
 prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 family = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkFamilyAutoProbe.kt").read_text(encoding="utf-8")
+network_snapshot = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkSnapshot.kt").read_text(encoding="utf-8")
+network_activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
 health_test = Path("core/src/test/kotlin/com/kotestrategyz/core/DnsResolverHealthControllerTest.kt").read_text(encoding="utf-8")
 leak_test = Path("core/src/test/kotlin/com/kotestrategyz/core/DnsLeakProtectionPolicyTest.kt").read_text(encoding="utf-8")
 
@@ -97,5 +99,24 @@ if 'applyFamilyAutomatically && isSolePhysicalNetwork && selectedFamily != null 
     raise SystemExit("Automatic DPI IP-family changes must require explicit user opt-in and a sole validated physical network")
 if prepare.count("minSdk = 28") != 2 or "minSdk = 24" in prepare:
     raise SystemExit("Android 9 / API 28 minimum SDK policy regressed")
+
+
+# Handover monitor contract: observe physical networks only, remove lost networks,
+# and never treat diagnostics profile selection as an automatic AWG route change.
+for token in [
+    "registerNetworkCallback(request, callback)",
+    "connectivity.unregisterNetworkCallback(callback)",
+    "override fun onAvailable(network: Network) = refresh(network)",
+    "override fun onLost(network: Network)",
+    "current.remove(network.hashCode())",
+    "capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)",
+    "if (snapshot.validated && (snapshot.hasIpv4 || snapshot.hasIpv6))",
+]:
+    if token not in network_snapshot:
+        raise SystemExit(f"Physical network handover monitor contract missing: {token}")
+if "apply=selection_only_no_route_change" not in network_activity:
+    raise SystemExit("Network profile observation must not silently mutate active AWG routes")
+if "startNetworkProfileMonitor()" not in network_activity:
+    raise SystemExit("Diagnostics activity must start its physical network monitor")
 
 print("KSZ DNS health, leak policy, and IPv4/IPv6 diagnostics foundation: OK")
