@@ -95,7 +95,6 @@ else
   git -C "$AWG_GO_SOURCE" checkout --detach "$AWG_REF"
 fi
 python3 scripts/patch-awg-tun-inspector.py "$AWG_GO_SOURCE"
-python3 scripts/test_awg_doh_route_safety.py "$ENGINE_DIR"
 AWG_BACKEND_JAVA="$ENGINE_DIR/awg-tunnel/src/main/java/org/amnezia/awg/backend/GoBackend.java"
 python3 scripts/patch-awg-ipv6-killswitch.py "$AWG_BACKEND_JAVA"
 python3 scripts/test_awg_ipv6_killswitch.py "$AWG_BACKEND_JAVA"
@@ -103,6 +102,7 @@ python3 scripts/patch-awg-underlay-monitor.py "$AWG_BACKEND_JAVA"
 python3 scripts/test_awg_underlay_monitor.py "$AWG_BACKEND_JAVA"
 python3 scripts/patch-awg-underlay-native.py "$AWG_BACKEND_JAVA" "$ENGINE_DIR/awg-tunnel/src/main/java/org/amnezia/awg/GoBackend.java" "$ENGINE_DIR/awg-tunnel"
 python3 scripts/test_awg_underlay_native.py "$ENGINE_DIR/awg-tunnel"
+python3 scripts/test_awg_doh_route_safety.py "$ENGINE_DIR"
 
 # AGP's per-library D8 transform cannot emit the global synthetic required
 # to desugar Java records. AWG uses one record only for an internal stats DTO;
