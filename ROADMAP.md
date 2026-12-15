@@ -79,13 +79,15 @@ Provider support must be based on verified endpoints, protocols, profile require
 
 ## 4. DNS/IP leak protection and fail-safe behavior
 
+- [~] Patch the pinned Android AWG backend to route IPv6 through the existing TUN when no IPv6 default peer route exists; physical IPv6 fallback is disabled. Real-device and per-app exclusion verification remain pending.
+- [~] Add host routes for configured Android system DNS servers into the AWG TUN; arbitrary hard-coded DNS and app-owned DoH/DoT remain outside this narrow guard.
 - [ ] Verify actual packet routes for DNS and resolver transport; a successful DNS answer alone does not prove it went through AWG.
 - [ ] Prevent DNS leakage to the physical network during startup, reconnect, tunnel loss, network handover, and shutdown.
 - [ ] Audit IPv4 and IPv6 routing separately, including AAAA queries, IPv6 default routes, and cases where only one IP family is available.
 - [~] Add a pure fail-closed/fail-open DNS route policy that blocks unknown/unverified routes when FAIL_CLOSED is selected; packet-boundary enforcement and user mode integration remain pending.
 - [~] The route policy now returns explicit degraded reasons/actions; UI reporting and enforcement in the live TUN path remain pending.
+- [~] UDP DNS interception rejects fragmented datagrams; TCP/53 has bounded fragment tracking and keeps out-of-order/overflow sets on the ordinary AWG path. Safe fail-closed handling for arbitrary DNS fragments and non-DNS regression coverage remain pending.
 - [ ] Add automated leak/route tests and packet-level verification on real devices.
-
 ## 5. IPv4/IPv6 and layered diagnostics
 
 - [~] Existing Network Lab probes DNS separately on IPv4 and IPv6; explicit record-level A/AAAA reporting and real-device acceptance remain pending.
