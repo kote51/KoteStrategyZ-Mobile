@@ -45,7 +45,7 @@ device_go = device / "device.go"
 ds = device_go.read_text(encoding="utf-8")
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
 field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n"
-if "kszDoHQueue chan []byte" not in ds:
+if "kszDoHQueue" not in ds:
     if field_anchor not in ds:
         raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
     ds = ds.replace(field_anchor, field_add, 1)
