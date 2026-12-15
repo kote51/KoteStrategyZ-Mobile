@@ -46,9 +46,13 @@ func TestKSZDoHBuildsIPv4ReplyWithSwappedTupleAndChecksums(t *testing.T) {
 }
 
 func TestKSZDoHRejectsFragmentedAndMalformedDNS(t *testing.T) {
-	p := testKSZIPv4DNSQuery()
+	// A valid IPv4 first fragment: MF is set and the fragment payload is
+	// 24 bytes (a multiple of eight), while the UDP length describes the
+	// complete, reassembled datagram.
+	p := testKSZIPv4DNSQuery()[:20+24]
+	binary.BigEndian.PutUint16(p[2:4], uint16(len(p)))
 	p[6] = 0x20
-	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("fragmented packet accepted") }
+	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("valid IPv4 DNS fragment accepted without reassembly") }
 	p = testKSZIPv4DNSQuery()
 	binary.BigEndian.PutUint16(p[24:26], 9000)
 	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("oversized UDP length accepted") }
@@ -101,9 +105,22 @@ func TestKSZDoHTruncatesOversizedDNSResponseSafely(t *testing.T) {
 }
 
 func TestKSZDoHRejectsUnsupportedIPv6FragmentHeader(t *testing.T) {
-	p := testKSZIPv6DNSQueryWithHopByHop()
-	p[6] = 44
-	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("IPv6 fragment header must not be intercepted without reassembly") }
+	// Construct a structurally valid first IPv6 fragment carrying a UDP/53
+	// header and the first eight DNS bytes. Fragment payload length is 16,
+	// satisfying the IPv6 eight-byte fragment alignment requirement.
+	p := make([]byte, 40+8+16)
+	p[0] = 0x60
+	binary.BigEndian.PutUint16(p[4:6], uint16(len(p)-40))
+	p[6], p[7] = 44, 64
+	copy(p[8:24], []byte{0x20,1,0x0d,0xb8,0,0,0,0,0,0,0,0,0,0,0,2})
+	copy(p[24:40], []byte{0x20,1,0x0d,0xb8,0,0,0,0,0,0,0,0,0,0,0,1})
+	p[40] = 17 // Fragment header's next-header is UDP.
+	binary.BigEndian.PutUint16(p[42:44], 1) // First fragment, more fragments follow.
+	binary.BigEndian.PutUint32(p[44:48], 0x12345678)
+	binary.BigEndian.PutUint16(p[48:50], 53000)
+	binary.BigEndian.PutUint16(p[50:52], 53)
+	binary.BigEndian.PutUint16(p[52:54], 27) // Full UDP datagram length.
+	if _, ok := kszParseUDPDNSQuery(p); ok { t.Fatal("valid IPv6 DNS fragment accepted without reassembly") }
 }
 
 func TestKSZDoHValidatesResponseAgainstOriginalQuery(t *testing.T) {
