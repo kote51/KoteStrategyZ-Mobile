@@ -16,13 +16,22 @@ the upstream projects reviewed and the components actually included.
 
 ### ByeByeDPI — romanvht
 - Source: https://github.com/romanvht/ByeByeDPI
-- License: GNU GPL v3.0
-- Included: the community proxy-test strategy list, copied as data to
-  strategy-catalog/bye-bye-dpi-proxytest.list and bundled into the app as
-  ksz-bye-bye-dpi-strategies.list. The catalog loader filters options known to
-  be unsupported on Android. The strategy-testing workflow is independently
-  implemented in KSZ; the original ByeByeDPI UI and service code are not copied.
-- Author credit: romanvht and ByeByeDPI contributors.
+- Reference release: v.1.8.3 (2026-12-10).
+- License: GNU GPL v3.0.
+- Included: proxy-test strategy data, copied to
+  strategy-catalog/bye-bye-dpi-proxytest.list and bundled as
+  ksz-bye-bye-dpi-strategies.list; additionally, the hufrea/ByeDPI native
+  submodule is advanced by scripts/prepare-engine.sh to commit
+  ba532298de7b28cfe854aea83d061369d13ca290, the native revision pinned by
+  Roman's v.1.8.3 tree.
+- KSZ intentionally retains the dovecoteescapee Android wrapper, KSZ JNI
+  entry points, separate per-service Android processes, and KSZ's own TUN
+  routing hooks. Roman's newer shared NativeEngine/NativeSession service
+  runtime and HEV tunnel implementation are not copied in this migration step.
+- This is a staged native-core upgrade, not a claim that the full Roman app
+  runtime has been ported. Android NDK compilation and physical-device service
+  lifecycle/HTTPS tests are required before treating the migration as working.
+- Author credit: romanvht, hufrea and contributors.
 - License text: LICENSES/ByeByeDPI-GPL-3.0.txt.
 
 ## Reviewed, not vendored
