@@ -125,3 +125,33 @@ Limitations remain explicit:
   resolution can fail until the profile routes that resolver through AWG.
 - Android OS routing, app exclusions, IPv4/IPv6, and handover behavior still
   require packet-capture testing on real Wi-Fi and mobile networks.
+
+
+## 2026-12-15 fragmented DNS path audit
+
+A focused review of the live UDP/TCP DNS interception boundary found an
+important limitation that must remain visible in the acceptance criteria:
+
+- UDP DNS interception accepts only complete, unfragmented UDP datagrams.
+  IPv4 fragments and IPv6 Fragment headers are deliberately rejected by the
+  parser and continue through ordinary AWG peer routing; they are not
+  reassembled by the DoH interceptor.
+- TCP/53 fragmentation is correlated with a bounded tracker. In-order
+  fragment sets can be diverted to the local TCP DNS stack. Out-of-order
+  sets and tracker overflow are deliberately kept on the ordinary AWG path
+  to avoid splitting one TCP stream between two handlers.
+- This preserves packet/stream consistency, but it does not by itself prove
+  fail-closed behavior for arbitrary DNS destinations on IPv4 split profiles.
+  A configured Android system resolver is covered by the new explicit host
+  route; an app using a hard-coded resolver outside the configured system DNS
+  list can still follow ordinary peer-selection/underlay behavior if it is
+  outside the VPN route set.
+- The current parser does not perform IP fragment reassembly. Do not describe
+  fragmented UDP DNS or arbitrary hard-coded DNS as intercepted or leak-proof.
+
+Next implementation must choose and test a safe fragment policy at the actual
+TUN boundary (including out-of-order arrival, bounded state, expiry, overlap,
+and malformed fragments) without silently breaking non-DNS fragmented traffic.
+Any broader IPv4 fail-closed routing must be evaluated against the product's
+split-routing contract before adoption. Real packet captures on Wi-Fi and
+mobile underlay remain mandatory.
