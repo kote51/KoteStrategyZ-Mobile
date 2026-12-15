@@ -100,3 +100,28 @@ It still requires Android 9+ Wi-Fi/mobile packet-capture tests, including
 per-app VPN exclusions, DNS startup/reconnect/shutdown windows, and IPv4-only
 underlays. Do not mark the roadmap leak-protection item complete until those
 tests pass.
+
+
+## 2026-12-15 system DNS route guard
+
+A follow-up audit of the pinned Android `GoBackend` found that configured
+system DNS servers were registered with `VpnService.Builder.addDnsServer()`
+but did not receive explicit host routes in the VPN routing table. On split
+profiles this left the system resolver path dependent on Android's implicit
+family routing behavior.
+
+KSZ now adds a host route (`/32` for IPv4 or `/128` for IPv6) for every DNS
+server declared by the AWG interface configuration. This is intentionally
+narrow: it captures the configured Android system resolvers without converting
+the rest of split IPv4 traffic into full-tunnel traffic. The packet then enters
+the existing AWG TUN; if its destination is not covered by peer `AllowedIPs`,
+WireGuard does not select a peer and the packet is dropped rather than sent
+through the physical underlay.
+
+Limitations remain explicit:
+- This protects configured Android system DNS server destinations; it does not
+  intercept arbitrary hard-coded DNS destinations or app-owned DoH/DoT.
+- A configured resolver outside peer `AllowedIPs` will fail closed and DNS
+  resolution can fail until the profile routes that resolver through AWG.
+- Android OS routing, app exclusions, IPv4/IPv6, and handover behavior still
+  require packet-capture testing on real Wi-Fi and mobile networks.
