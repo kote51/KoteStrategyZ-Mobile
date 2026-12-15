@@ -82,12 +82,37 @@ api = once(api,
 var tunnelHandlesMu sync.RWMutex
 """, "native handle mutex")
 api = once(api,
-"""	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
+"""	var i int32
+	for i = 0; i < math.MaxInt32; i++ {
+		if _, exists := tunnelHandles[i]; !exists {
+			break
+		}
+	}
+	if i == math.MaxInt32 {
+		logger.Errorf("Unable to find empty handle")
+		uapiFile.Close()
+		device.Close()
+		return -1
+	}
+	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
 """,
 """	tunnelHandlesMu.Lock()
+	var i int32
+	for i = 0; i < math.MaxInt32; i++ {
+		if _, exists := tunnelHandles[i]; !exists {
+			break
+		}
+	}
+	if i == math.MaxInt32 {
+		tunnelHandlesMu.Unlock()
+		logger.Errorf("Unable to find empty handle")
+		uapiFile.Close()
+		device.Close()
+		return -1
+	}
 	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
 	tunnelHandlesMu.Unlock()
-""", "native handle insertion")
+""", "serialized native handle allocation")
 api = once(api,
 """	handle, ok := tunnelHandles[tunnelHandle]
 	if !ok {
