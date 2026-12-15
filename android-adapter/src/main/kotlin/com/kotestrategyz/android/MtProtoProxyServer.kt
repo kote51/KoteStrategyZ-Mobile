@@ -24,6 +24,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Optional loopback MTProto proxy. Telegram must be configured once with the
@@ -50,6 +51,7 @@ class MtProtoProxyServer(
     private val running = AtomicBoolean(false)
     @Volatile private var handlers: ExecutorService = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap<Socket, Boolean>()
+    private val sessionSequence = AtomicLong(0L)
     // Exactly one transport-selection chain may be in flight.
     private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
     // Incremented before handover waits for route selection; in-flight connects
@@ -106,10 +108,12 @@ class MtProtoProxyServer(
                                 continue
                             }
                             clients[client] = true
+                            val sessionId = "mt${sessionSequence.incrementAndGet()}"
+                            record("mtproto_client_connected", details = mapOf("session_id" to sessionId))
                             try {
                                 workerPool.execute {
                                     try {
-                                        handleClient(client)
+                                        handleClient(client, sessionId)
                                     } finally {
                                         clients.remove(client)
                                         clientSlots.release()
@@ -283,8 +287,9 @@ class MtProtoProxyServer(
         return bytes to timedOut
     }
 
-    private fun handleClient(client: Socket) {
+    private fun handleClient(client: Socket, sessionId: String) {
         var transport: RelayTransport? = null
+        var closeSession: (() -> Unit)? = null
         var clientDcId: Int? = null
         var clientConnectedAtMs = 0L
         var sessionStartedAtMs = 0L
@@ -294,6 +299,10 @@ class MtProtoProxyServer(
             val handshakeRead = readClientHandshake(client.getInputStream())
             val handshake = handshakeRead.first
             val handshakeTimedOut = handshakeRead.second
+            record("mtproto_client_handshake_received", details = mapOf(
+                "session_id" to sessionId,
+                "bytes" to handshake.size.toString(),
+            ))
             val localSecret = settings.secretBytes()
             if (handshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
                 val failureReason = if (handshakeTimedOut) "timeout_partial" else "invalid_length"
@@ -322,7 +331,16 @@ class MtProtoProxyServer(
             }
             clientDcId = parsed.dcId
             clientConnectedAtMs = android.os.SystemClock.elapsedRealtime()
-            record("mtproto_client_connected", details = mapOf("dc" to parsed.dcId.toString()))
+            record("mtproto_client_handshake_accepted", details = mapOf(
+                "session_id" to sessionId,
+                "dc" to parsed.dcId.toString(),
+                "transport" to parsed.transport.name.lowercase(),
+                "media" to parsed.isMedia.toString(),
+            ))
+            record("mtproto_client_connected", details = mapOf(
+                "session_id" to sessionId,
+                "dc" to parsed.dcId.toString(),
+            ))
             // Once the 64-byte client init is read, keep the loopback socket open
             // while the upstream is prepared. A slow upstream must not evict Telegram.
             client.soTimeout = 0
@@ -333,14 +351,25 @@ class MtProtoProxyServer(
             sessionStartedAtMs = android.os.SystemClock.elapsedRealtime()
             val upstreamWaitMs = sessionStartedAtMs - clientConnectedAtMs
             record("mtproto_client_upstream_ready", details = mapOf(
+                "session_id" to sessionId,
                 "dc" to parsed.dcId.toString(),
+                "transport" to if (selected.transport.isWebSocket) "wss" else "native_tcp",
                 "wait_ms" to upstreamWaitMs.toString(),
             ))
             val relayTransport = selected.transport
             val session = selected.session
             val mtProxySession = selected.mtProxySession
             transport = relayTransport
+            val sessionClosed = AtomicBoolean(false)
+            val closeOnce = {
+                if (sessionClosed.compareAndSet(false, true)) {
+                    runCatching { relayTransport.close() }
+                    runCatching { client.close() }
+                }
+            }
+            closeSession = closeOnce
             record("mtproto_client_session_started", details = mapOf(
+                "session_id" to sessionId,
                 "dc" to parsed.dcId.toString(),
                 "transport" to parsed.transport.name,
             ))
@@ -366,10 +395,20 @@ class MtProtoProxyServer(
                     }
                     splitter?.flush()?.forEach(relayTransport::send)
                 } catch (error: Exception) {
-                    if (running.get()) android.util.Log.d(TAG, "MTProto client stream ended", error)
+                    if (running.get() && !sessionClosed.get()) {
+                        record("mtproto_relay_direction_failed", "WARN", mapOf(
+                            "session_id" to sessionId,
+                            "direction" to "client_to_upstream",
+                            "reason" to error.javaClass.simpleName,
+                        ))
+                        android.util.Log.d(TAG, "MTProto client stream ended", error)
+                    }
                 } finally {
-                    runCatching { relayTransport.close() }
-                    runCatching { client.close() }
+                    record("mtproto_relay_direction_ended", details = mapOf(
+                        "session_id" to sessionId,
+                        "direction" to "client_to_upstream",
+                    ))
+                    closeOnce()
                 }
             }, "KSZ-MTProto-Up")
 
@@ -384,10 +423,20 @@ class MtProtoProxyServer(
                         output.flush()
                     }
                 } catch (error: Exception) {
-                    if (running.get()) android.util.Log.d(TAG, "MTProto relay stream ended", error)
+                    if (running.get() && !sessionClosed.get()) {
+                        record("mtproto_relay_direction_failed", "WARN", mapOf(
+                            "session_id" to sessionId,
+                            "direction" to "upstream_to_client",
+                            "reason" to error.javaClass.simpleName,
+                        ))
+                        android.util.Log.d(TAG, "MTProto relay stream ended", error)
+                    }
                 } finally {
-                    runCatching { relayTransport.close() }
-                    runCatching { client.close() }
+                    record("mtproto_relay_direction_ended", details = mapOf(
+                        "session_id" to sessionId,
+                        "direction" to "upstream_to_client",
+                    ))
+                    closeOnce()
                 }
             }, "KSZ-MTProto-Down")
 
@@ -395,24 +444,37 @@ class MtProtoProxyServer(
             relayToClient.isDaemon = true
             clientToRelay.start()
             relayToClient.start()
+            record("mtproto_relay_started", details = mapOf(
+                "session_id" to sessionId,
+                "dc" to parsed.dcId.toString(),
+            ))
             clientToRelay.join()
             relayToClient.join()
         } catch (error: Exception) {
             recordSessionFailure(error)
+            record("mtproto_client_session_failed", "WARN", mapOf(
+                "session_id" to sessionId,
+                "dc" to (clientDcId?.toString() ?: "unknown"),
+                "reason" to error.javaClass.simpleName,
+            ))
             if (running.get()) android.util.Log.w(TAG, "MTProto session rejected", error)
         } finally {
-            runCatching { transport?.close() }
-            runCatching { client.close() }
+            closeSession?.invoke() ?: run {
+                runCatching { transport?.close() }
+                runCatching { client.close() }
+            }
             // A failed pre-relay attempt is already represented by the aggregated
             // failure event. Emit "closed" only for a session that reached a relay.
             if (!upstreamReady && clientDcId != null) {
                 val waited = if (clientConnectedAtMs > 0L) android.os.SystemClock.elapsedRealtime() - clientConnectedAtMs else 0L
                 record("mtproto_client_closed_before_upstream", "WARN", mapOf(
+                    "session_id" to sessionId,
                     "dc" to clientDcId.toString(),
                     "waited_ms" to waited.toString(),
                 ))
             }
             if (transport != null) record("mtproto_client_session_closed", details = mapOf(
+                "session_id" to sessionId,
                 "dc" to (clientDcId?.toString() ?: "unknown"),
                 "duration_ms" to (android.os.SystemClock.elapsedRealtime() - sessionStartedAtMs).coerceAtLeast(0L).toString(),
             ))
