@@ -2,7 +2,7 @@ name: KoteStrategyZ portable core tests
 
 on:
   push:
-    branches: [ main, 'feature/telegram-multi-transport-engine' ]
+    branches: [ main, 'feature/telegram-multi-transport-engine', 'work/ksz-45-mtproto-route-modes' ]
     paths:
       - 'core/**'
       - '*.gradle.kts'
