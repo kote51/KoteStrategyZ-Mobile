@@ -3,7 +3,9 @@ package device
 
 import (
 	"encoding/binary"
+	"net"
 	"testing"
+	"time"
 )
 
 func testKSZIPv4DNSQuery() []byte {
@@ -153,4 +155,56 @@ func TestKSZDoHRejectsMalformedQueriesAndCompressionLoops(t *testing.T) {
 	bad = append([]byte(nil), query...)
 	bad[3] = 0x40
 	if kszValidateDNSQuery(bad) { t.Fatal("reserved DNS Z bit accepted") }
+}
+
+func testKSZDoHBootstrapSYN(sourcePort uint16) []byte {
+	packet := make([]byte, 40)
+	packet[0], packet[8], packet[9] = 0x45, 64, 6
+	binary.BigEndian.PutUint16(packet[2:4], uint16(len(packet)))
+	copy(packet[12:16], []byte{10, 0, 0, 2})
+	copy(packet[16:20], []byte{1, 1, 1, 1})
+	binary.BigEndian.PutUint16(packet[20:22], sourcePort)
+	binary.BigEndian.PutUint16(packet[22:24], 443)
+	packet[32], packet[33] = 0x50, 0x02 // TCP header length 20, SYN without ACK.
+	return packet
+}
+
+func TestKSZDoHRouteProofRequiresMatchingTUNObservedSYN(t *testing.T) {
+	proof := kszDoHRouteProof{}
+	now := time.Now()
+	local := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 53001}
+	remote := &net.TCPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 443}
+	if proof.confirm(local, remote, now) { t.Fatal("socket accepted without a TUN-observed SYN") }
+	proof.observe(testKSZDoHBootstrapSYN(53001), now)
+	if !proof.confirm(local, remote, now.Add(time.Millisecond)) { t.Fatal("matching TUN-observed bootstrap SYN was not confirmed") }
+	if proof.confirm(local, remote, now.Add(2*time.Millisecond)) { t.Fatal("route proof was reused by a second socket") }
+}
+
+func TestKSZDoHRouteProofRejectsWrongFlowAndExpires(t *testing.T) {
+	proof := kszDoHRouteProof{}
+	now := time.Now()
+	proof.observe(testKSZDoHBootstrapSYN(53002), now)
+	wrongPort := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 53003}
+	remote := &net.TCPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 443}
+	if proof.confirm(wrongPort, remote, now) { t.Fatal("different local source port matched the route proof") }
+	local := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 53002}
+	if proof.confirm(local, remote, now.Add(kszDoHRouteProofTTL+time.Millisecond)) { t.Fatal("expired route proof was accepted") }
+
+	badFlags := testKSZDoHBootstrapSYN(53004)
+	badFlags[33] = 0x12 // SYN+ACK is not an outbound connection-opening SYN.
+	proof.observe(badFlags, now)
+	if proof.confirm(&net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 53004}, remote, now) { t.Fatal("SYN+ACK packet was accepted as an outbound route proof") }
+}
+
+func TestKSZDoHRouteProofIsBounded(t *testing.T) {
+	proof := kszDoHRouteProof{}
+	now := time.Now()
+	for i := 0; i < kszDoHRouteProofMaxEntries; i++ {
+		proof.observe(testKSZDoHBootstrapSYN(uint16(10000+i)), now)
+	}
+	proof.observe(testKSZDoHBootstrapSYN(20000), now)
+	if len(proof.observed) != kszDoHRouteProofMaxEntries { t.Fatalf("route proof entries=%d, want cap %d", len(proof.observed), kszDoHRouteProofMaxEntries) }
+	if proof.confirm(&net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 20000}, &net.TCPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 443}, now) {
+		t.Fatal("route proof tracker accepted an entry beyond its fixed capacity")
+	}
 }
