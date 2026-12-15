@@ -417,7 +417,7 @@ func kszBuildDNSReply(original, dns []byte) ([]byte, bool) {
 }
 
 func kszDoHProviderRouted(device *Device, provider *kszDoHProvider) bool {
-	if device == nil || provider == nil || device.allowedips == nil { return false }
+	if device == nil || provider == nil { return false }
 	for _, literal := range provider.bootstrap {
 		ip, err := netip.ParseAddr(literal)
 		if err == nil && device.allowedips.Lookup(ip.AsSlice()) != nil { return true }
