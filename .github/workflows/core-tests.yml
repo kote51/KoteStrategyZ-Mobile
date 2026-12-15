@@ -10,7 +10,6 @@ on:
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt'
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt'
       - 'scripts/test_mtproto_fallback_runtime.py'
-      - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt'
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt'
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnostics.kt'
       - 'android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt'
