@@ -392,12 +392,14 @@ func TestKSZUnderlayChangeCancelsInFlightDoHQuery(t *testing.T) {
 	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
 	underlayContext, generation := device.kszDoHUnderlaySnapshot()
 	queryDone := make(chan error, 1)
+	queryStarted := make(chan struct{})
 	go func() {
 		ctx, cancel := context.WithTimeout(underlayContext, time.Minute)
 		defer cancel()
 		_, err := kszDoHQueryWithRouteCheck(ctx,
 			func() bool { return generation == device.kszDoHUnderlayGeneration.Load() },
 			func(ctx context.Context, _ []byte) ([]byte, error) {
+				close(queryStarted)
 				<-ctx.Done()
 				return nil, ctx.Err()
 			},
@@ -406,6 +408,7 @@ func TestKSZUnderlayChangeCancelsInFlightDoHQuery(t *testing.T) {
 		queryDone <- err
 	}()
 
+	<-queryStarted
 	device.NotifyUnderlayChanged()
 	select {
 	case err := <-queryDone:
