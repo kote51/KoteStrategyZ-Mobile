@@ -47,15 +47,25 @@ func kszParseUDPDNSQuery(p []byte) (kszDNSPacket, bool) {
 		h := int(p[0]&15)*4
 		total := int(binary.BigEndian.Uint16(p[2:4]))
 		if h < 20 || total > len(p) || total < h+8+12 || p[9] != 17 { return out, false }
+		// Any IPv4 fragmentation requires reassembly; leave it on the ordinary AWG path.
 		if binary.BigEndian.Uint16(p[6:8])&0x3fff != 0 { return out, false }
 		out.ipVersion, out.ipHeaderLen, out.ipPayloadEnd = 4, h, total
 		copy(out.source[:4], p[12:16]); copy(out.destination[:4], p[16:20])
 	case 6:
 		total := 40 + int(binary.BigEndian.Uint16(p[4:6]))
-		// First implementation deliberately accepts only a direct UDP next-header.
-		// Extension headers and fragments remain on the ordinary AWG path.
-		if len(p) < total || total < 60 || p[6] != 17 { return out, false }
-		out.ipVersion, out.ipHeaderLen, out.ipPayloadEnd = 6, 40, total
+		if len(p) < total || total < 60 { return out, false }
+		next, offset, count := p[6], 40, 0
+		// Walk only Hop-by-Hop and Destination Options. Fragment, Routing,
+		// AH, ESP and unknown headers are deliberately not intercepted.
+		for next == 0 || next == 60 {
+			if count >= 8 || offset+2 > total { return out, false }
+			extLen := (int(p[offset+1])+1)*8
+			if extLen < 8 || offset+extLen > total { return out, false }
+			next, offset = p[offset], offset+extLen
+			count++
+		}
+		if next != 17 || offset+8+12 > total { return out, false }
+		out.ipVersion, out.ipHeaderLen, out.ipPayloadEnd = 6, offset, total
 		copy(out.source[:], p[8:24]); copy(out.destination[:], p[24:40])
 	default:
 		return out, false
@@ -69,6 +79,36 @@ func kszParseUDPDNSQuery(p []byte) (kszDNSPacket, bool) {
 	out.dnsEnd = out.udpOffset+udpLen
 	dns := p[out.dnsOffset:out.dnsEnd]
 	if len(dns) > kszDoHMaxDNS || len(dns) < 12 || dns[2]&0x80 != 0 { return out, false }
+	return out, true
+}
+
+func kszDNSQuestionEnd(msg []byte) (int, bool) {
+	if len(msg) < 12 { return 0, false }
+	qd := int(binary.BigEndian.Uint16(msg[4:6]))
+	if qd == 0 { return 12, true }
+	pos := 12
+	for q := 0; q < qd; q++ {
+		for {
+			if pos >= len(msg) { return 0, false }
+			n := int(msg[pos]); pos++
+			if n == 0 { break }
+			if n&0xc0 != 0 || n > 63 || pos+n > len(msg) { return 0, false }
+			pos += n
+		}
+		if pos+4 > len(msg) { return 0, false }
+		pos += 4
+	}
+	return pos, true
+}
+
+func kszTruncateDNSResponse(msg []byte, maxPayload int) ([]byte, bool) {
+	end, ok := kszDNSQuestionEnd(msg)
+	if !ok || maxPayload < 12 || end > maxPayload { return nil, false }
+	out := append([]byte(nil), msg[:end]...)
+	out[2] |= 0x02
+	binary.BigEndian.PutUint16(out[6:8], 0)
+	binary.BigEndian.PutUint16(out[8:10], 0)
+	binary.BigEndian.PutUint16(out[10:12], 0)
 	return out, true
 }
 
@@ -210,8 +250,10 @@ func (device *Device) kszDoHWorker() {
 			}
 			reply, ok := kszBuildDNSReply(packet, response); if !ok { continue }
 			if mtu := int(device.tun.mtu.Load()); mtu > 0 && len(reply) > mtu {
-				device.log.Errorf("KSZ DoH reply exceeds TUN MTU; DNS packet dropped (fail-closed)")
-				continue
+				truncated, valid := kszTruncateDNSResponse(response, mtu-meta.ipHeaderLen-8)
+				if !valid { device.log.Errorf("KSZ DoH reply exceeds TUN MTU and cannot be safely truncated"); continue }
+				reply, ok = kszBuildDNSReply(packet, truncated)
+				if !ok || len(reply) > mtu { device.log.Errorf("KSZ truncated DNS reply still exceeds TUN MTU"); continue }
 			}
 			device.kszTunWriteMu.Lock()
 			_, err = device.tun.device.Write([][]byte{reply}, 0)
