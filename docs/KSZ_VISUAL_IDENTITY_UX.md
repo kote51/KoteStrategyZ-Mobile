@@ -133,3 +133,30 @@ Do not show a single overall green shield if only one subsystem is active. Disti
 ## 10. Scope boundary
 
 This document defines the visual language and UX behavior. It does not claim that any UI has been implemented, that route visualization is backed by live telemetry, or that device acceptance has passed. Concept art is not implementation evidence.
+
+## 11. Existing implementation audit (2026-12-16)
+
+The repository already contains generated Android UI work; this specification is not a claim that the UI starts from zero.
+
+### Existing generator and contract tests
+
+- `scripts/apply-cyber-cat-icon.py` generates a custom KSZ cat-head vector icon, legacy launcher resources, adaptive launcher resources, and manifest wiring. `scripts/test_cyber_cat_icon.py` validates those resources. This is an implemented vector launcher mark, but it is not the same asset as the cinematic concept artwork; do not overwrite it without visual review.
+- `scripts/apply-premium-ui.py` replaces the generated upstream main layout with a KSZ-branded dashboard and injects a short presentation-only entrance motion. `scripts/test_premium_ui.py` checks XML parsing, ViewBinding references, four real click handlers, options-menu lifecycle, and motion wiring.
+- The dashboard exposes the primary local protection action, AmneziaWG, Network Lab/Diagnostics, and author-support action. The agreed navigation keeps MTProto inside the AmneziaWG screen rather than adding a duplicate main-screen MTProto button.
+- `scripts/apply-ksz-dpi-visuals.py` adds a branded DPI settings shell while deliberately retaining upstream AndroidX Preference row layouts. Its test guards the fragment host and prevents unsafe custom preference holders.
+- `scripts/apply-ksz-motion-settings.py` adds full/light/off animation preference and respects Android system animator settings. Its contract test guards the setting and ensures no perpetual animation loop.
+- `android-adapter/.../KszTypography.kt` applies shared typography to KSZ-owned AmneziaWG and diagnostics screens. This is a shared typography helper, not yet a complete shared semantic theme system.
+
+### CI evidence
+
+Workflow run `49657363832` on the active work branch passed the following UI-specific steps: Cyber Cat launcher generation and test, premium dashboard generation and contract test, DPI visual shell and test, motion settings and test, and agreed UI navigation test. Android source compilation also passed. APK assembly/signing/upload were skipped by design. This CI evidence is source/contract/compile evidence only; it is not a real-device visual or accessibility acceptance.
+
+### Remaining design and implementation gaps
+
+- Hard-coded colors are repeated across generated XML and Kotlin screens; central semantic theme tokens and light-theme counterparts are not yet wired.
+- The cinematic Cyber Cat concept is exploratory artwork. The existing launcher icon is a separate vector design; final art direction and a reviewed export set are still open.
+- The main dashboard does not yet expose truthful compact live indicators for AWG, DNS, MTProto, IP family, and physical underlay as a single subsystem strip.
+- No verified live topology/Network Intelligence screen or historical Network Analytics dashboard is established by this UI work.
+- Responsive layout, screen-reader semantics, minimum touch target audit, contrast measurements, font-scale stress tests, and Android 9+ device screenshots remain unverified.
+- Existing Android screens use a mixture of XML and programmatic views. The next safe step is a component/theme inventory and semantic token extraction, not a broad rewrite.
+
