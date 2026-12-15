@@ -766,9 +766,6 @@ class AmneziaMtProtoRelayService : Service() {
                 "stage" to stage,
             ))
         }
-        val wasHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false) &&
-            prefs.getString("ksz_mtproto_proxy_state", "") == "READY"
-
         val started = synchronized(underlayRecoveryStateLock) {
             if (!isCurrentGeneration()) {
                 false
@@ -796,42 +793,49 @@ class AmneziaMtProtoRelayService : Service() {
             }
             val settings = MtProtoProxySettings(secretHex = MtProtoSecretStore(prefs).loadOrCreate())
             val current = selectedRoute
-            val currentIsHealthy = relay?.isRunning() == true &&
-                wasHealthy &&
+            // Upstream reachability is not listener health. If the local SOCKS
+            // listener is still alive on the same verified route, probe it in
+            // place and keep accepting clients even when Telegram is unreachable.
+            // Restart only when the listener is actually down or its route policy
+            // no longer matches the selected binding.
+            val currentListenerMatches = relay?.isRunning() == true &&
                 current != null &&
                 current.mode == binding.mode &&
                 current.routeName == binding.routeName &&
                 current.allowDirectTcpFallback == binding.allowDirectTcpFallback
-            if (currentIsHealthy) {
+            if (currentListenerMatches) {
                 val currentProbe = runHealthProbe(settings, timeoutMillis = 10_000)
                 if (!isCurrentGeneration()) {
                     recordSuperseded("existing_route_probe")
                     return
                 }
-                if (currentProbe.passed) {
-                    val published = synchronized(underlayRecoveryStateLock) {
-                        if (!isCurrentGeneration()) {
-                            false
-                        } else {
-                            prefs.edit()
-                                .putBoolean("ksz_mtproto_proxy_running", true)
-                                .putBoolean("ksz_mtproto_proxy_healthy", true)
-                                .putString("ksz_mtproto_proxy_state", "READY")
-                                .putString("ksz_mtproto_proxy_error", "")
-                                .apply()
-                            true
-                        }
+                val published = synchronized(underlayRecoveryStateLock) {
+                    if (!isCurrentGeneration()) {
+                        false
+                    } else {
+                        prefs.edit()
+                            .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                            .putBoolean("ksz_mtproto_proxy_healthy", currentProbe.passed)
+                            .putString("ksz_mtproto_proxy_state", if (currentProbe.passed) "READY" else "DEGRADED")
+                            .putString("ksz_mtproto_proxy_error", if (currentProbe.passed) "" else currentProbe.detail.take(160))
+                            .apply()
+                        true
                     }
-                    if (!published) {
-                        recordSuperseded("existing_route_publish")
-                        return
-                    }
-                    KszEventLog.record(applicationContext, "mtproto_self_check_passed", details = mapOf(
-                        "mode" to binding.mode.name, "route" to binding.routeName,
-                        "duration_ms" to currentProbe.latencyMs.toString(),
-                    ))
+                }
+                if (!published) {
+                    recordSuperseded("existing_route_publish")
                     return
                 }
+                KszEventLog.record(applicationContext,
+                    if (currentProbe.passed) "mtproto_self_check_passed" else "mtproto_self_check_upstream_unavailable",
+                    if (currentProbe.passed) "INFO" else "WARN",
+                    mapOf(
+                        "mode" to binding.mode.name, "route" to binding.routeName,
+                        "duration_ms" to currentProbe.latencyMs.toString(),
+                        "detail" to currentProbe.detail.take(120),
+                        "listener_kept" to "true",
+                    ))
+                return
             }
 
             val restarted = relayRestartMutex.withLock {

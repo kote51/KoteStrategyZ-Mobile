@@ -140,6 +140,16 @@ if "useNegativeCache = !bypassNegativeCache" not in server:
 if "MtProtoWsFailureCache.clearAll()" not in server:
     raise SystemExit("AWG recovery does not clear the MTProto negative address cache")
 service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+repair_start = service.index("private suspend fun selfCheckAndRepair()")
+repair_end = service.index("private suspend fun runHealthProbe(", repair_start)
+repair_body = service[repair_start:repair_end]
+if "val currentListenerMatches = relay?.isRunning() == true" not in repair_body:
+    raise SystemExit("MTProto self-repair must distinguish a live local listener from upstream health")
+if '"listener_kept" to "true"' not in repair_body or '"mtproto_self_check_upstream_unavailable"' not in repair_body:
+    raise SystemExit("MTProto upstream failure must be reported without restarting a healthy local listener")
+if repair_body.index("if (currentListenerMatches)") > repair_body.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)'):
+    raise SystemExit("MTProto must check and retain a matching listener before considering restart")
+
 for marker in [
     '"underlay_network_changed"',
     '"mtproto_upstream_route_selected"',
