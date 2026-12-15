@@ -17,7 +17,7 @@ proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text
 for token in (
     "private volatile int currentTunnelHandle = -1",
     "awgNotifyUnderlayChanged(backend.currentTunnelHandle)",
-    "networkIds.add(network.hashCode())",
+    "networkIds.add(network.hashCode() + \":\" + caps.hashCode() + \":\" + (links == null ? 0 : links.hashCode()))",
     "snapshot.equals(lastUnderlaySnapshot)",
 ):
     if token not in backend:
