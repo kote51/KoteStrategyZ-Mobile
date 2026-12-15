@@ -3,13 +3,18 @@ package device
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"testing"
 	"net/netip"
 	"time"
 
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
 )
 
 func testKSZIPv4TCPDNSPacket() []byte {
@@ -241,4 +246,38 @@ func TestKSZTCPDNSProxyStartsDualStackListener(t *testing.T) {
 	if err != nil { t.Fatalf("dual-stack TCP DNS proxy failed to start: %v", err) }
 	defer proxy.Close()
 	if len(proxy.listeners) != 1 { t.Fatalf("listener count=%d, want one dual-stack listener", len(proxy.listeners)) }
+}
+
+func TestKSZTCPDNSProxyAcceptsIPv4AndIPv6TCPConnections(t *testing.T) {
+	proxy, err := newKSZTCPDNSProxy(nil, 1500)
+	if err != nil { t.Fatalf("dual-stack TCP DNS proxy failed to start: %v", err) }
+	// This test uses gVisor's internal local-route handling. Disable the TUN
+	// notification callback so any unexpected external packet cannot be
+	// mistaken for a successful local TCP handshake.
+	proxy.endpoint.RemoveNotify(proxy.notifyHandle)
+	proxy.notifyHandle = nil
+	defer proxy.Close()
+
+	cases := []struct {
+		name string
+		source netip.Addr
+		destination netip.Addr
+		protocol tcpip.NetworkProtocolNumber
+	}{
+		{name: "IPv4", source: netip.MustParseAddr("10.0.0.2"), destination: netip.MustParseAddr("1.1.1.1"), protocol: ipv4.ProtocolNumber},
+		{name: "IPv6", source: netip.MustParseAddr("2001:db8::2"), destination: netip.MustParseAddr("2001:db8::53"), protocol: ipv6.ProtocolNumber},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := proxy.ensureLocalAddress(tc.source); err != nil { t.Fatalf("register client address: %v", err) }
+			if err := proxy.ensureLocalAddress(tc.destination); err != nil { t.Fatalf("register DNS address: %v", err) }
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			local := tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFromSlice(tc.source.AsSlice()), Port: 53000}
+			remote := tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFromSlice(tc.destination.AsSlice()), Port: 53}
+			conn, err := gonet.DialTCPWithBind(ctx, proxy.stack, local, remote, tc.protocol)
+			if err != nil { t.Fatalf("TCP handshake to local DNS listener failed: %v", err) }
+			_ = conn.Close()
+		})
+	}
 }

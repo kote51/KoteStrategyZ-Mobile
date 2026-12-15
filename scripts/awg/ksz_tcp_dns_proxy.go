@@ -321,6 +321,10 @@ func newKSZTCPDNSProxy(device *Device, mtu int) (*kszTCPDNSProxy, error) {
 	return p, nil
 }
 
+func (p *kszTCPDNSProxy) logVerbosef(format string, args ...interface{}) {
+	if p.device != nil && p.device.log != nil { p.device.log.Verbosef(format, args...) }
+}
+
 func (p *kszTCPDNSProxy) WriteNotify() {
 	for {
 		packet := p.endpoint.Read()
@@ -339,7 +343,7 @@ func (p *kszTCPDNSProxy) WriteNotify() {
 		case <-p.closed:
 			return
 		default:
-			p.device.log.Verbosef("KSZ TCP DNS response queue full; TCP retransmission will recover")
+			p.logVerbosef("KSZ TCP DNS response queue full; TCP retransmission will recover")
 		}
 	}
 }
@@ -351,11 +355,12 @@ func (p *kszTCPDNSProxy) writeLoop() {
 		case <-p.closed:
 			return
 		case packet := <-p.outbound:
+			if p.device == nil { continue } // test-only stack instances have no TUN writer.
 			p.device.kszTunWriteMu.Lock()
 			_, err := p.device.tun.device.Write([][]byte{packet}, 0)
 			p.device.kszTunWriteMu.Unlock()
 			if err != nil && !p.device.isClosed() {
-				p.device.log.Verbosef("KSZ TCP DNS TUN response write failed: %v", err)
+				p.logVerbosef("KSZ TCP DNS TUN response write failed: %v", err)
 			}
 		}
 	}
@@ -413,7 +418,7 @@ func (p *kszTCPDNSProxy) acceptLoop(listener *gonet.TCPListener) {
 			case <-p.closed:
 				return
 			default:
-				p.device.log.Verbosef("KSZ TCP DNS listener stopped: %v", err)
+				p.logVerbosef("KSZ TCP DNS listener stopped: %v", err)
 				return
 			}
 		}
@@ -447,23 +452,23 @@ func (p *kszTCPDNSProxy) serveConn(conn net.Conn) {
 		query, err := kszReadTCPDNSMessage(conn)
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
-				p.device.log.Verbosef("KSZ TCP DNS request rejected: %v", err)
+				p.logVerbosef("KSZ TCP DNS request rejected: %v", err)
 			}
 			return
 		}
 		if !p.device.isUp() || !p.device.kszDoHBootstrapRouted() {
-			p.device.log.Verbosef("KSZ TCP DNS blocked: AWG route unavailable (fail-closed)")
+			p.logVerbosef("KSZ TCP DNS blocked: AWG route unavailable (fail-closed)")
 			return
 		}
 		ctx, cancel := context.WithTimeout(p.ctx, kszDoHTimeout)
 		response, err := kszDoHQuery(p.device, ctx, query)
 		cancel()
 		if err != nil {
-			p.device.log.Verbosef("KSZ TCP DNS DoH request failed (fail-closed): %v", err)
+			p.logVerbosef("KSZ TCP DNS DoH request failed (fail-closed): %v", err)
 			return
 		}
 		if !p.device.isUp() || !p.device.kszDoHBootstrapRouted() {
-			p.device.log.Verbosef("KSZ TCP DNS response discarded after AWG route change")
+			p.logVerbosef("KSZ TCP DNS response discarded after AWG route change")
 			return
 		}
 		_ = conn.SetDeadline(time.Now().Add(kszDoHTimeout))
