@@ -36,7 +36,7 @@ if "Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged" not in jni:
 for token in (
     "kszUnderlayCtx context.Context",
     "kszUnderlayCancel context.CancelFunc",
-    "kszUnderlayGeneration atomic.Uint64",
+    "kszDoHUnderlayGeneration atomic.Uint64",
     "device.kszDoHStopUnderlay()",
 ):
     if token not in device:
