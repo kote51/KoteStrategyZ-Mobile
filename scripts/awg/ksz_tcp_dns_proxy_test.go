@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"testing"
 	"net/netip"
 	"time"
@@ -278,6 +279,58 @@ func TestKSZTCPDNSProxyAcceptsIPv4AndIPv6TCPConnections(t *testing.T) {
 			conn, err := gonet.DialTCPWithBind(ctx, proxy.stack, local, remote, tc.protocol)
 			if err != nil { t.Fatalf("TCP handshake to local DNS listener failed: %v", err) }
 			_ = conn.Close()
+		})
+	}
+}
+
+func TestKSZTCPDNSProxyForwardsFramedDNSOverIPv4AndIPv6(t *testing.T) {
+	proxy, err := newKSZTCPDNSProxy(nil, 1500)
+	if err != nil { t.Fatalf("dual-stack TCP DNS proxy failed to start: %v", err) }
+	proxy.endpoint.RemoveNotify(proxy.notifyHandle)
+	proxy.notifyHandle = nil
+	proxy.routeAvailable = func() bool { return true }
+	proxy.doHQuery = func(_ context.Context, query []byte) ([]byte, error) {
+		if !kszValidateDNSQuery(query) { return nil, errors.New("test received invalid DNS query") }
+		response := append([]byte(nil), query...)
+		response[2] |= 0x80
+		return response, nil
+	}
+	defer proxy.Close()
+
+	cases := []struct {
+		name string
+		source netip.Addr
+		destination netip.Addr
+		protocol tcpip.NetworkProtocolNumber
+	}{
+		{name: "IPv4", source: netip.MustParseAddr("10.0.0.3"), destination: netip.MustParseAddr("1.0.0.1"), protocol: ipv4.ProtocolNumber},
+		{name: "IPv6", source: netip.MustParseAddr("2001:db8::3"), destination: netip.MustParseAddr("2001:db8::54"), protocol: ipv6.ProtocolNumber},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := proxy.ensureLocalAddress(tc.source); err != nil { t.Fatalf("register client address: %v", err) }
+			if err := proxy.ensureLocalAddress(tc.destination); err != nil { t.Fatalf("register DNS address: %v", err) }
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			local := tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFromSlice(tc.source.AsSlice()), Port: 53010}
+			remote := tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFromSlice(tc.destination.AsSlice()), Port: 53}
+			conn, err := gonet.DialTCPWithBind(ctx, proxy.stack, local, remote, tc.protocol)
+			if err != nil { t.Fatalf("TCP handshake to local DNS listener failed: %v", err) }
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+			for i := 0; i < 2; i++ {
+				query := append([]byte(nil), testKSZIPv4DNSQuery()[28:]...)
+				query[0] = byte(query[0] + byte(i))
+				if err := kszWriteTCPDNSMessage(conn, query); err != nil { t.Fatalf("write DNS-over-TCP query %d: %v", i, err) }
+				var prefix [2]byte
+				if _, err := io.ReadFull(conn, prefix[:]); err != nil { t.Fatalf("read DNS-over-TCP response length %d: %v", i, err) }
+				n := int(binary.BigEndian.Uint16(prefix[:]))
+				if n < 12 || n > kszDoHMaxDNS { t.Fatalf("response frame length %d is invalid", n) }
+				response := make([]byte, n)
+				if _, err := io.ReadFull(conn, response); err != nil { t.Fatalf("read DNS-over-TCP response %d: %v", i, err) }
+				if !kszValidateDNSResponse(query, response) { t.Fatalf("response %d did not match the original DNS query", i) }
+			}
 		})
 	}
 }

@@ -25,7 +25,7 @@ required_source = [
     "gonet.ListenTCP",
     "kszReadTCPDNSMessage",
     "kszWriteTCPDNSMessage",
-    "kszDoHQuery(p.device, ctx, query)",
+    "kszDoHQuery(device, ctx, query)",
     "device.kszDoHBootstrapRouted()",
     "context.WithTimeout(p.ctx, kszDoHTimeout)",
     "device.kszTunWriteMu.Lock()",
@@ -52,6 +52,7 @@ for test in (
     "TestKSZTCPDNSPacketParserBoundsTrailingPadding",
     "TestKSZTCPDNSProxyStartsDualStackListener",
     "TestKSZTCPDNSProxyAcceptsIPv4AndIPv6TCPConnections",
+    "TestKSZTCPDNSProxyForwardsFramedDNSOverIPv4AndIPv6",
     "TestKSZTCPDNSLengthPrefixedQueryRoundTrip",
     "TestKSZTCPDNSRejectsInvalidLengthsAndTruncatedFrames",
 ):
