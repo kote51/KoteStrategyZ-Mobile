@@ -111,8 +111,8 @@ func TestKSZTCPDNSPacketParserRejectsOtherTrafficAndTracksFragments(t *testing.T
 		t.Fatal("IPv4 first DNS fragment was not recognized")
 	}
 	next4, ok := kszParseTCPDNSPacket(testKSZIPv4TCPDNSContinuation())
-	if !ok || !next4.fragmented || next4.firstFragment || next4.fragmentKey != first4.fragmentKey {
-		t.Fatal("IPv4 continuation fragment was not correlated")
+	if !ok || !next4.fragmented || next4.firstFragment || next4.fragmentKey != first4.fragmentKey || next4.destination.String() != "1.1.1.1" {
+		t.Fatal("IPv4 continuation fragment lost its destination or correlation key")
 	}
 
 	first6, ok := kszParseTCPDNSPacket(testKSZIPv6TCPDNSFirstFragment())
@@ -120,8 +120,8 @@ func TestKSZTCPDNSPacketParserRejectsOtherTrafficAndTracksFragments(t *testing.T
 		t.Fatal("IPv6 first DNS fragment was not recognized")
 	}
 	next6, ok := kszParseTCPDNSPacket(testKSZIPv6TCPDNSContinuation())
-	if !ok || !next6.fragmented || next6.firstFragment || next6.fragmentKey != first6.fragmentKey {
-		t.Fatal("IPv6 continuation fragment was not correlated")
+	if !ok || !next6.fragmented || next6.firstFragment || next6.fragmentKey != first6.fragmentKey || next6.destination.String() != "2001:db8::35" {
+		t.Fatal("IPv6 continuation fragment lost its destination or correlation key")
 	}
 }
 
@@ -129,24 +129,63 @@ func TestKSZTCPDNSFragmentTrackerIsBoundedAndExpires(t *testing.T) {
 	var tracker kszTCPDNSFragmentTracker
 	now := time.Now()
 	key := kszTCPDNSFragmentKey{version: 4, source: netip.MustParseAddr("10.0.0.2"), destination: netip.MustParseAddr("1.1.1.1"), identification: 7}
-	if !tracker.remember(key, now) || !tracker.contains(key, now.Add(29*time.Second)) {
-		t.Fatal("tracked fragment key was not retained within its lifetime")
+	if !tracker.rememberFirst(key, now) || !tracker.observeContinuation(key, now.Add(29*time.Second)) {
+		t.Fatal("in-order DNS fragment set was not retained")
 	}
-	if tracker.contains(key, now.Add(31*time.Second)) {
+	if tracker.observeContinuation(key, now.Add(31*time.Second)) {
 		t.Fatal("expired fragment key was retained")
 	}
 	for i := uint32(0); i < 256; i++ {
 		k := key
 		k.identification = i + 100
-		if !tracker.remember(k, now) {
+		if !tracker.rememberFirst(k, now) {
 			t.Fatalf("fragment tracker filled unexpectedly at entry %d", i)
 		}
 	}
 	overflow := key
 	overflow.identification = 1000
-	if tracker.remember(overflow, now) {
+	if tracker.rememberFirst(overflow, now) {
 		t.Fatal("fragment tracker accepted more than its fixed capacity")
 	}
+}
+
+func TestKSZTCPDNSOutOfOrderFragmentsStayOnOneAWGPath(t *testing.T) {
+	var tracker kszTCPDNSFragmentTracker
+	now := time.Now()
+	key := kszTCPDNSFragmentKey{version: 4, source: netip.MustParseAddr("10.0.0.2"), destination: netip.MustParseAddr("1.1.1.1"), identification: 99}
+	if tracker.observeContinuation(key, now) { t.Fatal("orphan continuation was diverted to the local proxy") }
+	if tracker.rememberFirst(key, now.Add(time.Millisecond)) { t.Fatal("first fragment was diverted after its continuation already used AWG") }
+	if tracker.observeContinuation(key, now.Add(2*time.Millisecond)) { t.Fatal("later continuation changed route after out-of-order fallback") }
+
+	ordered := key
+	ordered.identification++
+	if !tracker.rememberFirst(ordered, now) || !tracker.observeContinuation(ordered, now.Add(time.Millisecond)) {
+		t.Fatal("in-order DNS fragments were not admitted to the local TCP proxy")
+	}
+}
+
+func TestKSZTCPDNSAcceptsShortFirstFragmentsWithDNSDestinationPort(t *testing.T) {
+	v4 := make([]byte, 28) // IPv4 header plus first 8 bytes of TCP.
+	v4[0], v4[8], v4[9] = 0x45, 64, 6
+	binary.BigEndian.PutUint16(v4[2:4], uint16(len(v4)))
+	binary.BigEndian.PutUint16(v4[6:8], 0x2000)
+	copy(v4[12:16], []byte{10, 0, 0, 2})
+	copy(v4[16:20], []byte{1, 1, 1, 1})
+	binary.BigEndian.PutUint16(v4[22:24], 53)
+	meta, ok := kszParseTCPDNSPacket(v4)
+	if !ok || !meta.firstFragment || !meta.fragmented { t.Fatal("short IPv4 first fragment was not recognized") }
+
+	v6 := make([]byte, 56) // IPv6 header, fragment header, first 8 bytes of TCP.
+	v6[0], v6[6], v6[7] = 0x60, 44, 64
+	binary.BigEndian.PutUint16(v6[4:6], 16)
+	copy(v6[8:24], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2})
+	copy(v6[24:40], []byte{0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 53})
+	v6[40] = 6
+	binary.BigEndian.PutUint16(v6[42:44], 1)
+	binary.BigEndian.PutUint32(v6[44:48], 0xabcdef01)
+	binary.BigEndian.PutUint16(v6[50:52], 53)
+	meta, ok = kszParseTCPDNSPacket(v6)
+	if !ok || !meta.firstFragment || !meta.fragmented { t.Fatal("short IPv6 first fragment was not recognized") }
 }
 
 func TestKSZTCPDNSLengthPrefixedQueryRoundTrip(t *testing.T) {
