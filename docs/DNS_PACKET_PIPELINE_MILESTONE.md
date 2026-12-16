@@ -32,3 +32,8 @@ This is an important safe integration step, not completed split routing:
 - The portable Kotlin `PacketClassificationPipeline` remains a separate tested component; the live native AWG classifier is the packet-loop hook.
 
 Go tests now assert that DIRECT and BLOCK candidates cannot bypass the AWG path before their enforcement adapters are available.
+
+
+## Native route-policy precedence parity
+
+The live Go classifier now has an atomically replaceable, validated route-policy snapshot matching the portable `DestinationRoutePolicy` precedence: service override, GeoSite override, country override/default, then unknown safe default. The default policy keeps RU DIRECT as a *candidate* and unknown/foreign traffic on AWG. Invalid policy snapshots are rejected without replacing the active policy. Native tests cover precedence, invalid replacement atomicity, and a DNS-attributed YouTube flow whose service override supersedes RU country classification. This still does not activate DIRECT or BLOCK packet handling: `kszApplyLiveDecision` remains fail-closed through AWG until those adapters are implemented. The policy snapshot is not yet populated from Android user settings/catalogs at runtime.
