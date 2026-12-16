@@ -562,7 +562,7 @@ int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation)
 }
 """, "Go-to-Kotlin physical socket JNI callback")
 jni = once(jni,
-"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
+"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
 """,
 """JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgPublishPhysicalNetwork(JNIEnv *env, jclass c, jint handle, jint network_id, jlong generation)
 {
@@ -570,7 +570,12 @@ jni = once(jni,
 }
 
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
-""", "physical network publication JNI callback")
+{
+    return awgNotifyUnderlayChanged(handle);
+}
+
+JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
+""", "physical network publication and underlay JNI callbacks")
 api = api.replace("// #include <android/log.h>\n", "// #include <android/log.h>\n// int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);\n", 1)
 api = once(api,
 """//export awgGetSocketV4
