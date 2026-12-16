@@ -21,6 +21,12 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.kotestrategyz.core.IpFamilyAutoController
 import com.kotestrategyz.core.IpFamilyMode
+import com.kotestrategyz.core.OperationFailureKind
+import com.kotestrategyz.core.OperationPhase
+import com.kotestrategyz.core.OperationSnapshot
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.Executors
 
 /**
@@ -46,6 +52,9 @@ class NetworkDiagnosticsActivity : Activity() {
     private var lastProfileEvent: String? = null
     @Volatile private var lastObservedSnapshot: NetworkSnapshot? = null
     private var latestReport: String = ""
+    private var diagnosticsGeneration: Long = 0L
+    private var diagnosticsState: OperationSnapshot<String> = OperationSnapshot()
+    @Volatile private var activityDestroyed: Boolean = false
     private val createLogRequestCode = 7412
     private val exportBackupRequestCode = 7413
     private val importBackupRequestCode = 7414
@@ -488,17 +497,19 @@ class NetworkDiagnosticsActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun runDiagnostics() {
+        if (diagnosticsState.phase == OperationPhase.LOADING ||
+            diagnosticsState.phase == OperationPhase.RETRYING
+        ) return
+        val generation = ++diagnosticsGeneration
+        diagnosticsState = diagnosticsState.begin(generation, System.currentTimeMillis())
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
         setConnectionIndicator(KszTheme.warning, "Проверка DNS, TCP и TLS…")
-        KszEventLog.record(this, "network_diagnostics_started")
-        latestReport = ""
-        val startedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-            .format(java.util.Date())
-        KszEventLog.writeLatestReport(this,
-            "KOTESTRATEGYZ — NETWORK LAB\nВремя формирования: $startedAt\nСтатус: сбор нового отчёта выполняется. Предыдущий отчёт заменён.\n")
-        output.text = "Ищу подтверждённые физические сети…"
+        KszEventLog.record(this, "network_diagnostics_started",
+            details = mapOf("generation" to generation.toString()))
+        output.text = "⏳ Проверяю физическую сеть, DNS, TCP и TLS…"
         executor.execute {
+            if (!diagnosticsState.acceptsCallback(generation)) return@execute
             try {
                 val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                 val networks = connectivity.allNetworks.filter { network ->
@@ -511,7 +522,11 @@ class NetworkDiagnosticsActivity : Activity() {
                 if (networks.isEmpty()) {
                     KszEventLog.record(this, "network_diagnostics_no_validated_network", "WARN")
                     setConnectionIndicator(KszTheme.statusError, "Нет подтверждённой физической сети")
-                    publish("Нет подтверждённой физической сети с доступом в Интернет.")
+                    finishDiagnosticsFailure(
+                        generation,
+                        OperationFailureKind.OFFLINE,
+                        "Нет подтверждённой физической сети с доступом в Интернет. Проверь Wi-Fi или мобильные данные и повтори проверку.",
+                    )
                     return@execute
                 }
 
@@ -595,13 +610,68 @@ class NetworkDiagnosticsActivity : Activity() {
                         setConnectionIndicator(KszTheme.warning, "Частично: часть проверок проходит, TLS требует внимания")
                     else -> setConnectionIndicator(KszTheme.statusError, "Плохо: большинство TCP-проверок не проходит")
                 }
-                KszEventLog.record(this, "network_diagnostics_completed")
-                publish(report.toString().ifBlank { "Не удалось получить сведения о физических сетях." })
+                KszEventLog.record(this, "network_diagnostics_completed",
+                    details = mapOf("generation" to generation.toString()))
+                publish(
+                    report.toString().ifBlank { "Не удалось получить сведения о физических сетях." },
+                    generation,
+                )
             } catch (error: Exception) {
-                KszEventLog.record(this, "network_diagnostics_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
+                KszEventLog.record(this, "network_diagnostics_failed", "ERROR",
+                    mapOf("reason" to error.javaClass.simpleName, "generation" to generation.toString()))
                 setConnectionIndicator(KszTheme.statusError, "Диагностика завершилась ошибкой")
-                publish("Ошибка диагностики: ${error.javaClass.simpleName}: ${error.message}")
+                val kind = when (error) {
+                    is SocketTimeoutException -> OperationFailureKind.TIMEOUT
+                    is UnknownHostException -> OperationFailureKind.OFFLINE
+                    is ConnectException -> OperationFailureKind.SERVICE_UNAVAILABLE
+                    is SecurityException -> OperationFailureKind.INTEGRITY
+                    else -> OperationFailureKind.INTERNAL
+                }
+                finishDiagnosticsFailure(
+                    generation,
+                    kind,
+                    when (kind) {
+                        OperationFailureKind.TIMEOUT -> "Истекло время ожидания сетевой проверки. Можно повторить."
+                        OperationFailureKind.OFFLINE -> "Не удалось определить доступную сеть. Проверь подключение и повтори."
+                        OperationFailureKind.SERVICE_UNAVAILABLE -> "Сетевая служба или удалённый узел не отвечает. Повтори позже."
+                        OperationFailureKind.INTEGRITY -> "Android не разрешил выполнить сетевую проверку. Проверь разрешения."
+                        else -> "Не удалось завершить диагностику. Открой журнал событий для безопасной технической причины."
+                    },
+                )
             }
+        }
+    }
+
+    private fun finishDiagnosticsFailure(
+        generation: Long,
+        kind: OperationFailureKind,
+        message: String,
+    ) {
+        runOnUiThread {
+            if (activityDestroyed || !diagnosticsState.acceptsCallback(generation)) return@runOnUiThread
+            diagnosticsState = diagnosticsState.fail(
+                kind = kind,
+                safeMessageKey = "network_diagnostics.\${kind.name.lowercase()}",
+                canRetry = kind in setOf(
+                    OperationFailureKind.OFFLINE,
+                    OperationFailureKind.SERVICE_UNAVAILABLE,
+                    OperationFailureKind.TIMEOUT,
+                    OperationFailureKind.INTERNAL,
+                ),
+                nowEpochMs = System.currentTimeMillis(),
+            )
+            output.text = buildString {
+                append("⚠ ").append(message)
+                diagnosticsState.lastSuccessAtEpochMs?.let { lastSuccess ->
+                    append("\\n\\nПоследний успешный отчёт сохранён: ")
+                    append(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                        .format(java.util.Date(lastSuccess)))
+                    append(". Он может быть устаревшим.")
+                    if (latestReport.isNotBlank()) append("\\n\\n").append(visibleReport(latestReport))
+                } ?: append("\\n\\nПредыдущего успешного отчёта пока нет.")
+            }
+            runButton.isEnabled = true
+            runButton.text = if (diagnosticsState.retryable) "Повторить диагностику" else "Запустить диагностику"
         }
     }
 
@@ -639,24 +709,26 @@ class NetworkDiagnosticsActivity : Activity() {
         }
     }
 
-    private fun publish(value: String) {
-        val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-            .format(java.util.Date())
-        latestReport = buildString {
-            append("KOTESTRATEGYZ — NETWORK LAB\n")
-            append("Время формирования: ").append(timestamp).append("\n")
-            append("Устройство: ").append(android.os.Build.MANUFACTURER).append(" ")
-                .append(android.os.Build.MODEL).append("\n")
-            append("Android: ").append(android.os.Build.VERSION.RELEASE)
-                .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
-            append("========================================\n")
-            append(value)
-            append("\n========================================\n")
-            append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
-        }
-        KszEventLog.writeLatestReport(this, latestReport)
+    private fun publish(value: String, generation: Long) {
         runOnUiThread {
-            output.text = visibleReport(value)
+            if (activityDestroyed || !diagnosticsState.acceptsCallback(generation)) return@runOnUiThread
+            diagnosticsState = diagnosticsState.succeed(value, System.currentTimeMillis())
+            val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+            .format(java.util.Date())
+            latestReport = buildString {
+                append("KOTESTRATEGYZ — NETWORK LAB\n")
+                append("Время формирования: ").append(timestamp).append("\n")
+                append("Устройство: ").append(android.os.Build.MANUFACTURER).append(" ")
+                    .append(android.os.Build.MODEL).append("\n")
+                append("Android: ").append(android.os.Build.VERSION.RELEASE)
+                    .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
+                append("========================================\n")
+                append(value)
+                append("\n========================================\n")
+                append("Секреты MTProto и приватные ключи в отчёт не включаются.\n")
+            }
+            KszEventLog.writeLatestReport(this, latestReport)
+            output.text = "✓ Диагностика завершена. Отчёт обновлён.\n\n" + visibleReport(value)
             runButton.isEnabled = true
             runButton.text = "Повторить диагностику"
         }
@@ -884,6 +956,8 @@ class NetworkDiagnosticsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        activityDestroyed = true
+        diagnosticsGeneration += 1
         networkMonitor?.close()
         networkMonitor = null
         executor.shutdownNow()
