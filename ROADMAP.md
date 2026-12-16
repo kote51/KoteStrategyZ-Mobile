@@ -149,12 +149,12 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 
 - [ ] Define explicit route classes: DIRECT_RU, VPN_FOREIGN, VPN_RESTRICTED, USER_OVERRIDE, and UNKNOWN.
 - [ ] Add a package catalog for known Russian and foreign apps, keyed by Android package name and app-signature identity where available; do not classify by display name alone.
-- [ ] Add a separately versioned destination catalog for verified domains/CIDRs, with source, update time, expiry, integrity validation, and rollback to the last-known-good snapshot.
+- [~] Add a separately versioned destination catalog for verified domains/CIDRs, with source, update time, expiry, integrity validation, and rollback to the last-known-good snapshot. Portable GeoIP/GeoSite matcher added for IPv4/IPv6 longest-prefix CIDRs and FULL/DOMAIN/KEYWORD domain rules; binary feed ingestion, signed/versioned delivery, expiry/rollback, and TUN integration remain pending.
 - [ ] Keep app classification and destination classification separate: a Russian app may contact foreign/restricted endpoints, and a foreign app may use Russian endpoints.
 - [ ] Implement deterministic precedence: explicit per-app user override; explicit destination rule; verified per-app class; safe default. Log the selected rule ID and reason without collecting browsing history.
 - [~] Provide per-app DIRECT / VPN / AUTO controls. A first package-level AWG include/exclude picker is implemented; per-app route presentation, explicit AUTO state, and real-device validation remain. On Android, package-level allow/disallow rules apply to the whole app; document this limitation in the UI.
 - [ ] For mixed apps, route individual connections by destination only after the existing AWG TUN packet path is integrated. Do not claim domain-level split routing from package exclusions alone.
-- [ ] Build destination classification with DNS/IP association and bounded TTL-aware caches; account for shared CDNs, IP reuse, IPv4/IPv6, DNS-over-HTTPS, encrypted ClientHello/ECH, QUIC, and applications with hard-coded IPs. Unknown or ambiguous destinations must follow the configured safe default.
+- [~] Build destination classification with DNS/IP association and bounded TTL-aware caches; account for shared CDNs, IP reuse, IPv4/IPv6, DNS-over-HTTPS, encrypted ClientHello/ECH, QUIC, and applications with hard-coded IPs. A portable GeoIP/GeoSite matcher now handles IPv4/IPv6 CIDR longest-prefix lookup and FULL/DOMAIN/KEYWORD rules; DNS/IP association, TTL cache, binary catalog ingestion, TUN integration, and safe-default route enforcement remain pending. Unknown or ambiguous destinations must follow the configured safe default.
 - [ ] Bind DIRECT flows to the currently validated physical Android Network; bind VPN flows to the existing AWG path. Prevent loops, cross-route socket reuse, and stale network bindings after handover.
 - [ ] Enforce DNS route consistency: DNS for a DIRECT flow must not silently escape through AWG, and DNS for a VPN flow must not leak to the physical network. Preserve IPv4/IPv6 parity.
 - [ ] Add a visible per-app/per-flow route inspector showing DIRECT, AWG, UNKNOWN, and the decision reason; do not expose full browsing history by default.
@@ -530,7 +530,7 @@ Target behavior: Russian apps and Russian destinations use the physical network 
 Detailed route classes, package/destination catalog rules, precedence, DNS/IP association, IPv4/IPv6 behavior, safe defaults, route inspection, and acceptance tests are tracked in [docs/COUNTRY_AWARE_SPLIT_ROUTING.md](docs/COUNTRY_AWARE_SPLIT_ROUTING.md).
 
 - [~] Implement per-app DIRECT / VPN / AUTO controls with explicit Android package-level semantics. Initial include-only / exclude-selected picker is wired into the existing AWG config; AUTO and device acceptance remain.
-- [ ] Integrate destination-aware classification into the existing AWG TUN path before claiming mixed-app domain routing.
+- [ ] Integrate destination-aware classification into the existing AWG TUN path before claiming mixed-app domain routing. Portable GeoIP/GeoSite classifier foundation added; binary datasets and live route adapter remain open.
 - [ ] Preserve DNS route consistency and prevent direct/VPN cross-route leaks.
 - [ ] Validate Russian, foreign, restricted, and mixed-domain apps on real Wi-Fi and mobile networks.
 - [ ] Keep Android's system VPN visibility limitation explicit; do not spoof platform APIs.
