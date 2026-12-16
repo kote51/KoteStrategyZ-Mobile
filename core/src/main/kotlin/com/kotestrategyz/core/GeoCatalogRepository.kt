@@ -53,7 +53,18 @@ class GeoCatalogRepository(
     private val trustedPublisherKey: PublicKey?,
     private val store: GeoCatalogSnapshotStore,
 ) {
-    fun current(): StoredGeoCatalog? = store.load()
+    /** Return the persisted snapshot only when its signature and decoded metadata still verify. */
+    fun current(): StoredGeoCatalog? {
+        val stored = try {
+            store.load()
+        } catch (_: Exception) {
+            return null
+        } ?: return null
+        return if (verifyStoredSnapshot(stored) != null) stored.copy(
+            payloadBytes = stored.payloadBytes.copyOf(),
+            detachedSignature = stored.detachedSignature.copyOf(),
+        ) else null
+    }
 
     fun install(payloadBytes: ByteArray, detachedSignature: ByteArray): GeoCatalogInstallResult {
         if (payloadBytes.isEmpty() || payloadBytes.size > GeoCatalogSignatureVerifier.MAX_PAYLOAD_BYTES) {
@@ -76,7 +87,11 @@ class GeoCatalogRepository(
         } catch (_: Exception) {
             return GeoCatalogInstallResult.Rejected("GEO_STORAGE_READ_FAILED")
         }
-        if (previous != null && candidate.revision <= previous.revision) {
+        val verifiedPrevious = previous?.let(::verifyStoredSnapshot)
+        if (previous != null && verifiedPrevious == null) {
+            return GeoCatalogInstallResult.Rejected("GEO_STORED_SNAPSHOT_INVALID")
+        }
+        if (verifiedPrevious != null && candidate.revision <= verifiedPrevious.revision) {
             return GeoCatalogInstallResult.Rejected("GEO_REVISION_ROLLBACK")
         }
 
@@ -92,6 +107,21 @@ class GeoCatalogRepository(
             return GeoCatalogInstallResult.Rejected("GEO_STORAGE_WRITE_FAILED")
         }
         return GeoCatalogInstallResult.Installed(candidate)
+    }
+
+    private fun verifyStoredSnapshot(stored: StoredGeoCatalog): VerifiedGeoCatalog? {
+        if (stored.revision <= 0L || stored.payloadSha256.length != 64) return null
+        if (!GeoCatalogSignatureVerifier.verify(
+                stored.payloadBytes,
+                stored.detachedSignature,
+                trustedPublisherKey,
+            )
+        ) return null
+        val decoded = runCatching { decodeVerified(stored.payloadBytes, stored.detachedSignature) }
+            .getOrNull() ?: return null
+        return decoded.takeIf {
+            it.revision == stored.revision && it.payloadSha256.equals(stored.payloadSha256, ignoreCase = true)
+        }
     }
 
     private fun decodeVerified(payloadBytes: ByteArray, signature: ByteArray): VerifiedGeoCatalog {
