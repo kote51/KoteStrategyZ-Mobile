@@ -45,6 +45,14 @@ tokens = {
     "ksz_status_unknown": "#8295A8",
     "ksz_dark_ink": "#06111D",
 }
+# Convert every remaining literal in the themed resources into a stable semantic token.
+# This keeps generated layouts free of inline colors even when the dashboard evolves.
+for path in targets:
+    source = path.read_text(encoding="utf-8")
+    for value in sorted(set(re.findall(r"#[0-9A-Fa-f]{6,8}", source))):
+        token_name = "ksz_custom_" + value[1:].lower()
+        tokens.setdefault(token_name, value.upper())
+
 values = res / "values"
 values.mkdir(parents=True, exist_ok=True)
 colors_file = values / "ksz_colors.xml"
