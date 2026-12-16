@@ -40,12 +40,12 @@ internal object KszPhysicalNetworkSocketBinder {
         generation: Long,
     ): Int = synchronized(lock) {
         if (generation <= selectedGeneration) return@synchronized STALE_GENERATION
-        if (network == null) {
-            selectedNetwork = null
-            selectedNetworkId = -1
-            selectedGeneration = generation
-            return@synchronized NETWORK_UNAVAILABLE
-        }
+        // Invalidate the previous selection before inspecting the replacement.
+        // A failed publish must never leave an old underlay eligible for binding.
+        selectedNetwork = null
+        selectedNetworkId = -1
+        selectedGeneration = generation
+        if (network == null) return@synchronized NETWORK_UNAVAILABLE
         val capabilities = connectivity.getNetworkCapabilities(network)
             ?: return@synchronized NETWORK_UNAVAILABLE
         val links = connectivity.getLinkProperties(network)
@@ -55,7 +55,6 @@ internal object KszPhysicalNetworkSocketBinder {
         }
         selectedNetwork = network
         selectedNetworkId = network.hashCode()
-        selectedGeneration = generation
         OK
     }
 
