@@ -67,6 +67,28 @@ trusted key, malformed signature, oversized input, or verification exception
 fails closed. Unit tests cover a valid publisher signature, payload tampering,
 a signature from a different key, missing trust, and oversized payloads.
 
+
+## Signature-first portable repository
+
+The portable core now includes `GeoCatalogRepository`. It authenticates the exact
+payload bytes before parsing, validates GeoIP/GeoSite records and route-policy
+fields, rejects unknown service identifiers and non-AWG unknown-destination
+defaults, and rejects duplicate or lower catalog revisions. Persisted snapshots
+are re-verified before they can be returned as current or used for rollback
+comparisons. The store contract requires one atomic durable replacement; a
+failed write leaves the prior snapshot untouched.
+
+Repository tests cover valid installation, payload tampering, malformed signed
+JSON, same/older revision rollback, failed persistence, corrupted stored state,
+missing trust, and typed service-override application.
+
+This is still a portable core pipeline, not a production updater. An Android
+implementation of `GeoCatalogSnapshotStore`, authenticated download transport,
+publisher-key provisioning/rotation, expiry policy, and controller-to-JNI
+handoff remain outstanding. No production signing key or signed dataset is
+available in the repository. The native classifier therefore remains inactive
+for live traffic, and physical-network DIRECT forwarding remains disabled.
+
 **This is a verification primitive, not production trust provisioning.** The
 caller must supply a public key pinned in the installed application (or obtained
 through an independently authenticated key-rotation mechanism). A public key
