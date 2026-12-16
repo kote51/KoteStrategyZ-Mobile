@@ -53,3 +53,25 @@ The pinned AmneziaWG Android build now generates a narrow live-snapshot entry po
 The Java boundary rejects empty snapshots, snapshots larger than 16 MiB, and non-ASCII Java strings. This is intentional: JNI `GetStringUTFChars` uses modified UTF-8. The Android serializer must emit ASCII JSON and encode any non-ASCII JSON characters as `\uXXXX` escapes. The Go decoder continues to enforce the version, exact payload digest, strict fields, size limits, and atomic publication.
 
 **Security gate remains closed:** SHA-256 is an integrity check, not publisher authentication. The Android application must verify a trusted publisher signature over the canonical signed catalog before calling `GoBackend.replaceLiveCatalogSnapshot`. The current controller does not yet invoke this API, and no catalog download, signature trust store, expiry policy, or rollback protection is claimed complete. Route decisions remain observational and applied traffic continues through AWG.
+
+## Detached publisher signature (Android/core verification primitive)
+
+The core module now provides `GeoCatalogSignatureVerifier`. It verifies a detached
+RSA PKCS#1 v1.5 / SHA-256 signature over the exact payload bytes, with domain
+separation:
+
+    ASCII("KSZ-GEO-CATALOG-V1\\n") || payload_bytes
+
+The detached signature is capped at 16 KiB and the payload at 16 MiB. A missing
+trusted key, malformed signature, oversized input, or verification exception
+fails closed. Unit tests cover a valid publisher signature, payload tampering,
+a signature from a different key, missing trust, and oversized payloads.
+
+**This is a verification primitive, not production trust provisioning.** The
+caller must supply a public key pinned in the installed application (or obtained
+through an independently authenticated key-rotation mechanism). A public key
+included in the downloaded catalog or supplied by the same untrusted server
+must never be passed as trusted. No production publisher key has been provided
+or pinned yet, so the Android controller does not call this verifier and the
+native catalog update path remains disabled.
+
