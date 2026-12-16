@@ -16,6 +16,8 @@ on:
       - 'scripts/test_mtproto_session_lifecycle.py'
       - 'scripts/test_event_log_privacy.py'
       - 'docs/ROADMAP_EXECUTION_BASELINE.md'
+      - 'docs/adr/**'
+      - 'scripts/test_adr_docs.py'
       - '.github/workflows/core-tests.yml'
   pull_request:
     paths:
@@ -29,6 +31,8 @@ on:
       - 'scripts/test_mtproto_session_lifecycle.py'
       - 'scripts/test_event_log_privacy.py'
       - 'docs/ROADMAP_EXECUTION_BASELINE.md'
+      - 'docs/adr/**'
+      - 'scripts/test_adr_docs.py'
       - '.github/workflows/core-tests.yml'
   workflow_dispatch:
 
@@ -51,6 +55,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Validate ADR documentation and links
+        run: python3 scripts/test_adr_docs.py
       - name: Run portable core tests
         run: gradle --no-daemon clean :core:test
       - name: Check MTProto route admission contract
