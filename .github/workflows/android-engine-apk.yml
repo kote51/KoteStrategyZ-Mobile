@@ -110,6 +110,9 @@ jobs:
       - name: Test encrypted GeoIP catalog storage
         run: python3 scripts/test_geo_catalog_android_store.py
 
+      - name: Test verified Geo catalog TUN handoff lifecycle
+        run: python3 scripts/test_geo_catalog_handoff.py
+
       - name: Test bounded diagnostics rendering and whitelist performance
         run: python3 scripts/test_diagnostics_render_limits.py
 
