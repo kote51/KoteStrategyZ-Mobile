@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define consistent, plain-language UI states for asynchronous work and connectivity failures across KSZ. This is a product/implementation specification; it does not claim that the states are already implemented in the app.
+Define consistent, plain-language UI states for asynchronous work and connectivity failures across KSZ. This is the product/implementation specification and acceptance contract. The shared portable state model is implemented, and Network Lab now has an initial Android integration for loading, offline/error, stale-report preservation, and stale-callback rejection; other screens and full acceptance remain open.
 
 ## Core principles
 
