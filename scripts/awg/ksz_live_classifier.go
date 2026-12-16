@@ -6,6 +6,7 @@ package device
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -83,12 +84,91 @@ func kszWireNameToHost(wire string) string {
 	return strings.Join(labels, ".")
 }
 
+type kszLiveRoutePolicy struct {
+	directCountries map[string]bool
+	countryOverrides map[string]string
+	geoSiteOverrides map[string]string
+	serviceOverrides map[string]string
+	unknownRoute string
+}
+
+func defaultKSZLiveRoutePolicy() kszLiveRoutePolicy {
+	return kszLiveRoutePolicy{
+		directCountries: map[string]bool{"RU": true},
+		countryOverrides: make(map[string]string),
+		geoSiteOverrides: make(map[string]string),
+		serviceOverrides: make(map[string]string),
+		unknownRoute: "AMNEZIA_WG",
+	}
+}
+
+func validKSZRoute(route string) bool {
+	return route == "DIRECT" || route == "AMNEZIA_WG" || route == "BLOCK"
+}
+
+func (p *kszLiveRoutePolicy) validate() error {
+	if !validKSZRoute(p.unknownRoute) { return errors.New("KSZ_ROUTE_UNKNOWN_INVALID") }
+	for country, route := range p.countryOverrides {
+		if len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' || !validKSZRoute(route) {
+			return errors.New("KSZ_ROUTE_COUNTRY_POLICY_INVALID")
+		}
+	}
+	for tag, route := range p.geoSiteOverrides {
+		if !regexp.MustCompile("^[a-z0-9][a-z0-9._-]{0,63}$").MatchString(tag) || !validKSZRoute(route) {
+			return errors.New("KSZ_ROUTE_GEOSITE_POLICY_INVALID")
+		}
+	}
+	for service, route := range p.serviceOverrides {
+		if service == "" || len(service) > 64 || !validKSZRoute(route) { return errors.New("KSZ_ROUTE_SERVICE_POLICY_INVALID") }
+	}
+	for country := range p.directCountries {
+		if len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' {
+			return errors.New("KSZ_ROUTE_DIRECT_COUNTRY_INVALID")
+		}
+	}
+	return nil
+}
+
+func (c *kszLiveClassifier) replaceRoutePolicy(candidate kszLiveRoutePolicy) error {
+	if len(candidate.directCountries) > 300 || len(candidate.countryOverrides) > 300 || len(candidate.geoSiteOverrides) > 500000 || len(candidate.serviceOverrides) > 4096 {
+		return errors.New("KSZ_ROUTE_POLICY_LIMIT")
+	}
+	copyPolicy := kszLiveRoutePolicy{
+		directCountries: make(map[string]bool, len(candidate.directCountries)),
+		countryOverrides: make(map[string]string, len(candidate.countryOverrides)),
+		geoSiteOverrides: make(map[string]string, len(candidate.geoSiteOverrides)),
+		serviceOverrides: make(map[string]string, len(candidate.serviceOverrides)),
+		unknownRoute: candidate.unknownRoute,
+	}
+	for k,v := range candidate.directCountries { copyPolicy.directCountries[k] = v }
+	for k,v := range candidate.countryOverrides { copyPolicy.countryOverrides[k] = v }
+	for k,v := range candidate.geoSiteOverrides { copyPolicy.geoSiteOverrides[k] = v }
+	for k,v := range candidate.serviceOverrides { copyPolicy.serviceOverrides[k] = v }
+	if err := copyPolicy.validate(); err != nil { return err }
+	c.mu.Lock()
+	c.routePolicy = copyPolicy
+	c.mu.Unlock()
+	return nil
+}
+
+func (p kszLiveRoutePolicy) decide(country string, tags []string, service string) (string, string) {
+	if route := p.serviceOverrides[service]; route != "" { return route, "SERVICE_OVERRIDE" }
+	for _, tag := range tags { if route := p.geoSiteOverrides[tag]; route != "" { return route, "GEOSITE_OVERRIDE" } }
+	if route := p.countryOverrides[country]; route != "" { return route, "COUNTRY_POLICY" }
+	if country != "" {
+		if p.directCountries[country] { return "DIRECT", "COUNTRY_POLICY" }
+		return "AMNEZIA_WG", "COUNTRY_POLICY"
+	}
+	return p.unknownRoute, "UNKNOWN_SAFE_DEFAULT"
+}
+
 type kszLiveClassifier struct {
 	mu sync.RWMutex
 	geoIP4 *kszLiveGeoIPNode
 	geoIP6 *kszLiveGeoIPNode
 	geoSite []kszLiveGeoSiteRule
 	dns map[netip.Addr]kszLiveDNSBinding
+	routePolicy kszLiveRoutePolicy
 }
 
 // replaceCatalog validates a complete candidate before atomically publishing it.
@@ -317,10 +397,9 @@ func (c *kszLiveClassifier) classify(packet []byte, now time.Time) (kszLiveDecis
 	}
 	c.mu.RUnlock()
 	d.service = kszServiceForHost(d.hostname)
-	if d.country != "" {
-		if d.country == "RU" { d.route, d.reason = "DIRECT", "COUNTRY_POLICY" } else { d.route, d.reason = "AMNEZIA_WG", "COUNTRY_POLICY" }
-	}
-	if d.service != "" && d.country == "" { d.route, d.reason = "AMNEZIA_WG", "UNKNOWN_SAFE_DEFAULT" }
+	policy := c.routePolicy
+	if policy.unknownRoute == "" { policy = defaultKSZLiveRoutePolicy() }
+	d.route, d.reason = policy.decide(d.country, d.geoSiteTags, d.service)
 	return d, true
 }
 
