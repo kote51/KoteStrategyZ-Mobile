@@ -521,6 +521,11 @@ JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgRegisterPhysicalBinder(
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         return -1;
     }
+    jmethodID verify_method = (*env)->GetStaticMethodID(env, binder_class, "verifySocketSourceFd", "(IIJ)I");
+    if (!verify_method || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        return -4;
+    }
     jclass global_class = (jclass)(*env)->NewGlobalRef(env, binder_class);
     if (!global_class || (*env)->ExceptionCheck(env)) {
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
@@ -540,13 +545,7 @@ JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgRegisterPhysicalBinder(
     ksz_vm = vm;
     ksz_binder_class = global_class;
     ksz_bind_socket_fd = method;
-    ksz_verify_socket_source_fd = (*env)->GetStaticMethodID(env, binder_class, "verifySocketSourceFd", "(IIJ)I");
-    if (!ksz_verify_socket_source_fd || (*env)->ExceptionCheck(env)) {
-        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-        (*env)->DeleteGlobalRef(env, global_class);
-        pthread_mutex_unlock(&ksz_binder_mutex);
-        return -4;
-    }
+    ksz_verify_socket_source_fd = verify_method;
     pthread_mutex_unlock(&ksz_binder_mutex);
     return 0;
 }
