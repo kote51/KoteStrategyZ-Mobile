@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Static regression contract for KSZ's single Android VPN/TUN ownership."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTROLLER = ROOT / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt"
+source = CONTROLLER.read_text(encoding="utf-8")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit("single VPN/TUN ownership contract: " + message)
+
+
+connect = source.split("fun connect(", 1)[1].split("fun replaceConfigForTransaction(", 1)[0]
+stop = source.split("private fun stopByeDpiAndAwait(", 1)[1].split("fun disconnect(", 1)[0]
+replace = source.split("fun replaceConfigForTransaction(", 1)[1].split("fun refreshDependentRoutesAfterVerifiedConfig(", 1)[0]
+disconnect = source.split("fun disconnect(", 1)[1]
+
+require("ServiceManager.stop(context)" in stop, "AWG connect must request ByeDPI stop")
+require("while (appStatus.first == AppStatus.Running" in stop, "AWG connect must await ByeDPI teardown")
+require("BYEDPI_STOP_TIMEOUT_MS" in stop and '"BYEDPI_STOP_TIMEOUT"' in stop,
+        "ByeDPI teardown must be bounded and fail closed")
+require(connect.index("stopByeDpiAndAwait(") < connect.index("Tunnel.State.UP, config"),
+        "ByeDPI teardown must complete before AWG TUN establishment")
+require("activeBackend.getState(tunnel) != Tunnel.State.UP" in connect,
+        "connect must reject an already-running AWG backend")
+require("activeBackend.setState(tunnel, Tunnel.State.DOWN, null)" in connect,
+        "failed AWG startup must attempt to release a partially established TUN")
+require("activeBackend.setUnderlayChangeListener(null)" in connect,
+        "failed AWG startup must detach its underlay listener")
+require("val activeBackend = backend ?: error" in replace,
+        "profile replacement must reuse the existing backend")
+require("GoBackend(" not in replace and "VpnService.Builder" not in replace,
+        "profile replacement must not create another backend or TUN")
+require("activeBackend.setState(tunnel, Tunnel.State.DOWN, null)" in replace,
+        "profile replacement must stop the existing tunnel before reconfiguration")
+require("peerCheckTask?.cancel(false)" in disconnect,
+        "disconnect must cancel pending peer-check work")
+require("activeBackend.setUnderlayChangeListener(null)" in disconnect,
+        "disconnect must detach the underlay listener")
+require("state = Tunnel.State.DOWN" in disconnect,
+        "disconnect must publish DOWN after teardown")
+print("Single Android VPN/TUN ownership static contract passed.")
