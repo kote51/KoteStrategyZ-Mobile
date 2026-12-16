@@ -33,7 +33,7 @@ type kszLiveGeoSiteRule struct {
 	re *regexp.Regexp
 }
 
-type kszLiveDNSBinding struct {
+type kszLiveGeoIPNode struct {\n\tchild [2]*kszLiveGeoIPNode\n\tcountry string\n\tpriority int\n\thasValue bool\n}\n\ntype kszLiveDNSBinding struct {
 	hostname string
 	expires time.Time
 }
@@ -90,20 +90,16 @@ func (c *kszLiveClassifier) replaceCatalog(geoIP []kszLiveGeoIPRule, geoSite []k
 	if len(geoIP) > 500000 || len(geoSite) > 500000 {
 		return errors.New("KSZ_GEO_CATALOG_LIMIT")
 	}
-	ipCopy := append([]kszLiveGeoIPRule(nil), geoIP...)
-	for i := range ipCopy {
-		r := &ipCopy[i]
-		if !r.prefix.IsValid() || len(r.country) != 2 || r.country[0] < 'A' || r.country[0] > 'Z' || r.country[1] < 'A' || r.country[1] > 'Z' {
+	ipRoot4, ipRoot6 := &kszLiveGeoIPNode{}, &kszLiveGeoIPNode{}
+	for _, rule := range geoIP {
+		if !rule.prefix.IsValid() || len(rule.country) != 2 || rule.country[0] < 'A' || rule.country[0] > 'Z' || rule.country[1] < 'A' || rule.country[1] > 'Z' {
 			return errors.New("KSZ_GEOIP_RULE_INVALID")
 		}
-		r.prefix = r.prefix.Masked()
+		prefix := rule.prefix.Masked()
+		root := ipRoot6
+		if prefix.Addr().Is4() { root = ipRoot4 }
+		insertKSZGeoIP(root, prefix, rule.country, rule.priority)
 	}
-	sort.Slice(ipCopy, func(i, j int) bool {
-		if ipCopy[i].prefix.Bits() != ipCopy[j].prefix.Bits() {
-			return ipCopy[i].prefix.Bits() > ipCopy[j].prefix.Bits()
-		}
-		return ipCopy[i].priority > ipCopy[j].priority
-	})
 	siteCopy := append([]kszLiveGeoSiteRule(nil), geoSite...)
 	for i := range siteCopy {
 		r := &siteCopy[i]
@@ -124,10 +120,56 @@ func (c *kszLiveClassifier) replaceCatalog(geoIP []kszLiveGeoIPRule, geoSite []k
 	}
 	sort.SliceStable(siteCopy, func(i, j int) bool { return siteCopy[i].priority > siteCopy[j].priority })
 	c.mu.Lock()
-	c.geoIP, c.geoSite = ipCopy, siteCopy
+	c.geoIP4, c.geoIP6, c.geoSite = ipRoot4, ipRoot6, siteCopy
 	if c.dns == nil { c.dns = make(map[netip.Addr]kszLiveDNSBinding) }
 	c.mu.Unlock()
 	return nil
+}
+
+func insertKSZGeoIP(root *kszLiveGeoIPNode, prefix netip.Prefix, country string, priority int) {
+	node := root
+	addr := prefix.Addr()
+	for bit := 0; bit < prefix.Bits(); bit++ {
+		value := 0
+		if addr.Is4() {
+			bytes := addr.As4()
+			value = int((bytes[bit/8] >> uint(7-bit%8)) & 1)
+		} else {
+			bytes := addr.As16()
+			value = int((bytes[bit/8] >> uint(7-bit%8)) & 1)
+		}
+		if node.child[value] == nil { node.child[value] = &kszLiveGeoIPNode{} }
+		node = node.child[value]
+	}
+	if !node.hasValue || priority > node.priority {
+		node.country, node.priority, node.hasValue = country, priority, true
+	}
+}
+
+func lookupKSZGeoIP(root4, root6 *kszLiveGeoIPNode, addr netip.Addr) string {
+	if !addr.IsValid() { return "" }
+	addr = addr.Unmap()
+	node := root6
+	var bytes []byte
+	if addr.Is4() {
+		node = root4
+		v := addr.As4()
+		bytes = v[:]
+	} else {
+		v := addr.As16()
+		bytes = v[:]
+	}
+	if node == nil { return "" }
+	best := ""
+	if node.hasValue { best = node.country }
+	maxBits := len(bytes)*8
+	for bit := 0; bit < maxBits; bit++ {
+		value := int((bytes[bit/8] >> uint(7-bit%8)) & 1)
+		node = node.child[value]
+		if node == nil { break }
+		if node.hasValue { best = node.country }
+	}
+	return best
 }
 
 func (c *kszLiveClassifier) learnDNSResponse(query, response []byte, now time.Time) {
@@ -254,9 +296,7 @@ func (c *kszLiveClassifier) classify(packet []byte, now time.Time) (kszLiveDecis
 	c.mu.RLock()
 	binding, hasDNS := c.dns[flow.destination]
 	if hasDNS && binding.expires.After(now) { d.hostname = binding.hostname }
-	for _, rule := range c.geoIP {
-		if rule.prefix.Contains(flow.destination) { d.country = rule.country; break }
-	}
+	d.country = lookupKSZGeoIP(c.geoIP4, c.geoIP6, flow.destination)
 	for _, rule := range c.geoSite {
 		matched := false
 		switch rule.matchType {
