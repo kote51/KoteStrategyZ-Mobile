@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wire Android AWG underlay changes through JNI into native DoH cancellation."""
+"""Wire Android AWG underlay changes through JNI into DoH invalidation and UDP bind refresh."""
 from pathlib import Path
 import sys
 
@@ -307,4 +307,4 @@ func (device *Device) kszDoHStopUnderlay() {
 }
 """
 proxy_path.write_text(proxy, encoding="utf-8")
-print("Patched AWG JNI underlay invalidation, route-proof reset, and generation-scoped DoH cancellation.")
+print("Patched AWG JNI underlay invalidation, DoH cancellation, and UDP bind refresh.")
