@@ -5,14 +5,17 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import java.io.FileDescriptor
+import android.os.ParcelFileDescriptor
 import java.io.IOException
 import java.net.InetAddress
 
 /**
  * Narrow Android-side endpoint for the future AWG/JNI DIRECT socket bridge.
  *
- * The native caller owns the descriptor. A non-zero result means it MUST close
- * the descriptor and must never retry it on the process-default network.
+ * The native caller retains ownership of its descriptor. bindSocketFd() duplicates
+ * it for Android binding; the duplicate is always closed here. The native caller
+ * must close its original exactly once after the result, success or failure, and
+ * must never retry it on the process-default network.
  * This class does not enable DIRECT packet forwarding by itself.
  */
 internal object KszPhysicalNetworkSocketBinder {
@@ -23,11 +26,13 @@ internal object KszPhysicalNetworkSocketBinder {
     const val NETWORK_NOT_VALIDATED = -4
     const val BIND_FAILED = -5
     const val SOURCE_NOT_ON_NETWORK = -6
+    const val FD_DUPLICATION_FAILED = -7
 
     private val lock = Any()
     @Volatile private var selectedNetwork: Network? = null
     @Volatile private var selectedNetworkId: Int = -1
     @Volatile private var selectedGeneration: Long = 0L
+    @Volatile private var selectedConnectivity: ConnectivityManager? = null
 
     /**
      * Publish only an explicitly selected physical network. The caller must
@@ -44,6 +49,7 @@ internal object KszPhysicalNetworkSocketBinder {
         // A failed publish must never leave an old underlay eligible for binding.
         selectedNetwork = null
         selectedNetworkId = -1
+        selectedConnectivity = null
         selectedGeneration = generation
         if (network == null) return@synchronized NETWORK_UNAVAILABLE
         val capabilities = connectivity.getNetworkCapabilities(network)
@@ -55,6 +61,7 @@ internal object KszPhysicalNetworkSocketBinder {
         }
         selectedNetwork = network
         selectedNetworkId = network.hashCode()
+        selectedConnectivity = connectivity
         OK
     }
 
@@ -64,6 +71,7 @@ internal object KszPhysicalNetworkSocketBinder {
         if (generation < selectedGeneration) return@synchronized STALE_GENERATION
         selectedNetwork = null
         selectedNetworkId = -1
+        selectedConnectivity = null
         selectedGeneration = generation
         NETWORK_UNAVAILABLE
     }
@@ -99,6 +107,31 @@ internal object KszPhysicalNetworkSocketBinder {
         }
         if (!stillValidated(connectivity, network)) return@synchronized NETWORK_NOT_VALIDATED
         OK
+    }
+
+    /**
+     * JNI-friendly entry point. ParcelFileDescriptor.fromFd duplicates the
+     * caller's descriptor: Android binds and closes only the duplicate, while
+     * Go remains the sole owner of the original and closes it exactly once.
+     */
+    @JvmStatic
+    fun bindSocketFd(
+        fd: Int,
+        expectedNetworkId: Int,
+        expectedGeneration: Long,
+    ): Int {
+        if (fd < 0) return BIND_FAILED
+        val connectivity = selectedConnectivity ?: return NETWORK_UNAVAILABLE
+        val duplicate = try {
+            ParcelFileDescriptor.fromFd(fd)
+        } catch (_: IOException) {
+            return FD_DUPLICATION_FAILED
+        } catch (_: RuntimeException) {
+            return FD_DUPLICATION_FAILED
+        }
+        return duplicate.use { pfd ->
+            bindSocket(connectivity, pfd.fileDescriptor, expectedNetworkId, expectedGeneration)
+        }
     }
 
     /** Verify getsockname() output against the selected Network's current links. */
