@@ -122,6 +122,9 @@ jobs:
       - name: Test GitHub Releases lookup and channel UI
         run: python3 scripts/test_github_release_repository.py
 
+      - name: Test structured release metadata generator
+        run: python3 scripts/test_release_metadata.py
+
       - name: Test verified Geo catalog TUN handoff lifecycle
         run: python3 scripts/test_geo_catalog_handoff.py
       - name: Test bounded HTTPS Geo catalog update transport
