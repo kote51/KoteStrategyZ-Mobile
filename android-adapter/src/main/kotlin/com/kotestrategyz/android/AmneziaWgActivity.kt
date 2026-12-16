@@ -349,10 +349,124 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         content.addView(generatorAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
+        val updateHistoryAction = Button(this).apply {
+            text = "Версия приложения · История обновлений"
+            isAllCaps = false
+            textSize = 13f
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setTextColor(KszTheme.textSupport)
+            backgroundTintList = null
+            background = roundedBackground(KszTheme.surfaceRaised, dp(14), KszTheme.stroke, dp(1))
+            setOnClickListener { showUpdateHistoryDialog() }
+        }
+        content.addView(updateHistoryAction, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+
         KszTypography.applyRecursively(scroll)
         setContentView(scroll)
         refreshSavedLabel()
         refreshAppSplitLabel()
+    }
+
+    private fun showUpdateHistoryDialog() {
+        val packageInfo = packageManager.getPackageInfo(packageName, 0)
+        val versionName = packageInfo.versionName ?: "не указана"
+        val versionCode = packageInfo.versionCode.toLong()
+        val records = KszUpdateAttemptStore.list(applicationContext)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        body.addView(TextView(this).apply {
+            text = "Установленная версия: $versionName ($versionCode)"
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(KszTheme.textPrimary)
+            setPadding(0, dp(4), 0, dp(10))
+        })
+        body.addView(TextView(this).apply {
+            text = "Канал релизов и получение обновлений будут подключены следующим этапом."
+            textSize = 12f
+            setTextColor(KszTheme.textSecondary)
+            setPadding(0, 0, 0, dp(10))
+        })
+        if (records.isEmpty()) {
+            body.addView(TextView(this).apply {
+                text = "История пока пуста. Здесь появятся проверки, загрузки и результаты установки обновлений."
+                textSize = 13f
+                setTextColor(KszTheme.textBody)
+                setPadding(0, dp(8), 0, dp(12))
+            })
+        } else {
+            val dateFormat = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault())
+            records.forEach { record ->
+                val stateLabel = when (record.state) {
+                    com.kotestrategyz.core.UpdateAttemptState.CHECK_STARTED -> "Проверка начата"
+                    com.kotestrategyz.core.UpdateAttemptState.UP_TO_DATE -> "Установлена последняя версия"
+                    com.kotestrategyz.core.UpdateAttemptState.UPDATE_AVAILABLE -> "Доступно обновление"
+                    com.kotestrategyz.core.UpdateAttemptState.RELEASE_LOOKUP_FAILED -> "Не удалось получить релиз"
+                    com.kotestrategyz.core.UpdateAttemptState.ASSET_NOT_FOUND -> "APK не найден"
+                    com.kotestrategyz.core.UpdateAttemptState.DOWNLOAD_FAILED -> "Ошибка загрузки"
+                    com.kotestrategyz.core.UpdateAttemptState.CHECKSUM_MISMATCH -> "Не совпала контрольная сумма"
+                    com.kotestrategyz.core.UpdateAttemptState.SIGNATURE_INVALID -> "Недействительная подпись"
+                    com.kotestrategyz.core.UpdateAttemptState.INCOMPATIBLE_PACKAGE -> "Несовместимый пакет"
+                    com.kotestrategyz.core.UpdateAttemptState.INSTALLER_LAUNCHED -> "Открыт установщик · ожидается подтверждение"
+                    com.kotestrategyz.core.UpdateAttemptState.USER_CANCELLED -> "Установка отменена"
+                    com.kotestrategyz.core.UpdateAttemptState.INSTALL_PENDING -> "Ожидается завершение установки"
+                    com.kotestrategyz.core.UpdateAttemptState.INSTALL_FAILED -> "Установка не удалась"
+                    com.kotestrategyz.core.UpdateAttemptState.INSTALLED_VERIFIED -> "Установка подтверждена"
+                    com.kotestrategyz.core.UpdateAttemptState.OUTCOME_UNKNOWN -> "Результат неизвестен"
+                }
+                val title = record.targetVersionName?.let { " → $it" }.orEmpty()
+                val metadata = buildList {
+                    record.assetName?.let { add(it) }
+                    record.reasonCode?.let { add("Код: $it") }
+                    record.downloadedBytes.takeIf { it > 0 }?.let { add("Загружено: ${formatBytes(it)}") }
+                }.joinToString(" · ")
+                body.addView(TextView(this).apply {
+                    text = "$stateLabel$title\n${dateFormat.format(java.util.Date(record.updatedAtEpochMs))}" +
+                        if (metadata.isBlank()) "" else "\n$metadata"
+                    textSize = 12f
+                    setTextColor(KszTheme.textBody)
+                    setPadding(0, dp(8), 0, dp(8))
+                })
+            }
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(body)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(360))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Версия и история обновлений")
+            .setView(scroll)
+            .setNeutralButton("Экспорт JSON") { _, _ ->
+                runCatching { KszUpdateAttemptStore.exportRedacted(applicationContext) }
+                    .onSuccess { json ->
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_SUBJECT, "KSZ · История обновлений")
+                            putExtra(Intent.EXTRA_TEXT, json)
+                        }
+                        startActivity(Intent.createChooser(share, "Экспорт истории обновлений"))
+                    }
+                    .onFailure { showStatus("Не удалось экспортировать историю: ${it.javaClass.simpleName}") }
+            }
+            .setNegativeButton("Закрыть", null)
+            .setPositiveButton("Очистить историю") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Очистить историю обновлений?")
+                    .setMessage("Будут удалены все сохранённые записи об обновлениях. Это действие нельзя отменить.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Очистить") { _, _ ->
+                        runCatching { KszUpdateAttemptStore.clear(applicationContext) }
+                            .onSuccess { showStatus("История обновлений очищена.") }
+                            .onFailure { showStatus("Не удалось очистить историю: ${it.javaClass.simpleName}") }
+                    }
+                    .show()
+            }
+            .show()
     }
 
     private fun metricValue(initial: String) = TextView(this).apply {
