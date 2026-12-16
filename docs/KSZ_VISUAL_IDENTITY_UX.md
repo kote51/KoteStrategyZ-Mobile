@@ -166,3 +166,13 @@ Workflow run `49657363832` on the active work branch passed the following UI-spe
 - Dashboard section labels for system state, live network status, and tools are marked as accessibility headings.
 - The premium UI contract test now checks these semantics and enforces a minimum 48dp height plus a visible text label for every dashboard MaterialButton.
 - This is source-level regression coverage only. TalkBack behavior, large font rendering, contrast, switch access, and real-device touch usability remain unverified and must stay open in the acceptance checklist.
+
+
+### Cyber Cat state expressions (2026-12-16)
+
+- The dashboard header now uses an original KSZ vector mascot rather than a lettermark.
+- Five expression variants are generated: idle, connecting, protected, degraded, and error.
+- The dashboard selects the expression from observed MTProto relay state, AmneziaWG tunnel state, and physical-network validation. The mascot is presentation-only and does not control or infer VPN health independently.
+- FAILED / ROUTE_ERROR map to error; DEGRADED / RECOVERING and an unvalidated visible physical network map to degraded; STARTING maps to connecting; an active AWG tunnel or READY + running MTProto maps to protected; otherwise the mascot remains idle.
+- Source-level tests require all five vector variants and verify the state-mapping signals and accessible content description.
+- CI compilation and generated-resource validation are required before treating this implementation as verified. Expression design, animation polish, and real-device/TalkBack acceptance remain open.
