@@ -2,6 +2,7 @@ package com.kotestrategyz.android
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.drawable.GradientDrawable
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -72,13 +73,16 @@ class NetworkDiagnosticsActivity : Activity() {
             14, KszTheme.textSecondarySoft, false
         ))
         profileStatus = label("Профиль сети: ожидаю подтверждённую физическую сеть…", 13, KszTheme.textSecondarySoft, false).apply {
-            setPadding(0, dp(12), 0, 0)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            minHeight = dp(48)
+            background = panelBackground(16)
         }
-        root.addView(profileStatus)
+        root.addView(profileStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         val healthRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(6))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = panelBackground(16)
         }
         connectionLight = label("●", 22, KszTheme.warning, true)
         connectionHealth = label("Качество физической сети: ожидает проверки", 13, KszTheme.textSecondarySoft, false)
@@ -88,6 +92,7 @@ class NetworkDiagnosticsActivity : Activity() {
         val saveNetworkProfileButton = Button(this).apply {
             text = "Сохранить профиль текущей сети"
             isAllCaps = false
+            styleActionButton(this)
             setOnClickListener { saveCurrentNetworkProfile() }
         }
         root.addView(saveNetworkProfileButton, LinearLayout.LayoutParams(
@@ -117,6 +122,7 @@ class NetworkDiagnosticsActivity : Activity() {
         val pinProfileButton = Button(this).apply {
             text = "Закрепить профиль вручную"
             isAllCaps = false
+            styleActionButton(this)
             setOnClickListener { choosePinnedNetworkProfile() }
         }
         root.addView(pinProfileButton, LinearLayout.LayoutParams(
@@ -126,6 +132,7 @@ class NetworkDiagnosticsActivity : Activity() {
         val editProfileButton = Button(this).apply {
             text = "Настроить IP-режим профиля"
             isAllCaps = false
+            styleActionButton(this)
             setOnClickListener { editNetworkProfilePolicy() }
         }
         root.addView(editProfileButton, LinearLayout.LayoutParams(
@@ -135,6 +142,7 @@ class NetworkDiagnosticsActivity : Activity() {
         val clearPinButton = Button(this).apply {
             text = "Снять закрепление · включить Авто"
             isAllCaps = false
+            styleActionButton(this)
             setOnClickListener {
                 if (profileRuntime.clearPinAndEnableAutomaticSelection()) {
                     profileAutoToggle.isChecked = true
@@ -200,8 +208,7 @@ class NetworkDiagnosticsActivity : Activity() {
         runButton = Button(this).apply {
             text = "Запустить диагностику"
             isAllCaps = false
-            setTextColor(KszTheme.canvas)
-            setBackgroundColor(KszTheme.accentCyan)
+            styleActionButton(this, primary = true)
             setOnClickListener { runDiagnostics() }
         }
         root.addView(runButton, LinearLayout.LayoutParams(
@@ -211,8 +218,7 @@ class NetworkDiagnosticsActivity : Activity() {
         val repairButton = Button(this).apply {
             text = "Самопроверка и восстановление MTProto"
             isAllCaps = false
-            setTextColor(KszTheme.white)
-            setBackgroundColor(KszTheme.surfaceBlueMuted)
+            styleActionButton(this)
             setOnClickListener {
                 AmneziaMtProtoRelayService.recover(this@NetworkDiagnosticsActivity)
                 KszEventLog.record(this@NetworkDiagnosticsActivity, "mtproto_self_repair_requested")
@@ -282,8 +288,12 @@ class NetworkDiagnosticsActivity : Activity() {
         output = label(
             "Выбери семейство адресов для проверки. Это не переключает маршрут AWG. Telegram здесь проверяется через HTTPS API, не через MTProto.",
             13, KszTheme.white, false
-        ).apply { setPadding(0, dp(20), 0, 0) }
-        root.addView(output)
+        ).apply {
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            minHeight = dp(92)
+            background = panelBackground(18)
+        }
+        root.addView(output, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         latestReport = KszEventLog.readLatestReport(this)
         if (latestReport.isNotBlank()) {
             output.text = "Последний сохранённый отчёт (время формирования указано внутри):\n\n" + latestReport
@@ -820,6 +830,25 @@ class NetworkDiagnosticsActivity : Activity() {
                     Toast.makeText(this, "Файл не принят: ${error.message ?: error.javaClass.simpleName}",
                         Toast.LENGTH_LONG).show()
                 }
+        }
+    }
+
+
+    private fun panelBackground(radiusDp: Int = 18) = GradientDrawable().apply {
+        setColor(KszTheme.surfaceRaised)
+        cornerRadius = dp(radiusDp).toFloat()
+        setStroke(dp(1), KszTheme.strokeSubtle)
+    }
+
+    private fun styleActionButton(button: Button, primary: Boolean = false) {
+        button.minHeight = dp(48)
+        button.minimumHeight = dp(48)
+        button.setPadding(dp(14), dp(8), dp(14), dp(8))
+        button.setTextColor(if (primary) KszTheme.ink else KszTheme.textSupport)
+        button.background = GradientDrawable().apply {
+            setColor(if (primary) KszTheme.accentCyanBright else KszTheme.surfaceBlue)
+            cornerRadius = dp(14).toFloat()
+            if (!primary) setStroke(dp(1), KszTheme.strokeSubtle)
         }
     }
 
