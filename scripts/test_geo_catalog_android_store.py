@@ -11,7 +11,8 @@ workflow = (ROOT / ".github/workflows/android-engine-apk.yml").read_text()
 required_store = [
     "GeoCatalogSnapshotStore",
     "StoredGeoCatalog",
-    'Cipher.getInstance("AES/GCM/NoPadding")',
+    'private const val TRANSFORMATION = "AES/GCM/NoPadding"',
+    "Cipher.getInstance(TRANSFORMATION)",
     '"AndroidKeyStore"',
     ".setKeySize(256)",
     "GCMParameterSpec(TAG_BITS",
