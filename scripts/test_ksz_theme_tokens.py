@@ -46,7 +46,7 @@ required_palette = {
     "stroke", "textBody", "surfaceRaised", "textSecondary", "statusError",
     "danger", "success", "warning", "white",
 }
-missing_palette = sorted(name for name in required_palette if not re.search(rf"\\b{name}\\s*=", palette_source))
+missing_palette = sorted(name for name in required_palette if not re.search(rf"\b{name}\s*=", palette_source))
 if missing_palette:
     raise SystemExit("Missing shared KSZ theme colors: " + ", ".join(missing_palette))
 for filename in ("AmneziaWgActivity.kt", "NetworkDiagnosticsActivity.kt"):
