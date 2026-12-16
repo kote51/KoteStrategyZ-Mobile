@@ -54,7 +54,7 @@ for token in (
 for token in (
     "func (device *Device) NotifyUnderlayChanged() error",
     "if err := device.BindUpdate(); err != nil {",
-    "device.log.Infof(\"KSZ underlay changed; UDP bind refreshed without cycling TUN\")",
+    "device.log.Verbosef(\"KSZ underlay changed; UDP bind refreshed without cycling TUN\")",
     "device.kszTunWriteMu.Lock()",
     "device.kszDoHRouteProof.reset()",
     "context.AfterFunc(underlayCtx, cancel)",
