@@ -550,7 +550,7 @@ Establish a durable, reviewable record of significant KSZ architecture decisions
 - [~] Add further ADRs for DNS/DoH bootstrap, network handover, privacy-safe diagnostics, and recovery/lifecycle as those decisions are audited and confirmed.
 - [ ] Require new or materially changed architecture proposals to include an ADR link in the PR/commit description and relevant roadmap item.
 - [ ] Review ADRs against implementation and tests when architecture changes; supersede rather than silently rewriting decisions.
-- [ ] Add automated documentation/link checks for the ADR index and template references.
+- [~] Add automated documentation/link checks for the ADR index and template references; validator is wired into portable-core and Android CI, awaiting green workflow runs.
 
 
 ## 28. Version history and update results
