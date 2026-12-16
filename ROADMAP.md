@@ -550,7 +550,7 @@ Establish a durable, reviewable record of significant KSZ architecture decisions
 - [x] Record ADR-0003 (route-consistent DNS/DoH), ADR-0004 (network-generation handover), ADR-0005 (bounded recovery/lifecycle), and ADR-0006 (privacy-safe diagnostics). These records define architecture and acceptance criteria; they do not claim the corresponding runtime work is complete.
 - [x] Require new or materially changed architecture proposals to include an ADR reference in each architecture-sensitive commit; the `KSZ ADR change policy` workflow validates referenced ADR files and permits only documented exemptions. Unit tests and commit-range enforcement passed in Actions run `49839479677`.
 - [~] Review ADRs against implementation and tests when architecture changes; added `docs/adr/IMPLEMENTATION_REVIEW.md` with source/test evidence and explicit gaps for ADR-0001–0006, plus a validator and unit tests wired into core and Android CI. Initial register is a PARTIAL repository-evidence snapshot; CI and ongoing change-triggered reviews remain to be verified.
-- [~] Add automated documentation/link checks for the ADR index and template references; validator is wired into portable-core and Android CI, awaiting green workflow runs.
+- [x] Add automated documentation/link checks for the ADR index and template references; validator is wired into portable-core and Android CI. ADR documentation, implementation-review tests, and register validation passed in Core CI run `49841419269` and Android engine CI run `49841419048` (Android source compilation succeeded; APK assembly/signing/upload were skipped because `build_apk` was not selected).
 
 
 ## 28. Version history and update results
