@@ -149,14 +149,14 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 
 - [ ] Define explicit route classes: DIRECT_RU, VPN_FOREIGN, VPN_RESTRICTED, USER_OVERRIDE, and UNKNOWN.
 - [ ] Add a package catalog for known Russian and foreign apps, keyed by Android package name and app-signature identity where available; do not classify by display name alone.
-- [~] Add a separately versioned destination catalog for verified domains/CIDRs, with source, update time, expiry, integrity validation, and rollback to the last-known-good snapshot. Portable GeoIP/GeoSite matcher added for IPv4/IPv6 longest-prefix CIDRs and FULL/DOMAIN/KEYWORD domain rules; binary feed ingestion, signed/versioned delivery, expiry/rollback, and TUN integration remain pending.
+- [~] Add a separately versioned destination catalog for verified domains/CIDRs, with source, update time, expiry, integrity validation, and rollback to the last-known-good snapshot. Portable GeoIP/GeoSite matcher added for IPv4/IPv6 longest-prefix CIDRs and FULL/DOMAIN/KEYWORD domain rules; V2Fly/v2ray protobuf binary ingestion now decodes geoip.dat and geosite.dat, including FULL/DOMAIN/KEYWORD/REGEX rules and typed attributes; signed/versioned delivery, expiry/rollback, and TUN integration remain pending.
 - [ ] Keep app classification and destination classification separate: a Russian app may contact foreign/restricted endpoints, and a foreign app may use Russian endpoints.
 - [ ] Implement deterministic precedence: explicit per-app user override; explicit destination rule; verified per-app class; safe default. Log the selected rule ID and reason without collecting browsing history.
 - [~] Provide per-app DIRECT / VPN / AUTO controls. A first package-level AWG include/exclude picker is implemented; per-app route presentation, explicit AUTO state, and real-device validation remain. On Android, package-level allow/disallow rules apply to the whole app; document this limitation in the UI.
 - [ ] For mixed apps, route individual connections by destination only after the existing AWG TUN packet path is integrated. Do not claim domain-level split routing from package exclusions alone.
-- [~] Build destination classification with DNS/IP association and bounded TTL-aware caches; account for shared CDNs, IP reuse, IPv4/IPv6, DNS-over-HTTPS, encrypted ClientHello/ECH, QUIC, and applications with hard-coded IPs. A portable GeoIP/GeoSite matcher now handles IPv4/IPv6 CIDR longest-prefix lookup and FULL/DOMAIN/KEYWORD rules; DNS/IP association, TTL cache, binary catalog ingestion, TUN integration, and safe-default route enforcement remain pending. Unknown or ambiguous destinations must follow the configured safe default.
+- [~] Build destination classification with DNS/IP association and bounded TTL-aware caches; account for shared CDNs, IP reuse, IPv4/IPv6, DNS-over-HTTPS, encrypted ClientHello/ECH, QUIC, and applications with hard-coded IPs. A portable GeoIP/GeoSite matcher now handles IPv4/IPv6 CIDR longest-prefix lookup and FULL/DOMAIN/KEYWORD/REGEX rules; bounded V2Fly protobuf decoders and binary fixtures are added. DNS/IP association, TTL cache, signed catalog lifecycle, TUN integration, and safe-default route enforcement remain pending. Unknown or ambiguous destinations must follow the configured safe default.
 - [ ] Bind DIRECT flows to the currently validated physical Android Network; bind VPN flows to the existing AWG path. Prevent loops, cross-route socket reuse, and stale network bindings after handover.
-- [ ] Enforce DNS route consistency: DNS for a DIRECT flow must not silently escape through AWG, and DNS for a VPN flow must not leak to the physical network. Preserve IPv4/IPv6 parity.
+- [~] Enforce DNS route consistency: design now specifies DIRECT_RU queries via the current validated physical Network's DNS (mobile operator DNS or Wi-Fi ISP/router DNS), with optional explicit Yandex DNS profile; VPN_FOREIGN/VPN_RESTRICTED queries stay inside AWG. Actual per-network binding, Yandex profile, IPv4/IPv6 parity, and leak tests remain pending.
 - [ ] Add a visible per-app/per-flow route inspector showing DIRECT, AWG, UNKNOWN, and the decision reason; do not expose full browsing history by default.
 - [ ] Add fail-safe modes: prefer privacy (unknown -> VPN) or prefer reachability (unknown -> DIRECT), clearly disclose the trade-off, and never silently change the user's choice.
 - [ ] Add route conflict detection, bounded policy updates, offline operation using the last-known-good catalog, and rollback if a new ruleset causes connectivity regressions.
@@ -523,6 +523,9 @@ This section defines cross-cutting guarantees for the entire application. It com
 
 
 
+
+DNS policy detail: Russian direct-route queries should use the DNS servers reported by the currently active validated physical Android Network (the mobile operator's resolver on cellular, or the ISP/router resolver on Wi-Fi). A Yandex DNS resolver may be offered as an optional explicit profile, not silently forced. Resolver selection must refresh on every network handover. Foreign/restricted queries remain on the AWG-side resolver. TTL-bound DNS/IP associations must be invalidated on network-generation changes; resolver selection is not itself proof of leak-free routing.
+
 ## 26. Country-aware and service-aware split routing
 
 Target behavior: Russian apps and Russian destinations use the physical network directly; foreign apps/services and destinations restricted on the Russian network use AmneziaWG. This is a policy and design target, not a claim that split routing is already implemented.
@@ -531,6 +534,6 @@ Detailed route classes, package/destination catalog rules, precedence, DNS/IP as
 
 - [~] Implement per-app DIRECT / VPN / AUTO controls with explicit Android package-level semantics. Initial include-only / exclude-selected picker is wired into the existing AWG config; AUTO and device acceptance remain.
 - [ ] Integrate destination-aware classification into the existing AWG TUN path before claiming mixed-app domain routing. Portable GeoIP/GeoSite classifier foundation added; binary datasets and live route adapter remain open.
-- [ ] Preserve DNS route consistency and prevent direct/VPN cross-route leaks.
+- [~] Preserve DNS route consistency: Russian direct flows use the current physical-network resolver by default (optional Yandex profile), while foreign/restricted flows resolve inside AWG; implementation and leak acceptance remain open.
 - [ ] Validate Russian, foreign, restricted, and mixed-domain apps on real Wi-Fi and mobile networks.
 - [ ] Keep Android's system VPN visibility limitation explicit; do not spoof platform APIs.
