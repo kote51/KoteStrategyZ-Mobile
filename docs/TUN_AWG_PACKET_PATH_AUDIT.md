@@ -1,7 +1,7 @@
 # TUN and AmneziaWG packet-path audit
 
-Date: 2026-12-11  
-Branch: `feature/telegram-multi-transport-engine`
+Initial audit date: 2026-12-11  
+Current review branch: `work/ksz-45-mtproto-route-modes`
 
 ## Findings verified in source
 
