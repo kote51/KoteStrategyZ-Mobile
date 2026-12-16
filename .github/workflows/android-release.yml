@@ -120,7 +120,7 @@ jobs:
           cp -R engine/ByeDPIAndroid/LICENSES dist/
           git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' -czf "dist/KSZ-Android-${KSZ_RELEASE_REF}-corresponding-source.tar.gz" engine/ByeDPIAndroid scripts/prepare-engine.sh core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' -czf "dist/KSZ-Android-${KSZ_RELEASE_REF}-corresponding-source.tar.gz" engine/ByeDPIAndroid scripts core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
           KSZ_SOURCE_COMMIT="$(git rev-parse HEAD)"
           python3 scripts/write_release_metadata.py \
             --apk "dist/KSZ-Android-${KSZ_RELEASE_REF}.apk" \
