@@ -1,0 +1,51 @@
+name: KSZ ADR change policy
+
+on:
+  push:
+    branches: [ 'work/ksz-45-mtproto-route-modes' ]
+    paths:
+      - 'core/**'
+      - 'android-adapter/**'
+      - 'strategy-catalog/**'
+      - 'scripts/**'
+      - '.github/workflows/adr-change-policy.yml'
+      - 'docs/adr/**'
+  pull_request:
+    branches: [ 'work/ksz-45-mtproto-route-modes' ]
+    paths:
+      - 'core/**'
+      - 'android-adapter/**'
+      - 'strategy-catalog/**'
+      - 'scripts/**'
+      - 'docs/adr/**'
+      - '.github/workflows/adr-change-policy.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  adr-change-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Determine commit range
+        id: range
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_HEAD: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "base=$PR_BASE" >> "$GITHUB_OUTPUT"
+            echo "head=$PR_HEAD" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=$PUSH_BEFORE" >> "$GITHUB_OUTPUT"
+            echo "head=$PUSH_HEAD" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Require ADR references for architecture changes
+        run: python3 scripts/test_adr_change_policy.py "${{ steps.range.outputs.base }}" "${{ steps.range.outputs.head }}"
