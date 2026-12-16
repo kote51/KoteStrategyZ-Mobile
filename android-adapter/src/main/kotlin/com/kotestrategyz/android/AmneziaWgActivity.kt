@@ -908,11 +908,11 @@ class AmneziaWgActivity : AppCompatActivity() {
             else -> "Handshake: туннель не активен"
         }
         val diagnosis = when {
-            snapshot.handshakeEpochSeconds > 0L -> "Peer ответил. Туннель работает."
+            snapshot.handshakeEpochSeconds > 0L -> "Peer ранее отвечал; время последнего handshake показано отдельно."
             snapshot.txBytes > 0L && snapshot.rxBytes == 0L ->
-                "Счётчики показывают исходящий трафик, но входящие байты не зарегистрированы. По одним счётчикам причина не определяется."
+                "За время работы backend зарегистрированы исходящие байты, но входящие не зарегистрированы. По суммарным счётчикам причина не определяется."
             snapshot.txBytes == 0L ->
-                "Нет исходящего трафика к peer. Проверь, создаётся ли сетевой запрос на телефоне."
+                "Счётчик исходящих байтов равен нулю; передача данных через туннель пока не подтверждена."
             else -> "Пока нет подтверждения ответа peer. Сравни результат на Wi-Fi и мобильной сети."
         }
         val prefs = mainPreferences()
@@ -951,7 +951,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}" +
             if (mtError.isNotBlank()) "\n${mtError}" else ""
         status.text = "Туннель активен\n" +
-            (if (snapshot.handshakeEpochSeconds > 0L) "Peer ответил. Туннель работает." else diagnosis) +
+            (if (snapshot.handshakeEpochSeconds > 0L) "Peer ранее отвечал; свежесть связи оценивается по времени последнего handshake." else diagnosis) +
             "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
         savedAction.background = roundedBackground(KszTheme.surfaceDanger, dp(18), KszTheme.danger, dp(1))
 
@@ -967,7 +967,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         if (!::systemHealthSummary.isInitialized) return
         val vpnLabel = when {
             !vpnRunning -> "отключён"
-            handshakeConfirmed -> "туннель активен · handshake получен"
+            handshakeConfirmed -> "туннель активен · handshake получен ранее"
             else -> "туннель запущен · handshake не подтверждён"
         }
         val internetLabel = if (internetValidated) "доступность подтверждена" else "не подтверждена"
