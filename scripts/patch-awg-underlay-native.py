@@ -82,7 +82,7 @@ facade = once(facade,
 """,
 """    public static native void awgTurnOff(int handle);
 
-    public static native void awgNotifyUnderlayChanged(int handle);
+    public static native int awgNotifyUnderlayChanged(int handle);
 """, "Java native declaration")
 backend_path.write_text(backend, encoding="utf-8")
 facade_path.write_text(facade, encoding="utf-8")
@@ -159,12 +159,13 @@ api = once(api,
 """//export awgGetSocketV4
 """,
 """//export awgNotifyUnderlayChanged
-func awgNotifyUnderlayChanged(tunnelHandle int32) {
+func awgNotifyUnderlayChanged(tunnelHandle int32) int32 {
 	tunnelHandlesMu.RLock()
 	defer tunnelHandlesMu.RUnlock()
 	handle, ok := tunnelHandles[tunnelHandle]
-	if !ok { return }
-	handle.device.NotifyUnderlayChanged()
+	if !ok { return -2 }
+	if err := handle.device.NotifyUnderlayChanged(); err != nil { return -1 }
+	return 0
 }
 
 //export awgGetSocketV4
@@ -178,9 +179,9 @@ extern void awgNotifyUnderlayChanged(int handle);
 jni = once(jni,
 """JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
 """,
-"""JNIEXPORT void JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
+"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
 {
-    awgNotifyUnderlayChanged(handle);
+    return awgNotifyUnderlayChanged(handle);
 }
 
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
@@ -258,19 +259,29 @@ proxy = once(proxy,
 proxy += """
 // NotifyUnderlayChanged invalidates every socket proof and cancels resolver
 // work associated with the previous physical network, without cycling AWG.
-func (device *Device) NotifyUnderlayChanged() {
+func (device *Device) NotifyUnderlayChanged() error {
 	device.kszTunWriteMu.Lock()
-	defer device.kszTunWriteMu.Unlock()
 	device.kszUnderlayMu.Lock()
-	defer device.kszUnderlayMu.Unlock()
 	device.kszDoHUnderlayGeneration.Add(1)
 	device.kszDoHRouteProof.reset()
 	if device.kszUnderlayCancel != nil { device.kszUnderlayCancel() }
 	if device.isClosed() || device.kszDoHCtx == nil || device.kszDoHCtx.Err() != nil {
 		device.kszUnderlayCtx, device.kszUnderlayCancel = nil, nil
-		return
+		device.kszUnderlayMu.Unlock()
+		device.kszTunWriteMu.Unlock()
+		return nil
 	}
 	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
+	device.kszUnderlayMu.Unlock()
+	device.kszTunWriteMu.Unlock()
+
+	if !device.isUp() { return nil }
+	if err := device.BindUpdate(); err != nil {
+		device.log.Errorf("KSZ underlay UDP bind refresh failed: %v", err)
+		return err
+	}
+	device.log.Infof("KSZ underlay changed; UDP bind refreshed without cycling TUN")
+	return nil
 }
 
 func (device *Device) kszDoHUnderlaySnapshot() (context.Context, uint64) {
