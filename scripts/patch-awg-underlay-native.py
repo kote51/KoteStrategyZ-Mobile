@@ -166,34 +166,39 @@ api = api.replace(lookup, replacement)
 api = once(api,
 """//export awgGetSocketV4
 """,
-"""//export awgNotifyUnderlayChanged
-func awgNotifyUnderlayChanged(tunnelHandle int32) int32 {
-	tunnelHandlesMu.RLock()
-	defer tunnelHandlesMu.RUnlock()
-	handle, ok := tunnelHandles[tunnelHandle]
-	if !ok { return -2 }
-	if err := handle.device.NotifyUnderlayChanged(); err != nil { return -1 }
-	return 0
+"""//export awgPublishPhysicalNetwork
+func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32 {
+    tunnelHandlesMu.RLock()
+    handle, ok := tunnelHandles[tunnelHandle]
+    tunnelHandlesMu.RUnlock()
+    if !ok || generation <= 0 { return -1 }
+    if err := handle.device.SetPhysicalNetworkSelection(networkID, uint64(generation)); err != nil { return -2 }
+    return 0
+}
+
+// Go entry point for a future DIRECT flow. fd remains owned by the flow
+// creator, which must close it exactly once; Android binds only a duplicate.
+func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
+    if fd < 0 { return -1 }
+    tunnelHandlesMu.RLock()
+    handle, ok := tunnelHandles[tunnelHandle]
+    tunnelHandlesMu.RUnlock()
+    if !ok { return -2 }
+    if err := handle.device.BindPhysicalNetworkSocket(int(fd)); err != nil { return -3 }
+    return 0
 }
 
 //export awgGetSocketV4
-""", "native underlay export")
-jni = once(jni,
-"""extern void awgTurnOff(int handle);
-""",
-"""extern void awgTurnOff(int handle);
-extern int awgNotifyUnderlayChanged(int handle);
-""", "JNI native declaration")
-jni = once(jni,
-"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
-""",
-"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
-{
-    return awgNotifyUnderlayChanged(handle);
-}
+""", "Go physical socket bind entry point")
 
-JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
-""", "JNI underlay callback")
+api = once(api,
+"""func init() {
+""",
+"""func init() {
+    device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32 {
+        return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(networkID), C.ulonglong(generation)))
+    })
+""", "Android physical socket binder registration")
 api_path.write_text(api, encoding="utf-8")
 jni_path.write_text(jni, encoding="utf-8")
 
@@ -567,13 +572,6 @@ jni = once(jni,
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
 """, "physical network publication JNI callback")
 api = api.replace("// #include <android/log.h>\n", "// #include <android/log.h>\n// int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);\n", 1)
-api = once(api,
-"""var tunnelHandlesMu sync.RWMutex
-""",
-"""var tunnelHandlesMu sync.RWMutex
-var physicalNetworkMu sync.RWMutex
-var physicalNetworkSelections = make(map[int32]struct { networkID int32; generation uint64 })
-""", "physical network selection registry")
 api = once(api,
 """//export awgGetSocketV4
 """,
