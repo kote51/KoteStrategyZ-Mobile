@@ -7,7 +7,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.widget.Toast
-import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
@@ -52,27 +51,27 @@ class NetworkDiagnosticsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(5, 10, 20)
-        window.navigationBarColor = Color.rgb(5, 10, 20)
+        window.statusBarColor = KszTheme.statusBar
+        window.navigationBarColor = KszTheme.statusBar
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(20))
-            setBackgroundColor(Color.rgb(7, 17, 31))
+            setBackgroundColor(KszTheme.canvas)
         }
         val scroll = ScrollView(this).apply { addView(root) }
         KszTypography.applyRecursively(scroll)
         setContentView(scroll)
 
-        root.addView(label("KOTESTRATEGYZ  /  NETWORK LAB", 11, Color.rgb(50, 216, 244), true))
-        root.addView(label("Сеть и диагностика", 26, Color.WHITE, true).apply {
+        root.addView(label("KOTESTRATEGYZ  /  NETWORK LAB", 11, KszTheme.accentCyan, true))
+        root.addView(label("Сеть и диагностика", 26, KszTheme.white, true).apply {
             setPadding(0, dp(8), 0, dp(8))
         })
         root.addView(label(
             "DNS · TCP · TLS отдельно по IPv4 и IPv6. Проверяем физическую сеть; эти режимы не меняют маршруты AWG.",
-            14, Color.rgb(159, 178, 200), false
+            14, KszTheme.textSecondarySoft, false
         ))
-        profileStatus = label("Профиль сети: ожидаю подтверждённую физическую сеть…", 13, Color.rgb(159, 178, 200), false).apply {
+        profileStatus = label("Профиль сети: ожидаю подтверждённую физическую сеть…", 13, KszTheme.textSecondarySoft, false).apply {
             setPadding(0, dp(12), 0, 0)
         }
         root.addView(profileStatus)
@@ -81,8 +80,8 @@ class NetworkDiagnosticsActivity : Activity() {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(0, dp(10), 0, dp(6))
         }
-        connectionLight = label("●", 22, Color.rgb(255, 181, 71), true)
-        connectionHealth = label("Качество физической сети: ожидает проверки", 13, Color.rgb(159, 178, 200), false)
+        connectionLight = label("●", 22, KszTheme.warning, true)
+        connectionHealth = label("Качество физической сети: ожидает проверки", 13, KszTheme.textSecondarySoft, false)
         healthRow.addView(connectionLight, LinearLayout.LayoutParams(dp(28), dp(32)))
         healthRow.addView(connectionHealth, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(healthRow)
@@ -98,8 +97,8 @@ class NetworkDiagnosticsActivity : Activity() {
         profileAutoToggle = CheckBox(this).apply {
             text = "Автоматически выбирать профиль по активной сети"
             textSize = 13f
-            setTextColor(Color.WHITE)
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(50, 216, 244))
+            setTextColor(KszTheme.white)
+            buttonTintList = android.content.res.ColorStateList.valueOf(KszTheme.accentCyan)
             isChecked = profileRuntime.currentSettings().autoSwitchEnabled &&
                 profileRuntime.currentSettings().pinnedSlot == null
             setOnCheckedChangeListener { _, checked ->
@@ -152,7 +151,7 @@ class NetworkDiagnosticsActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
         ))
 
-        root.addView(label("РЕЖИМ IP-СЕМЕЙСТВА", 11, Color.rgb(255, 181, 71), true).apply {
+        root.addView(label("РЕЖИМ IP-СЕМЕЙСТВА", 11, KszTheme.warning, true).apply {
             setPadding(0, dp(22), 0, dp(8))
         })
         modeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
@@ -168,8 +167,8 @@ class NetworkDiagnosticsActivity : Activity() {
                 tag = value
                 text = title
                 textSize = 14f
-                setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(50, 216, 244))
+                setTextColor(KszTheme.white)
+                buttonTintList = android.content.res.ColorStateList.valueOf(KszTheme.accentCyan)
                 isChecked = settings.getString("ksz_ip_family_mode", "auto_failover") == value
             })
         }
@@ -184,8 +183,8 @@ class NetworkDiagnosticsActivity : Activity() {
         autoApplyToggle = CheckBox(this).apply {
             text = "Автоприменение только к DPI (AmneziaWG не меняется)"
             textSize = 13f
-            setTextColor(Color.WHITE)
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(50, 216, 244))
+            setTextColor(KszTheme.white)
+            buttonTintList = android.content.res.ColorStateList.valueOf(KszTheme.accentCyan)
             isChecked = settings.getBoolean("ksz_ip_family_apply_automatically", false)
             setOnCheckedChangeListener { _, checked ->
                 settings.edit().putBoolean("ksz_ip_family_apply_automatically", checked).apply()
@@ -201,8 +200,8 @@ class NetworkDiagnosticsActivity : Activity() {
         runButton = Button(this).apply {
             text = "Запустить диагностику"
             isAllCaps = false
-            setTextColor(Color.rgb(7, 17, 31))
-            setBackgroundColor(Color.rgb(50, 216, 244))
+            setTextColor(KszTheme.canvas)
+            setBackgroundColor(KszTheme.accentCyan)
             setOnClickListener { runDiagnostics() }
         }
         root.addView(runButton, LinearLayout.LayoutParams(
@@ -212,7 +211,7 @@ class NetworkDiagnosticsActivity : Activity() {
         val repairButton = Button(this).apply {
             text = "Самопроверка и восстановление MTProto"
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(KszTheme.white)
             setBackgroundColor(Color.rgb(38, 63, 88))
             setOnClickListener {
                 AmneziaMtProtoRelayService.recover(this@NetworkDiagnosticsActivity)
@@ -226,7 +225,7 @@ class NetworkDiagnosticsActivity : Activity() {
 
         val repairHint = label(
             "Конфигурации не меняются. В AWG_ONLY прямой обход не включается.",
-            12, Color.rgb(159, 178, 200), false,
+            12, KszTheme.textSecondarySoft, false,
         )
         root.addView(repairHint)
 
@@ -282,7 +281,7 @@ class NetworkDiagnosticsActivity : Activity() {
 
         output = label(
             "Выбери семейство адресов для проверки. Это не переключает маршрут AWG. Telegram здесь проверяется через HTTPS API, не через MTProto.",
-            13, Color.WHITE, false
+            13, KszTheme.white, false
         ).apply { setPadding(0, dp(20), 0, 0) }
         root.addView(output)
         latestReport = KszEventLog.readLatestReport(this)
@@ -331,10 +330,10 @@ class NetworkDiagnosticsActivity : Activity() {
                 profileStatus.post {
                     profileStatus.text = "Профиль сети: ${decision.profile.strategyProfileId} · ${decision.profile.ipFamilyMode}\n${decision.reason}. Маршруты не менялись."
                 }
-                setConnectionIndicator(Color.rgb(255, 181, 71), "Сеть подтверждена; ожидает диагностики")
+                setConnectionIndicator(KszTheme.warning, "Сеть подтверждена; ожидает диагностики")
             } else if (snapshots.isEmpty()) {
                 profileStatus.post { profileStatus.text = "Профиль сети: нет подтверждённой физической сети." }
-                setConnectionIndicator(Color.rgb(220, 38, 38), "Нет подтверждённой физической сети")
+                setConnectionIndicator(KszTheme.statusError, "Нет подтверждённой физической сети")
             }
         }).also { monitor ->
             runCatching { monitor.start(); monitor.refreshAll() }
@@ -477,7 +476,7 @@ class NetworkDiagnosticsActivity : Activity() {
     private fun runDiagnostics() {
         runButton.isEnabled = false
         runButton.text = "Проверяю…"
-        setConnectionIndicator(Color.rgb(255, 181, 71), "Проверка DNS, TCP и TLS…")
+        setConnectionIndicator(KszTheme.warning, "Проверка DNS, TCP и TLS…")
         KszEventLog.record(this, "network_diagnostics_started")
         latestReport = ""
         val startedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
@@ -497,7 +496,7 @@ class NetworkDiagnosticsActivity : Activity() {
                 }
                 if (networks.isEmpty()) {
                     KszEventLog.record(this, "network_diagnostics_no_validated_network", "WARN")
-                    setConnectionIndicator(Color.rgb(220, 38, 38), "Нет подтверждённой физической сети")
+                    setConnectionIndicator(KszTheme.statusError, "Нет подтверждённой физической сети")
                     publish("Нет подтверждённой физической сети с доступом в Интернет.")
                     return@execute
                 }
@@ -575,18 +574,18 @@ class NetworkDiagnosticsActivity : Activity() {
                 val greenThreshold = maxOf(2, (totalTestedHosts * 3 + 3) / 4)
                 val warningThreshold = maxOf(1, (totalTestedHosts + 1) / 2)
                 when {
-                    totalTestedHosts == 0 -> setConnectionIndicator(Color.rgb(220, 38, 38), "Нет результатов сетевой проверки")
+                    totalTestedHosts == 0 -> setConnectionIndicator(KszTheme.statusError, "Нет результатов сетевой проверки")
                     successfulTlsHosts >= greenThreshold ->
-                        setConnectionIndicator(Color.rgb(22, 163, 74), "Хорошо: DNS, TCP и TLS проходят")
+                        setConnectionIndicator(KszTheme.success, "Хорошо: DNS, TCP и TLS проходят")
                     successfulTlsHosts >= warningThreshold || successfulTcpHosts >= warningThreshold ->
-                        setConnectionIndicator(Color.rgb(255, 181, 71), "Частично: часть проверок проходит, TLS требует внимания")
-                    else -> setConnectionIndicator(Color.rgb(220, 38, 38), "Плохо: большинство TCP-проверок не проходит")
+                        setConnectionIndicator(KszTheme.warning, "Частично: часть проверок проходит, TLS требует внимания")
+                    else -> setConnectionIndicator(KszTheme.statusError, "Плохо: большинство TCP-проверок не проходит")
                 }
                 KszEventLog.record(this, "network_diagnostics_completed")
                 publish(report.toString().ifBlank { "Не удалось получить сведения о физических сетях." })
             } catch (error: Exception) {
                 KszEventLog.record(this, "network_diagnostics_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
-                setConnectionIndicator(Color.rgb(220, 38, 38), "Диагностика завершилась ошибкой")
+                setConnectionIndicator(KszTheme.statusError, "Диагностика завершилась ошибкой")
                 publish("Ошибка диагностики: ${error.javaClass.simpleName}: ${error.message}")
             }
         }
