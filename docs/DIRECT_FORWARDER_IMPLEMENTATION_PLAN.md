@@ -1,6 +1,6 @@
 # DIRECT physical-network forwarder — implementation plan
 
-- **Status:** Stage A partial — Android fail-closed per-socket binding endpoint and AWG-lifecycle publication of one unambiguous validated physical Network are implemented. Go/JNI invocation, native FD ownership, source verification from the native flow, and device acceptance remain open. No DIRECT packet forwarding is enabled.
+- **Status:** Stage A partial — Android fail-closed per-socket binding endpoint and AWG-lifecycle publication of one unambiguous validated physical Network are implemented. Go/JNI invocation, native call-site close-once enforcement, source verification from the native flow, and device acceptance remain open. The Kotlin JNI-facing adapter now duplicates the caller FD with ParcelFileDescriptor.fromFd(), binds/closes only that duplicate, and leaves the original owned by the native caller. No DIRECT packet forwarding is enabled.
 - **Date:** 2026-12-16
 - **Related decisions:** ADR-0001, ADR-0002, ADR-0003
 
@@ -41,10 +41,10 @@ Progress (2026-12-16):
 
 ### Stage A — socket-binding bridge — remaining acceptance gates
 - Publish the selected physical Network identity and monotonically increasing generation from Android to the existing AWG backend. (Android lifecycle → Kotlin endpoint is implemented; Go/backend propagation remains open.)
-- Add a narrowly scoped native request/response contract for binding a newly created socket to that exact Network.
+- Add a narrowly scoped native request/response contract for binding a newly created socket to that exact Network. The Android endpoint now exposes the JNI-friendly duplicate-FD entry point; the Go/JNI callback path is still open.
 - Verify that a bound socket's local source address belongs to the selected Network's LinkProperties.
 - Fail closed on missing, stale, ambiguous, or unvalidated Network; do not substitute the process default.
-- Test concurrent Wi-Fi/cellular availability, VPN-as-default, network loss during bind, and descriptor cleanup.
+- Test concurrent Wi-Fi/cellular availability, VPN-as-default, network loss during bind, and descriptor cleanup. Current static coverage verifies that Android closes only its duplicate; Go close-once and JNI failure-path tests are still required.
 
 ### Stage B — TCP flow forwarding
 - Extend the existing gVisor stack with transparent TCP forwarding for explicitly eligible DIRECT flows.
