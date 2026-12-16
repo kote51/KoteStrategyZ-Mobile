@@ -85,7 +85,8 @@ func kszWireNameToHost(wire string) string {
 
 type kszLiveClassifier struct {
 	mu sync.RWMutex
-	geoIP []kszLiveGeoIPRule
+	geoIP4 *kszLiveGeoIPNode
+	geoIP6 *kszLiveGeoIPNode
 	geoSite []kszLiveGeoSiteRule
 	dns map[netip.Addr]kszLiveDNSBinding
 }
