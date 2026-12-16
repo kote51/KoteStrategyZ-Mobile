@@ -20,8 +20,8 @@ import javax.net.ssl.HttpsURLConnection
 object GeoCatalogHttpsUpdateClient {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
-    private const val MAX_REDIRECTS = 0
 
+    @Synchronized
     fun downloadAndInstall(
         context: Context,
         payloadUrl: String,
@@ -68,24 +68,25 @@ object GeoCatalogHttpsUpdateClient {
         lastFailure = null
         var connection: HttpsURLConnection? = null
         return try {
-            connection = (url.openConnection() as? HttpsURLConnection)
+            val active = (url.openConnection() as? HttpsURLConnection)
                 ?: return fail("GEO_HTTPS_REQUIRED")
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            connection.useCaches = false
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("Accept", "application/octet-stream, application/json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.connect()
+            connection = active
+            active.instanceFollowRedirects = false
+            active.connectTimeout = CONNECT_TIMEOUT_MS
+            active.readTimeout = READ_TIMEOUT_MS
+            active.useCaches = false
+            active.requestMethod = "GET"
+            active.setRequestProperty("Accept", "application/octet-stream, application/json")
+            active.setRequestProperty("Cache-Control", "no-cache")
+            active.connect()
 
-            val status = connection.responseCode
+            val status = active.responseCode
             if (status in 300..399) return fail("GEO_REDIRECT_REJECTED")
             if (status != HttpsURLConnection.HTTP_OK) return fail("GEO_HTTP_STATUS_INVALID")
-            val declaredLength = connection.contentLengthLong
+            val declaredLength = active.contentLengthLong
             if (declaredLength > maxBytes.toLong()) return fail("GEO_RESPONSE_TOO_LARGE")
 
-            connection.inputStream.use { input ->
+            active.inputStream.use { input ->
                 val output = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
                 val buffer = ByteArray(8192)
                 while (true) {
