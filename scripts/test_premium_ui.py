@@ -107,7 +107,7 @@ if mascot_root.tag != "vector" or len(list(mascot_root)) < 3:
     raise SystemExit("Cyber Cat vector drawable is incomplete")
 
 for state_name in mascot_states:
-    state_drawable = layout.parent / "drawable" / f"ksz_cyber_cat_{state_name}.xml"
+    state_drawable = layout.parent.parent / "drawable" / f"ksz_cyber_cat_{state_name}.xml"
     if not state_drawable.is_file():
         raise SystemExit(f"Cyber Cat {state_name} expression drawable is missing")
     try:
