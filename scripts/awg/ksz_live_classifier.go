@@ -323,3 +323,17 @@ func (c *kszLiveClassifier) classify(packet []byte, now time.Time) (kszLiveDecis
 	if d.service != "" && d.country == "" { d.route, d.reason = "AMNEZIA_WG", "UNKNOWN_SAFE_DEFAULT" }
 	return d, true
 }
+
+// kszApplyLiveDecision deliberately keeps packets in the existing AWG path
+// until a physical-network DIRECT forwarder and a safe BLOCK adapter exist.
+// A classification candidate is telemetry, never permission to bypass AWG.
+func kszApplyLiveDecision(decision kszLiveDecision) (string, string) {
+	switch decision.route {
+	case "DIRECT":
+		return "AMNEZIA_WG", "DIRECT_FORWARDER_NOT_READY"
+	case "BLOCK":
+		return "AMNEZIA_WG", "BLOCK_ENFORCEMENT_NOT_READY"
+	default:
+		return "AMNEZIA_WG", "AWG_TUN_PATH"
+	}
+}
