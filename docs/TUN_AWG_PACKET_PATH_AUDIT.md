@@ -198,3 +198,21 @@ The native handover hook invalidates local DoH route evidence and cancels resolv
 The current network probe also binds DNS/TCP/TLS checks to a selected physical Android Network; its results must not be interpreted as proof of the AWG route. No code change should force-reconnect AWG or mutate AllowedIPs merely because the physical network list changed. The lifecycle owner and native invalidation path are now implemented in source. Remaining software/device acceptance must verify that the new underlay has a usable AWG peer route and that DNS/DoH recovery completes without a physical fallback window; physical Network validation alone is not route proof.
 
 Required device acceptance remains: keep KSZ/AWG active while switching Rostelecom Wi-Fi to MegaFon mobile and back; capture physical interfaces during the transition; verify that DNS/DoH traffic is either inside AWG or blocked while the new route is unverified; and confirm that the peer handshake and resolver recover on the new underlay. The diagnostics-screen monitor alone does not satisfy this requirement.
+
+
+## 2026-12-16 native flow-classifier hook
+
+The pinned AWG preparation patch now copies a native Go flow classifier into the same device package and initializes it for each Device. The call is made inside Device.RoutineReadFromTUN() immediately after the TUN packet is read and before the existing DNS interception and AllowedIPs peer lookup.
+
+The native classifier currently:
+- Parses bounded IPv4/IPv6 TCP and UDP packet headers (rejecting fragmented or malformed packets rather than guessing transport fields).
+- Learns A/AAAA address-to-hostname associations from DNS responses only after the DoH response has passed the existing query/response validation, with TTL clamping and a bounded 8,192-entry cache.
+- Supports IPv4/IPv6 GeoIP longest-prefix matching through a prefix trie and GeoSite FULL/DOMAIN/KEYWORD/RE2-compatible REGEX rules.
+- Produces an observational route decision: RU -> DIRECT, known non-RU -> AMNEZIA_WG, unknown -> AMNEZIA_WG. Service labels are derived only when a DNS-learned hostname is available.
+- Emits only a bounded, privacy-safe summary when a known hostname/country/tag or service is classified; it does not log IP addresses, domains, packet payloads, or secrets.
+
+Important boundaries:
+- The Kotlin PacketClassificationPipeline is not called from Go; this is a native implementation of the packet/Geo classification boundary.
+- The native GeoIP/GeoSite rule replacement method is currently internal to the Go classifier. A verified catalog handoff from the Kotlin decoder/Android control plane is not yet connected, so production country/category matching is not active merely because the hook is present.
+- The route result is observational. It does not bypass AllowedIPs, forward packets over the physical Android Network, or change peer selection.
+- The native Go tests and Android generated-engine workflow must pass before build verification. Device packet captures and real catalog tests remain required.
