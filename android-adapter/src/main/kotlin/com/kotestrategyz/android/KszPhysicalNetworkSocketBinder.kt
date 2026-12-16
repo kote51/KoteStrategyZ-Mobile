@@ -1,0 +1,140 @@
+package com.kotestrategyz.android
+
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import java.io.FileDescriptor
+import java.io.IOException
+import java.net.InetAddress
+
+/**
+ * Narrow Android-side endpoint for the future AWG/JNI DIRECT socket bridge.
+ *
+ * The native caller owns the descriptor. A non-zero result means it MUST close
+ * the descriptor and must never retry it on the process-default network.
+ * This class does not enable DIRECT packet forwarding by itself.
+ */
+internal object KszPhysicalNetworkSocketBinder {
+    const val OK = 0
+    const val NETWORK_UNAVAILABLE = -1
+    const val NETWORK_MISMATCH = -2
+    const val STALE_GENERATION = -3
+    const val NETWORK_NOT_VALIDATED = -4
+    const val BIND_FAILED = -5
+    const val SOURCE_NOT_ON_NETWORK = -6
+
+    private val lock = Any()
+    @Volatile private var selectedNetwork: Network? = null
+    @Volatile private var selectedNetworkId: Int = -1
+    @Volatile private var selectedGeneration: Long = 0L
+
+    /**
+     * Publish only an explicitly selected physical network. The caller must
+     * advance generation for every selection, loss, or material network change.
+     */
+    @JvmStatic
+    fun publishSelectedNetwork(
+        connectivity: ConnectivityManager,
+        network: Network?,
+        generation: Long,
+    ): Int = synchronized(lock) {
+        if (generation <= selectedGeneration) return@synchronized STALE_GENERATION
+        if (network == null) {
+            selectedNetwork = null
+            selectedNetworkId = -1
+            selectedGeneration = generation
+            return@synchronized NETWORK_UNAVAILABLE
+        }
+        val capabilities = connectivity.getNetworkCapabilities(network)
+            ?: return@synchronized NETWORK_UNAVAILABLE
+        val links = connectivity.getLinkProperties(network)
+            ?: return@synchronized NETWORK_UNAVAILABLE
+        if (!isValidatedPhysical(capabilities) || links.linkAddresses.isEmpty()) {
+            return@synchronized NETWORK_NOT_VALIDATED
+        }
+        selectedNetwork = network
+        selectedNetworkId = network.hashCode()
+        selectedGeneration = generation
+        OK
+    }
+
+    /** Invalidate the selected Network; stale callbacks cannot clear a newer generation. */
+    @JvmStatic
+    fun clearSelectedNetwork(generation: Long): Int = synchronized(lock) {
+        if (generation < selectedGeneration) return@synchronized STALE_GENERATION
+        selectedNetwork = null
+        selectedNetworkId = -1
+        selectedGeneration = generation
+        NETWORK_UNAVAILABLE
+    }
+
+    /**
+     * Bind an unconnected descriptor to the exact published Network.
+     * On any non-OK result, the native owner must close the descriptor.
+     */
+    @JvmStatic
+    fun bindSocket(
+        connectivity: ConnectivityManager,
+        descriptor: FileDescriptor,
+        expectedNetworkId: Int,
+        expectedGeneration: Long,
+    ): Int = synchronized(lock) {
+        val network = selectedNetwork ?: return@synchronized NETWORK_UNAVAILABLE
+        if (expectedGeneration != selectedGeneration) return@synchronized STALE_GENERATION
+        if (expectedNetworkId != selectedNetworkId || network.hashCode() != expectedNetworkId) {
+            return@synchronized NETWORK_MISMATCH
+        }
+        if (!descriptor.valid()) return@synchronized BIND_FAILED
+        if (!stillValidated(connectivity, network)) return@synchronized NETWORK_NOT_VALIDATED
+        try {
+            network.bindSocket(descriptor)
+        } catch (_: IOException) {
+            return@synchronized BIND_FAILED
+        } catch (_: RuntimeException) {
+            return@synchronized BIND_FAILED
+        }
+        // Re-check after the platform call. A stale descriptor is never accepted.
+        if (expectedGeneration != selectedGeneration || selectedNetwork !== network) {
+            return@synchronized STALE_GENERATION
+        }
+        if (!stillValidated(connectivity, network)) return@synchronized NETWORK_NOT_VALIDATED
+        OK
+    }
+
+    /** Verify getsockname() output against the selected Network's current links. */
+    @JvmStatic
+    fun verifySourceAddress(
+        connectivity: ConnectivityManager,
+        source: InetAddress?,
+        expectedNetworkId: Int,
+        expectedGeneration: Long,
+    ): Int = synchronized(lock) {
+        val network = selectedNetwork ?: return@synchronized NETWORK_UNAVAILABLE
+        if (expectedGeneration != selectedGeneration) return@synchronized STALE_GENERATION
+        if (expectedNetworkId != selectedNetworkId) return@synchronized NETWORK_MISMATCH
+        if (!stillValidated(connectivity, network)) return@synchronized NETWORK_NOT_VALIDATED
+        val address = source ?: return@synchronized SOURCE_NOT_ON_NETWORK
+        val links: LinkProperties = connectivity.getLinkProperties(network)
+            ?: return@synchronized NETWORK_UNAVAILABLE
+        if (links.linkAddresses.any { it.address == address && !address.isAnyLocalAddress && !address.isLoopbackAddress }) {
+            OK
+        } else {
+            SOURCE_NOT_ON_NETWORK
+        }
+    }
+
+    private fun stillValidated(connectivity: ConnectivityManager, network: Network): Boolean {
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        val links = connectivity.getLinkProperties(network) ?: return false
+        return isValidatedPhysical(capabilities) && links.linkAddresses.isNotEmpty()
+    }
+
+    private fun isValidatedPhysical(capabilities: NetworkCapabilities): Boolean =
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+}
