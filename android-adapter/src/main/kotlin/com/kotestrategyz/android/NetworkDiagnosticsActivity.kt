@@ -651,7 +651,7 @@ class NetworkDiagnosticsActivity : Activity() {
             if (activityDestroyed || !diagnosticsState.acceptsCallback(generation)) return@runOnUiThread
             diagnosticsState = diagnosticsState.fail(
                 kind = kind,
-                safeMessageKey = "network_diagnostics.\${kind.name.lowercase()}",
+                safeMessageKey = "network_diagnostics.${kind.name.lowercase()}",
                 canRetry = kind in setOf(
                     OperationFailureKind.OFFLINE,
                     OperationFailureKind.SERVICE_UNAVAILABLE,
@@ -714,7 +714,7 @@ class NetworkDiagnosticsActivity : Activity() {
             if (activityDestroyed || !diagnosticsState.acceptsCallback(generation)) return@runOnUiThread
             diagnosticsState = diagnosticsState.succeed(value, System.currentTimeMillis())
             val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-            .format(java.util.Date())
+                .format(java.util.Date())
             latestReport = buildString {
                 append("KOTESTRATEGYZ — NETWORK LAB\n")
                 append("Время формирования: ").append(timestamp).append("\n")
