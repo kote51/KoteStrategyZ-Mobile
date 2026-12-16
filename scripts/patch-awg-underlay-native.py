@@ -288,7 +288,7 @@ func (device *Device) NotifyUnderlayChanged() error {
 		device.log.Errorf("KSZ underlay UDP bind refresh failed: %v", err)
 		return err
 	}
-	device.log.Infof("KSZ underlay changed; UDP bind refreshed without cycling TUN")
+	device.log.Verbosef("KSZ underlay changed; UDP bind refreshed without cycling TUN")
 	return nil
 }
 
