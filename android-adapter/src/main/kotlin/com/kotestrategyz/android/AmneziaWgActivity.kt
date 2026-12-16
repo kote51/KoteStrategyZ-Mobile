@@ -385,12 +385,38 @@ class AmneziaWgActivity : AppCompatActivity() {
             setTextColor(KszTheme.textPrimary)
             setPadding(0, dp(4), 0, dp(10))
         })
-        body.addView(TextView(this).apply {
-            text = "Канал релизов и получение обновлений будут подключены следующим этапом."
+        val channelLabel = TextView(this).apply {
             textSize = 12f
             setTextColor(KszTheme.textSecondary)
-            setPadding(0, 0, 0, dp(10))
-        })
+            setPadding(0, 0, 0, dp(4))
+        }
+        fun refreshChannelLabel() {
+            channelLabel.text = "Канал обновлений: " + when (selectedUpdateChannel()) {
+                com.kotestrategyz.core.ReleaseChannel.STABLE -> "Stable"
+                com.kotestrategyz.core.ReleaseChannel.PREVIEW -> "Preview"
+            }
+        }
+        refreshChannelLabel()
+        body.addView(channelLabel)
+        body.addView(Button(this).apply {
+            text = "Изменить канал обновлений"
+            isAllCaps = false
+            setOnClickListener {
+                val channels = arrayOf("Stable · рекомендуемые стабильные версии", "Preview · предварительные сборки")
+                val selected = if (selectedUpdateChannel() == com.kotestrategyz.core.ReleaseChannel.STABLE) 0 else 1
+                AlertDialog.Builder(this@AmneziaWgActivity)
+                    .setTitle("Канал обновлений")
+                    .setSingleChoiceItems(channels, selected) { dialog, which ->
+                        val channel = if (which == 0) "STABLE" else "PREVIEW"
+                        mainPreferences().edit().putString("ksz_update_channel", channel).apply()
+                        refreshChannelLabel()
+                        dialog.dismiss()
+                        showStatus("Канал обновлений сохранён: " + if (which == 0) "Stable" else "Preview")
+                    }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
         if (records.isEmpty()) {
             body.addView(TextView(this).apply {
                 text = "История пока пуста. Здесь появятся проверки, загрузки и результаты установки обновлений."
@@ -468,6 +494,12 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
             .show()
     }
+
+    private fun selectedUpdateChannel(): com.kotestrategyz.core.ReleaseChannel =
+        when (mainPreferences().getString("ksz_update_channel", "STABLE")) {
+            "PREVIEW" -> com.kotestrategyz.core.ReleaseChannel.PREVIEW
+            else -> com.kotestrategyz.core.ReleaseChannel.STABLE
+        }
 
     private fun metricValue(initial: String) = TextView(this).apply {
         text = initial
