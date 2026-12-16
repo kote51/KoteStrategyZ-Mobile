@@ -114,6 +114,26 @@ class GeoCatalogRepositoryTest {
     }
 
     @Test
+    fun corruptedPersistedSnapshotIsNotTrustedForRollbackOrReuse() {
+        val (repository, store) = repository()
+        val trusted = payload(12)
+        assertIs<GeoCatalogInstallResult.Installed>(repository.install(trusted, sign(trusted)))
+        store.value = store.value!!.copy(payloadBytes = store.value!!.payloadBytes.copyOf().also {
+            it[it.lastIndex] = ' '.code.toByte()
+        })
+
+        assertNull(repository.current())
+        val older = payload(1)
+        val result = repository.install(older, sign(older))
+
+        assertEquals(
+            "GEO_STORED_SNAPSHOT_INVALID",
+            assertIs<GeoCatalogInstallResult.Rejected>(result).reasonCode,
+        )
+        assertEquals(12L, store.value!!.revision)
+    }
+
+    @Test
     fun storageFailureDoesNotPublishCandidateAsInstalled() {
         val (repository, store) = repository()
         val initial = payload(1)
