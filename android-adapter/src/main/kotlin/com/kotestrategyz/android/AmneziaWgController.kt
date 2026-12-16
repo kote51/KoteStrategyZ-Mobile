@@ -418,6 +418,10 @@ object AmneziaWgController {
             configuredEndpoint = Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#]+)")
                 .find(configText)?.groupValues?.get(1)
             activeConfigFingerprint = fingerprint(configText)
+            // A profile replacement creates a fresh native Device and classifier.
+            // Reapply the last-known-good signed GeoIP/GeoSite snapshot before the
+            // transaction coordinator begins handshake and route verification.
+            applyVerifiedGeoCatalog(context.applicationContext, activeBackend)
             // Dependent MTProto routing is deliberately deferred until the coordinator
             // verifies handshake + a tunnel-bound probe and commits this profile.
             KszEventLog.record(context, "awg_config_replaced_transactionally")
