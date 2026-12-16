@@ -46,6 +46,7 @@ if "Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged" not in jni or "exte
 for token in (
     "kszUnderlayCtx context.Context",
     "kszUnderlayCancel context.CancelFunc",
+    "kszUnderlayBindMu sync.Mutex",
     "kszDoHUnderlayGeneration atomic.Uint64",
     "device.kszDoHStopUnderlay()",
 ):
@@ -53,7 +54,13 @@ for token in (
         raise SystemExit(f"AWG Device is missing underlay lifecycle state: {token}")
 for token in (
     "func (device *Device) NotifyUnderlayChanged() error",
-    "if err := device.BindUpdate(); err != nil {",
+    "err := device.BindUpdate()",
+    "go device.kszRetryUnderlayBind(underlayCtx, generation)",
+    "func (device *Device) kszRetryUnderlayBind(ctx context.Context, generation uint64)",
+    "delays := [...]time.Duration{time.Second, 2 * time.Second, 4 * time.Second}",
+    "generation != device.kszDoHUnderlayGeneration.Load()",
+    "KSZ underlay UDP bind retry %d/3 failed",
+    "KSZ underlay UDP bind refresh retries exhausted",
     "device.log.Verbosef(\"KSZ underlay changed; UDP bind refreshed without cycling TUN\")",
     "device.kszTunWriteMu.Lock()",
     "device.kszDoHRouteProof.reset()",
