@@ -39,9 +39,9 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
      <View android:id="@+id/connection_orb" android:layout_width="9dp" android:layout_height="9dp" android:background="@drawable/ksz_status_dot"/>
      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="9dp"
-      android:letterSpacing="0.12" android:text="СОСТОЯНИЕ СИСТЕМЫ" android:textColor="#9CB1C9" android:textSize="10sp" android:textStyle="bold"/>
+      android:letterSpacing="0.12" android:text="СОСТОЯНИЕ СИСТЕМЫ" android:accessibilityHeading="true" android:textColor="#9CB1C9" android:textSize="10sp" android:textStyle="bold"/>
     </LinearLayout>
-    <TextView android:id="@+id/status_text" android:layout_width="match_parent" android:layout_height="wrap_content"
+    <TextView android:id="@+id/status_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:accessibilityLiveRegion="polite"
      android:layout_marginTop="19dp" android:text="Защита отключена" android:textColor="#F4F8FF" android:textSize="21sp" android:textStyle="bold"
      tools:text="@string/vpn_disconnected"/>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp"
@@ -59,7 +59,7 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
    android:layout_height="wrap_content" android:layout_marginTop="12dp" app:cardBackgroundColor="#101F32"
    app:cardCornerRadius="18dp" app:cardElevation="0dp" app:strokeColor="#29465F" app:strokeWidth="1dp">
    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="LIVE NETWORK STATUS" android:textColor="#61DDF5" android:textSize="10sp" android:textStyle="bold"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="LIVE NETWORK STATUS" android:accessibilityHeading="true" android:textColor="#61DDF5" android:textSize="10sp" android:textStyle="bold"/>
     <TextView android:id="@+id/network_underlay_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:text="Физическая сеть: проверка…" android:textColor="#F4F8FF" android:textSize="13sp"/>
     <TextView android:id="@+id/network_ip_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="IP: проверка…" android:textColor="#9CB1C9" android:textSize="12sp"/>
     <TextView android:id="@+id/network_dns_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="DNS физической сети: проверка…" android:textColor="#9CB1C9" android:textSize="12sp"/>
@@ -68,7 +68,7 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
    </LinearLayout>
   </com.google.android.material.card.MaterialCardView>
   <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="28dp"
-   android:letterSpacing="0.14" android:text="ИНСТРУМЕНТЫ" android:textColor="#8EA6BF" android:textSize="10sp" android:textStyle="bold"/>
+   android:letterSpacing="0.14" android:text="ИНСТРУМЕНТЫ" android:accessibilityHeading="true" android:textColor="#8EA6BF" android:textSize="10sp" android:textStyle="bold"/>
   <com.google.android.material.card.MaterialCardView android:id="@+id/awg_card" android:layout_width="match_parent"
    android:layout_height="wrap_content" android:layout_marginTop="13dp" app:cardBackgroundColor="#11243A"
    app:cardCornerRadius="20dp" app:cardElevation="0dp" app:strokeColor="#29465F" app:strokeWidth="1dp">
