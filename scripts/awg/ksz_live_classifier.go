@@ -33,7 +33,14 @@ type kszLiveGeoSiteRule struct {
 	re *regexp.Regexp
 }
 
-type kszLiveGeoIPNode struct {\n\tchild [2]*kszLiveGeoIPNode\n\tcountry string\n\tpriority int\n\thasValue bool\n}\n\ntype kszLiveDNSBinding struct {
+type kszLiveGeoIPNode struct {
+	child [2]*kszLiveGeoIPNode
+	country string
+	priority int
+	hasValue bool
+}
+
+type kszLiveDNSBinding struct {
 	hostname string
 	expires time.Time
 }
