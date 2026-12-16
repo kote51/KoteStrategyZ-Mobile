@@ -28,6 +28,10 @@ import java.util.concurrent.Executors
  * non-VPN Android Network; the screen never tests through its own VPN TUN.
  */
 class NetworkDiagnosticsActivity : Activity() {
+    private companion object {
+        const val MAX_VISIBLE_REPORT_CHARS = 24_000
+    }
+
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var output: TextView
     private lateinit var modeGroup: RadioGroup
@@ -652,10 +656,21 @@ class NetworkDiagnosticsActivity : Activity() {
         }
         KszEventLog.writeLatestReport(this, latestReport)
         runOnUiThread {
-            output.text = value
+            output.text = visibleReport(value)
             runButton.isEnabled = true
             runButton.text = "Повторить диагностику"
         }
+    }
+
+    /**
+     * Keep the on-screen TextView bounded on low-memory devices. The complete
+     * report remains in latestReport and in the atomic export snapshot.
+     */
+    private fun visibleReport(value: String): String {
+        if (value.length <= MAX_VISIBLE_REPORT_CHARS) return value
+        val omitted = value.length - MAX_VISIBLE_REPORT_CHARS
+        return "[Показана последняя часть отчёта; скрыто символов: $omitted. Полный отчёт доступен через экспорт .txt.]\\n\\n" +
+            value.takeLast(MAX_VISIBLE_REPORT_CHARS)
     }
 
     private fun copyLog() {
