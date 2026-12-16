@@ -352,17 +352,28 @@ object WhitelistValidator {
 class WhitelistEngine {
     private val snapshots = linkedMapOf<String, WhitelistSnapshot>()
 
-    fun isValidSnapshot(snapshot: WhitelistSnapshot): Boolean =
-        snapshot.sourceId.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")) &&
-            snapshot.revision.isNotBlank() && snapshot.revision.length <= 128 &&
-            snapshot.contentSha256.matches(Regex("^[a-fA-F0-9]{64}$")) &&
-            snapshot.rules.isNotEmpty() &&
-            snapshot.rules.all {
-                it.sourceId == snapshot.sourceId && it.sourceTier == snapshot.sourceTier &&
-                    it.purpose == snapshot.purpose && it.reason.length <= 240 &&
-                    WhitelistNormalizer.normalize(WhitelistManifestEntry(it.type, it.value, it.reason)) == it.value
-            } &&
-            snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size == snapshot.rules.size
+    fun isValidSnapshot(snapshot: WhitelistSnapshot): Boolean {
+        if (!SOURCE_ID_PATTERN.matches(snapshot.sourceId) ||
+            snapshot.revision.isBlank() || snapshot.revision.length > 128 ||
+            !CONTENT_SHA256_PATTERN.matches(snapshot.contentSha256) ||
+            snapshot.rules.isEmpty()
+        ) return false
+
+        val ruleKeys = HashSet<Pair<WhitelistRuleType, String>>(snapshot.rules.size)
+        for (rule in snapshot.rules) {
+            if (rule.sourceId != snapshot.sourceId || rule.sourceTier != snapshot.sourceTier ||
+                rule.purpose != snapshot.purpose || rule.reason.length > 240 ||
+                WhitelistNormalizer.normalize(WhitelistManifestEntry(rule.type, rule.value, rule.reason)) != rule.value ||
+                !ruleKeys.add(rule.type to rule.value)
+            ) return false
+        }
+        return true
+    }
+
+    companion object {
+        private val SOURCE_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+        private val CONTENT_SHA256_PATTERN = Regex("^[a-fA-F0-9]{64}$")
+    }
 
     @Synchronized
     fun install(snapshot: WhitelistSnapshot): Boolean {
