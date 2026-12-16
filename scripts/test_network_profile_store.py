@@ -101,6 +101,27 @@ missing_activity = [token for token in activity_required if token not in activit
 if missing_activity:
     raise SystemExit("Network profile activity integration missing: " + ", ".join(missing_activity))
 
+ 
+# Saved AmneziaWG profiles are presented as compact KSZ cards without changing
+# encrypted storage or the existing connect/rename/delete actions.
+awg_activity = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt"
+).read_text(encoding="utf-8")
+profile_ui_required = [
+    "private fun showProfilesDialog()",
+    "SavedAmneziaProfilesStore.list(applicationContext)",
+    "SavedAmneziaProfilesStore.rename(applicationContext, profile.id",
+    "SavedAmneziaProfilesStore.delete(applicationContext, profile.id)",
+    "background = roundedBackground(KszTheme.surfaceRaised, dp(16), KszTheme.strokeSubtle, dp(1))",
+    'text = "Подключить"',
+    'text = "Ещё"',
+    'text = "Сохранено: ${profiles.size} / 20 · конфиги зашифрованы локально"',
+    "dialog.dismiss()",
+    "showProfileActions(profile)",
+]
+missing_profile_ui = [token for token in profile_ui_required if token not in awg_activity]
+if missing_profile_ui:
+    raise SystemExit("Saved AmneziaWG profile card UI missing: " + ", ".join(missing_profile_ui))
 
 
 engine_patch = Path("scripts/prepare-native-routing.py").read_text(encoding="utf-8")
@@ -120,4 +141,4 @@ missing_engine = [token for token in engine_required if token not in engine_patc
 if missing_engine:
     raise SystemExit("Engine startup profile application/rollback missing: " + ", ".join(missing_engine))
 
-print("KSZ versioned profile persistence, supported ByeDPI strategy selection and safe UI wiring: OK")
+print("KSZ versioned profile persistence, saved-config card UI, supported strategy selection and safe wiring: OK")
