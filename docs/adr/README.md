@@ -1,0 +1,35 @@
+# Architecture Decision Records (ADR)
+
+This directory stores durable records of significant KSZ architectural decisions.
+
+## When to write an ADR
+
+Create an ADR when a change affects process ownership, lifecycle, threading, packet/data flow; VPN/TUN topology, routing, DNS, GeoIP/GeoSite, or network security; interfaces, persistence, migrations, compatibility; privacy, logging, secrets, failure/recovery; or a choice that is costly to reverse.
+
+Routine refactors, local bug fixes, and implementation details that do not change an architectural boundary do not need an ADR.
+
+## Workflow
+
+1. Audit current source, tests, and architecture documents.
+2. Write a numbered ADR (NNNN-short-title.md) before or alongside the architectural change.
+3. Set status to Proposed, Accepted, Rejected, Superseded, or Deprecated.
+4. Record alternatives and trade-offs; distinguish verified facts from assumptions and open validation.
+5. Link relevant source files, tests, commits, and roadmap items.
+6. Update the ADR when evidence changes. Do not silently rewrite history: create a superseding ADR for a materially changed decision.
+7. Keep roadmap completion separate from documentation completion. An accepted ADR does not prove implementation or device-level correctness.
+
+## Status meanings
+
+- **Proposed** — under review; not yet governing implementation.
+- **Accepted** — selected and currently governs implementation.
+- **Rejected** — considered and explicitly not selected.
+- **Superseded** — replaced by a later ADR; retain and link the replacement.
+- **Deprecated** — no longer recommended, retained for historical context.
+
+## Numbering and template
+
+Use the next available four-digit number. Copy 0000-template.md, replace every placeholder, and add the new ADR to this index.
+
+## Index
+
+- [ADR-0001: Keep a single Android VPN/TUN owner](0001-single-android-vpn-tun-owner.md) — Accepted.
