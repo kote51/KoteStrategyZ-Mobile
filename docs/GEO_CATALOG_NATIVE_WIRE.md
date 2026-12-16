@@ -1,0 +1,46 @@
+# GeoIP/GeoSite native snapshot wire format
+
+Status: native Go decoder and atomic snapshot replacement are implemented and covered by Go tests. Android serialization, JNI transport, production signature verification, and live catalog delivery are not yet wired.
+
+## Envelope (version 1)
+
+The native decoder accepts one UTF-8 JSON object with these fields:
+
+    {
+      "version": 1,
+      "sha256": "<lowercase SHA-256 hex of exact UTF-8 payload bytes>",
+      "payload": {
+        "revision": "catalog-revision",
+        "geo_ip": [
+          { "cidr": "203.0.113.0/24", "country": "RU", "priority": 10 }
+        ],
+        "geo_site": [
+          { "tag": "video", "domain": "youtube.com", "match_type": "FULL", "priority": 5 }
+        ],
+        "route_policy": {
+          "direct_countries": { "RU": true },
+          "country_overrides": {},
+          "geosite_overrides": {},
+          "service_overrides": {},
+          "unknown_route": "AMNEZIA_WG"
+        }
+      }
+    }
+
+The digest is calculated over the exact UTF-8 bytes of the payload JSON value, excluding the envelope and digest field. The producer must serialize the payload once, hash those exact bytes, and embed the same bytes as the payload value. Re-serializing or changing whitespace after hashing invalidates the digest.
+
+## Validation and publication
+
+- Wire version must equal 1; total envelope and payload are bounded to 16 MiB.
+- Unknown JSON fields are rejected.
+- Revision must be non-empty and at most 128 characters.
+- GeoIP and GeoSite lists are each bounded to 500,000 entries.
+- CIDRs, country codes, GeoSite match types/tags/domains/regexes, route names, and policy map limits are validated by the native classifier.
+- The complete candidate catalog and policy are built in an isolated classifier. The active GeoIP trie, GeoSite rules, and route policy are swapped together under one lock only after all validation succeeds.
+- Invalid data leaves the previous active snapshot untouched.
+
+## Security boundary
+
+SHA-256 detects accidental corruption and mismatched payload bytes; it does not authenticate a catalog publisher. The Android updater must verify a trusted signature and source/license metadata before invoking the native update API. A digest supplied alongside attacker-controlled data is not a signature.
+
+The current implementation is a Go-side parser and atomic snapshot primitive only. It is not yet exposed through JNI, called by Android, populated from downloaded production GeoIP/GeoSite datasets, or used to enable physical-network DIRECT forwarding. The existing packet path remains fail-closed through AmneziaWG.
