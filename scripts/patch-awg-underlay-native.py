@@ -92,11 +92,6 @@ facade = once(facade,
 
     public static native int awgNotifyUnderlayChanged(int handle);
 """, "Java native declaration")
-# Persist backend, Java JNI declarations, and JNI C source as one generated bridge.
-backend_path.write_text(backend, encoding="utf-8")
-facade_path.write_text(facade, encoding="utf-8")
-facade_path.write_text(facade, encoding="utf-8")
-
 api_path = tunnel_root / "tools/libwg-go/api-android.go"
 jni_path = tunnel_root / "tools/libwg-go/jni.c"
 api = api_path.read_text(encoding="utf-8")
@@ -620,6 +615,8 @@ backend = once(backend,
 
     public GoBackend(final Context context) {
 """, "physical network publication method")
+# Persist the final Java facade after all native declarations have been added.
 backend_path.write_text(backend, encoding="utf-8")
+facade_path.write_text(facade, encoding="utf-8")
 
 print("Patched AWG underlay lifecycle and Go-to-Kotlin physical socket JNI bridge.")
