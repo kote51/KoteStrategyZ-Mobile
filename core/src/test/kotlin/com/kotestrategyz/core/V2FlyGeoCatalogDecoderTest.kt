@@ -77,5 +77,12 @@ class V2FlyGeoCatalogDecoderTest {
             V2FlyGeoCatalogDecoder.decode(geoIpFixture(), geoSiteFixture(), "fixture-r2").contentSha256)
         assertFails { V2FlyGeoCatalogDecoder.decodeGeoIp(byteArrayOf(0x0a, 0x7f)) }
         assertFails { V2FlyGeoCatalogDecoder.decodeGeoSite(byteArrayOf(0x0a, 0x02, 0x0a)) }
+        assertFails {
+            V2FlyGeoCatalogDecoder.decodeGeoIp(
+                byteArrayOf(0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(),
+                    0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(),
+                    0x80.toByte(), 0x02),
+            )
+        }
     }
 }
