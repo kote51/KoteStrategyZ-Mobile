@@ -11,9 +11,12 @@ backend = (root / "src/main/java/org/amnezia/awg/backend/GoBackend.java").read_t
 facade = (root / "src/main/java/org/amnezia/awg/GoBackend.java").read_text(encoding="utf-8")
 api = (root / "tools/libwg-go/api-android.go").read_text(encoding="utf-8")
 jni = (root / "tools/libwg-go/jni.c").read_text(encoding="utf-8")
+facade = (root / "src/main/java/org/amnezia/awg/GoBackend.java").read_text(encoding="utf-8")
+backend_java = (root / "src/main/java/org/amnezia/awg/backend/GoBackend.java").read_text(encoding="utf-8")
 device = (root / "tools/libwg-go/amneziawg-go/device/device.go").read_text(encoding="utf-8")
 proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text(encoding="utf-8")
 controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
+binder = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
 
 for token in (
     "private volatile int currentTunnelHandle = -1",
@@ -89,4 +92,47 @@ for token in (
     if token not in controller:
         raise SystemExit(f"AWG recovery outcome is not connected to diagnostics: {token}")
 
-print("Android-to-Go AWG underlay invalidation and UDP rebind contract passed.")
+
+for token in (
+    "awgRegisterPhysicalBinder(Class<?> binderClass)",
+    "awgPublishPhysicalNetwork(int handle, int networkId, long generation)",
+):
+    if token not in facade:
+        raise SystemExit(f"Java JNI facade is missing physical binder registration/publication: {token}")
+for token in (
+    "KszPhysicalNetworkSocketBinder.class",
+    "awgRegisterPhysicalBinder(KszPhysicalNetworkSocketBinder.class)",
+    "publishPhysicalNetworkSelection(final int networkId, final long generation)",
+    "awgPublishPhysicalNetwork(handle, networkId, generation)",
+):
+    if token not in backend_java:
+        raise SystemExit(f"Android GoBackend does not register/publish the physical binder: {token}")
+for token in (
+    'GetStaticMethodID(env, binder_class, "bindSocketFd", "(IIJ)I")',
+    "NewGlobalRef(env, binder_class)",
+    "AttachCurrentThread(vm, &env, NULL)",
+    "CallStaticIntMethod(env, binder_class, method",
+    "ExceptionCheck(env)",
+    "ExceptionClear(env)",
+    "DetachCurrentThread(vm)",
+    "int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation)",
+    "Java_org_amnezia_awg_GoBackend_awgRegisterPhysicalBinder",
+    "Java_org_amnezia_awg_GoBackend_awgPublishPhysicalNetwork",
+):
+    if token not in jni:
+        raise SystemExit(f"JNI Go-to-Kotlin physical binder callback is incomplete: {token}")
+for token in (
+    "var physicalNetworkSelections = make(map[int32]struct",
+    "func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32",
+    "func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32",
+    "C.kszBindPhysicalSocket(C.int(fd), C.int(selection.networkID), C.ulonglong(selection.generation))",
+    "the Go caller retains ownership",
+):
+    if token not in api:
+        raise SystemExit(f"Go physical socket bridge is missing selection/FD contract: {token}")
+if "backend?.publishPhysicalNetworkSelection(" not in controller:
+    raise SystemExit("Android lifecycle does not publish selected network identity/generation to Go")
+if "ParcelFileDescriptor.fromFd(fd)" not in binder or "duplicate.use" not in binder:
+    raise SystemExit("Kotlin binder must duplicate and close only its copy of the caller FD")
+
+print("Android-to-Go AWG underlay invalidation and Go-to-Kotlin physical socket JNI contract passed.")
