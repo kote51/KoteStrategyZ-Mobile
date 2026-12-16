@@ -2,6 +2,7 @@
 from pathlib import Path
 
 source = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedWhitelistSnapshotsStore.kt").read_text(encoding="utf-8")
+source_registry = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedWhitelistSourcesStore.kt").read_text(encoding="utf-8")
 
 required = [
     "AES/GCM/NoPadding",
@@ -50,7 +51,6 @@ for forbidden in ("SharedPreferences", "Log.d(", "Log.i(", "KszEventLog.record")
         raise SystemExit("Whitelist snapshot store must not persist to preferences or log feed contents: " + forbidden)
 
 
-source_registry = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedWhitelistSourcesStore.kt").read_text(encoding="utf-8")
 activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 
 for item in ("WhitelistSourceTier.COMMUNITY", "WhitelistSourceRegistry", "WhitelistPurpose", "AtomicFile", "noBackupFilesDir", "source.purpose.name", "val sourceIds = HashSet<String>(json.length())", 'require(sourceIds.add(source.id)) { "WHITELIST_SOURCE_DUPLICATE" }'):
