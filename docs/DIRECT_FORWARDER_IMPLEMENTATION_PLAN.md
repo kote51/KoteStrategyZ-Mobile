@@ -1,6 +1,6 @@
 # DIRECT physical-network forwarder — implementation plan
 
-- **Status:** Design/feasibility checkpoint; no DIRECT packet forwarding is enabled.
+- **Status:** Stage A partial — Android fail-closed per-socket binding endpoint added; JNI publication/invocation and device acceptance remain open. No DIRECT packet forwarding is enabled.
 - **Date:** 2026-12-16
 - **Related decisions:** ADR-0001, ADR-0002, ADR-0003
 
@@ -30,6 +30,15 @@ The implementation should terminate and proxy eligible flows at the existing AWG
 ## Implementation stages and acceptance gates
 
 ### Stage A — socket-binding bridge
+
+Progress (2026-12-16):
+- Added `KszPhysicalNetworkSocketBinder` as an Android-side endpoint accepting an exact `Network`, generation, and `FileDescriptor`.
+- The endpoint rejects VPN/unvalidated networks, stale generations, identity mismatches, invalid descriptors, and source addresses not present in the selected Network's LinkProperties.
+- Failed publication invalidates the previous selection before checking the replacement; failed binds return a non-zero status and leave descriptor closure to the native owner.
+- Added a static contract test and wired it into the Android engine workflow.
+- This is not yet a functioning JNI bridge: the AWG service does not yet publish the selected Network into this endpoint, and the Go/JNI packet path does not yet call it. Descriptor ownership and post-connect source verification still need native integration and Android/device tests.
+
+### Stage A — socket-binding bridge — remaining acceptance gates
 - Publish the selected physical Network identity and monotonically increasing generation from Android to the existing AWG backend.
 - Add a narrowly scoped native request/response contract for binding a newly created socket to that exact Network.
 - Verify that a bound socket's local source address belongs to the selected Network's LinkProperties.
