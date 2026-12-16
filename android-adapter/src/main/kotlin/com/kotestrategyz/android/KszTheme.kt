@@ -35,4 +35,5 @@ object KszTheme {
     val slate = Color.rgb(120, 143, 165)
     val warningSoft = Color.rgb(255, 170, 120)
     val successBright = Color.rgb(80, 220, 150)
+    val surfaceBlueMuted = Color.rgb(38, 63, 88)
 }
