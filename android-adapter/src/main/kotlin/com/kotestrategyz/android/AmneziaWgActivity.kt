@@ -768,6 +768,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
                 val peerConfirmed = waitForPeerHandshake(connectStartedAt)
                 var saved = false
+                AmneziaWgController.recordPeerHandshakeResult(applicationContext, peerConfirmed)
                 if (peerConfirmed) {
                     // Replace last-known-good only after a fresh peer handshake.
                     SavedAmneziaProfilesStore.markSuccessful(applicationContext, config, displayName)
@@ -908,11 +909,8 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         val diagnosis = when {
             snapshot.handshakeEpochSeconds > 0L -> "Peer ответил. Туннель работает."
-            snapshot.txBytes > 0L && snapshot.rxBytes == 0L &&
-                snapshot.endpoint?.contains("engage.cloudflareclient.com:4500", ignoreCase = true) == true ->
-                "Есть исходящий трафик, но нет входящих байтов: проверь UDP-доступность Endpoint."
             snapshot.txBytes > 0L && snapshot.rxBytes == 0L ->
-                "Есть исходящий трафик, но нет входящих байтов: проверь UDP-доступность Endpoint и ответ peer."
+                "Счётчики показывают исходящий трафик, но входящие байты не зарегистрированы. По одним счётчикам причина не определяется."
             snapshot.txBytes == 0L ->
                 "Нет исходящего трафика к peer. Проверь, создаётся ли сетевой запрос на телефоне."
             else -> "Пока нет подтверждения ответа peer. Сравни результат на Wi-Fi и мобильной сети."
@@ -982,7 +980,11 @@ class AmneziaWgActivity : AppCompatActivity() {
             mtState == "FAILED" -> "ошибка запуска"
             else -> "не запущен или не проверен"
         }
-        val transitionReason = mainPreferences()
+        val awgTransitionReason = mainPreferences()
+            .getString("ksz_awg_last_transition_reason", null)
+            ?.takeIf { it.isNotBlank() }
+            ?: "Причина последнего изменения AWG пока не зарегистрирована."
+        val mtTransitionReason = mainPreferences()
             .getString("ksz_mtproto_last_transition_reason", null)
             ?.takeIf { it.isNotBlank() }
             ?: "Смена маршрута пока не зарегистрирована."
@@ -992,7 +994,8 @@ class AmneziaWgActivity : AppCompatActivity() {
             "DNS / DoH: состояние не подтверждено — сквозная проверка ещё не подключена\n" +
             "MTProto: $mtLabel\n" +
             "Маршрут MTProto (настройка): ${mtProtoRouteModeLabel().removePrefix("Маршрут MTProto: ")}\n" +
-            "Причина последнего изменения: $transitionReason"
+            "Причина изменения AWG: $awgTransitionReason\n" +
+            "Причина изменения MTProto: $mtTransitionReason"
     }
 
     private fun updateMtProtoIndicator(state: String, healthy: Boolean) {
