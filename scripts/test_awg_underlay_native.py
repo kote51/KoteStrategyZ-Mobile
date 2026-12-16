@@ -95,6 +95,10 @@ for token in (
         raise SystemExit(f"AWG recovery outcome is not connected to diagnostics: {token}")
 
 
+patcher = Path("scripts/patch-awg-underlay-native.py").read_text(encoding="utf-8")
+if 'facade_path.write_text(facade, encoding="utf-8")' not in patcher:
+    raise SystemExit("AWG JNI patcher must persist the modified Java facade")
+
 for token in (
     "awgRegisterPhysicalBinder(Class<?> binderClass)",
     "awgPublishPhysicalNetwork(int handle, int networkId, long generation)",
