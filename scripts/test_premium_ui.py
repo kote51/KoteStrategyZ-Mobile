@@ -75,6 +75,23 @@ for token in ("onCreateOptionsMenu", "onOptionsItemSelected"):
 for view_id in ("network_underlay_status", "network_ip_status", "network_dns_status", "network_awg_status", "network_mtproto_status"):
     if view_id not in layout_ids:
         raise SystemExit(f"Live network status view missing: {view_id}")
+
+# The live network panel uses distinct, readable metric surfaces and explains DNS scope.
+metric_drawable = layout.parent.parent / "drawable" / "ksz_network_metric.xml"
+if not metric_drawable.is_file():
+    raise SystemExit("Live network metric background drawable is missing")
+try:
+    metric_root = ET.parse(metric_drawable).getroot()
+except ET.ParseError as exc:
+    raise SystemExit(f"Live network metric drawable is invalid: {exc}")
+if metric_root.tag != "shape":
+    raise SystemExit("Live network metric background must be a shape drawable")
+for view_id in ("network_underlay_status", "network_ip_status", "network_dns_status", "network_awg_status", "network_mtproto_status"):
+    node = next((n for n in root.iter() if n.attrib.get(android_id, "").endswith("/" + view_id)), None)
+    if node is None or node.attrib.get("{http://schemas.android.com/apk/res/android}background") != "@drawable/ksz_network_metric":
+        raise SystemExit(f"Live network metric styling missing for {view_id}")
+if "а не подтверждение DoH или отсутствия утечек" not in layout.read_text(encoding="utf-8"):
+    raise SystemExit("Dashboard must distinguish physical DNS settings from DoH/leak verification")
 for token in (
     "io.github.dovecoteescapee.byedpi.R",
     "import android.os.Build", "Build.VERSION.SDK_INT",
