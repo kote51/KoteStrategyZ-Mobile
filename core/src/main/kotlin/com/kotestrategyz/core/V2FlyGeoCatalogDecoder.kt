@@ -1,6 +1,5 @@
 package com.kotestrategyz.core
 
-import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -160,9 +159,8 @@ object V2FlyGeoCatalogDecoder {
             val (field, wire) = reader.tag()
             when {
                 field == 1 && wire == 2 -> key = reader.string()
-                field == 2 && wire == 0 -> value = reader.varint().toString()
-                field == 3 && wire == 0 -> value = (reader.varint() != 0L).toString()
-                field == 4 && wire == 0 -> value = reader.varint().toString()
+                field == 2 && wire == 0 -> value = (reader.varint() != 0L).toString()
+                field == 3 && wire == 0 -> value = reader.varint().toString()
                 else -> reader.skip(wire)
             }
         }
