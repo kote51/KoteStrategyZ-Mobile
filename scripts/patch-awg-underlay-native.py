@@ -546,29 +546,26 @@ api = once(api,
 """//export awgPublishPhysicalNetwork
 func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32 {
     tunnelHandlesMu.RLock()
-    _, ok := tunnelHandles[tunnelHandle]
+    handle, ok := tunnelHandles[tunnelHandle]
     tunnelHandlesMu.RUnlock()
     if !ok || generation <= 0 { return -1 }
-    physicalNetworkMu.Lock()
-    current := physicalNetworkSelections[tunnelHandle]
-    if uint64(generation) <= current.generation {
-        physicalNetworkMu.Unlock()
-        return -2
-    }
-    physicalNetworkSelections[tunnelHandle] = struct { networkID int32; generation uint64 }{networkID, uint64(generation)}
-    physicalNetworkMu.Unlock()
+    if err := handle.device.SetPhysicalNetworkSelection(networkID, uint64(generation)); err != nil { return -2 }
     return 0
 }
 
-// Go data-plane entry point for a future DIRECT flow. fd remains owned by
-// the caller, which must close it exactly once; Kotlin binds a duplicate only.
+// Go data-plane entry point for a future DIRECT flow. The Device owns the
+// selected Network generation; the flow owner retains and closes the original FD.
 func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
     if fd < 0 { return -1 }
-    physicalNetworkMu.RLock()
-    selection, ok := physicalNetworkSelections[tunnelHandle]
-    physicalNetworkMu.RUnlock()
-    if !ok || selection.networkID < 0 || selection.generation == 0 { return -2 }
-    return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(selection.networkID), C.ulonglong(selection.generation)))
+    tunnelHandlesMu.RLock()
+    handle, ok := tunnelHandles[tunnelHandle]
+    tunnelHandlesMu.RUnlock()
+    if !ok { return -2 }
+    device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32 {
+        return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(networkID), C.ulonglong(generation)))
+    })
+    if err := handle.device.BindPhysicalNetworkSocket(int(fd)); err != nil { return -3 }
+    return 0
 }
 
 //export awgNotifyUnderlayChanged
