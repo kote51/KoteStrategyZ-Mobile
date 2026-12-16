@@ -13,6 +13,7 @@ api = (root / "tools/libwg-go/api-android.go").read_text(encoding="utf-8")
 jni = (root / "tools/libwg-go/jni.c").read_text(encoding="utf-8")
 device = (root / "tools/libwg-go/amneziawg-go/device/device.go").read_text(encoding="utf-8")
 proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text(encoding="utf-8")
+controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 
 for token in (
     "private volatile int currentTunnelHandle = -1",
@@ -62,4 +63,14 @@ for token in (
 ):
     if token not in proxy:
         raise SystemExit(f"Native DoH handover invalidation is incomplete: {token}")
-print("Android-to-Go AWG underlay invalidation contract passed.")
+for token in (
+    'event == "LOST" || event.endsWith("_LOST")',
+    '"AWG_BIND_REFRESHED"',
+    '"AWG_BIND_REFRESH_FAILED"',
+    '"AWG_BIND_REFRESH_DEFERRED"',
+    "UDP-сокеты AWG перепривязаны",
+):
+    if token not in controller:
+        raise SystemExit(f"AWG recovery outcome is not connected to diagnostics: {token}")
+
+print("Android-to-Go AWG underlay invalidation and UDP rebind contract passed.")
