@@ -211,17 +211,36 @@ object AmneziaWgController {
                 if (wifi) add("wifi")
                 if (cellular) add("cellular")
             }.ifEmpty { listOf("none") }.joinToString("+")
-            val underlayReason = when {
-                event == "LOST" -> "Физическая сеть потеряна; Android сообщил об изменении подложки. Доступность маршрута требует повторной проверки."
-                validatedCount == 0 -> "Физическая сеть обнаружена, но Android не подтвердил доступ в интернет."
-                else -> "Параметры физической сети изменились; доступность маршрута перепроверяется."
+            val underlayLost = event == "LOST" || event.endsWith("_LOST")
+            when (event) {
+                "AWG_BIND_REFRESHED" -> persistAwgReason(
+                    context.applicationContext, "awg_underlay_bind_refreshed", "udp_bind_refreshed",
+                    "Новая физическая сеть подтверждена Android; UDP-сокеты AWG перепривязаны. Ответ peer ещё проверяется handshake.",
+                )
+                "AWG_BIND_REFRESH_FAILED" -> persistAwgReason(
+                    context.applicationContext, "awg_underlay_bind_refresh_failed", "udp_bind_refresh_failed",
+                    "Android обнаружил новую сеть, но перепривязать UDP-сокеты AWG не удалось. Связь с peer не подтверждена.",
+                    "ERROR",
+                )
+                "AWG_BIND_REFRESH_DEFERRED" -> persistAwgReason(
+                    context.applicationContext, "awg_underlay_bind_refresh_deferred", "no_validated_underlay",
+                    "Физическая сеть временно не подтверждена Android; перепривязка UDP-сокетов отложена до появления доступной сети.",
+                    "WARN",
+                )
+                else -> {
+                    val underlayReason = when {
+                        underlayLost -> "Физическая сеть потеряна; Android сообщил об изменении подложки. Перепривязка UDP-сокетов ожидает доступную сеть."
+                        validatedCount == 0 -> "Физическая сеть обнаружена, но Android не подтвердил доступ в интернет."
+                        else -> "Параметры физической сети изменились; доступность маршрута перепроверяется."
+                    }
+                    persistAwgReason(context.applicationContext, "awg_underlay_changed",
+                        when {
+                            underlayLost -> "underlay_lost"
+                            validatedCount == 0 -> "underlay_not_validated"
+                            else -> "underlay_changed"
+                        }, underlayReason, if (underlayLost || validatedCount == 0) "WARN" else "INFO")
+                }
             }
-            persistAwgReason(context.applicationContext, "awg_underlay_changed",
-                when {
-                    event == "LOST" -> "underlay_lost"
-                    validatedCount == 0 -> "underlay_not_validated"
-                    else -> "underlay_changed"
-                }, underlayReason, if (event == "LOST" || validatedCount == 0) "WARN" else "INFO")
             KszEventLog.record(context.applicationContext, "awg_underlay_observed",
                 if (event == "LOST" || validatedCount == 0) "WARN" else "INFO",
                 mapOf(
