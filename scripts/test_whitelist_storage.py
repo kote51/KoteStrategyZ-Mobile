@@ -21,6 +21,8 @@ required = [
     "WHITELIST_PURPOSE_CHANGE_REQUIRES_REVIEW",
     "WHITELIST_STORE_DUPLICATE_SOURCE",
     "sourceIds.add(sourceId)",
+    "val sourceIds = HashSet<String>(json.length())",
+    'require(sourceIds.add(source.id)) { "WHITELIST_SOURCE_DUPLICATE" }',
     "cipher.doFinal(packed, IV_LENGTH, packed.size - IV_LENGTH)",
     "GCMParameterSpec(TAG_BITS, packed, 0, IV_LENGTH)",
     "sourceIdPattern.matches(snapshot.sourceId)",
@@ -36,6 +38,9 @@ if missing:
 
 if "packed.copyOfRange(0, IV_LENGTH)" in source:
     raise SystemExit("Whitelist decryption must pass the IV slice without copying it")
+
+if "sources.map { it.id }.distinct()" in source_registry:
+    raise SystemExit("Whitelist source duplicate validation must not allocate mapped and distinct lists")
 
 if "packed.copyOfRange(IV_LENGTH, packed.size)" in source:
     raise SystemExit("Whitelist decryption must not allocate a second ciphertext-sized byte array")
