@@ -121,6 +121,9 @@ for token in (
         raise SystemExit(f"Android GoBackend does not register/publish the physical binder: {token}")
 for token in (
     'GetStaticMethodID(env, binder_class, "bindSocketFd", "(IIJ)I")',
+    'GetStaticMethodID(env, binder_class, "verifySocketSourceFd", "(IIJ)I")',
+    "kszVerifyPhysicalSocketSource",
+
     "NewGlobalRef(env, binder_class)",
     "AttachCurrentThread(vm, &env, NULL)",
     "CallStaticIntMethod(env, binder_class, method",
@@ -157,6 +160,10 @@ for token in (
     "func SetPhysicalSocketBinder(",
     "func (device *Device) SetPhysicalNetworkSelection(",
     "func (device *Device) BindPhysicalNetworkSocket(fd int) error",
+    "func (device *Device) VerifyPhysicalNetworkSocket(conn net.Conn) error",
+    "verifyPhysicalSocketSource(int(fd), networkID, generation)",
+    "SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32",
+
     "binder(fd, networkID, generation)",
     "if !current { return errKSZPhysicalNetworkStale }",
     "the original exactly once",
@@ -182,6 +189,8 @@ if "ParcelFileDescriptor.fromFd(fd)" not in binder or "duplicate.use" not in bin
 
 for token in (
     'func (device *Device) DialPhysicalNetworkContext(ctx context.Context, network, address string) (net.Conn, error)',
+    "device.VerifyPhysicalNetworkSocket(conn)",
+
     'Control: func(_, _ string, raw syscall.RawConn) error',
     'raw.Control(func(fd uintptr)',
     'device.BindPhysicalNetworkSocket(int(fd))',
@@ -192,6 +201,8 @@ for token in (
 for token in (
     "TestKSZPhysicalTCPDialBindsBeforeConnect",
     "TestKSZPhysicalTCPDialRejectsUnsupportedNetwork",
+    "TestKSZPhysicalTCPDialRejectsUnverifiedSourceAddress",
+
 ):
     if token not in physical_tcp_dial_test:
         raise SystemExit(f"Missing physical TCP dial regression test: {token}")
