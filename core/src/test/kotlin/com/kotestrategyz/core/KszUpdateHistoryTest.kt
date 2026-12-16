@@ -93,8 +93,8 @@ class KszUpdateHistoryTest {
     }
 
     @Test fun journalIsBoundedDeduplicatedAndClearable() {
-        val records = (1L..105L).map { attempt().copy(id = "a$it", updatedAtEpochMs = it) }
-        val bounded = UpdateAttemptJournal.append(records, attempt().copy(id = "a105", updatedAtEpochMs = 106))
+        val records = (1L..105L).map { attempt().copy(id = "a$it", startedAtEpochMs = it, updatedAtEpochMs = it) }
+        val bounded = UpdateAttemptJournal.append(records, attempt().copy(id = "a105", startedAtEpochMs = 106, updatedAtEpochMs = 106))
         assertEquals(100, bounded.size)
         assertEquals(106, bounded.first().updatedAtEpochMs)
         assertEquals(1, bounded.count { it.id == "a105" })
