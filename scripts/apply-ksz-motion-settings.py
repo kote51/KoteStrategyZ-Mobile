@@ -16,7 +16,7 @@ for path in (activity, motion, settings, strings, arrays):
 
 src = activity.read_text(encoding="utf-8")
 old_call = "KszPremiumMotion.apply(binding.root)"
-new_call = 'KszPremiumMotion.apply(binding.root, androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).getString("ksz_animation_mode", "light") ?: "light")'
+new_call = 'KszPremiumMotion.apply(binding.root, androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).getString("ksz_animation_mode", "auto") ?: "auto")'
 if old_call in src:
     src = src.replace(old_call, new_call, 1)
 elif new_call not in src:
@@ -26,6 +26,8 @@ activity.write_text(src, encoding="utf-8")
 motion.write_text("""package io.github.dovecoteescapee.byedpi.activities
 
 import android.animation.ValueAnimator
+import android.app.ActivityManager
+import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import android.view.View
@@ -33,37 +35,41 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 
 /**
- * Presentation-only motion. No timers, frame loops, shaders or network work.
- * Modes: full, light, off. VPN/DPI engines never depend on this class.
+ * Presentation-only entrance motion. Never used by VPN/DPI engines.
+ * Auto mode disables motion on low-RAM devices and uses a light single-view
+ * transition elsewhere. No per-row animators, timers, frame loops or shaders.
  */
 object KszPremiumMotion {
     fun apply(root: View, requestedMode: String) {
         val mode = requestedMode.lowercase()
-        if (mode == "off" || !systemAnimationsEnabled(root)) return
+        val resolvedMode = if (mode == "auto") {
+            if (isLowMemoryDevice(root)) "off" else "light"
+        } else mode
+        if (resolvedMode == "off" || !systemAnimationsEnabled(root)) return
 
         val contentId = root.resources.getIdentifier(
             "dashboard_content", "id", root.context.packageName
         )
         val content = root.findViewById<ViewGroup>(contentId) ?: return
-        val full = mode == "full"
-        val duration = if (full) 360L else 180L
-        val offset = if (full) 18f else 7f
-        val delay = if (full) 48L else 0L
-        val easing = DecelerateInterpolator(if (full) 1.8f else 1.3f)
+        val full = resolvedMode == "full"
+        content.animate().cancel()
+        content.alpha = 0f
+        content.translationY = if (full) 12f else 5f
+        content.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(if (full) 300L else 150L)
+            .setInterpolator(DecelerateInterpolator(if (full) 1.7f else 1.2f))
+            .start()
+    }
 
-        for (index in 0 until content.childCount) {
-            val child = content.getChildAt(index)
-            child.animate().cancel()
-            child.alpha = 0f
-            child.translationY = offset
-            child.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(index * delay)
-                .setDuration(duration)
-                .setInterpolator(easing)
-                .start()
-        }
+    private fun isLowMemoryDevice(view: View): Boolean {
+        val manager = view.context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return false
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        return manager.isLowRamDevice || memory.lowMemory ||
+            (memory.availMem > 0L && memory.availMem < 96L * 1024L * 1024L)
     }
 
     private fun systemAnimationsEnabled(view: View): Boolean {
@@ -120,7 +126,7 @@ if 'name="ksz_performance_category"' not in s:
     addition = """
     <string name="ksz_performance_category">KSZ · Производительность</string>
     <string name="ksz_animation_title">Анимация интерфейса</string>
-    <string name="ksz_animation_summary">Настройка плавности без влияния на VPN и DPI</string>
+    <string name="ksz_animation_summary">Авто отключает эффекты на устройствах с малым объёмом памяти. Не влияет на VPN и DPI</string>
 """
     s = s.replace("</resources>", addition + "</resources>")
     strings.write_text(s, encoding="utf-8")
@@ -129,11 +135,13 @@ a = arrays.read_text(encoding="utf-8")
 if 'name="ksz_animation_entries"' not in a:
     addition = """
     <string-array name="ksz_animation_entries">
+        <item>Авто · учитывать память устройства</item>
         <item>Полная · все эффекты</item>
-        <item>Лёгкая · минимум нагрузки</item>
+        <item>Лёгкая · одна короткая анимация</item>
         <item>Выключена · без анимации</item>
     </string-array>
     <string-array name="ksz_animation_values">
+        <item>auto</item>
         <item>full</item>
         <item>light</item>
         <item>off</item>
