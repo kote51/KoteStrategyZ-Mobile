@@ -133,6 +133,7 @@ PY_AWG_RECORD
 cat > "$ENGINE_DIR/awg-tunnel/build.gradle.kts" <<'AWG_GRADLE'
 plugins {
     id("com.android.library")
+    alias(libs.plugins.kotlin.android)
 }
 
 android {
@@ -145,6 +146,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
     }
+    kotlinOptions { jvmTarget = "17" }
     externalNativeBuild {
         cmake {
             path = file("tools/CMakeLists.txt")
