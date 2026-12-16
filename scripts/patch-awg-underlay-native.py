@@ -202,6 +202,7 @@ ds = device_path.read_text(encoding="utf-8")
 field_anchor = """	kszDoHWorkers sync.WaitGroup
 """
 ds = once(ds, field_anchor, field_anchor + """	kszUnderlayMu sync.Mutex
+	kszUnderlayBindMu sync.Mutex
 	kszUnderlayCtx context.Context
 	kszUnderlayCancel context.CancelFunc
 	kszDoHUnderlayGeneration atomic.Uint64
@@ -284,12 +285,49 @@ func (device *Device) NotifyUnderlayChanged() error {
 	device.kszTunWriteMu.Unlock()
 
 	if !device.isUp() { return nil }
-	if err := device.BindUpdate(); err != nil {
-		device.log.Errorf("KSZ underlay UDP bind refresh failed: %v", err)
+	underlayCtx, generation := device.kszDoHUnderlaySnapshot()
+	device.kszUnderlayBindMu.Lock()
+	if underlayCtx == nil || underlayCtx.Err() != nil || generation != device.kszDoHUnderlayGeneration.Load() {
+		device.kszUnderlayBindMu.Unlock()
+		return nil
+	}
+	err := device.BindUpdate()
+	device.kszUnderlayBindMu.Unlock()
+	if err != nil {
+		device.log.Errorf("KSZ underlay UDP bind refresh failed; bounded retry scheduled: %v", err)
+		go device.kszRetryUnderlayBind(underlayCtx, generation)
 		return err
 	}
 	device.log.Verbosef("KSZ underlay changed; UDP bind refreshed without cycling TUN")
 	return nil
+}
+
+// Retry a failed UDP bind refresh at most three times (1s, 2s, 4s).
+// A newer underlay generation or Device shutdown cancels the retry sequence.
+func (device *Device) kszRetryUnderlayBind(ctx context.Context, generation uint64) {
+	delays := [...]time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+	for attempt, delay := range delays {
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() { <-timer.C }
+			return
+		case <-timer.C:
+		}
+		device.kszUnderlayBindMu.Lock()
+		if ctx.Err() != nil || generation != device.kszDoHUnderlayGeneration.Load() || device.isClosed() || !device.isUp() {
+			device.kszUnderlayBindMu.Unlock()
+			return
+		}
+		err := device.BindUpdate()
+		device.kszUnderlayBindMu.Unlock()
+		if err == nil {
+			device.log.Verbosef("KSZ underlay UDP bind refresh recovered on retry %d", attempt+1)
+			return
+		}
+		device.log.Errorf("KSZ underlay UDP bind retry %d/3 failed: %v", attempt+1, err)
+	}
+	device.log.Errorf("KSZ underlay UDP bind refresh retries exhausted")
 }
 
 func (device *Device) kszDoHUnderlaySnapshot() (context.Context, uint64) {
