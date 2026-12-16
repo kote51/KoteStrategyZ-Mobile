@@ -6,6 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 store = (ROOT / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AndroidGeoCatalogSnapshotStore.kt").read_text()
 runtime = (ROOT / "android-adapter/src/main/kotlin/com/kotestrategyz/android/GeoCatalogRuntime.kt").read_text()
 trust = (ROOT / "android-adapter/src/main/kotlin/com/kotestrategyz/android/GeoCatalogTrustAnchor.kt").read_text()
+repository = (ROOT / "core/src/main/kotlin/com/kotestrategyz/core/GeoCatalogRepository.kt").read_text()
+controller = (ROOT / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text()
 workflow = (ROOT / ".github/workflows/android-engine-apk.yml").read_text()
 
 required_store = [
@@ -38,6 +40,25 @@ if "AndroidGeoCatalogSnapshotStore(context.applicationContext)" not in runtime:
     raise SystemExit("Android catalog runtime does not use encrypted Android store")
 if "return null" not in trust or "parseTrustedRsaPublicKey" not in trust:
     raise SystemExit("Missing/invalid packaged trust anchor must fail closed")
+
+for token in (
+    "fun currentVerified(): VerifiedGeoCatalog?",
+    "verifyStoredSnapshot(stored)",
+    "nativeEnvelope = verified.nativeEnvelope.copyOf()",
+):
+    if token not in repository:
+        raise SystemExit(f"Verified Geo catalog repository API missing: {token}")
+
+for token in (
+    "GeoCatalogRuntime.repository(context.applicationContext).currentVerified()",
+    "activeBackend.replaceLiveCatalogSnapshot(tunnel, String(envelope, Charsets.US_ASCII))",
+    "geo_catalog_applied_to_tun",
+    "NATIVE_REJECTED_",
+    "applyVerifiedGeoCatalog(context.applicationContext, activeBackend)",
+):
+    if token not in controller:
+        raise SystemExit(f"Active TUN Geo catalog handoff missing: {token}")
+
 if "python3 scripts/test_geo_catalog_android_store.py" not in workflow:
     raise SystemExit("Android workflow does not execute Geo catalog Android storage contract")
 
