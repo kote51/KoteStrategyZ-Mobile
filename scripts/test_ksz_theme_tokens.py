@@ -56,3 +56,24 @@ for filename in ("AmneziaWgActivity.kt", "NetworkDiagnosticsActivity.kt"):
     if "KszTheme." not in source:
         raise SystemExit(f"KSZ screen does not use shared theme: {filename}")
 print("KSZ shared Kotlin theme contract OK: semantic palette and both primary screens")
+
+
+# AmneziaWG, MTProto and Network Lab use the same elevated panel language.
+awg = (adapter / "AmneziaWgActivity.kt").read_text(encoding="utf-8")
+lab = (adapter / "NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
+for token in (
+    "roundedBackground(KszTheme.surfaceRaised, dp(18), KszTheme.strokeSubtle, dp(1))",
+    "roundedBackground(KszTheme.surfaceRaised, dp(16), KszTheme.strokeSubtle, dp(1))",
+):
+    if token not in awg:
+        raise SystemExit(f"AmneziaWG shared card surface missing: {token}")
+for token in (
+    "private fun panelBackground(radiusDp: Int = 18)",
+    "setColor(KszTheme.surfaceRaised)",
+    "setStroke(dp(1), KszTheme.strokeSubtle)",
+    "styleActionButton(this, primary = true)",
+    "background = panelBackground(18)",
+):
+    if token not in lab:
+        raise SystemExit(f"Network Lab shared card/action style missing: {token}")
+print("KSZ primary screens share elevated card surfaces and consistent action styling")
