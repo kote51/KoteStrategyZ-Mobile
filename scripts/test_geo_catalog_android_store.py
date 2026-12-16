@@ -13,7 +13,7 @@ required_store = [
     "StoredGeoCatalog",
     'Cipher.getInstance("AES/GCM/NoPadding")',
     '"AndroidKeyStore"',
-    "KeyProperties.KEY_SIZE",
+    ".setKeySize(256)",
     "GCMParameterSpec(TAG_BITS",
     "cipher.updateAAD(AAD)",
     "AtomicFile",
