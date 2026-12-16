@@ -29,9 +29,10 @@ object V2FlyGeoCatalogDecoder {
         val ip = decodeGeoIp(geoIpDat)
         val sites = decodeGeoSite(geoSiteDat)
         require(ip.size.toLong() + sites.size.toLong() <= MAX_ENTRIES) { "GEO_RECORD_LIMIT" }
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(geoIpDat + geoSiteDat)
-            .joinToString("") { "%02x".format(it) }
+        val digestEngine = MessageDigest.getInstance("SHA-256")
+        digestEngine.update(geoIpDat)
+        digestEngine.update(geoSiteDat)
+        val digest = digestEngine.digest().joinToString("") { "%02x".format(it) }
         return DecodedCatalog(revision, digest, ip, sites)
     }
 
@@ -49,7 +50,10 @@ object V2FlyGeoCatalogDecoder {
                     val (f, w) = entry.tag()
                     when {
                         f == 1 && w == 2 -> country = entry.string()
-                        f == 2 && w == 2 -> cidrs += decodeCidr(entry.bytes(64))
+                        f == 2 && w == 2 -> {
+                            require(cidrs.size < MAX_ENTRIES) { "GEO_RECORD_LIMIT" }
+                            cidrs += decodeCidr(entry.bytes(64))
+                        }
                         else -> entry.skip(w)
                     }
                 }
@@ -84,7 +88,10 @@ object V2FlyGeoCatalogDecoder {
                     val (f, w) = entry.tag()
                     when {
                         f == 1 && w == 2 -> tag = entry.string()
-                        f == 2 && w == 2 -> domains += decodeDomain(entry.bytes(MAX_STRING_BYTES))
+                        f == 2 && w == 2 -> {
+                            require(domains.size < MAX_ENTRIES) { "GEO_RECORD_LIMIT" }
+                            domains += decodeDomain(entry.bytes(MAX_STRING_BYTES))
+                        }
                         else -> entry.skip(w)
                     }
                 }
@@ -186,9 +193,10 @@ object V2FlyGeoCatalogDecoder {
 
         fun tag(): Pair<Int, Int> {
             val raw = varint()
-            val field = (raw ushr 3).toInt()
+            val fieldValue = raw ushr 3
+            require(fieldValue in 1L..536_870_911L) { "PROTO_INVALID_FIELD" }
+            val field = fieldValue.toInt()
             val wire = (raw and 7).toInt()
-            require(field > 0) { "PROTO_INVALID_FIELD" }
             require(wire == 0 || wire == 1 || wire == 2 || wire == 5) { "PROTO_WIRE_UNSUPPORTED" }
             return field to wire
         }
