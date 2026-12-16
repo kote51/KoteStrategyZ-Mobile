@@ -9,10 +9,10 @@ import java.security.Signature
  * from an app-pinned trust anchor; a key delivered beside the catalog is not trusted.
  *
  * Signature wire format: RSA PKCS#1 v1.5 with SHA-256, over
- * ASCII("KSZ-GEO-CATALOG-V1\\n") || payloadBytes.
+ * ASCII("KSZ-GEO-CATALOG-V1\n") || payloadBytes.
  */
 object GeoCatalogSignatureVerifier {
-    private val domain = "KSZ-GEO-CATALOG-V1\\n".toByteArray(Charsets.US_ASCII)
+    private val domain = "KSZ-GEO-CATALOG-V1\n".toByteArray(Charsets.US_ASCII)
     const val MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
     const val MAX_SIGNATURE_BYTES = 16 * 1024
 
