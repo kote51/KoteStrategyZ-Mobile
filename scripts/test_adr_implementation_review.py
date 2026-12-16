@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ADR_DIR = ROOT / "docs" / "adr"
 REGISTER = ADR_DIR / "IMPLEMENTATION_REVIEW.md"
 STATUSES = {"NOT_REVIEWED", "PARTIAL", "VERIFIED"}
-ROW = re.compile(r"^\| (ADR-\d{4}) \| (NOT_REVIEWED|PARTIAL|VERIFIED) \| (.{40}) \| (.+?) \| (.+?) \| (.+?) \|$", re.MULTILINE)
+ROW = re.compile(r"^\| (ADR-\d{4}) \| (NOT_REVIEWED|PARTIAL|VERIFIED) \| ([^|]+?) \| (.+?) \| (.+?) \| (.+?) \|$", re.MULTILINE)
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
