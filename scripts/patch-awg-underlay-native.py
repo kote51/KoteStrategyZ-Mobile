@@ -346,4 +346,169 @@ func (device *Device) kszDoHStopUnderlay() {
 }
 """
 proxy_path.write_text(proxy, encoding="utf-8")
-print("Patched AWG JNI underlay invalidation, DoH cancellation, and UDP bind refresh.")
+
+# Register the Kotlin binder class from the Java-owned classloader. Go calls
+# this static method synchronously for sockets owned by future DIRECT flows.
+facade = once(facade,
+"""    public static native int awgNotifyUnderlayChanged(int handle);
+""",
+"""    public static native int awgNotifyUnderlayChanged(int handle);
+    public static native int awgRegisterPhysicalBinder(Class<?> binderClass);
+    public static native int awgPublishPhysicalNetwork(int handle, int networkId, long generation);
+""", "physical socket binder JNI declarations")
+jni = jni.replace("#include <string.h>\n", "#include <string.h>\n#include <pthread.h>\n", 1)
+jni = once(jni,
+"""extern char *awgVersion();
+""",
+"""extern char *awgVersion();
+extern int awgPublishPhysicalNetwork(int handle, int network_id, long long generation);
+static JavaVM *ksz_vm;
+static jclass ksz_binder_class;
+static jmethodID ksz_bind_socket_fd;
+static pthread_mutex_t ksz_binder_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgRegisterPhysicalBinder(JNIEnv *env, jclass c, jclass binder_class)
+{
+    jmethodID method = (*env)->GetStaticMethodID(env, binder_class, "bindSocketFd", "(IIJ)I");
+    if (!method || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        return -1;
+    }
+    jclass global_class = (jclass)(*env)->NewGlobalRef(env, binder_class);
+    if (!global_class) return -2;
+    JavaVM *vm = NULL;
+    if ((*env)->GetJavaVM(env, &vm) != JNI_OK) {
+        (*env)->DeleteGlobalRef(env, global_class);
+        return -3;
+    }
+    pthread_mutex_lock(&ksz_binder_mutex);
+    if (ksz_binder_class) (*env)->DeleteGlobalRef(env, ksz_binder_class);
+    ksz_vm = vm;
+    ksz_binder_class = global_class;
+    ksz_bind_socket_fd = method;
+    pthread_mutex_unlock(&ksz_binder_mutex);
+    return 0;
+}
+
+int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation)
+{
+    JavaVM *vm;
+    jclass binder_class;
+    jmethodID method;
+    pthread_mutex_lock(&ksz_binder_mutex);
+    vm = ksz_vm; binder_class = ksz_binder_class; method = ksz_bind_socket_fd;
+    pthread_mutex_unlock(&ksz_binder_mutex);
+    if (!vm || !binder_class || !method || fd < 0 || network_id < 0 || generation == 0) return -1;
+    JNIEnv *env = NULL;
+    int attached = 0;
+    jint state = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6);
+    if (state == JNI_EDETACHED) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return -2;
+        attached = 1;
+    } else if (state != JNI_OK) return -2;
+    jint result = (*env)->CallStaticIntMethod(env, binder_class, method, (jint)fd,
+                                               (jint)network_id, (jlong)generation);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = -3;
+    }
+    if (attached) (*vm)->DetachCurrentThread(vm);
+    return result;
+}
+""", "Go-to-Kotlin physical socket JNI callback")
+jni = once(jni,
+"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
+""",
+"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgPublishPhysicalNetwork(JNIEnv *env, jclass c, jint handle, jint network_id, jlong generation)
+{
+    return awgPublishPhysicalNetwork(handle, network_id, (long long)generation);
+}
+
+JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
+""", "physical network publication JNI callback")
+api = api.replace("// #include <android/log.h>\n", "// #include <android/log.h>\n// int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);\n", 1)
+if '"sync/atomic"' not in api:
+    api = api.replace('"sync"\n', '"sync"\n\t"sync/atomic"\n', 1)
+api = once(api,
+"""var tunnelHandlesMu sync.RWMutex
+""",
+"""var tunnelHandlesMu sync.RWMutex
+var physicalNetworkMu sync.RWMutex
+var physicalNetworkSelections = make(map[int32]struct { networkID int32; generation uint64 })
+""", "physical network selection registry")
+api = once(api,
+"""//export awgGetSocketV4
+""",
+"""//export awgPublishPhysicalNetwork
+func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32 {
+    tunnelHandlesMu.RLock()
+    _, ok := tunnelHandles[tunnelHandle]
+    tunnelHandlesMu.RUnlock()
+    if !ok || generation <= 0 { return -1 }
+    physicalNetworkMu.Lock()
+    current := physicalNetworkSelections[tunnelHandle]
+    if uint64(generation) <= current.generation {
+        physicalNetworkMu.Unlock()
+        return -2
+    }
+    physicalNetworkSelections[tunnelHandle] = struct { networkID int32; generation uint64 }{networkID, uint64(generation)}
+    physicalNetworkMu.Unlock()
+    return 0
+}
+
+// Go data-plane entry point for a future DIRECT flow. fd remains owned by
+// the caller, which must close it exactly once; Kotlin binds a duplicate only.
+func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
+    if fd < 0 { return -1 }
+    physicalNetworkMu.RLock()
+    selection, ok := physicalNetworkSelections[tunnelHandle]
+    physicalNetworkMu.RUnlock()
+    if !ok || selection.networkID < 0 || selection.generation == 0 { return -2 }
+    return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(selection.networkID), C.ulonglong(selection.generation)))
+}
+
+//export awgGetSocketV4
+""", "Go physical socket bind entry point")
+api = once(api,
+"""	delete(tunnelHandles, tunnelHandle)
+""",
+"""	delete(tunnelHandles, tunnelHandle)
+	physicalNetworkMu.Lock()
+	delete(physicalNetworkSelections, tunnelHandle)
+	physicalNetworkMu.Unlock()
+""", "physical network selection cleanup")
+api_path.write_text(api, encoding="utf-8")
+jni_path.write_text(jni, encoding="utf-8")
+
+backend = once(backend,
+"""import org.amnezia.awg.backend.BackendException.Reason;
+""",
+"""import org.amnezia.awg.backend.BackendException.Reason;
+import com.kotestrategyz.android.KszPhysicalNetworkSocketBinder;
+""", "Kotlin binder import")
+backend = once(backend,
+"""        SharedLibraryLoader.loadSharedLibrary(context, "wg-go");
+        this.context = context;
+""",
+"""        SharedLibraryLoader.loadSharedLibrary(context, "wg-go");
+        this.context = context;
+        final int binderRegistration = awgRegisterPhysicalBinder(KszPhysicalNetworkSocketBinder.class);
+        if (binderRegistration != 0)
+            Log.e(TAG, "KSZ physical socket binder JNI registration failed: " + binderRegistration);
+""", "Kotlin binder JNI registration")
+backend = once(backend,
+"""    public GoBackend(final Context context) {
+""",
+"""    public void publishPhysicalNetworkSelection(final int networkId, final long generation) {
+        final int handle = currentTunnelHandle;
+        if (handle >= 0) {
+            final int result = awgPublishPhysicalNetwork(handle, networkId, generation);
+            if (result != 0) Log.w(TAG, "KSZ physical network publication rejected: " + result);
+        }
+    }
+
+    public GoBackend(final Context context) {
+""", "physical network publication method")
+backend_path.write_text(backend, encoding="utf-8")
+
+print("Patched AWG underlay lifecycle and Go-to-Kotlin physical socket JNI bridge.")
