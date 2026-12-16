@@ -8,7 +8,6 @@ if len(sys.argv) != 2:
 
 root = Path(sys.argv[1])
 backend = (root / "src/main/java/org/amnezia/awg/backend/GoBackend.java").read_text(encoding="utf-8")
-facade = (root / "src/main/java/org/amnezia/awg/GoBackend.java").read_text(encoding="utf-8")
 api = (root / "tools/libwg-go/api-android.go").read_text(encoding="utf-8")
 jni = (root / "tools/libwg-go/jni.c").read_text(encoding="utf-8")
 facade = (root / "src/main/java/org/amnezia/awg/GoBackend.java").read_text(encoding="utf-8")
