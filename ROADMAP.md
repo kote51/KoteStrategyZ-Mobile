@@ -557,17 +557,19 @@ Establish a durable, reviewable record of significant KSZ architecture decisions
 
 ## 28. Version history and update results
 
+Portable core foundation added in commits `4a923c45477c77ee604bb439937dad6716aced02` and `cab1b8ce049b4c16411da946888cb55d0b45bc73`; Android UI, persistence, release retrieval, and installer integration are not implemented yet.
+
 Provide a user-visible release history and a persistent, privacy-safe record of update attempts. The detailed product behavior, state model, security constraints, and acceptance criteria are defined in [docs/UPDATE_HISTORY_AND_RESULTS.md](docs/UPDATE_HISTORY_AND_RESULTS.md).
 
 - [ ] Show the installed app version from Android package metadata, version code, and selected stable/preview update channel.
-- [ ] Display published release history with release notes, compatibility information, source commit, workflow run, APK variant/ABI, SHA-256, and signing-certificate identity where available.
-- [ ] Add a distinct local update-attempt timeline; do not confuse published releases with updates actually downloaded or installed on this device.
-- [ ] Persist explicit update outcomes (lookup, download, checksum/signature verification, installer handoff, cancellation, pending, failure, and post-install verified success).
+- [~] Add the portable release-history model: channel filtering, immutable-tag deduplication, newest-first ordering, versionCode comparison, and release evidence fields are implemented in `KszUpdateHistory`; GitHub Releases retrieval and the Android UI remain pending.
+- [~] Add the portable update-attempt record and bounded journal helper (100 entries, deduplication by attempt ID, clear operation); Android app-private persistence, export/redaction UI, and timeline remain pending.
+- [~] Add a deterministic portable update state machine for lookup, download/verification failures, installer handoff, cancellation, pending, unknown outcome, and verified installation; Android lifecycle integration and durable persistence remain pending.
 - [ ] Verify package identity, APK checksum, and trusted signing-certificate identity before installer handoff; retain Android's required user confirmation.
 - [ ] Confirm installation by re-reading Android package metadata after installer completion; never mark success solely because the installer was launched.
 - [ ] Keep update history app-private, bounded, crash-safe, redacted, exportable, and clearable; no update telemetry is uploaded.
 - [ ] Unify version name/code metadata and enforce tag/build/package consistency in release CI.
-- [ ] Add unit, Android integration, interrupted-update, and Android 9+ real-device acceptance tests.
+- [~] Add portable unit coverage for release filtering/order/version comparison, state transitions, package/version confirmation, journal retention, and invalid metadata; Android integration, process-death, and Android 9+ device tests remain pending.
 - [ ] Keep APK update history separate from whitelist/catalog update results and the general diagnostic event log.
 
 ## 29. Clear loading, connectivity, and error states
