@@ -982,12 +982,17 @@ class AmneziaWgActivity : AppCompatActivity() {
             mtState == "FAILED" -> "ошибка запуска"
             else -> "не запущен или не проверен"
         }
+        val transitionReason = mainPreferences()
+            .getString("ksz_mtproto_last_transition_reason", null)
+            ?.takeIf { it.isNotBlank() }
+            ?: "Смена маршрута пока не зарегистрирована."
         systemHealthSummary.text = "СОСТОЯНИЕ КОМПОНЕНТОВ\n" +
             "VPN / TUN: $vpnLabel\n" +
             "Сеть: $internetLabel\n" +
             "DNS / DoH: состояние не подтверждено — сквозная проверка ещё не подключена\n" +
             "MTProto: $mtLabel\n" +
-            "Маршрут MTProto (настройка): ${mtProtoRouteModeLabel().removePrefix("Маршрут MTProto: ")}"
+            "Маршрут MTProto (настройка): ${mtProtoRouteModeLabel().removePrefix("Маршрут MTProto: ")}\n" +
+            "Причина последнего изменения: $transitionReason"
     }
 
     private fun updateMtProtoIndicator(state: String, healthy: Boolean) {
