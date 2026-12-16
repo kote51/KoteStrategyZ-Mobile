@@ -1,3 +1,4 @@
+# ADR: ADR-0004 — verify physical socket binding lifecycle and pre-connect enforcement.
 #!/usr/bin/env python3
 """Static contract for Android-to-Go AWG underlay invalidation."""
 from pathlib import Path
