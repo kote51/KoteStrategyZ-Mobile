@@ -2,9 +2,7 @@ package com.kotestrategyz.android
 
 import android.content.Context
 import com.kotestrategyz.core.GeoCatalogSignatureVerifier
-import java.security.KeyFactory
 import java.security.PublicKey
-import java.security.spec.X509EncodedKeySpec
 
 /**
  * Loads the publisher RSA public key from an app-packaged asset.
@@ -40,10 +38,7 @@ object GeoCatalogTrustAnchor {
             }
         }.getOrNull() ?: return null
 
-        val parsed = runCatching {
-            KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(encoded))
-                .also { require(it.algorithm.equals("RSA", ignoreCase = true)) }
-        }.getOrNull() ?: return null
+        val parsed = GeoCatalogSignatureVerifier.parseTrustedRsaPublicKey(encoded) ?: return null
 
         synchronized(this) {
             if (cached == null) cached = parsed
