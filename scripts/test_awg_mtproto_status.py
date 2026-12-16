@@ -144,7 +144,7 @@ for item in [
         raise SystemExit(f"AmneziaWG client config generator validation is missing: {item}")
 for item in [
     "updateMtProtoIndicator(mtState, mtHealthy)",
-    "Color.rgb(22, 163, 74)", "Color.rgb(255, 181, 71)", "Color.rgb(220, 38, 38)",
+    "KszTheme.success", "KszTheme.warning", "KszTheme.statusError",
     "Состояние MTProto",
 ]:
     if item not in activity:
