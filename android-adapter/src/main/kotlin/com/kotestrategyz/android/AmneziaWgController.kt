@@ -167,20 +167,19 @@ object AmneziaWgController {
         )
     }
 
-    /**
-     * Returns the backend's last-handshake Unix timestamp in seconds.
-     * Values -1/-2/-3 retain the upstream backend's parse/error/inactive meanings;
-     * zero means the peer has not completed a handshake yet.
-     */
     /** Confirm that the peer completed a NEW handshake after the latest underlay bind refresh. */
     private fun scheduleUnderlayPeerHandshakeCheck(context: Context) {
+        val baseline = lastHandshakeEpochSeconds()
         val generation = peerCheckGeneration.incrementAndGet()
         peerCheckTask?.cancel(false)
+        val deadline = SystemClock.elapsedRealtime() + 30_000L
         peerCheckTask = peerCheckExecutor.schedule({
-            val baseline = lastHandshakeEpochSeconds()
-            val deadline = SystemClock.elapsedRealtime() + 30_000L
             val task = peerCheckExecutor.scheduleAtFixedRate({
-                if (peerCheckGeneration.get() != generation || !isRunning()) return@scheduleAtFixedRate
+                if (peerCheckGeneration.get() != generation) return@scheduleAtFixedRate
+                if (!isRunning()) {
+                    if (peerCheckGeneration.compareAndSet(generation, generation + 1)) peerCheckTask?.cancel(false)
+                    return@scheduleAtFixedRate
+                }
                 val current = lastHandshakeEpochSeconds()
                 if (current > baseline) {
                     if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
@@ -202,6 +201,11 @@ object AmneziaWgController {
         }, 0, TimeUnit.MILLISECONDS)
     }
 
+    /**
+     * Returns the backend's last-handshake Unix timestamp in seconds.
+     * Values -1/-2/-3 retain the upstream backend's parse/error/inactive meanings;
+     * zero means the peer has not completed a handshake yet.
+     */
     fun lastHandshakeEpochSeconds(): Long = synchronized(lock) {
         val current = backend ?: return@synchronized -3L
         runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L)
