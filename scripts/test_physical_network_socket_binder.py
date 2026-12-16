@@ -19,7 +19,12 @@ required = (
     "selectedNetwork !== network",
     "SOURCE_NOT_ON_NETWORK",
     "descriptor.valid()",
-    "On any non-OK result, the native owner must close the descriptor.",
+    "The native caller retains ownership of its descriptor.",
+    "fun bindSocketFd(",
+    "ParcelFileDescriptor.fromFd(fd)",
+    "duplicate.use { pfd ->",
+    "bindSocket(connectivity, pfd.fileDescriptor, expectedNetworkId, expectedGeneration)",
+    "FD_DUPLICATION_FAILED = -7",
 )
 for token in required:
     if token not in source:
@@ -27,3 +32,10 @@ for token in required:
 if "bindProcessToNetwork" in source:
     raise SystemExit("Per-socket bridge must not change the process-wide default network")
 print("Android physical-network socket-binding endpoint contract passed.")
+
+# The JNI-facing method must duplicate, never adopt or close, the Go-owned FD.
+fd_entry = source.split("fun bindSocketFd(", 1)[1].split("/** Verify getsockname()", 1)[0]
+if "ParcelFileDescriptor.fromFd(fd)" not in fd_entry or "duplicate.use" not in fd_entry:
+    raise SystemExit("JNI FD bridge must bind and close only a duplicate descriptor")
+if "adoptFd(" in fd_entry:
+    raise SystemExit("JNI FD bridge must not adopt/close the caller-owned descriptor")
