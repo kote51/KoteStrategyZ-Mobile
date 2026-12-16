@@ -934,24 +934,104 @@ class AmneziaWgActivity : AppCompatActivity() {
             showStatus("Не удалось открыть хранилище конфигов: ${error.message ?: error.javaClass.simpleName}")
             return
         }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
         if (profiles.isEmpty()) {
+            panel.addView(TextView(this).apply {
+                text = "Пока нет сохранённых профилей. Импортируй .conf или создай профиль для своего сервера."
+                textSize = 14f
+                setTextColor(KszTheme.textBody)
+                setPadding(dp(4), dp(18), dp(4), dp(18))
+            })
             AlertDialog.Builder(this)
                 .setTitle("Мои конфиги AmneziaWG")
-                .setMessage("Пока нет сохранённых профилей. Импортируй .conf или создай профиль для своего сервера.")
+                .setView(panel)
                 .setPositiveButton("Добавить файл") { _, _ -> importAction.performClick() }
                 .setNegativeButton("Закрыть", null)
                 .show()
             return
         }
-        val labels = profiles.map { profile ->
-            val state = if (profile.lastSuccessfulAtMs > 0L) " · проверен" else " · импортирован"
-            profile.displayName + state
-        }.toTypedArray()
-        AlertDialog.Builder(this)
+
+        panel.addView(TextView(this).apply {
+            text = "Сохранено: ${profiles.size} / 20 · конфиги зашифрованы локально"
+            textSize = 12f
+            setTextColor(KszTheme.textSecondary)
+            setPadding(dp(2), dp(2), dp(2), dp(10))
+        })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var dialog: AlertDialog
+        profiles.forEach { profile ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = roundedBackground(KszTheme.surfaceRaised, dp(16), KszTheme.strokeSubtle, dp(1))
+            }
+            card.addView(TextView(this).apply {
+                text = profile.displayName
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(KszTheme.textPrimary)
+                maxLines = 2
+            })
+            val stateLabel = if (profile.lastSuccessfulAtMs > 0L) "Последний успешный запуск сохранён"
+                else "Импортирован · ещё не отмечен успешный запуск"
+            card.addView(TextView(this).apply {
+                text = stateLabel
+                textSize = 11f
+                setTextColor(KszTheme.textSecondary)
+                setPadding(0, dp(4), 0, dp(10))
+            })
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            actions.addView(Button(this).apply {
+                text = "Подключить"
+                isAllCaps = false
+                textSize = 12f
+                minHeight = dp(44)
+                minimumHeight = dp(44)
+                setTextColor(KszTheme.ink)
+                backgroundTintList = null
+                background = roundedBackground(KszTheme.accentCyanBright, dp(12))
+                setOnClickListener {
+                    if (AmneziaWgController.isRunning()) {
+                        showStatus("Сначала отключи текущий туннель.")
+                    } else {
+                        dialog.dismiss()
+                        connect(profile.config, profile.displayName)
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
+            actions.addView(Button(this).apply {
+                text = "Ещё"
+                isAllCaps = false
+                textSize = 12f
+                minHeight = dp(44)
+                minimumHeight = dp(44)
+                setTextColor(KszTheme.textBody)
+                backgroundTintList = null
+                background = roundedBackground(KszTheme.surfaceBlue, dp(12), KszTheme.strokeSubtle, dp(1))
+                setOnClickListener { showProfileActions(profile) }
+            }, LinearLayout.LayoutParams(dp(82), dp(46)))
+            card.addView(actions)
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(list)
+        }
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(420)))
+        dialog = AlertDialog.Builder(this)
             .setTitle("Мои конфиги AmneziaWG")
-            .setItems(labels) { _, index -> showProfileActions(profiles[index]) }
+            .setView(panel)
             .setNegativeButton("Закрыть", null)
-            .show()
+            .setPositiveButton("Добавить файл") { _, _ -> importAction.performClick() }
+            .create()
+        dialog.show()
     }
 
     private fun showProfileActions(profile: SavedAmneziaProfilesStore.Profile) {
