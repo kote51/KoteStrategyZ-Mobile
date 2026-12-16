@@ -9,6 +9,10 @@ controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/
 assert "private fun applyVerifiedGeoCatalog(context: Context, activeBackend: GoBackend)" in controller
 assert "GeoCatalogRuntime.repository(context.applicationContext).currentVerified()" in controller
 assert "activeBackend.replaceLiveCatalogSnapshot(tunnel, String(envelope, Charsets.US_ASCII))" in controller
+assert "fun installSignedGeoCatalog(" in controller
+assert "repository.install(payloadBytes, detachedSignature)" in controller
+assert "geo_catalog_verified_and_persisted" in controller
+assert "geo_catalog_update_rejected" in controller
 
 connect = controller.split("fun connect(context: Context, configText: String)", 1)[1].split(
     "fun replaceConfigForTransaction", 1
