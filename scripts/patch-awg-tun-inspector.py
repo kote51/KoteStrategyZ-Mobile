@@ -13,7 +13,12 @@ if not send.is_file() or not (module / "go.mod").is_file():
     raise SystemExit(f"Not an AmneziaWG Go module: {module}")
 
 source = send.read_text(encoding="utf-8")
-needle = "\t\t\telem.packet = bufs[i][offset : offset+sizes[i]]\n\t\t\telem.padding = padding\n"
+needle = "\t\t\telem.packet = bufs[i][offset : offset+sizes[i]]\n\t\t\telem.padding = padding
+			if decision, ok := device.kszClassifier.classify(elem.packet, time.Now()); ok {
+				if decision.hostname != "" || decision.country != "" || len(decision.geoSiteTags) != 0 || decision.service != "" {
+					device.log.Verbosef("KSZ TUN classified route=%s reason=%s country=%s service=%s", decision.route, decision.reason, decision.country, decision.service)
+				}
+			}\n"
 replacement = needle + (
     '\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\n'
     '\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
@@ -33,7 +38,7 @@ if replace_line not in mod_text:
     consumer_go_mod.write_text(mod_text, encoding="utf-8")
 
 repo_root = Path(__file__).resolve().parents[1]
-for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go", "ksz_tcp_dns_proxy.go", "ksz_tcp_dns_proxy_test.go"):
+for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_live_classifier.go", "ksz_live_classifier_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go", "ksz_tcp_dns_proxy.go", "ksz_tcp_dns_proxy_test.go"):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
         raise SystemExit(f"KSZ inspector source missing: {src}")
@@ -46,7 +51,7 @@ ds = device_go.read_text(encoding="utf-8")
 if '"context"' not in ds:
     ds = ds.replace("import (\n", "import (\n\t\"context\"\n", 1)
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
-field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszDoHCtx context.Context\n\tkszDoHCancel context.CancelFunc\n\tkszDoHWorkers sync.WaitGroup\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n"
+field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszDoHCtx context.Context\n\tkszDoHCancel context.CancelFunc\n\tkszDoHWorkers sync.WaitGroup\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n\tkszClassifier *kszLiveClassifier\n"
 if "kszDoHQueue" not in ds:
     if field_anchor not in ds:
         raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
@@ -60,7 +65,7 @@ init_anchor = "\tdevice.closed = make(chan struct{})\n"
 if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
-    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n", 1)
+    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n\tdevice.kszClassifier = newKSZLiveClassifier()\n", 1)
 if "device.kszDoHCtx, device.kszDoHCancel = context.WithCancel" not in ds:
     queue_init = "\tdevice.kszDoHQueue = make(chan []byte, 64)\n"
     if queue_init not in ds:
@@ -123,5 +128,5 @@ if "device.kszObserveDoHBootstrapPacket(elem.packet)" not in source:
 
 send.write_text(source, encoding="utf-8")
 
-print("KSZ UDP/TCP DNS interception and DoH TUN route proof wired into the existing AWG packet loop (fail-closed)")
+print("KSZ native flow classifier, DNS-to-IP attribution, UDP/TCP DNS interception and DoH route proof wired into the existing AWG packet loop")
 
