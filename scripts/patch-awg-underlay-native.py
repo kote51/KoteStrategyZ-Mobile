@@ -281,11 +281,12 @@ func (device *Device) NotifyUnderlayChanged() error {
 		return nil
 	}
 	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
+	underlayCtx := device.kszUnderlayCtx
+	generation := device.kszDoHUnderlayGeneration.Load()
 	device.kszUnderlayMu.Unlock()
 	device.kszTunWriteMu.Unlock()
 
 	if !device.isUp() { return nil }
-	underlayCtx, generation := device.kszDoHUnderlaySnapshot()
 	device.kszUnderlayBindMu.Lock()
 	if underlayCtx == nil || underlayCtx.Err() != nil || generation != device.kszDoHUnderlayGeneration.Load() {
 		device.kszUnderlayBindMu.Unlock()
