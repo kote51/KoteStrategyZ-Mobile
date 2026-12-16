@@ -96,10 +96,13 @@ views = {
 status_view = views.get("status_text")
 if status_view is None or status_view.attrib.get("{http://schemas.android.com/apk/res/android}accessibilityLiveRegion") != "polite":
     raise SystemExit("Connection status must be exposed as a polite accessibility live region")
-for heading_id in ("status_panel", "network_status_card"):
-    heading = views.get(heading_id)
-    if heading is None:
-        raise SystemExit(f"Accessible dashboard section missing: {heading_id}")
+heading_nodes = [
+    node for node in root.iter()
+    if node.attrib.get("{http://schemas.android.com/apk/res/android}accessibilityHeading") == "true"
+    and node.attrib.get("{http://schemas.android.com/apk/res/android}text", "").strip()
+]
+if len(heading_nodes) < 3:
+    raise SystemExit("Dashboard section titles must be exposed as accessibility headings")
 for node in root.iter():
     if node.tag.endswith("MaterialButton"):
         height = node.attrib.get("{http://schemas.android.com/apk/res/android}layout_height", "")
