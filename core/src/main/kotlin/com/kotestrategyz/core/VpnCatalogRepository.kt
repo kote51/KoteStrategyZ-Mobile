@@ -1,6 +1,10 @@
 package com.kotestrategyz.core
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
@@ -65,6 +69,7 @@ class HttpsVpnCatalogTransport(
 data class VpnCatalogLoadResult(
     val entries: List<VpnCatalogEntry> = emptyList(),
     val error: String? = null,
+    val failureKind: OperationFailureKind? = null,
 ) {
     val isSuccess: Boolean get() = error == null
 }
@@ -76,6 +81,49 @@ data class VpnConfigDownloadResult(
     val error: String? = null,
 ) {
     val isSuccess: Boolean get() = configText != null && summary != null && error == null
+}
+
+/**
+ * Convert a catalog result to UI-safe operation state. Raw exception text remains
+ * available only to existing diagnostic callers; it is never copied into the snapshot.
+ * The last verified catalog remains visible when a refresh fails.
+ */
+fun VpnCatalogLoadResult.toOperationSnapshot(
+    previous: OperationSnapshot<List<VpnCatalogEntry>>,
+    generation: Long,
+    nowEpochMs: Long,
+): OperationSnapshot<List<VpnCatalogEntry>> {
+    val loading = previous.begin(generation, nowEpochMs)
+    return if (isSuccess) {
+        loading.succeed(entries.toList(), nowEpochMs)
+    } else {
+        val kind = failureKind ?: OperationFailureKind.SERVICE_UNAVAILABLE
+        loading.fail(
+            kind = kind,
+            safeMessageKey = when (kind) {
+                OperationFailureKind.OFFLINE -> "catalog.network_offline"
+                OperationFailureKind.TIMEOUT -> "catalog.request_timeout"
+                OperationFailureKind.VALIDATION -> "catalog.invalid_manifest"
+                OperationFailureKind.INTEGRITY -> "catalog.integrity_failed"
+                OperationFailureKind.SERVICE_UNAVAILABLE -> "catalog.service_unavailable"
+                OperationFailureKind.INTERNAL -> "catalog.load_failed"
+            },
+            canRetry = kind == OperationFailureKind.OFFLINE ||
+                kind == OperationFailureKind.SERVICE_UNAVAILABLE ||
+                kind == OperationFailureKind.TIMEOUT,
+            nowEpochMs = nowEpochMs,
+        )
+    }
+}
+
+private fun classifyCatalogFailure(error: Throwable): OperationFailureKind = when (error) {
+    is SocketTimeoutException -> OperationFailureKind.TIMEOUT
+    is UnknownHostException -> OperationFailureKind.OFFLINE
+    is ConnectException -> OperationFailureKind.SERVICE_UNAVAILABLE
+    is SecurityException -> OperationFailureKind.INTEGRITY
+    is IllegalArgumentException -> OperationFailureKind.VALIDATION
+    is IOException -> OperationFailureKind.SERVICE_UNAVAILABLE
+    else -> OperationFailureKind.INTERNAL
 }
 
 /**
@@ -97,7 +145,12 @@ class VpnCatalogRepository(
         decoded.entries
     }.fold(
         onSuccess = { VpnCatalogLoadResult(entries = it) },
-        onFailure = { VpnCatalogLoadResult(error = it.message ?: "Catalog could not be loaded.") },
+        onFailure = {
+            VpnCatalogLoadResult(
+                error = it.message ?: "Catalog could not be loaded.",
+                failureKind = classifyCatalogFailure(it),
+            )
+        },
     )
 
     fun download(entry: VpnCatalogEntry): VpnConfigDownloadResult = runCatching {
