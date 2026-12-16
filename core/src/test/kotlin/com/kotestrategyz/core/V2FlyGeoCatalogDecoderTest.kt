@@ -25,7 +25,10 @@ class V2FlyGeoCatalogDecoderTest {
     private fun geoIpFixture(): ByteArray {
         val cidr = field(1, byteArrayOf(203.toByte(), 0, 113, 0)) + scalar(2, 24)
         val entry = field(1, text("RU")) + field(2, cidr)
-        val ipv6 = byteArrayOf(0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        val ipv6 = byteArrayOf(
+            0x20.toByte(), 0x01.toByte(), 0x0d.toByte(), 0xb8.toByte(),
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        )
         val cidr6 = field(1, ipv6) + scalar(2, 32)
         val entry6 = field(1, text("RU")) + field(2, cidr6)
         return field(1, entry) + field(1, entry6)
