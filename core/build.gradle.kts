@@ -8,6 +8,7 @@ kotlin {
 
 dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.google.re2j:re2j:1.8")
     testImplementation(kotlin("test"))
 }
 
