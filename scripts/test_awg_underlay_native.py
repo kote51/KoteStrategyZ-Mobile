@@ -138,6 +138,9 @@ for token in (
         raise SystemExit(f"JNI Go-to-Kotlin physical binder callback is incomplete: {token}")
 for token in (
     "func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32",
+    "device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32",
+    "device.SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32",
+
     "func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32",
     "handle.device.BindPhysicalNetworkSocket(int(fd))",
     "device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32",
