@@ -7,7 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GeoCatalogSignatureVerifierTest {
-    private val domain = "KSZ-GEO-CATALOG-V1\\n".toByteArray(Charsets.US_ASCII)
+    private val domain = "KSZ-GEO-CATALOG-V1\n".toByteArray(Charsets.US_ASCII)
 
     private fun sign(payload: ByteArray, privateKey: java.security.PrivateKey): ByteArray =
         Signature.getInstance("SHA256withRSA").run {
