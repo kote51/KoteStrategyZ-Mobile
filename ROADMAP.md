@@ -563,7 +563,7 @@ Provide a user-visible release history and a persistent, privacy-safe record of 
 
 - [ ] Show the installed app version from Android package metadata, version code, and selected stable/preview update channel.
 - [~] Add the portable release-history model: channel filtering, immutable-tag deduplication, newest-first ordering, versionCode comparison, and release evidence fields are implemented in `KszUpdateHistory`; GitHub Releases retrieval and the Android UI remain pending.
-- [~] Add the portable update-attempt record and bounded journal helper (100 entries, deduplication by attempt ID, clear operation); Android app-private persistence, export/redaction UI, and timeline remain pending.
+- [~] Add the portable update-attempt record and bounded journal helper (100 entries, deduplication by attempt ID, clear operation); encrypted Android Keystore + AtomicFile persistence in app-private no-backup storage now supports list/get/upsert/delete/clear with bounded decoding and stable reason-code validation. Export/redaction UI and timeline remain pending.
 - [~] Add a deterministic portable update state machine for lookup, download/verification failures, installer handoff, cancellation, pending, unknown outcome, and verified installation; Android lifecycle integration and durable persistence remain pending.
 - [ ] Verify package identity, APK checksum, and trusted signing-certificate identity before installer handoff; retain Android's required user confirmation.
 - [ ] Confirm installation by re-reading Android package metadata after installer completion; never mark success solely because the installer was launched.
