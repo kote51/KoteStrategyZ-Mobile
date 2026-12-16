@@ -55,6 +55,16 @@ type kszLiveCatalogPolicy struct {
 	UnknownRoute     string            `json:"unknown_route"`
 }
 
+// KSZReplaceLiveCatalogSnapshot is the narrow Android/JNI entry point. The
+// Android caller is responsible for authenticating the publisher signature
+// before invoking it; this method validates integrity and atomically publishes.
+func (device *Device) KSZReplaceLiveCatalogSnapshot(data []byte) error {
+    if device == nil || device.kszClassifier == nil {
+        return errors.New("KSZ_CATALOG_CLASSIFIER_UNAVAILABLE")
+    }
+    return device.kszClassifier.replaceSnapshotJSON(data)
+}
+
 // replaceSnapshotJSON validates the entire versioned snapshot off-lock, then
 // publishes catalog and route policy together under one classifier lock.
 func (c *kszLiveClassifier) replaceSnapshotJSON(data []byte) error {
