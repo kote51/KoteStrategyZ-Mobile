@@ -16,6 +16,8 @@ device = (root / "tools/libwg-go/amneziawg-go/device/device.go").read_text(encod
 physical_bridge = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_socket_bridge.go").read_text(encoding="utf-8")
 physical_bridge_test = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_socket_bridge_test.go").read_text(encoding="utf-8")
 proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text(encoding="utf-8")
+physical_tcp_dial = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_tcp_dial.go").read_text(encoding="utf-8")
+physical_tcp_dial_test = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_tcp_dial_test.go").read_text(encoding="utf-8")
 controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 prepare_engine = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 # The generated module uses explicit plugin IDs; it does not depend on a version catalog.
@@ -177,4 +179,20 @@ if "unix.Close(" in bind_entry:
 if "ParcelFileDescriptor.fromFd(fd)" not in binder or "duplicate.use" not in binder:
     raise SystemExit("Kotlin binder must duplicate and close only its copy of the caller FD")
 
-print("Android-to-Go AWG underlay invalidation and Go-to-Kotlin physical socket JNI contract passed.")
+for token in (
+    'func (device *Device) DialPhysicalNetworkContext(ctx context.Context, network, address string) (net.Conn, error)',
+    'Control: func(_, _ string, raw syscall.RawConn) error',
+    'raw.Control(func(fd uintptr)',
+    'device.BindPhysicalNetworkSocket(int(fd))',
+    'return dialer.DialContext(ctx, network, address)',
+):
+    if token not in physical_tcp_dial:
+        raise SystemExit(f"Physical TCP dial helper is missing pre-connect binding: {token}")
+for token in (
+    "TestKSZPhysicalTCPDialBindsBeforeConnect",
+    "TestKSZPhysicalTCPDialRejectsUnsupportedNetwork",
+):
+    if token not in physical_tcp_dial_test:
+        raise SystemExit(f"Missing physical TCP dial regression test: {token}")
+
+print("Android-to-Go AWG underlay invalidation and physical TCP pre-connect bind contract passed.")
