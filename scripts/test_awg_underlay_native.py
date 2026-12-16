@@ -37,7 +37,7 @@ if "public static native int awgNotifyUnderlayChanged(int handle)" not in facade
 for token in (
     "var tunnelHandlesMu sync.RWMutex",
     "func awgNotifyUnderlayChanged(tunnelHandle int32) int32",
-    "if err := handle.device.NotifyUnderlayChanged(); err != nil { return -1 }
+    "if err := handle.device.NotifyUnderlayChanged(); err != nil { return -1 }",
 ):
     if token not in api:
         raise SystemExit(f"Go Android API is missing synchronized underlay callback: {token}")
