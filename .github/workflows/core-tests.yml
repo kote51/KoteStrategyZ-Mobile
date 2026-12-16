@@ -18,6 +18,8 @@ on:
       - 'docs/ROADMAP_EXECUTION_BASELINE.md'
       - 'docs/adr/**'
       - 'scripts/test_adr_docs.py'
+      - 'scripts/test_adr_implementation_review.py'
+      - 'scripts/test_adr_implementation_review_tests.py'
       - '.github/workflows/core-tests.yml'
   pull_request:
     paths:
@@ -33,6 +35,8 @@ on:
       - 'docs/ROADMAP_EXECUTION_BASELINE.md'
       - 'docs/adr/**'
       - 'scripts/test_adr_docs.py'
+      - 'scripts/test_adr_implementation_review.py'
+      - 'scripts/test_adr_implementation_review_tests.py'
       - '.github/workflows/core-tests.yml'
   workflow_dispatch:
 
