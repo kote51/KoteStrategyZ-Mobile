@@ -18,7 +18,7 @@ import java.net.InetAddress
  * must never retry it on the process-default network.
  * This class does not enable DIRECT packet forwarding by itself.
  */
-internal object KszPhysicalNetworkSocketBinder {
+object KszPhysicalNetworkSocketBinder {
     const val OK = 0
     const val NETWORK_UNAVAILABLE = -1
     const val NETWORK_MISMATCH = -2
