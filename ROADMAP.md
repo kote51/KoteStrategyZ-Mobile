@@ -570,7 +570,7 @@ Provide a user-visible release history and a persistent, privacy-safe record of 
 
 Define consistent user-facing states across KSZ. Detailed behavior and acceptance criteria are in [docs/UI_LOADING_CONNECTIVITY_ERROR_STATES.md](docs/UI_LOADING_CONNECTIVITY_ERROR_STATES.md). This is a specification until UI/state integration and tests are completed.
 
-- [ ] Add a shared typed operation-state model: IDLE, LOADING, RETRYING, SUCCESS, OFFLINE, SERVICE_UNAVAILABLE, TIMEOUT, ERROR, CANCELLED, STALE, and UNKNOWN.
+- [~] Add a shared typed operation-state model: portable core `OperationSnapshot` now separates operation phase from `ComponentHealth`, classifies offline/service/timeout/validation/integrity failures, preserves last-known-good values as STALE, bounds retry attempts, and rejects callbacks from older generations. Core unit tests added; app/UI integration remains open.
 - [ ] Keep operation progress separate from component health (CONNECTED, CONNECTING, DISCONNECTED, DEGRADED, FAILED, UNKNOWN).
 - [ ] Show actionable plain-language loading and error messages; distinguish device offline, remote-service outage, timeout, invalid input, integrity failure, and user cancellation.
 - [ ] Add bounded, deduplicated retry behavior with backoff; preserve user input and last-known-good configuration.
