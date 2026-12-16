@@ -4,6 +4,8 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class GeoCatalogSignatureVerifierTest {
@@ -16,6 +18,20 @@ class GeoCatalogSignatureVerifierTest {
             update(payload)
             sign()
         }
+
+    @Test
+    fun parsesOnlyWellFormedRsaTrustAnchorsOfAtLeast2048Bits() {
+        val valid = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val weak = KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }.generateKeyPair()
+
+        assertNotNull(GeoCatalogSignatureVerifier.parseTrustedRsaPublicKey(valid.public.encoded))
+        assertNull(GeoCatalogSignatureVerifier.parseTrustedRsaPublicKey(weak.public.encoded))
+        assertNull(GeoCatalogSignatureVerifier.parseTrustedRsaPublicKey(byteArrayOf(1, 2, 3)))
+        assertNull(GeoCatalogSignatureVerifier.parseTrustedRsaPublicKey(null))
+        assertNull(GeoCatalogSignatureVerifier.parseTrustedRsaPublicKey(
+            ByteArray(GeoCatalogSignatureVerifier.MAX_TRUST_ANCHOR_BYTES + 1),
+        ))
+    }
 
     @Test
     fun acceptsSignatureFromPinnedPublisherKey() {
