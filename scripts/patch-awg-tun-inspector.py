@@ -13,16 +13,16 @@ if not send.is_file() or not (module / "go.mod").is_file():
     raise SystemExit(f"Not an AmneziaWG Go module: {module}")
 
 source = send.read_text(encoding="utf-8")
-needle = "\t\t\telem.packet = bufs[i][offset : offset+sizes[i]]\n\t\t\telem.padding = padding
-			if decision, ok := device.kszClassifier.classify(elem.packet, time.Now()); ok {
-				if decision.hostname != "" || decision.country != "" || len(decision.geoSiteTags) != 0 || decision.service != "" {
-					device.log.Verbosef("KSZ TUN classified route=%s reason=%s country=%s service=%s", decision.route, decision.reason, decision.country, decision.service)
-				}
-			}\n"
+needle = "\\t\\t\\telem.packet = bufs[i][offset : offset+sizes[i]]\\n\\t\\t\\telem.padding = padding\\n"
 replacement = needle + (
-    '\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\n'
-    '\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
-    '\t\t\t}\n'
+    '\\t\\t\\tif decision, ok := device.kszClassifier.classify(elem.packet, time.Now()); ok {\\n'
+    '\\t\\t\\t\\tif decision.hostname != "" || decision.country != "" || len(decision.geoSiteTags) != 0 || decision.service != "" {\\n'
+    '\\t\\t\\t\\t\\tdevice.log.Verbosef("KSZ TUN classified route=%s reason=%s country=%s service=%s", decision.route, decision.reason, decision.country, decision.service)\\n'
+    '\\t\\t\\t\\t}\\n'
+    '\\t\\t\\t}\\n'
+    '\\t\\t\\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\\n'
+    '\\t\\t\\t\\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\\n'
+    '\\t\\t\\t}\\n'
 )
 if "inspectKSZDNSPacket(elem.packet)" not in source:
     if needle not in source:
