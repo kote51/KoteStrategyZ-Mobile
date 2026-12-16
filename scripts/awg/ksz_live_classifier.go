@@ -58,6 +58,24 @@ type kszLiveDecision struct {
 	destinationPort uint16
 }
 
+func newKSZLiveClassifier() *kszLiveClassifier {
+	return &kszLiveClassifier{dns: make(map[netip.Addr]kszLiveDNSBinding)}
+}
+
+func kszWireNameToHost(wire string) string {
+	data := []byte(wire)
+	labels := make([]string, 0, 8)
+	for pos := 0; pos < len(data); {
+		n := int(data[pos])
+		pos++
+		if n == 0 { break }
+		if n > 63 || pos+n > len(data) { return "" }
+		labels = append(labels, string(data[pos:pos+n]))
+		pos += n
+	}
+	return strings.Join(labels, ".")
+}
+
 type kszLiveClassifier struct {
 	mu sync.RWMutex
 	geoIP []kszLiveGeoIPRule
@@ -75,7 +93,7 @@ func (c *kszLiveClassifier) replaceCatalog(geoIP []kszLiveGeoIPRule, geoSite []k
 	ipCopy := append([]kszLiveGeoIPRule(nil), geoIP...)
 	for i := range ipCopy {
 		r := &ipCopy[i]
-		if !r.prefix.IsValid() || r.country < "AA" || r.country > "ZZ" || len(r.country) != 2 {
+		if !r.prefix.IsValid() || len(r.country) != 2 || r.country[0] < 'A' || r.country[0] > 'Z' || r.country[1] < 'A' || r.country[1] > 'Z' {
 			return errors.New("KSZ_GEOIP_RULE_INVALID")
 		}
 		r.prefix = r.prefix.Masked()
@@ -116,7 +134,7 @@ func (c *kszLiveClassifier) learnDNSResponse(query, response []byte, now time.Ti
 	if c == nil || !kszValidateDNSResponse(query, response) { return }
 	questions, pos, ok := kszDNSQuestions(response)
 	if !ok || len(questions) == 0 { return }
-	questionName := strings.TrimSuffix(questions[0].name, "\x00")
+	questionName := kszWireNameToHost(questions[0].name)
 	answerCount := int(binary.BigEndian.Uint16(response[6:8]))
 	learned := make(map[netip.Addr]kszLiveDNSBinding)
 	for i := 0; i < answerCount; i++ {
@@ -131,7 +149,7 @@ func (c *kszLiveClassifier) learnDNSResponse(query, response []byte, now time.Ti
 		if rrClass == 1 && ((rrType == 1 && rdLen == 4) || (rrType == 28 && rdLen == 16)) {
 			ip, validIP := netip.AddrFromSlice(response[rdata:rdata+rdLen])
 			if validIP {
-				host := strings.TrimSuffix(owner, "\x00")
+				host := kszWireNameToHost(owner)
 				if host == "" { host = questionName }
 				if ttl <= 0 { ttl = time.Second }
 				if ttl > kszLiveDNSCacheTTL { ttl = kszLiveDNSCacheTTL }
