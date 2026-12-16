@@ -109,7 +109,7 @@ if key not in xml:
             android:summary="@string/ksz_animation_summary"
             android:entries="@array/ksz_animation_entries"
             android:entryValues="@array/ksz_animation_values"
-            android:defaultValue="light" />
+            android:defaultValue="auto" />
 
     </androidx.preference.PreferenceCategory>
 
@@ -150,4 +150,4 @@ if 'name="ksz_animation_entries"' not in a:
     a = a.replace("</resources>", addition + "</resources>")
     arrays.write_text(a, encoding="utf-8")
 
-print("KSZ animation preference installed: full/light/off; system animation scale respected")
+print("KSZ animation preference installed: auto/full/light/off; low-RAM auto-disable and system animation scale respected")
