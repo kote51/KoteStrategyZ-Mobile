@@ -24,11 +24,19 @@ object GeoCatalogTrustAnchor {
         cached?.let { return it }
         val encoded = runCatching {
             context.applicationContext.assets.open(ASSET_NAME).use { input ->
-                val bytes = input.readNBytes(MAX_DER_BYTES + 1)
-                require(bytes.isNotEmpty() && bytes.size <= MAX_DER_BYTES) {
-                    "Geo catalog trust anchor missing or oversized."
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_DER_BYTES) {
+                        throw IllegalArgumentException("Geo catalog trust anchor oversized.")
+                    }
+                    output.write(buffer, 0, count)
                 }
-                bytes
+                output.toByteArray().also {
+                    require(it.isNotEmpty()) { "Geo catalog trust anchor missing." }
+                }
             }
         }.getOrNull() ?: return null
 
