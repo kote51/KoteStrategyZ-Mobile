@@ -17,6 +17,7 @@ required_store = [
     ".setKeySize(256)",
     "GCMParameterSpec(TAG_BITS",
     "cipher.updateAAD(AAD)",
+    '.toByteArray(Charsets.UTF_8)',
     "AtomicFile",
     "noBackupFilesDir",
     "startWrite()",
