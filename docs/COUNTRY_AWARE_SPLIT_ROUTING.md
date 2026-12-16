@@ -1,6 +1,6 @@
 # KSZ country-aware and service-aware split-routing plan
 
-Status: design/roadmap only. This document does not claim that domain-level routing is implemented.
+Status: implementation in progress. A portable GeoIP/GeoSite matching core now exists; binary dataset ingestion, signed/versioned catalog delivery, TUN integration, and live route enforcement are not yet implemented.
 
 ## Country-aware and service-aware split routing
 
@@ -8,7 +8,7 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 
 - [ ] Define explicit route classes: DIRECT_RU, VPN_FOREIGN, VPN_RESTRICTED, USER_OVERRIDE, and UNKNOWN.
 - [ ] Add a package catalog for known Russian and foreign apps, keyed by Android package name and app-signature identity where available; do not classify by display name alone.
-- [ ] Add a separately versioned destination catalog for verified domains/CIDRs, with source, update time, expiry, integrity validation, and rollback to the last-known-good snapshot.
+- [~] Add a separately versioned destination catalog for verified domains/CIDRs, with source, update time, expiry, integrity validation, and rollback to the last-known-good snapshot. The portable `GeoCountryClassifier` now matches IPv4/IPv6 CIDRs by longest prefix and GeoSite FULL/DOMAIN/KEYWORD rules with source provenance and unknown-state handling; binary dataset decoders, catalog persistence/update/expiry, and rollback remain pending.
 - [ ] Keep app classification and destination classification separate: a Russian app may contact foreign/restricted endpoints, and a foreign app may use Russian endpoints.
 - [ ] Implement deterministic precedence: explicit per-app user override; explicit destination rule; verified per-app class; safe default. Log the selected rule ID and reason without collecting browsing history.
 - [ ] Provide per-app DIRECT / VPN / AUTO controls. On Android, package-level allow/disallow rules apply to the whole app; document this limitation in the UI.
@@ -31,3 +31,16 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 - Per-destination routing requires classification in the existing AmneziaWG TUN path, which remains a separate integration task.
 - Unknown destinations must follow an explicit user-selected safe default.
 - Android may continue to report the system VPN transport to apps; KSZ does not spoof platform APIs or promise VPN invisibility.
+
+
+## GeoIP/GeoSite classifier foundation
+
+Implemented in `core/src/main/kotlin/com/kotestrategyz/core/GeoCountryClassifier.kt`:
+
+- GeoIP: IPv4 and IPv6 CIDR matching, longest-prefix selection, country code and matched CIDR output.
+- GeoSite: FULL, DOMAIN (label-boundary suffix), and KEYWORD matching; IDN normalization; multiple category tags.
+- IP-derived country takes precedence over a GeoSite country hint when both are available.
+- Invalid country codes, CIDRs, domains, tags, digests, and oversized catalogs are rejected. No hostname DNS lookup is performed. Unmatched destinations remain UNKNOWN.
+- Records retain source IDs and priority for provenance and deterministic conflict handling.
+
+Not yet implemented: native V2Fly/v2ray `geoip.dat` / `geosite.dat` protobuf ingestion, MaxMind MMDB ingestion, catalog signature/update/expiry/rollback pipeline, DNS-to-IP association with TTL, cache invalidation on network generation, and connection-level routing in the AWG TUN packet path. This classifier alone does not change routes or prove country accuracy; production datasets require explicit source/license review and freshness verification.
