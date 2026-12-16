@@ -163,42 +163,7 @@ replacement = """	tunnelHandlesMu.RLock()
 if api.count(lookup) != 3:
     raise SystemExit(f"Expected three remaining native handle lookups, found {api.count(lookup)}")
 api = api.replace(lookup, replacement)
-api = once(api,
-"""//export awgGetSocketV4
-""",
-"""//export awgPublishPhysicalNetwork
-func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32 {
-    tunnelHandlesMu.RLock()
-    handle, ok := tunnelHandles[tunnelHandle]
-    tunnelHandlesMu.RUnlock()
-    if !ok || generation <= 0 { return -1 }
-    if err := handle.device.SetPhysicalNetworkSelection(networkID, uint64(generation)); err != nil { return -2 }
-    return 0
-}
 
-// Go entry point for a future DIRECT flow. fd remains owned by the flow
-// creator, which must close it exactly once; Android binds only a duplicate.
-func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
-    if fd < 0 { return -1 }
-    tunnelHandlesMu.RLock()
-    handle, ok := tunnelHandles[tunnelHandle]
-    tunnelHandlesMu.RUnlock()
-    if !ok { return -2 }
-    if err := handle.device.BindPhysicalNetworkSocket(int(fd)); err != nil { return -3 }
-    return 0
-}
-
-//export awgGetSocketV4
-""", "Go physical socket bind entry point")
-
-api = once(api,
-"""func init() {
-""",
-"""func init() {
-    device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32 {
-        return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(networkID), C.ulonglong(generation)))
-    })
-""", "Android physical socket binder registration")
 api_path.write_text(api, encoding="utf-8")
 jni_path.write_text(jni, encoding="utf-8")
 
@@ -500,6 +465,7 @@ jni = once(jni,
 """,
 """extern char *awgVersion();
 extern int awgPublishPhysicalNetwork(int handle, int network_id, long long generation);
+extern int awgNotifyUnderlayChanged(int handle);
 static JavaVM *ksz_vm;
 static jclass ksz_binder_class;
 static jmethodID ksz_bind_socket_fd;
