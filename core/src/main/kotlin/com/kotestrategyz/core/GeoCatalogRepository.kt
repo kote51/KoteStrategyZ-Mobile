@@ -25,7 +25,7 @@ data class GeoCatalogRoutePolicy(
     val directCountries: Set<String>,
     val countryOverrides: Map<String, DestinationRoute>,
     val geoSiteOverrides: Map<String, DestinationRoute>,
-    val serviceOverrides: Map<String, DestinationRoute>,
+    val serviceOverrides: Map<ServiceId, DestinationRoute>,
     val unknownRoute: DestinationRoute,
 )
 
@@ -155,6 +155,7 @@ class GeoCatalogRepository(
             directCountries = policy.directCountries,
             countryOverrides = policy.countryOverrides,
             geoSiteOverrides = policy.geoSiteOverrides,
+            serviceOverrides = policy.serviceOverrides,
             unknownRoute = policy.unknownRoute,
         )
         require(classifier.let { ips.size + sites.size } <= GeoCountryClassifier.MAX_RECORDS)
@@ -178,11 +179,13 @@ class GeoCatalogRepository(
         val country = routeMap(obj.get("country_overrides"), "GEO_COUNTRY_POLICY_INVALID")
         val sites = routeMap(obj.get("geosite_overrides"), "GEO_GEOSITE_POLICY_INVALID")
         val services = routeMap(obj.get("service_overrides"), "GEO_SERVICE_POLICY_INVALID")
+            .entries.associate { (name, route) ->
+                val service = runCatching { ServiceId.valueOf(name.uppercase()) }
+                    .getOrElse { error("GEO_SERVICE_ID_INVALID") }
+                service to route
+            }
         val unknown = parseRoute(requiredString(obj, "unknown_route"))
         require(unknown == DestinationRoute.AMNEZIA_WG) { "GEO_UNKNOWN_ROUTE_MUST_FAIL_CLOSED" }
-        require(services.keys.all { it.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")) }) {
-            "GEO_SERVICE_ID_INVALID"
-        }
         return GeoCatalogRoutePolicy(direct, country, sites, services, unknown)
     }
 
