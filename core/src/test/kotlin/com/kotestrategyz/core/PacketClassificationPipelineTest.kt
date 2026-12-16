@@ -82,7 +82,7 @@ class PacketClassificationPipelineTest {
                 ),
             ),
         )
-        val pipeline = PacketClassificationPipeline(geoClassifier = geo)
+        val pipeline = PacketClassificationPipeline(geoClassifier = geo, routePolicy = DestinationRoutePolicy())
         val dnsReply = dnsAReply("youtube.com", byteArrayOf(203.toByte(), 0, 113, 9))
         val learned = pipeline.inspect(udpPacket(
             sourceAddress = byteArrayOf(8, 8, 8, 8), destinationAddress = byteArrayOf(192.toByte(), 0, 2, 10),
@@ -98,6 +98,8 @@ class PacketClassificationPipelineTest {
         assertEquals("RU", flow?.geo?.countryCode)
         assertEquals(setOf("ru-media"), flow?.geo?.geoSiteTags)
         assertEquals("203.0.113.0/24", flow?.geo?.matchedGeoIpCidr)
+        assertEquals(DestinationRoute.DIRECT, flow?.routeDecision?.route)
+        assertEquals(DestinationRouteReason.COUNTRY_POLICY, flow?.routeDecision?.reason)
     }
 
     private fun quicV1Initial() = byteArrayOf(
