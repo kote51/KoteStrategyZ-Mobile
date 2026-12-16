@@ -139,7 +139,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
             minHeight = dp(62)
-            background = roundedBackground(KszTheme.surfaceRaised, dp(22), KszTheme.strokeSubtle, dp(1))
+            background = roundedBackground(KszTheme.surfaceRaised, dp(18), KszTheme.strokeSubtle, dp(1))
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
 
@@ -175,8 +175,8 @@ class AmneziaWgActivity : AppCompatActivity() {
 
         val telegramCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(11), dp(8), dp(11), dp(8))
-            background = roundedBackground(KszTheme.surfaceRaised, dp(15), KszTheme.strokeSubtle, dp(1))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = roundedBackground(KszTheme.surfaceRaised, dp(18), KszTheme.strokeSubtle, dp(1))
             isClickable = true
             isFocusable = true
             contentDescription = "Добавить локальный MTProto-прокси в Telegram"
@@ -351,7 +351,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun metricCard(caption: String, value: TextView) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(9), dp(10), dp(8))
-        background = roundedBackground(KszTheme.surfaceBlueDeep, dp(20))
+        background = roundedBackground(KszTheme.surfaceRaised, dp(16), KszTheme.strokeSubtle, dp(1))
         addView(TextView(this@AmneziaWgActivity).apply {
             text = caption
             textSize = 11f
