@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Give the DPI/settings destination a branded shell without changing preference keys."""
+"""Give the DPI/settings destination a branded, accessible shell."""
 from pathlib import Path
 import sys
 
@@ -16,7 +16,14 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
     android:background="@drawable/ksz_screen_background"
     android:clipToPadding="false">
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:background="@color/ksz_cyan"
+        android:importantForAccessibility="no" />
+
     <LinearLayout
+        android:id="@+id/ksz_settings_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -28,27 +35,28 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="K S Z   /   NETWORK LAB"
-            android:textColor="#61DDF5"
+            android:text="KSZ · СЕТЕВЫЕ ИНСТРУМЕНТЫ"
+            android:textColor="@color/ksz_cyan"
             android:textSize="10sp"
             android:textStyle="bold"
-            android:letterSpacing="0.14" />
+            android:letterSpacing="0.08" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="7dp"
             android:text="Настройки DPI"
-            android:textColor="#F4F8FF"
+            android:textColor="@color/ksz_text_primary"
             android:textSize="25sp"
-            android:fontFamily="sans-serif-black" />
+            android:fontFamily="sans-serif-black"
+            android:accessibilityHeading="true" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Параметры обхода блокировок и сетевого поведения"
-            android:textColor="#9CB1C9"
+            android:textColor="@color/ksz_text_secondary"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -64,4 +72,4 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
 # Custom Preference layouts caused an app-start crash on some AndroidX/Material
 # combinations; the branded settings shell above is sufficient and preserves
 # the FragmentContainerView host expected by SettingsActivity.
-print("KSZ DPI settings shell installed; upstream AndroidX Preference layouts retained")
+print("KSZ DPI settings shell installed; accessible heading + semantic tokens; upstream Preference rows retained")
