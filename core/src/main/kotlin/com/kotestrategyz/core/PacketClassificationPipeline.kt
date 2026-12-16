@@ -5,6 +5,7 @@ data class PacketClassification(
     val hostname: String?,
     val dnsAddressesLearned: Int = 0,
     val trafficKind: PacketTrafficKind = PacketTrafficKind.UNKNOWN,
+    val geo: GeoClassification? = null,
 )
 
 /**
@@ -18,6 +19,7 @@ class PacketClassificationPipeline(
     private val flowRoutes: FlowRouteRegistry = FlowRouteRegistry(classifier),
     private val tcpStreams: TcpPayloadAssembler = TcpPayloadAssembler(),
     private val tcpDnsStreams: TcpPayloadAssembler = TcpPayloadAssembler(maxBytesPerFlow = 8 * 1024),
+    private val geoClassifier: GeoCountryClassifier? = null,
 ) {
     private var lastNetworkGeneration: Long? = null
 
@@ -50,7 +52,10 @@ class PacketClassificationPipeline(
 
         if (decoded.protocol == TransportProtocol.UDP && decoded.destination.port == DNS_PORT) {
             hostname = HostnameExtractor.dnsQuestionHostname(decoded.payload)
-            return PacketClassification(classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS)
+            return PacketClassification(
+                classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS,
+                geoClassifier?.classify(hostname, null),
+            )
         }
 
         if (decoded.protocol == TransportProtocol.TCP &&
@@ -77,7 +82,8 @@ class PacketClassificationPipeline(
                     hostname = HostnameExtractor.dnsQuestionHostname(dnsMessage)
                 }
                 return PacketClassification(
-                    classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS
+                    classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS,
+                    geoClassifier?.classify(hostname, null),
                 )
             }
         }
@@ -105,7 +111,10 @@ class PacketClassificationPipeline(
         ).sorted()
         val flowKey = "$networkGeneration|${decoded.protocol.name}|${endpoints[0]}|${endpoints[1]}"
         val service = flowRoutes.bind(flowKey, hostname)
-        return PacketClassification(service, hostname, learned, decoded.trafficKind)
+        return PacketClassification(
+            service, hostname, learned, decoded.trafficKind,
+            geoClassifier?.classify(hostname, decoded.destination.address),
+        )
     }
 
     @Synchronized
