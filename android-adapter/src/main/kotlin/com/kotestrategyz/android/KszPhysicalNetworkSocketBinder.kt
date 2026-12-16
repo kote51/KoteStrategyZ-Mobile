@@ -129,8 +129,14 @@ internal object KszPhysicalNetworkSocketBinder {
         } catch (_: RuntimeException) {
             return FD_DUPLICATION_FAILED
         }
-        return duplicate.use { pfd ->
-            bindSocket(connectivity, pfd.fileDescriptor, expectedNetworkId, expectedGeneration)
+        return try {
+            duplicate.use { pfd ->
+                bindSocket(connectivity, pfd.fileDescriptor, expectedNetworkId, expectedGeneration)
+            }
+        } catch (_: IOException) {
+            BIND_FAILED
+        } catch (_: RuntimeException) {
+            BIND_FAILED
         }
     }
 
