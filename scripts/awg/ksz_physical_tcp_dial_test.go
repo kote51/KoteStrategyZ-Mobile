@@ -1,3 +1,4 @@
+// ADR: ADR-0004 — physical socket binding occurs before TCP connect and retains Go-owned FD lifecycle.
 // SPDX-License-Identifier: MIT
 package device
 
