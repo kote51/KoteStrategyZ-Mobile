@@ -36,11 +36,11 @@ class V2FlyGeoCatalogDecoderTest {
 
     private fun geoSiteFixture(): ByteArray {
         val boolAttribute = field(1, text("重要")) + scalar(2, 1)
-        val domains = domain(0, "video") + domain(1, ".*\\\\.example\\\\.org") +
+        val domains = domain(0, "video") + domain(1, ".*\\.example\\.org") +
             domain(2, "example.net") + domain(3, "login.example.com") +
             domain(0, "stream", boolAttribute)
         val entry = field(1, text("CATEGORY-RU")) + field(2, domain(0, "video")) +
-            field(2, domain(1, ".*\\\\.example\\\\.org")) +
+            field(2, domain(1, ".*\\.example\\.org")) +
             field(2, domain(2, "example.net")) +
             field(2, domain(3, "login.example.com")) +
             field(2, domain(0, "stream", boolAttribute))
