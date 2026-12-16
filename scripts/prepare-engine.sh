@@ -102,6 +102,8 @@ python3 scripts/patch-awg-underlay-monitor.py "$AWG_BACKEND_JAVA"
 python3 scripts/test_awg_underlay_monitor.py "$AWG_BACKEND_JAVA"
 python3 scripts/patch-awg-underlay-native.py "$AWG_BACKEND_JAVA" "$ENGINE_DIR/awg-tunnel/src/main/java/org/amnezia/awg/GoBackend.java" "$ENGINE_DIR/awg-tunnel"
 python3 scripts/test_awg_underlay_native.py "$ENGINE_DIR/awg-tunnel"
+python3 scripts/patch-awg-live-catalog-native.py "$ENGINE_DIR/awg-tunnel"
+python3 scripts/test_awg_live_catalog_native.py "$ENGINE_DIR/awg-tunnel"
 python3 scripts/test_awg_doh_route_safety.py "$ENGINE_DIR"
 
 # AGP's per-library D8 transform cannot emit the global synthetic required
