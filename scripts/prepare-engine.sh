@@ -133,7 +133,7 @@ PY_AWG_RECORD
 cat > "$ENGINE_DIR/awg-tunnel/build.gradle.kts" <<'AWG_GRADLE'
 plugins {
     id("com.android.library")
-    alias(libs.plugins.kotlin.android)
+    id("org.jetbrains.kotlin.android")
 }
 
 android {
