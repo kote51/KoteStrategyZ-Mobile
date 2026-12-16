@@ -15,6 +15,7 @@ backend_java = (root / "src/main/java/org/amnezia/awg/backend/GoBackend.java").r
 device = (root / "tools/libwg-go/amneziawg-go/device/device.go").read_text(encoding="utf-8")
 proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text(encoding="utf-8")
 controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
+prepare_engine = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 binder = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
 
 for token in (
@@ -129,8 +130,15 @@ for token in (
 ):
     if token not in api:
         raise SystemExit(f"Go physical socket bridge is missing selection/FD contract: {token}")
+if "AWG_BINDER_DST=\"$ENGINE_DIR/awg-tunnel/src/main/java/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine or "rm -f \"$ANDROID_ADAPTER_DST/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine:
+    raise SystemExit("Kotlin JNI binder must be compiled in :awg-tunnel to avoid an app/library dependency cycle")
+if "object KszPhysicalNetworkSocketBinder {" not in binder:
+    raise SystemExit("Kotlin binder must be public across the app and AWG library module boundary")
 if "backend?.publishPhysicalNetworkSelection(" not in controller:
     raise SystemExit("Android lifecycle does not publish selected network identity/generation to Go")
+bind_entry = api.split("func awgBindPhysicalSocket(", 1)[1].split("//export awgGetSocketV4", 1)[0]
+if "unix.Close(" in bind_entry:
+    raise SystemExit("Go bridge helper must not close the caller-owned FD; the flow owner closes it exactly once")
 if "ParcelFileDescriptor.fromFd(fd)" not in binder or "duplicate.use" not in binder:
     raise SystemExit("Kotlin binder must duplicate and close only its copy of the caller FD")
 
