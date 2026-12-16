@@ -234,8 +234,8 @@ func (device *Device) SetPhysicalNetworkSelection(networkID int32, generation ui
 }
 
 // BindPhysicalNetworkSocket binds a newly-created, unconnected socket to the
-// exact published Network. It never closes fd; the flow owner must close the
-// original exactly once. Android duplicates and closes only its own FD copy.
+// exact published Network. It never closes fd; the flow owner must close the original exactly once.
+// Android duplicates and closes only its own FD copy.
 func (device *Device) BindPhysicalNetworkSocket(fd int) error {
     if fd < 0 { return fmt.Errorf("invalid physical socket fd: %d", fd) }
     device.kszPhysicalNetwork.RLock()
