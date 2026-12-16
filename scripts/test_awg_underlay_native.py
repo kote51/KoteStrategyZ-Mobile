@@ -41,7 +41,7 @@ for token in (
 ):
     if token not in api:
         raise SystemExit(f"Go Android API is missing synchronized underlay callback: {token}")
-if "Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged" not in jni or "return awgNotifyUnderlayChanged(handle);" not in jni:
+if "Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged" not in jni or "extern int awgNotifyUnderlayChanged(int handle);" not in jni or "return awgNotifyUnderlayChanged(handle);" not in jni:
     raise SystemExit("JNI bridge is missing the AWG underlay callback result")
 for token in (
     "kszUnderlayCtx context.Context",
