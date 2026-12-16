@@ -300,7 +300,7 @@ class NetworkDiagnosticsActivity : Activity() {
         root.addView(output, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         latestReport = KszEventLog.readLatestReport(this)
         if (latestReport.isNotBlank()) {
-            output.text = "Последний сохранённый отчёт (время формирования указано внутри):\n\n" + latestReport
+            output.text = "Последний сохранённый отчёт (время формирования указано внутри):\n\n" + visibleReport(latestReport)
         }
     }
 
