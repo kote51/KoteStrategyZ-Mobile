@@ -880,7 +880,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 mtHealthy = mtHealthy,
             )
             telegramState.text = when (mtState) {
-                "READY" -> "MTProto · Работает"
+                "READY" -> if (mtHealthy) "MTProto · Проверка релея пройдена" else "MTProto · Проверка не завершена"
                 "DEGRADED" -> "MTProto · Есть сбой"
                 "RECOVERING" -> "MTProto · Восстановление"
                 "ROUTE_ERROR" -> "MTProto · Ошибка маршрута"
@@ -942,7 +942,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         sentValue.text = formatBytes(snapshot.txBytes)
         peerValue.text = "Peer · ${snapshot.endpoint ?: "Endpoint не указан"} · ${snapshot.backendVersion}"
         val mtLabel = when (mtState) {
-            "READY" -> if (mtHealthy) "Работает" else "Проверяется"
+            "READY" -> if (mtHealthy) "Проверка релея пройдена" else "Проверка не завершена"
             "DEGRADED" -> "Есть сбой"
             "RECOVERING" -> "Восстановление"
             "ROUTE_ERROR" -> "Ошибка маршрута"
@@ -999,7 +999,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         }
         telegramLight.setTextColor(color)
         telegramLight.contentDescription = when (color) {
-            KszTheme.success -> "MTProto: подключение подтверждено"
+            KszTheme.success -> "MTProto: проверка релея пройдена"
             KszTheme.warning -> "MTProto: проверка или восстановление"
             else -> "MTProto: соединение не подтверждено"
         }
