@@ -13,7 +13,7 @@ if not send.is_file() or not (module / "go.mod").is_file():
     raise SystemExit(f"Not an AmneziaWG Go module: {module}")
 
 source = send.read_text(encoding="utf-8")
-needle = "\t\t\telem.packet = bufs[i][offset : offset+sizes[i]]\n\t\t\telem.padding = padding\n"
+needle = "\t\t\telem.padding = padding\n"
 replacement = needle + (
     '\t\t\tif decision, ok := device.kszClassifier.classify(elem.packet, time.Now()); ok {\n'
     '\t\t\t\tif decision.hostname != "" || decision.country != "" || len(decision.geoSiteTags) != 0 || decision.service != "" {\n'
