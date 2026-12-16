@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MIT
+package device
+
+import (
+	"encoding/binary"
+	"net/netip"
+	"testing"
+	"time"
+)
+
+func liveDNSName(s string) []byte {
+	out := make([]byte, 0, len(s)+2)
+	for _, label := range splitLabels(s) { out = append(out, byte(len(label))); out = append(out, label...) }
+	return append(out, 0)
+}
+func splitLabels(s string) []string {
+	var out []string
+	for len(s)>0 { i:=0; for i<len(s)&&s[i]!='.' { i++ }; out=append(out,s[:i]); if i==len(s){break}; s=s[i+1:] }
+	return out
+}
+func liveDNSPair() ([]byte, []byte) {
+	name:=liveDNSName("youtube.com")
+	q:=make([]byte,12); binary.BigEndian.PutUint16(q[0:2],0x1234); binary.BigEndian.PutUint16(q[2:4],0x0100); binary.BigEndian.PutUint16(q[4:6],1)
+	q=append(q,name...); q=append(q,0,1,0,1)
+	r:=append([]byte(nil),q...); binary.BigEndian.PutUint16(r[2:4],0x8180); binary.BigEndian.PutUint16(r[6:8],1)
+	r=append(r,0xc0,0x0c,0,1,0,1,0,0,0,60,0,4,203,0,113,9)
+	return q,r
+}
+func liveIPv4UDP(dst string) []byte {
+	p:=make([]byte,20+8+12); p[0]=0x45; binary.BigEndian.PutUint16(p[2:4],uint16(len(p))); p[9]=17
+	src:=netip.MustParseAddr("192.0.2.10").As4(); d:=netip.MustParseAddr(dst).As4()
+	copy(p[12:16],src[:]); copy(p[16:20],d[:]); binary.BigEndian.PutUint16(p[20:22],53000); binary.BigEndian.PutUint16(p[22:24],443); binary.BigEndian.PutUint16(p[24:26],20)
+	return p
+}
+func TestKSZLiveClassifierLearnsDNSAndClassifiesTUNFlow(t *testing.T) {
+	c:=&kszLiveClassifier{}
+	if err:=c.replaceCatalog([]kszLiveGeoIPRule{{prefix:netip.MustParsePrefix("203.0.113.0/24"),country:"RU"}}, []kszLiveGeoSiteRule{{tag:"video",domain:"youtube.com",matchType:"FULL"}}); err!=nil { t.Fatal(err) }
+	q,r:=liveDNSPair(); c.learnDNSResponse(q,r,time.Now())
+	d,ok:=c.classify(liveIPv4UDP("203.0.113.9"),time.Now())
+	if !ok || d.hostname!="youtube.com" || d.country!="RU" || len(d.geoSiteTags)!=1 || d.route!="DIRECT" || d.reason!="COUNTRY_POLICY" || d.service!="youtube" {
+		t.Fatalf("unexpected live classification: %+v ok=%v",d,ok)
+	}
+}
+func TestKSZLiveClassifierUnknownFailsClosedToAWG(t *testing.T) {
+	d,ok:=(&kszLiveClassifier{}).classify(liveIPv4UDP("198.51.100.8"),time.Now())
+	if !ok || d.route!="AMNEZIA_WG" || d.reason!="UNKNOWN_SAFE_DEFAULT" { t.Fatalf("unexpected decision: %+v",d) }
+}
+func TestKSZLiveClassifierRejectsInvalidCatalogAtomically(t *testing.T) {
+	c:=&kszLiveClassifier{}
+	if err:=c.replaceCatalog([]kszLiveGeoIPRule{{prefix:netip.MustParsePrefix("203.0.113.0/24"),country:"RU"}},nil); err!=nil { t.Fatal(err) }
+	if err:=c.replaceCatalog([]kszLiveGeoIPRule{{prefix:netip.MustParsePrefix("203.0.113.0/24"),country:"RUS"}},nil); err==nil { t.Fatal("accepted invalid country code") }
+	if len(c.geoIP)!=1 || c.geoIP[0].country!="RU" { t.Fatal("invalid catalog partially replaced active snapshot") }
+}
