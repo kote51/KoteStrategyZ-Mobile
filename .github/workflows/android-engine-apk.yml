@@ -56,6 +56,9 @@ jobs:
       - name: Verify Android 9 minimum SDK policy
         run: python3 scripts/test_min_sdk_policy.py
 
+      - name: Test fail-closed physical socket binding endpoint
+        run: python3 scripts/test_physical_network_socket_binder.py
+
       - name: Validate ADR documentation and links
         run: python3 scripts/test_adr_docs.py
       - name: Test ADR implementation review validator
