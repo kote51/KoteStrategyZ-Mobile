@@ -574,6 +574,16 @@ func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
     return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(selection.networkID), C.ulonglong(selection.generation)))
 }
 
+//export awgNotifyUnderlayChanged
+func awgNotifyUnderlayChanged(tunnelHandle int32) int32 {
+    tunnelHandlesMu.RLock()
+    handle, ok := tunnelHandles[tunnelHandle]
+    tunnelHandlesMu.RUnlock()
+    if !ok { return -1 }
+    if err := handle.device.NotifyUnderlayChanged(); err != nil { return -2 }
+    return 0
+}
+
 //export awgGetSocketV4
 """, "Go physical socket bind entry point")
 api_path.write_text(api, encoding="utf-8")
