@@ -56,3 +56,13 @@ func TestKSZLiveCatalogWireRejectsUnsupportedVersionAndOversize(t *testing.T) {
 	if err := c.replaceSnapshotJSON([]byte(`{"version":2,"sha256":"00","payload":{}}`)); err == nil { t.Fatal("accepted unsupported version") }
 	if err := c.replaceSnapshotJSON(make([]byte, kszLiveCatalogWireMaxBytes+1)); err == nil { t.Fatal("accepted oversized snapshot") }
 }
+
+
+func TestKSZLiveCatalogWireRejectsTrailingJSON(t *testing.T) {
+	c := newKSZLiveClassifier()
+	payload := `{"revision":"trailing","geo_ip":[],"geo_site":[],"route_policy":{"direct_countries":{},"country_overrides":{},"geosite_overrides":{},"service_overrides":{},"unknown_route":"AMNEZIA_WG"}}`
+	valid := liveWireEnvelope(t, payload)
+	if err := c.replaceSnapshotJSON(append(valid, []byte(` {}`)...)); err == nil {
+		t.Fatal("accepted trailing envelope data")
+	}
+}
