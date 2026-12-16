@@ -26,6 +26,8 @@ for token in (
     "fun upsert(context: Context",
     "fun delete(context: Context",
     "fun clear(context: Context)",
+    "fun exportRedacted(context: Context)",
+    '"ksz-update-attempt-history"',
     "UPDATE_STORE_DUPLICATE_ID",
     "UPDATE_STORE_SIZE_INVALID",
 ):
