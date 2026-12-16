@@ -1409,10 +1409,13 @@ class AmneziaWgActivity : AppCompatActivity() {
                 showStatus("Не удалось прочитать сохранённый снимок: ${it.message ?: it.javaClass.simpleName}")
                 return@launch
             }
-            val oldKeys = previous?.rules.orEmpty().map { "${it.type}:${it.value}" }.toSet()
-            val newKeys = candidate.rules.map { "${it.type}:${it.value}" }.toSet()
-            val added = (newKeys - oldKeys).size
-            val removed = (oldKeys - newKeys).size
+            // Up to 50k rules may be compared here. Keep all hashing/counting off
+            // the UI thread and avoid intermediate map()/set-subtraction collections.
+            val (added, removed) = withContext(Dispatchers.Default) {
+                val oldKeys = previous?.rules.orEmpty().mapTo(HashSet()) { it.type to it.value }
+                val newKeys = candidate.rules.mapTo(HashSet()) { it.type to it.value }
+                newKeys.count { it !in oldKeys } to oldKeys.count { it !in newKeys }
+            }
             val message = buildString {
                 append("Проверка формата и целостности пройдена.\n")
                 append("Назначение: ${whitelistPurposeLabel(candidate.purpose)}\n")
