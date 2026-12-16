@@ -475,12 +475,12 @@ func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
 //export awgGetSocketV4
 """, "Go physical socket bind entry point")
 api = once(api,
-"""	delete(tunnelHandles, tunnelHandle)
+"""\tif ok { delete(tunnelHandles, tunnelHandle) }
 """,
-"""	delete(tunnelHandles, tunnelHandle)
-	physicalNetworkMu.Lock()
-	delete(physicalNetworkSelections, tunnelHandle)
-	physicalNetworkMu.Unlock()
+"""\tif ok { delete(tunnelHandles, tunnelHandle) }
+\tphysicalNetworkMu.Lock()
+\tdelete(physicalNetworkSelections, tunnelHandle)
+\tphysicalNetworkMu.Unlock()
 """, "physical network selection cleanup")
 api_path.write_text(api, encoding="utf-8")
 jni_path.write_text(jni, encoding="utf-8")
