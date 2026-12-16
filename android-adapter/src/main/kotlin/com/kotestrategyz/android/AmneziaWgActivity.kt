@@ -417,6 +417,32 @@ class AmneziaWgActivity : AppCompatActivity() {
                     .show()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+        body.addView(Button(this).apply {
+            text = "Проверить опубликованные релизы"
+            isAllCaps = false
+            setOnClickListener {
+                isEnabled = false
+                text = "Загрузка релизов…"
+                lifecycleScope.launch {
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) {
+                            KszGitHubReleaseRepository.fetch(selectedUpdateChannel())
+                        }
+                    }
+                    if (!isFinishing && !isDestroyed) {
+                        isEnabled = true
+                        text = "Проверить опубликованные релизы"
+                        result.onSuccess { releases ->
+                            showPublishedReleasesDialog(releases, selectedUpdateChannel())
+                        }.onFailure { error ->
+                            val reason = (error as? KszReleaseLookupException)?.reasonCode
+                                ?: "GITHUB_LOOKUP_FAILED"
+                            showStatus("Не удалось получить историю релизов ($reason). Локальная история обновлений сохранена.")
+                        }
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8); bottomMargin = dp(8) })
         if (records.isEmpty()) {
             body.addView(TextView(this).apply {
                 text = "История пока пуста. Здесь появятся проверки, загрузки и результаты установки обновлений."
@@ -495,6 +521,68 @@ class AmneziaWgActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showPublishedReleasesDialog(
+        releases: List<KszPublishedRelease>,
+        channel: com.kotestrategyz.core.ReleaseChannel,
+    ) {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        content.addView(TextView(this).apply {
+            text = "Канал: " + if (channel == com.kotestrategyz.core.ReleaseChannel.STABLE) "Stable" else "Preview"
+            textSize = 13f
+            setTextColor(KszTheme.textSecondary)
+            setPadding(0, 0, 0, dp(8))
+        })
+        if (releases.isEmpty()) {
+            content.addView(TextView(this).apply {
+                text = "Для выбранного канала опубликованных релизов пока нет."
+                textSize = 13f
+                setTextColor(KszTheme.textBody)
+            })
+        }
+        val dateFormat = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+        releases.forEach { release ->
+            val assetSummary = if (release.apkAssets.isEmpty()) {
+                "APK-ассеты не найдены"
+            } else {
+                release.apkAssets.joinToString("\n") { asset ->
+                    val checksum = asset.sha256?.let { " · SHA-256 $it" } ?: " · SHA-256 не опубликован"
+                    "${asset.name} (${formatBytes(asset.sizeBytes)})$checksum"
+                }
+            }
+            val published = release.publishedAtEpochMs?.let {
+                dateFormat.format(java.util.Date(it))
+            } ?: "дата не указана"
+            val notes = release.notes.trim().take(1_200)
+            content.addView(TextView(this).apply {
+                text = "${release.title}\n${release.tag} · $published\n$assetSummary" +
+                    if (notes.isBlank()) "" else "\n\n$notes"
+                textSize = 12f
+                setTextColor(KszTheme.textBody)
+                setPadding(0, dp(10), 0, dp(10))
+                release.releasePageUrl?.let { url ->
+                    isClickable = true
+                    setOnClickListener {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }.onFailure { showStatus("Не удалось открыть страницу релиза.") }
+                    }
+                }
+            })
+        }
+        val scroll = ScrollView(this).apply {
+            addView(content)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(420))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Опубликованные релизы KSZ")
+            .setMessage("Нажми на запись, чтобы открыть страницу релиза на GitHub.")
+            .setView(scroll)
+            .setPositiveButton("Закрыть", null)
+            .show()
+    }
     private fun selectedUpdateChannel(): com.kotestrategyz.core.ReleaseChannel =
         when (mainPreferences().getString("ksz_update_channel", "STABLE")) {
             "PREVIEW" -> com.kotestrategyz.core.ReleaseChannel.PREVIEW
