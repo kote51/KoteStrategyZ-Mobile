@@ -92,9 +92,9 @@ object SavedWhitelistSnapshotsStore {
         require(packed.size in (IV_LENGTH + TAG_BITS / 8 + 1)..(MAX_FILE_BYTES + IV_LENGTH + TAG_BITS / 8)) {
             "WHITELIST_STORE_SIZE_INVALID"
         }
-        val iv = packed.copyOfRange(0, IV_LENGTH)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
+        // GCMParameterSpec can read the IV slice directly from packed; avoid a 12-byte copy.
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, packed, 0, IV_LENGTH))
         // Decrypt directly from the packed buffer: avoid a second ciphertext-sized allocation.
         val plaintext = cipher.doFinal(packed, IV_LENGTH, packed.size - IV_LENGTH)
         require(plaintext.size <= MAX_FILE_BYTES) { "WHITELIST_STORE_SIZE_INVALID" }
