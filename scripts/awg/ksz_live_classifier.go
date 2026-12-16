@@ -6,7 +6,6 @@ package device
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"net/netip"
 	"regexp"
 	"sort"
