@@ -201,6 +201,8 @@ bridge_path.write_text("""package device
 import (
     "errors"
     "fmt"
+    "net"
+    "syscall"
     "sync"
 )
 
@@ -212,6 +214,25 @@ var (
 
 var kszPhysicalSocketBinderMu sync.RWMutex
 var kszPhysicalSocketBinder func(fd int, networkID int32, generation uint64) int32
+var kszPhysicalSocketVerifier func(fd int, networkID int32, generation uint64) int32
+
+func SetPhysicalSocketVerifier(verifier func(fd int, networkID int32, generation uint64) int32) {
+    kszPhysicalSocketBinderMu.Lock()
+    kszPhysicalSocketVerifier = verifier
+    kszPhysicalSocketBinderMu.Unlock()
+}
+
+func verifyPhysicalSocketSource(fd int, networkID int32, generation uint64) error {
+    kszPhysicalSocketBinderMu.RLock()
+    verifier := kszPhysicalSocketVerifier
+    kszPhysicalSocketBinderMu.RUnlock()
+    if verifier == nil { return errKSZPhysicalSocketBinderUnavailable }
+    if result := verifier(fd, networkID, generation); result != 0 {
+        return fmt.Errorf("physical socket source rejected: %d", result)
+    }
+    return nil
+}
+
 
 // SetPhysicalSocketBinder installs the Android JNI callback. Non-Android
 // builds leave it unset; DIRECT flow admission then fails closed.
@@ -236,6 +257,30 @@ func (device *Device) SetPhysicalNetworkSelection(networkID int32, generation ui
 // BindPhysicalNetworkSocket binds a newly-created, unconnected socket to the
 // exact published Network. It never closes fd; the flow owner must close the original exactly once.
 // Android duplicates and closes only its own FD copy.
+// VerifyPhysicalNetworkSocket confirms the connected socket's getsockname()
+// address belongs to the exact selected Android Network generation.
+func (device *Device) VerifyPhysicalNetworkSocket(conn net.Conn) error {
+	if conn == nil { return errors.New("KSZ_DIRECT_TCP_CONNECTION_REQUIRED") }
+	raw, ok := conn.(syscall.Conn)
+	if !ok { return errors.New("KSZ_DIRECT_TCP_RAW_SOCKET_UNAVAILABLE") }
+	device.kszPhysicalNetwork.RLock()
+	networkID, generation := device.kszPhysicalNetwork.networkID, device.kszPhysicalNetwork.generation
+	device.kszPhysicalNetwork.RUnlock()
+	if networkID < 0 || generation == 0 { return errKSZPhysicalNetworkUnavailable }
+	rawConn, err := raw.SyscallConn()
+	if err != nil { return err }
+	var verifyErr error
+	if err := rawConn.Control(func(fd uintptr) {
+		verifyErr = verifyPhysicalSocketSource(int(fd), networkID, generation)
+	}); err != nil { return err }
+	if verifyErr != nil { return verifyErr }
+	device.kszPhysicalNetwork.RLock()
+	current := device.kszPhysicalNetwork.networkID == networkID && device.kszPhysicalNetwork.generation == generation
+	device.kszPhysicalNetwork.RUnlock()
+	if !current { return errKSZPhysicalNetworkStale }
+	return nil
+}
+
 func (device *Device) BindPhysicalNetworkSocket(fd int) error {
     if fd < 0 { return fmt.Errorf("invalid physical socket fd: %d", fd) }
     device.kszPhysicalNetwork.RLock()
@@ -466,6 +511,7 @@ extern int awgNotifyUnderlayChanged(int handle);
 static JavaVM *ksz_vm;
 static jclass ksz_binder_class;
 static jmethodID ksz_bind_socket_fd;
+static jmethodID ksz_verify_socket_source_fd;
 static pthread_mutex_t ksz_binder_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgRegisterPhysicalBinder(JNIEnv *env, jclass c, jclass binder_class)
@@ -494,6 +540,13 @@ JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgRegisterPhysicalBinder(
     ksz_vm = vm;
     ksz_binder_class = global_class;
     ksz_bind_socket_fd = method;
+    ksz_verify_socket_source_fd = (*env)->GetStaticMethodID(env, binder_class, "verifySocketSourceFd", "(IIJ)I");
+    if (!ksz_verify_socket_source_fd || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->DeleteGlobalRef(env, global_class);
+        pthread_mutex_unlock(&ksz_binder_mutex);
+        return -4;
+    }
     pthread_mutex_unlock(&ksz_binder_mutex);
     return 0;
 }
@@ -527,7 +580,30 @@ int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation)
 jni = once(jni,
 """JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
 """,
-"""JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgPublishPhysicalNetwork(JNIEnv *env, jclass c, jint handle, jint network_id, jlong generation)
+"""int kszVerifyPhysicalSocketSource(int fd, int network_id, unsigned long long generation)
+{
+    JavaVM *vm;
+    jclass binder_class;
+    jmethodID method;
+    pthread_mutex_lock(&ksz_binder_mutex);
+    vm = ksz_vm; binder_class = ksz_binder_class; method = ksz_verify_socket_source_fd;
+    pthread_mutex_unlock(&ksz_binder_mutex);
+    if (!vm || !binder_class || !method || fd < 0 || network_id < 0 || generation == 0) return -1;
+    JNIEnv *env = NULL;
+    int attached = 0;
+    jint state = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6);
+    if (state == JNI_EDETACHED) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return -2;
+        attached = 1;
+    } else if (state != JNI_OK) return -2;
+    jint result = (*env)->CallStaticIntMethod(env, binder_class, method, (jint)fd,
+                                               (jint)network_id, (jlong)generation);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); result = -3; }
+    if (attached) (*vm)->DetachCurrentThread(vm);
+    return result;
+}
+
+JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgPublishPhysicalNetwork(JNIEnv *env, jclass c, jint handle, jint network_id, jlong generation)
 {
     return awgPublishPhysicalNetwork(handle, network_id, (long long)generation);
 }
@@ -539,7 +615,8 @@ JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(J
 
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
 """, "physical network publication and underlay JNI callbacks")
-api = api.replace("// #include <android/log.h>\n", "// #include <android/log.h>\n// int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);\n", 1)
+api = api.replace("// #include <android/log.h>\n", "// #include <android/log.h>\n// int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);
+ // int kszVerifyPhysicalSocketSource(int fd, int network_id, unsigned long long generation);\n", 1)
 api = once(api,
 """//export awgGetSocketV4
 """,
@@ -563,6 +640,9 @@ func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
     if !ok { return -2 }
     device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32 {
         return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(networkID), C.ulonglong(generation)))
+    })
+    device.SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32 {
+        return int32(C.kszVerifyPhysicalSocketSource(C.int(fd), C.int(networkID), C.ulonglong(generation)))
     })
     if err := handle.device.BindPhysicalNetworkSocket(int(fd)); err != nil { return -3 }
     return 0
