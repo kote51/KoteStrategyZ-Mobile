@@ -49,6 +49,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var receivedValue: TextView
     private lateinit var sentValue: TextView
     private lateinit var peerValue: TextView
+    private lateinit var systemHealthSummary: TextView
     private lateinit var telegramState: TextView
     private lateinit var telegramLight: TextView
     private lateinit var routeModeAction: Button
@@ -176,6 +177,17 @@ class AmneziaWgActivity : AppCompatActivity() {
             setPadding(dp(3), dp(8), dp(3), dp(7))
         }
         content.addView(peerValue)
+
+        systemHealthSummary = TextView(this).apply {
+            textSize = 12f
+            setTextColor(KszTheme.textSecondary)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground(KszTheme.surfaceRaised, dp(14), KszTheme.strokeSubtle, dp(1))
+            text = "Состояние компонентов загружается…"
+        }
+        content.addView(systemHealthSummary, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(4)
+        })
 
         val telegramCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -860,6 +872,13 @@ class AmneziaWgActivity : AppCompatActivity() {
             val mtHealthy = mtPrefs.getBoolean("ksz_mtproto_proxy_healthy", false)
             val mtError = mtPrefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
             updateMtProtoIndicator(mtState, mtHealthy)
+            renderSystemHealthSummary(
+                vpnRunning = false,
+                handshakeConfirmed = false,
+                internetValidated = snapshot.validatedInternet,
+                mtState = mtState,
+                mtHealthy = mtHealthy,
+            )
             telegramState.text = when (mtState) {
                 "READY" -> "MTProto · Работает"
                 "DEGRADED" -> "MTProto · Есть сбой"
@@ -904,6 +923,13 @@ class AmneziaWgActivity : AppCompatActivity() {
         val mtClients = prefs.getInt("ksz_mtproto_proxy_clients", 0)
         val mtError = prefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
         updateMtProtoIndicator(mtState, mtHealthy)
+        renderSystemHealthSummary(
+            vpnRunning = true,
+            handshakeConfirmed = snapshot.handshakeEpochSeconds > 0L,
+            internetValidated = snapshot.validatedInternet,
+            mtState = mtState,
+            mtHealthy = mtHealthy,
+        )
         val age = if (snapshot.handshakeEpochSeconds > 0L)
             (System.currentTimeMillis() / 1000L - snapshot.handshakeEpochSeconds).coerceAtLeast(0L) else -1L
         handshakeValue.text = when {
@@ -931,6 +957,37 @@ class AmneziaWgActivity : AppCompatActivity() {
             "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
         savedAction.background = roundedBackground(KszTheme.surfaceDanger, dp(18), KszTheme.danger, dp(1))
 
+    }
+
+    private fun renderSystemHealthSummary(
+        vpnRunning: Boolean,
+        handshakeConfirmed: Boolean,
+        internetValidated: Boolean,
+        mtState: String,
+        mtHealthy: Boolean,
+    ) {
+        if (!::systemHealthSummary.isInitialized) return
+        val vpnLabel = when {
+            !vpnRunning -> "отключён"
+            handshakeConfirmed -> "туннель активен · handshake получен"
+            else -> "туннель запущен · handshake не подтверждён"
+        }
+        val internetLabel = if (internetValidated) "доступность подтверждена" else "не подтверждена"
+        val mtLabel = when {
+            mtState == "READY" && mtHealthy -> "проверка релея пройдена"
+            mtState == "STARTING" -> "запускается"
+            mtState == "RECOVERING" -> "восстанавливается"
+            mtState == "DEGRADED" -> "деградирован"
+            mtState == "ROUTE_ERROR" -> "ошибка маршрута"
+            mtState == "FAILED" -> "ошибка запуска"
+            else -> "не запущен или не проверен"
+        }
+        systemHealthSummary.text = "СОСТОЯНИЕ КОМПОНЕНТОВ\n" +
+            "VPN / TUN: $vpnLabel\n" +
+            "Сеть: $internetLabel\n" +
+            "DNS / DoH: состояние не подтверждено — сквозная проверка ещё не подключена\n" +
+            "MTProto: $mtLabel\n" +
+            "Маршрут MTProto (настройка): ${mtProtoRouteModeLabel().removePrefix("Маршрут MTProto: ")}"
     }
 
     private fun updateMtProtoIndicator(state: String, healthy: Boolean) {
