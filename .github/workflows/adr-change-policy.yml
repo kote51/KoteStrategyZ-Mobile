@@ -47,5 +47,7 @@ jobs:
             echo "base=$PUSH_BEFORE" >> "$GITHUB_OUTPUT"
             echo "head=$PUSH_HEAD" >> "$GITHUB_OUTPUT"
           fi
+      - name: Test ADR change policy rules
+        run: python3 scripts/test_adr_change_policy_tests.py
       - name: Require ADR references for architecture changes
         run: python3 scripts/test_adr_change_policy.py "${{ steps.range.outputs.base }}" "${{ steps.range.outputs.head }}"
