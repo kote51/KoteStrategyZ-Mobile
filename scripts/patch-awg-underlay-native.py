@@ -94,6 +94,7 @@ facade = once(facade,
 """, "Java native declaration")
 backend_path.write_text(backend, encoding="utf-8")
 facade_path.write_text(facade, encoding="utf-8")
+facade_path.write_text(facade, encoding="utf-8")
 
 api_path = tunnel_root / "tools/libwg-go/api-android.go"
 jni_path = tunnel_root / "tools/libwg-go/jni.c"
