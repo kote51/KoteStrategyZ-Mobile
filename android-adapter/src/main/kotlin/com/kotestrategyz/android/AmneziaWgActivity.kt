@@ -398,7 +398,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val none = Button(this).apply { text = "Снять найденные"; isAllCaps = false }
         controls.addView(all, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(none, LinearLayout.LayoutParams(0, -2, 1f))
-        val count = TextView(this).apply { setTextColor(Color.LTGRAY) }
+        val count = TextView(this).apply { setTextColor(KszTheme.textMuted) }
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(rows) }
         panel.addView(search)
