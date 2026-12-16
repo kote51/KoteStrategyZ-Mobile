@@ -48,7 +48,15 @@ backend = once(backend,
             if (!event.equals("TUN_UP") && !event.equals("TUN_DOWN") && snapshot.equals(lastUnderlaySnapshot)) return;
             lastUnderlaySnapshot = snapshot;
             backend.dispatchUnderlayChanged(event, tunnelUp, validated, wifi, cellular, ipv4, ipv6);
-            if (tunnelUp && backend.currentTunnelHandle >= 0) awgNotifyUnderlayChanged(backend.currentTunnelHandle);
+            if (tunnelUp && backend.currentTunnelHandle >= 0 && !event.equals("TUN_UP") && !event.equals("TUN_DOWN")) {
+                if (validated == 0) {
+                    backend.dispatchUnderlayChanged("AWG_BIND_REFRESH_DEFERRED", tunnelUp, validated, wifi, cellular, ipv4, ipv6);
+                } else {
+                    final int refreshResult = awgNotifyUnderlayChanged(backend.currentTunnelHandle);
+                    backend.dispatchUnderlayChanged(refreshResult == 0 ? "AWG_BIND_REFRESHED" : "AWG_BIND_REFRESH_FAILED",
+                            tunnelUp, validated, wifi, cellular, ipv4, ipv6);
+                }
+            }
 """, "native underlay notification")
 backend = once(backend,
 """            int validated = 0, ipv4 = 0, ipv6 = 0;
