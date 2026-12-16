@@ -27,8 +27,9 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
      android:text="Сеть под твоим контролем" android:textColor="#9CB1C9" android:textSize="14sp"/>
    </LinearLayout>
-   <TextView android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/ksz_brand_orb"
-    android:gravity="center" android:text="K" android:textColor="#06111D" android:textSize="23sp" android:textStyle="bold"/>
+   <ImageView android:layout_width="64dp" android:layout_height="64dp"
+    android:src="@drawable/ksz_cyber_cat_mascot" android:contentDescription="Cyber Cat — маскот KSZ"
+    android:importantForAccessibility="yes" android:scaleType="fitCenter"/>
   </LinearLayout>
   <com.google.android.material.card.MaterialCardView android:id="@+id/status_panel"
    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="26dp"
@@ -101,6 +102,12 @@ d=res/"drawable"; d.mkdir(parents=True,exist_ok=True)
 (d/"ksz_screen_background.xml").write_text("""<shape xmlns:android="http://schemas.android.com/apk/res/android"><gradient android:angle="270" android:startColor="#081321" android:centerColor="#0A1727" android:endColor="#07101C"/></shape>""",encoding="utf-8")
 (d/"ksz_brand_orb.xml").write_text("""<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval"><gradient android:angle="135" android:startColor="#70E7F7" android:endColor="#2BAFCF"/><stroke android:width="1dp" android:color="#9AFFFFFF"/></shape>""",encoding="utf-8")
 (d/"ksz_status_dot.xml").write_text("""<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval"><solid android:color="#8295A8"/></shape>""",encoding="utf-8")
+(d/"ksz_cyber_cat_mascot.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+ <path android:fillColor="#142B3B" android:strokeColor="#61DDF5" android:strokeWidth="1.5" android:pathData="M8,25 L8,7 L23,17 Q32,13 41,17 L56,7 L56,25 Q61,34 56,45 Q50,57 32,58 Q14,57 8,45 Q3,34 8,25 Z"/>
+ <path android:fillColor="#61DDF5" android:pathData="M16,31 Q22,25 28,31 Q22,37 16,31 Z M36,31 Q42,25 48,31 Q42,37 36,31 Z"/>
+ <path android:fillColor="#B5A5FF" android:pathData="M29,41 L35,41 L32,45 Z"/>
+ <path android:strokeColor="#61DDF5" android:strokeWidth="1.4" android:strokeLineCap="round" android:pathData="M12,39 L24,41 M52,39 L40,41 M13,46 L24,44 M51,46 L40,44"/>
+</vector>""",encoding="utf-8")
 motion=root/"app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt"
 motion.write_text("""package io.github.dovecoteescapee.byedpi.activities
 
