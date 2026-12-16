@@ -1,6 +1,6 @@
 # ADR-0002: Separate destination classification from route enforcement
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Owners:** KSZ maintainers
 - **Related roadmap items:** 1 (TUN integration), 4 (DNS/IP leak protection), 26 (country-aware and service-aware split routing), 27 (ADR adoption)
@@ -22,7 +22,7 @@ A classification result is evidence about a destination; it is not itself a pack
 
 ## Decision
 
-This ADR proposes the following architecture for review:
+The project adopts the following architecture:
 
 1. **Keep classification pure and explicit.** GeoIP/GeoSite, DNS attribution, app identity, and user/service overrides produce a structured classification result with provenance, confidence/ambiguity, catalog version, and a stable reason. Classification must not open sockets or mutate packet routes.
 2. **Apply deterministic policy separately.** Route policy consumes the classification plus explicit user settings and returns one of DIRECT, AMNEZIA_WG, or BLOCK, together with the matched rule and reason. Precedence is: explicit user override > service override > GeoSite tag override > country policy > configured unknown-destination default.
@@ -73,8 +73,9 @@ This ADR proposes the following architecture for review:
 - `docs/DNS_PACKET_PIPELINE_MILESTONE.md` documents the current UDP/53 DoH interception boundary and the still-missing TCP/53 termination and device acceptance.
 - `docs/DNS_HEALTH_LEAK_POLICY_MILESTONE.md` states that health and leak policies are portable foundations and are not yet enforced from the AWG TUN packet loop.
 - `docs/adr/0001-single-android-vpn-tun-owner.md` establishes the single TUN-owner constraint.
-- The proposal must be accepted or amended after maintainers review the precedence and fail-safe behavior. No runtime code is changed by this ADR.
+- Accepted by the KSZ maintainer on 2026-12-16. This records the architecture decision only; it does not claim that runtime route enforcement, physical-network forwarding, or DNS leak protection are implemented. No runtime code is changed by this ADR.
 
 ## Change history
 
 - 2026-12-16 — Initial proposal documenting the separation between classification and live route enforcement.
+- 2026-12-16 — Accepted by the KSZ maintainer; the decision and verification requirements are now normative for implementation.
