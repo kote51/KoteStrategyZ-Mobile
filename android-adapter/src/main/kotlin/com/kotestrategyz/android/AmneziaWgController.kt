@@ -211,6 +211,44 @@ object AmneziaWgController {
         runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L)
     }
 
+    /**
+     * Hand the last-known-good catalog to the classifier owned by the already-running
+     * AWG TUN. Repository.currentVerified() rechecks the pinned publisher signature
+     * and decodes the snapshot; native replacement validates a complete candidate
+     * before atomically publishing it. Failure leaves traffic on the safe AWG path.
+     */
+    private fun applyVerifiedGeoCatalog(context: Context, activeBackend: GoBackend) {
+        val catalog = GeoCatalogRuntime.repository(context.applicationContext).currentVerified()
+        if (catalog == null) {
+            KszEventLog.record(context, "geo_catalog_not_applied", "WARN",
+                mapOf("reason" to "NO_VERIFIED_STORED_SNAPSHOT"))
+            return
+        }
+        val envelope = catalog.nativeEnvelope
+        if (envelope.isEmpty() || envelope.size > 16 * 1024 * 1024 ||
+            envelope.any { (it.toInt() and 0xff) > 0x7f }) {
+            KszEventLog.record(context, "geo_catalog_not_applied", "WARN",
+                mapOf("reason" to "NATIVE_WIRE_SIZE_OR_ENCODING_INVALID", "revision" to catalog.revision.toString()))
+            return
+        }
+        val result = runCatching {
+            activeBackend.replaceLiveCatalogSnapshot(tunnel, String(envelope, Charsets.US_ASCII))
+        }.getOrElse {
+            KszEventLog.record(context, "geo_catalog_handoff_failed", "WARN",
+                mapOf("reason" to it.javaClass.simpleName, "revision" to catalog.revision.toString()))
+            return
+        }
+        if (result == 0) {
+            KszEventLog.record(context, "geo_catalog_applied_to_tun",
+                details = mapOf("revision" to catalog.revision.toString(),
+                    "geo_ip_records" to catalog.geoIpRecords.size.toString(),
+                    "geo_site_records" to catalog.geoSiteRecords.size.toString()))
+        } else {
+            KszEventLog.record(context, "geo_catalog_handoff_failed", "WARN",
+                mapOf("reason" to "NATIVE_REJECTED_$result", "revision" to catalog.revision.toString()))
+        }
+    }
+
     /** Must be called off the main thread after VpnService authorization. */
     fun connect(context: Context, configText: String) = synchronized(lock) {
         require(configText.isNotBlank() && configText.length <= MAX_CONFIG_CHARS) {
@@ -302,6 +340,7 @@ object AmneziaWgController {
             check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
                 "AMNEZIAWG_DID_NOT_START"
             }
+            applyVerifiedGeoCatalog(context.applicationContext, activeBackend)
             activeConfigFingerprint = fingerprint(configText)
             persistAwgReason(context, "awg_tunnel_started", "local_tunnel_up_waiting_peer",
                 "Локальный TUN запущен; подтверждение связи с peer ожидается отдельно по handshake.")
