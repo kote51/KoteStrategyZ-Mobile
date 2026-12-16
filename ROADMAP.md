@@ -196,7 +196,7 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 - [ ] 8. Complete MTProto end-to-end transport selection and recovery.
 - [ ] 9. Add watchdog, crash recovery, backup/restore, and lifecycle hardening.
 - [ ] 10. Add service-aware/split routing and investigate SOCKS5, HTTP CONNECT, and extra MTProxy options.
-- [ ] 11. Finish UI polish, battery/resource optimization, and broader device validation.
+- [~] 11. Finish UI polish, battery/resource optimization, and broader device validation. Cyber Cat dashboard/motion and several allocation/rendering optimizations are implemented and CI-checked; full-device performance measurements and broader device validation remain pending.
 
 ## Non-goals and constraints
 
@@ -354,6 +354,7 @@ UX acceptance criteria:
 
 ## 19. Performance Lab
 
+- [x] Reduce avoidable allocations and repeated work in existing hot/UI paths: installed-app split-routing list now caches normalized search keys and recycles ListView rows; whitelist snapshot parsing/validation uses cached patterns, direct packed-buffer decryption, and single-pass duplicate checks; whitelist preview diff counts additions/removals without intermediate string/list/set-difference collections. Focused regression tests and Portable Core CI passed on `d070009652f197a884ac7f8750d84123f7cd6560` (run `49743543518`). This verifies code-level changes, not measured runtime speedups.
 - [ ] Measure app and engine CPU, memory, battery impact, startup time, latency, throughput, and thermal/resource pressure where Android exposes reliable data.
 - [ ] Track probe overhead and adapt probe frequency to network state, battery, and user-selected mode.
 - [ ] Detect resource leaks, excessive retries, stalled workers, and sustained high resource use.
