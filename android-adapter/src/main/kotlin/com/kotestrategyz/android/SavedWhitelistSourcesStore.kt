@@ -54,6 +54,7 @@ object SavedWhitelistSourcesStore {
         val json = JSONArray(String(bytes, StandardCharsets.UTF_8))
         require(json.length() <= MAX_SOURCES) { "WHITELIST_SOURCE_STORE_LIMIT" }
         val sources = ArrayList<WhitelistSource>(json.length())
+        val sourceIds = HashSet<String>(json.length())
         for (index in 0 until json.length()) {
             val item = json.getJSONObject(index)
             val source = WhitelistSource(
@@ -70,10 +71,10 @@ object SavedWhitelistSourcesStore {
                     .getOrDefault(WhitelistPurpose.UNCLASSIFIED),
             )
             require(source.tier == WhitelistSourceTier.COMMUNITY) { "USER_SOURCE_TIER_INVALID" }
+            require(sourceIds.add(source.id)) { "WHITELIST_SOURCE_DUPLICATE" }
             WhitelistSourceRegistry(listOf(source))
             sources += source
         }
-        require(sources.map { it.id }.distinct().size == sources.size) { "WHITELIST_SOURCE_DUPLICATE" }
         return sources
     }
 
