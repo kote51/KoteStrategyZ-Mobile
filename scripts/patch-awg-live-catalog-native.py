@@ -37,8 +37,14 @@ backend = add_once(
      * The caller must verify the catalog publisher signature before calling.
      */
     public int replaceLiveCatalogSnapshot(final Tunnel tunnel, final String snapshot) {
-        if (snapshot == null || snapshot.isEmpty())
+        if (snapshot == null || snapshot.isEmpty() || snapshot.length() > (16 * 1024 * 1024))
             return -1;
+        // JNI GetStringUTFChars uses modified UTF-8. Require ASCII JSON at
+        // this boundary; non-ASCII values must be represented with JSON escapes.
+        for (int i = 0; i < snapshot.length(); ++i) {
+            if (snapshot.charAt(i) > 0x7f)
+                return -1;
+        }
         if (tunnel != currentTunnel || currentTunnelHandle < 0)
             return -2;
         return awgReplaceLiveCatalogSnapshot(currentTunnelHandle, snapshot);
