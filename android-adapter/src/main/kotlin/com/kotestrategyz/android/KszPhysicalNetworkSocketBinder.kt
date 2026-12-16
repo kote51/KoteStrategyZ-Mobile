@@ -8,6 +8,8 @@ import java.io.FileDescriptor
 import android.os.ParcelFileDescriptor
 import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import android.system.Os
 
 /**
  * Narrow Android-side endpoint for the future AWG/JNI DIRECT socket bridge.
@@ -137,6 +139,41 @@ object KszPhysicalNetworkSocketBinder {
             BIND_FAILED
         } catch (_: RuntimeException) {
             BIND_FAILED
+        }
+    }
+
+    /**
+     * JNI entry point: duplicate the Go-owned socket descriptor, inspect its
+     * kernel-selected local address, and validate it against the same Network
+     * identity/generation that was used for bindSocketFd().
+     */
+    @JvmStatic
+    fun verifySocketSourceFd(
+        fd: Int,
+        expectedNetworkId: Int,
+        expectedGeneration: Long,
+    ): Int {
+        if (fd < 0) return BIND_FAILED
+        val connectivity = selectedConnectivity ?: return NETWORK_UNAVAILABLE
+        val duplicate = try {
+            ParcelFileDescriptor.fromFd(fd)
+        } catch (_: IOException) {
+            return FD_DUPLICATION_FAILED
+        } catch (_: RuntimeException) {
+            return FD_DUPLICATION_FAILED
+        }
+        return try {
+            duplicate.use { pfd ->
+                val socketAddress = Os.getsockname(pfd.fileDescriptor) as? InetSocketAddress
+                    ?: return@use SOURCE_NOT_ON_NETWORK
+                verifySourceAddress(connectivity, socketAddress.address, expectedNetworkId, expectedGeneration)
+            }
+        } catch (_: android.system.ErrnoException) {
+            SOURCE_NOT_ON_NETWORK
+        } catch (_: IOException) {
+            SOURCE_NOT_ON_NETWORK
+        } catch (_: RuntimeException) {
+            SOURCE_NOT_ON_NETWORK
         }
     }
 
