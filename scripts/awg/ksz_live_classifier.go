@@ -113,12 +113,12 @@ func (p *kszLiveRoutePolicy) validate() error {
 		}
 	}
 	for tag, route := range p.geoSiteOverrides {
-		if !regexp.MustCompile("^[a-z0-9][a-z0-9._-]{0,63}$").MatchString(tag) || !validKSZRoute(route) {
+		if tag != strings.ToLower(tag) || !regexp.MustCompile("^[a-z0-9][a-z0-9._-]{0,63}$").MatchString(tag) || !validKSZRoute(route) {
 			return errors.New("KSZ_ROUTE_GEOSITE_POLICY_INVALID")
 		}
 	}
 	for service, route := range p.serviceOverrides {
-		if service == "" || len(service) > 64 || !validKSZRoute(route) { return errors.New("KSZ_ROUTE_SERVICE_POLICY_INVALID") }
+		if service == "" || service != strings.ToLower(service) || len(service) > 64 || !validKSZRoute(route) { return errors.New("KSZ_ROUTE_SERVICE_POLICY_INVALID") }
 	}
 	for country := range p.directCountries {
 		if len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' {
@@ -394,9 +394,9 @@ func (c *kszLiveClassifier) classify(packet []byte, now time.Time) (kszLiveDecis
 		}
 		if matched { d.geoSiteTags = append(d.geoSiteTags, rule.tag) }
 	}
+	policy := c.routePolicy
 	c.mu.RUnlock()
 	d.service = kszServiceForHost(d.hostname)
-	policy := c.routePolicy
 	if policy.unknownRoute == "" { policy = defaultKSZLiveRoutePolicy() }
 	d.route, d.reason = policy.decide(d.country, d.geoSiteTags, d.service)
 	return d, true
