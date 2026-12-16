@@ -68,7 +68,7 @@ Keep the journal app-private, bounded, crash-safe, and rotated (initial target: 
 - Establish one canonical version source for version name and version code; fail CI if Gradle/package metadata, release tag, and workflow inputs disagree.
 - Publish release notes, source commit, workflow run reference, APK variant/ABI, SHA-256, and signing-certificate fingerprint as structured release evidence.
 - Keep the existing opt-in APK build behavior for ordinary CI; a successful source/test workflow must not be presented as a published or installable release.
-- Ensure release history gracefully handles missing, malformed, or temporarily unavailable release metadata and retains the last successfully loaded display cache without treating it as the latest truth. The current stage reports safe reason codes but does not yet persist a successful remote-list cache.
+- Ensure release history gracefully handles missing, malformed, or temporarily unavailable release metadata and retains the last successfully loaded display cache without treating it as the latest truth. The current stage reports safe reason codes but does not yet persist a successful remote-list cache. The signed release workflow now generates a `release-metadata.json` asset containing package/version identity, APK and source-archive SHA-256 digests, source commit, workflow run ID/attempt, and signing-certificate SHA-256. It validates that the release tag's semantic version matches the APK version metadata before publishing.
 
 ## Acceptance criteria
 
