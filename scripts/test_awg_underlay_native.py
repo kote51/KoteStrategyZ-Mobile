@@ -76,6 +76,15 @@ for token in (
     '"AWG_BIND_REFRESH_FAILED"',
     '"AWG_BIND_REFRESH_DEFERRED"',
     "UDP-сокеты AWG перепривязаны",
+    "scheduleUnderlayPeerHandshakeCheck(context.applicationContext)",
+    "fun scheduleUnderlayPeerHandshakeCheck(context: Context)",
+    "val baseline = lastHandshakeEpochSeconds()",
+    "val current = lastHandshakeEpochSeconds()",
+    "current > baseline",
+    "awg_peer_handshake_confirmed_after_underlay",
+    "awg_peer_handshake_not_confirmed_after_underlay",
+    "peerCheckGeneration.incrementAndGet()",
+    "peerCheckTask?.cancel(false)",
 ):
     if token not in controller:
         raise SystemExit(f"AWG recovery outcome is not connected to diagnostics: {token}")
