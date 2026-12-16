@@ -15,6 +15,8 @@ wire = Path("scripts/awg/ksz_live_catalog_wire.go").read_text(encoding="utf-8")
 for token in (
     "public int replaceLiveCatalogSnapshot(final Tunnel tunnel, final String snapshot)",
     "tunnel != currentTunnel || currentTunnelHandle < 0",
+    "snapshot.length() > (16 * 1024 * 1024)",
+    "snapshot.charAt(i) > 0x7f",
     "awgReplaceLiveCatalogSnapshot(currentTunnelHandle, snapshot)",
 ):
     if token not in backend:
