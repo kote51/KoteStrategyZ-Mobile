@@ -117,12 +117,12 @@ mascot_states = {
     "error": ("#FF7185", "M16,32 L28,32 M36,32 L48,32", "#FF7185"),
 }
 for state_name, (eye_color, eye_path, accent_color) in mascot_states.items():
-    (d/f"ksz_cyber_cat_{state_name}.xml").write_text(f\"\"\"<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    (d/f"ksz_cyber_cat_{state_name}.xml").write_text(f"""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
  <path android:fillColor="#142B3B" android:strokeColor="{accent_color}" android:strokeWidth="1.5" android:pathData="M8,25 L8,7 L23,17 Q32,13 41,17 L56,7 L56,25 Q61,34 56,45 Q50,57 32,58 Q14,57 8,45 Q3,34 8,25 Z"/>
  <path android:fillColor="{eye_color}" android:pathData="{eye_path}"/>
  <path android:fillColor="{accent_color}" android:pathData="M29,41 L35,41 L32,45 Z"/>
  <path android:strokeColor="{accent_color}" android:strokeWidth="1.4" android:strokeLineCap="round" android:pathData="M12,39 L24,41 M52,39 L40,41 M13,46 L24,44 M51,46 L40,44"/>
-</vector>\"\"\", encoding="utf-8")
+</vector>""", encoding="utf-8")
 
 motion=root/"app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt"
 motion.write_text("""package io.github.dovecoteescapee.byedpi.activities
