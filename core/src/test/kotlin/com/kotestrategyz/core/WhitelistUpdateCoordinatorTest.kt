@@ -47,10 +47,10 @@ class WhitelistUpdateCoordinatorTest {
 
     @Test fun previewShowsAddedAndRemovedRulesWithoutApplying() {
         val engine = WhitelistEngine()
-        assertTrue(engine.install(snapshot("r1", "a", 1000, listOf("old.example"))))
+        assertTrue(engine.install(snapshot("r1", "a", 1000, listOf("old.example", "shared.example"))))
         val applier = FakeApplier()
         val coordinator = WhitelistUpdateCoordinator(engine, applier)
-        val preview = coordinator.preview(snapshot("r2", "b", 2000, listOf("new.example")))
+        val preview = coordinator.preview(snapshot("r2", "b", 2000, listOf("new.example", "shared.example")))
         assertEquals(1, preview.addedRules)
         assertEquals(1, preview.removedRules)
         assertEquals(0, applier.applyCalls)
