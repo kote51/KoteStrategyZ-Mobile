@@ -188,7 +188,7 @@ object KszUpdateAttemptStore {
         }
         require(record.assetName == null ||
             (record.assetName.length <= 160 && !record.assetName.contains('/') &&
-                !record.assetName.contains("\\\\") && !record.assetName.contains("://"))) {
+                !record.assetName.contains("\\") && !record.assetName.contains("://"))) {
             "UPDATE_ASSET_NAME_INVALID"
         }
         require(record.releaseTag == null || record.releaseTag.length <= 128) {
