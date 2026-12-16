@@ -537,3 +537,15 @@ Detailed route classes, package/destination catalog rules, precedence, DNS/IP as
 - [~] Preserve DNS route consistency: Russian direct flows use the current physical-network resolver by default (optional Yandex profile), while foreign/restricted flows resolve inside AWG; implementation and leak acceptance remain open.
 - [ ] Validate Russian, foreign, restricted, and mixed-domain apps on real Wi-Fi and mobile networks.
 - [ ] Keep Android's system VPN visibility limitation explicit; do not spoof platform APIs.
+
+
+## 27. Architecture Decision Records (ADR)
+
+Establish a durable, reviewable record of significant KSZ architecture decisions. ADR documentation records the reasoning and constraints; it does not replace implementation, tests, CI, or real-device acceptance.
+
+- [x] Add the ADR directory, index, lifecycle/status conventions, and reusable template in `docs/adr/`.
+- [x] Record the accepted single Android VPN/TUN ownership decision as ADR-0001, grounded in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`.
+- [ ] Add ADRs for other material decisions as they are audited and confirmed (DNS/DoH routing and bootstrap, GeoIP/GeoSite classification and enforcement boundary, route-policy precedence, network handover, privacy-safe diagnostics, and recovery/lifecycle).
+- [ ] Require new or materially changed architecture proposals to include an ADR link in the PR/commit description and relevant roadmap item.
+- [ ] Review ADRs against implementation and tests when architecture changes; supersede rather than silently rewriting decisions.
+- [ ] Add automated documentation/link checks for the ADR index and template references.
