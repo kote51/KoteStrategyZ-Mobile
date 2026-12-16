@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide a trustworthy, user-readable history of KSZ releases and a persistent record of update attempts and their verified outcomes. This document describes the target behavior; it does not claim that an in-app updater or version-history screen is already implemented.
+Provide a trustworthy, user-readable history of KSZ releases and a persistent record of update attempts and their verified outcomes. The app now has a read-only, user-triggered GitHub Releases listing filtered by the persisted Stable/Preview channel, alongside the local update-attempt timeline. APK download, verification, and installer handoff are not implemented.
 
 ## Sources of truth
 
@@ -11,7 +11,7 @@ Provide a trustworthy, user-readable history of KSZ releases and a persistent re
 - **Update attempt history:** a bounded local journal stored in app-private storage. It is not uploaded and is not mixed with the general network event log.
 - **Release evidence:** release asset name, SHA-256, APK signing-certificate fingerprint, source commit, workflow run, and release publication date where available.
 
-The current release workflow already publishes APKs, SHA-256 checksums, corresponding source, and generated release notes. Its version code/name are currently declared as workflow environment values; version metadata must eventually be derived from one canonical source and validated against the checked-out source before publishing.
+The current release workflow publishes APKs, SHA-256 checksums, corresponding source, and generated release notes. The read-only client uses the public GitHub Releases API with bounded response size and timeouts, rejects redirects, filters by GitHub's prerelease flag, and displays only validated GitHub release-page links. Existing legacy releases do not consistently publish versionCode, source commit, workflow run, or signing-certificate fingerprint as structured metadata; these values remain unknown until the release pipeline publishes them.
 
 ## User experience
 
@@ -19,7 +19,7 @@ Add **Settings → About → Version history / Updates** with:
 
 1. Current installed KSZ version and version code.
 2. Selected update channel (stable / preview) and the last check time.
-3. A release-history list, newest first. Each release shows tag/version, publication date, concise change summary, compatibility notes, and whether it is newer than the installed version.
+3. A read-only release-history list, newest first. The current first stage shows release title/tag, publication date, notes, APK asset names, and GitHub-published SHA-256 digests. Missing versionCode, source commit, or signing-certificate metadata must remain explicitly unknown; it must not be inferred from tag text.
 4. A release detail view with full release notes, source commit, workflow run, APK ABI/variant, SHA-256, and signing-certificate identity when published.
 5. A separate **Update attempts** timeline showing the result of each check, download, verification, installer handoff, and post-install confirmation. Show plain-language failure reasons and the next safe action.
 
@@ -55,7 +55,7 @@ Keep the journal app-private, bounded, crash-safe, and rotated (initial target: 
 
 ## Security and Android constraints
 
-- Require HTTPS for release metadata and artifact retrieval.
+- Require HTTPS for release metadata and artifact retrieval. The current release-history lookup is HTTPS-only, bounded to 2 MiB / 50 displayed releases, uses finite connect/read timeouts, rejects redirects, and does not download artifacts.
 - Verify the downloaded APK SHA-256 against trusted release metadata and verify the APK signature against the expected KSZ signing-certificate identity. A checksum alone is not an authenticity guarantee.
 - Reject package-name mismatches, invalid signatures, unsupported ABI/device combinations, and version metadata inconsistencies before opening the installer.
 - Require the same trusted signing identity for normal in-place updates. Do not attempt silent installation or bypass Android's user confirmation.
@@ -68,7 +68,7 @@ Keep the journal app-private, bounded, crash-safe, and rotated (initial target: 
 - Establish one canonical version source for version name and version code; fail CI if Gradle/package metadata, release tag, and workflow inputs disagree.
 - Publish release notes, source commit, workflow run reference, APK variant/ABI, SHA-256, and signing-certificate fingerprint as structured release evidence.
 - Keep the existing opt-in APK build behavior for ordinary CI; a successful source/test workflow must not be presented as a published or installable release.
-- Ensure release history gracefully handles missing, malformed, or temporarily unavailable release metadata and retains the last successfully loaded display cache without treating it as the latest truth.
+- Ensure release history gracefully handles missing, malformed, or temporarily unavailable release metadata and retains the last successfully loaded display cache without treating it as the latest truth. The current stage reports safe reason codes but does not yet persist a successful remote-list cache.
 
 ## Acceptance criteria
 
@@ -80,7 +80,7 @@ Keep the journal app-private, bounded, crash-safe, and rotated (initial target: 
 6. Installer cancellation, pending installation, failed installation, process interruption, and verified success are reported distinctly.
 7. Update history is bounded, app-private, exportable with redaction, and clearable by the user.
 8. No update history or telemetry is transmitted from the device.
-9. Unit tests cover parsing, version comparison, channel selection, state transitions, retention, redaction, and interrupted operations.
+9. Tests cover core history selection, state transitions, retention, redaction, and static contracts for bounded GitHub API parsing/channel filtering; parser runtime fixtures, version metadata mapping, and interrupted remote lookup tests remain required.
 10. Android integration tests cover package metadata inspection and installer handoff; real-device tests cover install, cancel, update, and post-install verification on Android 9+.
 11. Release CI verifies version consistency, signing identity, checksum generation, artifact presence, and source/workflow traceability.
 12. UI never claims an update succeeded without observing the expected installed version.
