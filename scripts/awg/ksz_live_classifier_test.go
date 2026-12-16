@@ -69,3 +69,38 @@ func TestKSZLiveRouteCandidateNeverBypassesAWGWithoutForwarder(t *testing.T) {
 		t.Fatalf("AWG decision was not preserved: applied=%s reason=%s", applied, reason)
 	}
 }
+
+func TestKSZLiveRoutePolicyMatchesCorePrecedence(t *testing.T) {
+	c := &kszLiveClassifier{}
+	policy := defaultKSZLiveRoutePolicy()
+	policy.geoSiteOverrides["video"] = "DIRECT"
+	policy.serviceOverrides["youtube"] = "AMNEZIA_WG"
+	if err := c.replaceRoutePolicy(policy); err != nil { t.Fatal(err) }
+	if route, reason := c.routePolicy.decide("RU", []string{"video"}, "youtube"); route != "AMNEZIA_WG" || reason != "SERVICE_OVERRIDE" {
+		t.Fatalf("service must win over GeoSite and country: %s %s", route, reason)
+	}
+	policy.serviceOverrides = map[string]string{}
+	if err := c.replaceRoutePolicy(policy); err != nil { t.Fatal(err) }
+	if route, reason := c.routePolicy.decide("RU", []string{"video"}, ""); route != "DIRECT" || reason != "GEOSITE_OVERRIDE" {
+		t.Fatalf("GeoSite must win over country: %s %s", route, reason)
+	}
+	if route, reason := c.routePolicy.decide("RU", nil, ""); route != "DIRECT" || reason != "COUNTRY_POLICY" {
+		t.Fatalf("default RU policy changed: %s %s", route, reason)
+	}
+	if route, reason := c.routePolicy.decide("", nil, ""); route != "AMNEZIA_WG" || reason != "UNKNOWN_SAFE_DEFAULT" {
+		t.Fatalf("unknown destination must remain fail-closed: %s %s", route, reason)
+	}
+}
+
+func TestKSZLiveRoutePolicyRejectsInvalidReplacementAtomically(t *testing.T) {
+	c := &kszLiveClassifier{}
+	valid := defaultKSZLiveRoutePolicy()
+	valid.serviceOverrides["youtube"] = "AMNEZIA_WG"
+	if err := c.replaceRoutePolicy(valid); err != nil { t.Fatal(err) }
+	invalid := defaultKSZLiveRoutePolicy()
+	invalid.geoSiteOverrides["../escape"] = "DIRECT"
+	if err := c.replaceRoutePolicy(invalid); err == nil { t.Fatal("accepted invalid GeoSite policy key") }
+	if route, reason := c.routePolicy.decide("RU", nil, "youtube"); route != "AMNEZIA_WG" || reason != "SERVICE_OVERRIDE" {
+		t.Fatalf("invalid policy partially replaced active policy: %s %s", route, reason)
+	}
+}
