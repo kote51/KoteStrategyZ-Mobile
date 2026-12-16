@@ -96,8 +96,9 @@ for token in (
 
 
 patcher = Path("scripts/patch-awg-underlay-native.py").read_text(encoding="utf-8")
-if 'facade_path.write_text(facade, encoding="utf-8")' not in patcher:
-    raise SystemExit("AWG JNI patcher must persist the modified Java facade")
+writes = [i for i in range(len(patcher)) if patcher.startswith('facade_path.write_text(facade, encoding="utf-8")', i)]
+if len(writes) != 1 or writes[0] < patcher.rfind("backend = once(backend,"):
+    raise SystemExit("AWG JNI patcher must persist the final Java facade after adding all declarations")
 
 for token in (
     "awgRegisterPhysicalBinder(Class<?> binderClass)",
