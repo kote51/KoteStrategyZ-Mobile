@@ -15,7 +15,6 @@ object V2FlyGeoCatalogDecoder {
     private const val MAX_FILE_BYTES = 64 * 1024 * 1024
     private const val MAX_STRING_BYTES = 4096
     private const val MAX_ENTRIES = 500_000
-    private const val MAX_NESTING = 4
 
     data class DecodedCatalog(
         val revision: String,
@@ -174,13 +173,13 @@ object V2FlyGeoCatalogDecoder {
 
         fun varint(): Long {
             var result = 0L
-            var shift = 0
-            while (shift < 64) {
+            for (index in 0 until 10) {
                 require(position < data.size) { "PROTO_TRUNCATED_VARINT" }
                 val b = data[position++].toInt() and 0xff
-                result = result or ((b and 0x7f).toLong() shl shift)
+                // A protobuf uint64 varint has only one payload bit in byte ten.
+                if (index == 9) require(b and 0xfe == 0) { "PROTO_VARINT_OVERFLOW" }
+                result = result or ((b and 0x7f).toLong() shl (index * 7))
                 if (b and 0x80 == 0) return result
-                shift += 7
             }
             error("PROTO_VARINT_OVERFLOW")
         }
