@@ -46,3 +46,17 @@ func TestKSZPhysicalTCPDialRejectsUnsupportedNetwork(t *testing.T) {
 	_, err := (&Device{}).DialPhysicalNetworkContext(context.Background(), "udp", "127.0.0.1:53")
 	if err == nil { t.Fatal("UDP must not use the TCP physical dial helper") }
 }
+
+func TestKSZPhysicalTCPDialRejectsUnverifiedSourceAddress(t *testing.T) {
+    device := &Device{}
+    if err := device.SetPhysicalNetworkSelection(1234, 7); err != nil { t.Fatal(err) }
+    listener, err := net.Listen("tcp", "127.0.0.1:0")
+    if err != nil { t.Fatal(err) }
+    defer listener.Close()
+    accepted := make(chan struct{})
+    go func() { conn, e := listener.Accept(); if e == nil { _ = conn.Close(); close(accepted) } }()
+    SetPhysicalSocketVerifier(func(int, int32, uint64) int32 { return -6 })
+    t.Cleanup(func() { SetPhysicalSocketVerifier(nil) })
+    conn, err := device.DialPhysicalNetworkContext(context.Background(), "tcp", listener.Addr().String())
+    if err == nil || conn != nil { t.Fatal("unverified local source address must reject and close the connection") }
+}
