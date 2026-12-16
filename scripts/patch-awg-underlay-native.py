@@ -92,6 +92,7 @@ facade = once(facade,
 
     public static native int awgNotifyUnderlayChanged(int handle);
 """, "Java native declaration")
+# Persist backend, Java JNI declarations, and JNI C source as one generated bridge.
 backend_path.write_text(backend, encoding="utf-8")
 facade_path.write_text(facade, encoding="utf-8")
 facade_path.write_text(facade, encoding="utf-8")
