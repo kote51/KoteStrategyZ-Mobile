@@ -70,6 +70,7 @@ The project adopts the following architecture:
 ## Evidence and implementation status
 
 - `docs/COUNTRY_AWARE_SPLIT_ROUTING.md` records the intended behavior, current portable classifier/policy foundations, and the explicit gap between classification and live route enforcement.
+- `docs/DIRECT_FORWARDER_IMPLEMENTATION_PLAN.md` records the verified gVisor/TUN baseline, the missing Android physical-network socket-binding bridge, staged TCP/UDP forwarding work, and mandatory acceptance gates.
 - `docs/DNS_PACKET_PIPELINE_MILESTONE.md` documents the current UDP/53 DoH interception boundary and the still-missing TCP/53 termination and device acceptance.
 - `docs/DNS_HEALTH_LEAK_POLICY_MILESTONE.md` states that health and leak policies are portable foundations and are not yet enforced from the AWG TUN packet loop.
 - `docs/adr/0001-single-android-vpn-tun-owner.md` establishes the single TUN-owner constraint.
