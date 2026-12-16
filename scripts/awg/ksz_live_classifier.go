@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: MIT
+// Native per-flow classifier invoked directly by the existing AWG TUN reader.
+// It is observational only: decisions never bypass AllowedIPs or change routing.
+package device
+
+import (
+	"encoding/binary"
+	"errors"
+	"net/netip"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	kszLiveDNSCacheMax = 8192
+	kszLiveDNSCacheTTL = 24 * time.Hour
+)
+
+type kszLiveGeoIPRule struct {
+	prefix netip.Prefix
+	country string
+	priority int
+}
+
+type kszLiveGeoSiteRule struct {
+	tag string
+	domain string
+	matchType string
+	priority int
+	re *regexp.Regexp
+}
+
+type kszLiveDNSBinding struct {
+	hostname string
+	expires time.Time
+}
+
+type kszLiveFlow struct {
+	source netip.Addr
+	destination netip.Addr
+	protocol uint8
+	sourcePort uint16
+	destinationPort uint16
+}
+
+type kszLiveDecision struct {
+	hostname string
+	country string
+	geoSiteTags []string
+	service string
+	route string
+	reason string
+	protocol uint8
+	sourcePort uint16
+	destinationPort uint16
+}
+
+type kszLiveClassifier struct {
+	mu sync.RWMutex
+	geoIP []kszLiveGeoIPRule
+	geoSite []kszLiveGeoSiteRule
+	dns map[netip.Addr]kszLiveDNSBinding
+}
+
+// replaceCatalog validates a complete candidate before atomically publishing it.
+// Callers must provide a versioned, integrity-checked catalog from the Android
+// control plane; an empty catalog deliberately leaves country as UNKNOWN.
+func (c *kszLiveClassifier) replaceCatalog(geoIP []kszLiveGeoIPRule, geoSite []kszLiveGeoSiteRule) error {
+	if len(geoIP) > 500000 || len(geoSite) > 500000 {
+		return errors.New("KSZ_GEO_CATALOG_LIMIT")
+	}
+	ipCopy := append([]kszLiveGeoIPRule(nil), geoIP...)
+	for i := range ipCopy {
+		r := &ipCopy[i]
+		if !r.prefix.IsValid() || r.country < "AA" || r.country > "ZZ" || len(r.country) != 2 {
+			return errors.New("KSZ_GEOIP_RULE_INVALID")
+		}
+		r.prefix = r.prefix.Masked()
+	}
+	sort.Slice(ipCopy, func(i, j int) bool {
+		if ipCopy[i].prefix.Bits() != ipCopy[j].prefix.Bits() {
+			return ipCopy[i].prefix.Bits() > ipCopy[j].prefix.Bits()
+		}
+		return ipCopy[i].priority > ipCopy[j].priority
+	})
+	siteCopy := append([]kszLiveGeoSiteRule(nil), geoSite...)
+	for i := range siteCopy {
+		r := &siteCopy[i]
+		r.tag = strings.ToLower(strings.TrimSpace(r.tag))
+		r.domain = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(r.domain, ".")))
+		if r.tag == "" || r.domain == "" || len(r.tag) > 64 || len(r.domain) > 253 {
+			return errors.New("KSZ_GEOSITE_RULE_INVALID")
+		}
+		switch r.matchType {
+		case "FULL", "DOMAIN", "KEYWORD":
+		case "REGEX":
+			compiled, err := regexp.Compile(r.domain) // Go regexp uses RE2; no backtracking explosion.
+			if err != nil { return errors.New("KSZ_GEOSITE_REGEX_INVALID") }
+			r.re = compiled
+		default:
+			return errors.New("KSZ_GEOSITE_MATCH_TYPE_INVALID")
+		}
+	}
+	sort.SliceStable(siteCopy, func(i, j int) bool { return siteCopy[i].priority > siteCopy[j].priority })
+	c.mu.Lock()
+	c.geoIP, c.geoSite = ipCopy, siteCopy
+	if c.dns == nil { c.dns = make(map[netip.Addr]kszLiveDNSBinding) }
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *kszLiveClassifier) learnDNSResponse(query, response []byte, now time.Time) {
+	if c == nil || !kszValidateDNSResponse(query, response) { return }
+	questions, pos, ok := kszDNSQuestions(response)
+	if !ok || len(questions) == 0 { return }
+	questionName := strings.TrimSuffix(questions[0].name, "\x00")
+	answerCount := int(binary.BigEndian.Uint16(response[6:8]))
+	learned := make(map[netip.Addr]kszLiveDNSBinding)
+	for i := 0; i < answerCount; i++ {
+		next, owner, valid := kszDNSName(response, pos)
+		if !valid || next+10 > len(response) { return }
+		rrType := binary.BigEndian.Uint16(response[next:next+2])
+		rrClass := binary.BigEndian.Uint16(response[next+2:next+4])
+		ttl := time.Duration(binary.BigEndian.Uint32(response[next+4:next+8])) * time.Second
+		rdLen := int(binary.BigEndian.Uint16(response[next+8:next+10]))
+		rdata := next + 10
+		if rdLen > len(response)-rdata { return }
+		if rrClass == 1 && ((rrType == 1 && rdLen == 4) || (rrType == 28 && rdLen == 16)) {
+			ip, validIP := netip.AddrFromSlice(response[rdata:rdata+rdLen])
+			if validIP {
+				host := strings.TrimSuffix(owner, "\x00")
+				if host == "" { host = questionName }
+				if ttl <= 0 { ttl = time.Second }
+				if ttl > kszLiveDNSCacheTTL { ttl = kszLiveDNSCacheTTL }
+				learned[ip.Unmap()] = kszLiveDNSBinding{hostname: host, expires: now.Add(ttl)}
+			}
+		}
+		pos = rdata + rdLen
+	}
+	if len(learned) == 0 { return }
+	c.mu.Lock()
+	if c.dns == nil { c.dns = make(map[netip.Addr]kszLiveDNSBinding) }
+	for ip, binding := range c.dns {
+		if !binding.expires.After(now) { delete(c.dns, ip) }
+	}
+	for ip, binding := range learned {
+		if _, exists := c.dns[ip]; !exists && len(c.dns) >= kszLiveDNSCacheMax {
+			// Bounded deterministic eviction: remove the earliest expiry.
+			var oldestIP netip.Addr
+			var oldest time.Time
+			for candidate, current := range c.dns {
+				if oldest.IsZero() || current.expires.Before(oldest) { oldestIP, oldest = candidate, current.expires }
+			}
+			delete(c.dns, oldestIP)
+		}
+		c.dns[ip] = binding
+	}
+	c.mu.Unlock()
+}
+
+func kszParseLiveFlow(packet []byte) (kszLiveFlow, bool) {
+	var out kszLiveFlow
+	if len(packet) < 1 { return out, false }
+	version := packet[0] >> 4
+	var offset, end int
+	switch version {
+	case 4:
+		if len(packet) < 20 { return out, false }
+		offset = int(packet[0]&15) * 4
+		end = int(binary.BigEndian.Uint16(packet[2:4]))
+		if offset < 20 || end < offset || end > len(packet) || binary.BigEndian.Uint16(packet[6:8])&0x3fff != 0 { return out, false }
+		var ok bool
+		out.source, ok = netip.AddrFromSlice(packet[12:16]); if !ok { return out, false }
+		out.destination, ok = netip.AddrFromSlice(packet[16:20]); if !ok { return out, false }
+		out.protocol = packet[9]
+	case 6:
+		if len(packet) < 40 { return out, false }
+		end = 40 + int(binary.BigEndian.Uint16(packet[4:6]))
+		if end > len(packet) { return out, false }
+		out.source, _ = netip.AddrFromSlice(packet[8:24])
+		out.destination, _ = netip.AddrFromSlice(packet[24:40])
+		next := packet[6]
+		offset = 40
+		for hops := 0; hops < 8 && (next == 0 || next == 43 || next == 44 || next == 51 || next == 60); hops++ {
+			if offset+2 > end { return out, false }
+			length := 0
+			switch next {
+			case 44:
+				if offset+8 > end || binary.BigEndian.Uint16(packet[offset+2:offset+4])&0xfff9 != 0 { return out, false }
+				length = 8
+			case 51: length = (int(packet[offset+1])+2)*4
+			default: length = (int(packet[offset+1])+1)*8
+			}
+			if length < 8 || offset+length > end { return out, false }
+			next, offset = packet[offset], offset+length
+		}
+		if next == 0 || next == 43 || next == 44 || next == 51 || next == 60 { return out, false }
+		out.protocol = next
+	default:
+		return out, false
+	}
+	out.source, out.destination = out.source.Unmap(), out.destination.Unmap()
+	if out.protocol == 6 {
+		if offset+20 > end { return out, false }
+		h := int(packet[offset+12]>>4)*4
+		if h < 20 || offset+h > end { return out, false }
+		out.sourcePort = binary.BigEndian.Uint16(packet[offset:offset+2])
+		out.destinationPort = binary.BigEndian.Uint16(packet[offset+2:offset+4])
+	} else if out.protocol == 17 {
+		if offset+8 > end { return out, false }
+		n := int(binary.BigEndian.Uint16(packet[offset+4:offset+6]))
+		if n < 8 || offset+n > end { return out, false }
+		out.sourcePort = binary.BigEndian.Uint16(packet[offset:offset+2])
+		out.destinationPort = binary.BigEndian.Uint16(packet[offset+2:offset+4])
+	}
+	return out, true
+}
+
+func kszServiceForHost(host string) string {
+	switch {
+	case host == "youtube.com" || strings.HasSuffix(host, ".youtube.com") || strings.HasSuffix(host, ".googlevideo.com"): return "youtube"
+	case host == "discord.com" || strings.HasSuffix(host, ".discord.com") || strings.HasSuffix(host, ".discordapp.net"): return "discord"
+	case host == "telegram.org" || strings.HasSuffix(host, ".telegram.org") || host == "t.me" || strings.HasSuffix(host, ".t.me"): return "telegram"
+	default: return ""
+	}
+}
+
+func (c *kszLiveClassifier) classify(packet []byte, now time.Time) (kszLiveDecision, bool) {
+	flow, ok := kszParseLiveFlow(packet)
+	if !ok { return kszLiveDecision{}, false }
+	d := kszLiveDecision{protocol: flow.protocol, sourcePort: flow.sourcePort, destinationPort: flow.destinationPort, route: "AMNEZIA_WG", reason: "UNKNOWN_SAFE_DEFAULT"}
+	if c == nil { return d, true }
+	c.mu.RLock()
+	binding, hasDNS := c.dns[flow.destination]
+	if hasDNS && binding.expires.After(now) { d.hostname = binding.hostname }
+	for _, rule := range c.geoIP {
+		if rule.prefix.Contains(flow.destination) { d.country = rule.country; break }
+	}
+	for _, rule := range c.geoSite {
+		matched := false
+		switch rule.matchType {
+		case "FULL": matched = d.hostname == rule.domain
+		case "DOMAIN": matched = d.hostname == rule.domain || strings.HasSuffix(d.hostname, "."+rule.domain)
+		case "KEYWORD": matched = strings.Contains(d.hostname, rule.domain)
+		case "REGEX": matched = rule.re != nil && rule.re.MatchString(d.hostname)
+		}
+		if matched { d.geoSiteTags = append(d.geoSiteTags, rule.tag) }
+	}
+	c.mu.RUnlock()
+	d.service = kszServiceForHost(d.hostname)
+	if d.country != "" {
+		if d.country == "RU" { d.route, d.reason = "DIRECT", "COUNTRY_POLICY" } else { d.route, d.reason = "AMNEZIA_WG", "COUNTRY_POLICY" }
+	}
+	if d.service != "" && d.country == "" { d.route, d.reason = "AMNEZIA_WG", "UNKNOWN_SAFE_DEFAULT" }
+	return d, true
+}
