@@ -557,20 +557,20 @@ Establish a durable, reviewable record of significant KSZ architecture decisions
 
 ## 28. Version history and update results
 
-Portable core foundation added in commits `4a923c45477c77ee604bb439937dad6716aced02` and `cab1b8ce049b4c16411da946888cb55d0b45bc73`; Android UI, persistence, release retrieval, and installer integration are not implemented yet.
+Portable core foundation, encrypted Android persistence, and the first user-facing version/update history screen are implemented in the current work branch; GitHub release retrieval and installer integration remain open.
 
 Provide a user-visible release history and a persistent, privacy-safe record of update attempts. The detailed product behavior, state model, security constraints, and acceptance criteria are defined in [docs/UPDATE_HISTORY_AND_RESULTS.md](docs/UPDATE_HISTORY_AND_RESULTS.md).
 
-- [ ] Show the installed app version from Android package metadata, version code, and selected stable/preview update channel.
+- [~] Show installed app versionName and versionCode from Android PackageManager; selected stable/preview channel display and selection remain pending.
 - [~] Add the portable release-history model: channel filtering, immutable-tag deduplication, newest-first ordering, versionCode comparison, and release evidence fields are implemented in `KszUpdateHistory`; GitHub Releases retrieval and the Android UI remain pending.
-- [~] Add the portable update-attempt record and bounded journal helper (100 entries, deduplication by attempt ID, clear operation); encrypted Android Keystore + AtomicFile persistence in app-private no-backup storage now supports list/get/upsert/delete/clear with bounded decoding and stable reason-code validation. Export/redaction UI and timeline remain pending.
+- [~] Add the portable update-attempt record and bounded journal helper (100 entries, deduplication by attempt ID, clear operation); encrypted Android Keystore + AtomicFile persistence in app-private no-backup storage now supports list/get/upsert/delete/clear with bounded decoding and stable reason-code validation. redacted JSON export, user-confirmed clear action, and a read-only timeline UI are implemented; end-to-end Android persistence and device validation remain pending.
 - [~] Add a deterministic portable update state machine for lookup, download/verification failures, installer handoff, cancellation, pending, unknown outcome, and verified installation; Android lifecycle integration and durable persistence remain pending.
 - [ ] Verify package identity, APK checksum, and trusted signing-certificate identity before installer handoff; retain Android's required user confirmation.
 - [ ] Confirm installation by re-reading Android package metadata after installer completion; never mark success solely because the installer was launched.
-- [ ] Keep update history app-private, bounded, crash-safe, redacted, exportable, and clearable; no update telemetry is uploaded.
+- [~] Keep update history app-private, bounded, crash-safe, redacted, exportable, and clearable; encrypted persistence and local export/clear UI are implemented, but Android runtime/process-death validation remains pending. No update telemetry is uploaded.
 - [ ] Unify version name/code metadata and enforce tag/build/package consistency in release CI.
 - [~] Add portable unit coverage for release filtering/order/version comparison, state transitions, package/version confirmation, journal retention, and invalid metadata; Android integration, process-death, and Android 9+ device tests remain pending.
-- [ ] Keep APK update history separate from whitelist/catalog update results and the general diagnostic event log.
+- [~] Keep APK update history separate from whitelist/catalog update results and the general diagnostic event log; it uses its own encrypted store and dedicated UI, with integration tests still pending.
 
 ## 29. Clear loading, connectivity, and error states
 
