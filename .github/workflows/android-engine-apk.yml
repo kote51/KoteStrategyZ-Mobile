@@ -58,6 +58,7 @@ jobs:
 
       - name: Test fail-closed physical socket binding endpoint
         run: python3 scripts/test_physical_network_socket_binder.py
+        run: python3 scripts/test_physical_network_lifecycle.py
 
       - name: Validate ADR documentation and links
         run: python3 scripts/test_adr_docs.py
