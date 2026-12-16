@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"strings"
 )
@@ -65,6 +66,7 @@ func (c *kszLiveClassifier) replaceSnapshotJSON(data []byte) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&envelope); err != nil { return fmt.Errorf("KSZ_CATALOG_ENVELOPE_INVALID: %w", err) }
+	if err := decoder.Decode(&struct{}{}); err != io.EOF { return errors.New("KSZ_CATALOG_ENVELOPE_TRAILING_DATA") }
 	if envelope.Version != kszLiveCatalogWireVersion { return errors.New("KSZ_CATALOG_WIRE_VERSION_UNSUPPORTED") }
 	if len(envelope.Payload) == 0 || len(envelope.Payload) > kszLiveCatalogWireMaxBytes { return errors.New("KSZ_CATALOG_PAYLOAD_INVALID") }
 	digest := sha256.Sum256(envelope.Payload)
@@ -74,6 +76,7 @@ func (c *kszLiveClassifier) replaceSnapshotJSON(data []byte) error {
 	payloadDecoder := json.NewDecoder(bytes.NewReader(envelope.Payload))
 	payloadDecoder.DisallowUnknownFields()
 	if err := payloadDecoder.Decode(&payload); err != nil { return fmt.Errorf("KSZ_CATALOG_PAYLOAD_INVALID: %w", err) }
+	if err := payloadDecoder.Decode(&struct{}{}); err != io.EOF { return errors.New("KSZ_CATALOG_PAYLOAD_TRAILING_DATA") }
 	if strings.TrimSpace(payload.Revision) == "" || len(payload.Revision) > 128 {
 		return errors.New("KSZ_CATALOG_REVISION_INVALID")
 	}
