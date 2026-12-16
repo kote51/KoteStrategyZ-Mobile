@@ -108,6 +108,22 @@ d=res/"drawable"; d.mkdir(parents=True,exist_ok=True)
  <path android:fillColor="#B5A5FF" android:pathData="M29,41 L35,41 L32,45 Z"/>
  <path android:strokeColor="#61DDF5" android:strokeWidth="1.4" android:strokeLineCap="round" android:pathData="M12,39 L24,41 M52,39 L40,41 M13,46 L24,44 M51,46 L40,44"/>
 </vector>""",encoding="utf-8")
+# State-specific Cyber Cat expressions: visuals only; state selection is driven by observed service/network facts.
+mascot_states = {
+    "idle": ("#61DDF5", "M16,31 Q22,25 28,31 Q22,37 16,31 Z M36,31 Q42,25 48,31 Q42,37 36,31 Z", "#B5A5FF"),
+    "connecting": ("#B5A5FF", "M16,31 Q22,28 28,31 Q22,34 16,31 Z M36,31 Q42,28 48,31 Q42,34 36,31 Z", "#B5A5FF"),
+    "protected": ("#55E5B0", "M16,31 Q22,25 28,31 Q22,37 16,31 Z M36,31 Q42,25 48,31 Q42,37 36,31 Z", "#55E5B0"),
+    "degraded": ("#F3C969", "M16,32 Q22,29 28,32 Q22,35 16,32 Z M36,32 Q42,29 48,32 Q42,35 36,32 Z", "#F3C969"),
+    "error": ("#FF7185", "M16,32 L28,32 M36,32 L48,32", "#FF7185"),
+}
+for state_name, (eye_color, eye_path, accent_color) in mascot_states.items():
+    (d/f"ksz_cyber_cat_{state_name}.xml").write_text(f\"\"\"<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+ <path android:fillColor="#142B3B" android:strokeColor="{accent_color}" android:strokeWidth="1.5" android:pathData="M8,25 L8,7 L23,17 Q32,13 41,17 L56,7 L56,25 Q61,34 56,45 Q50,57 32,58 Q14,57 8,45 Q3,34 8,25 Z"/>
+ <path android:fillColor="{eye_color}" android:pathData="{eye_path}"/>
+ <path android:fillColor="{accent_color}" android:pathData="M29,41 L35,41 L32,45 Z"/>
+ <path android:strokeColor="{accent_color}" android:strokeWidth="1.4" android:strokeLineCap="round" android:pathData="M12,39 L24,41 M52,39 L40,41 M13,46 L24,44 M51,46 L40,44"/>
+</vector>\"\"\", encoding="utf-8")
+
 motion=root/"app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt"
 motion.write_text("""package io.github.dovecoteescapee.byedpi.activities
 
@@ -160,6 +176,7 @@ object KszDashboardStatus {
         val dns = root.findViewById<TextView>(R.id.network_dns_status) ?: return
         val awg = root.findViewById<TextView>(R.id.network_awg_status) ?: return
         val mtproto = root.findViewById<TextView>(R.id.network_mtproto_status) ?: return
+        val mascot = root.findViewById<android.widget.ImageView>(R.id.ksz_cyber_cat_mascot) ?: return
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         // activeNetwork may be the VPN itself. Inspect visible non-VPN networks to
         // report the physical Wi-Fi/cellular/Ethernet underlay instead.
@@ -205,6 +222,29 @@ object KszDashboardStatus {
             else -> "неизвестно"
         }
         mtproto.text = "MTProto: $label"
+        // Select the mascot expression only from observed network/tunnel/relay state.
+        val mascotState = when {
+            state == "FAILED" || state == "ROUTE_ERROR" -> "error"
+            state == "DEGRADED" || state == "RECOVERING" || (caps != null && !validated) -> "degraded"
+            state == "STARTING" -> "connecting"
+            tunnelUp || (state == "READY" && running) -> "protected"
+            else -> "idle"
+        }
+        val mascotResource = when (mascotState) {
+            "connecting" -> R.drawable.ksz_cyber_cat_connecting
+            "protected" -> R.drawable.ksz_cyber_cat_protected
+            "degraded" -> R.drawable.ksz_cyber_cat_degraded
+            "error" -> R.drawable.ksz_cyber_cat_error
+            else -> R.drawable.ksz_cyber_cat_idle
+        }
+        mascot.setImageResource(mascotResource)
+        mascot.contentDescription = when (mascotState) {
+            "connecting" -> "Cyber Cat: подключение"
+            "protected" -> "Cyber Cat: защита активна"
+            "degraded" -> "Cyber Cat: сеть работает с ограничениями"
+            "error" -> "Cyber Cat: ошибка подключения"
+            else -> "Cyber Cat: ожидание"
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) underlay.text = "Сеть: API ниже 23 — статус ограничен"
     }
 }
