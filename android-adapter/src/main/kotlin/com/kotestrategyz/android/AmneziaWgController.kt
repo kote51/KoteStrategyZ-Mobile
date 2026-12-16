@@ -3,7 +3,10 @@ package com.kotestrategyz.android
 import android.content.Context
 import android.net.VpnService
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.SystemClock
 import com.kotestrategyz.core.VpnConfigParser
@@ -34,6 +37,12 @@ object AmneziaWgController {
     private const val STOP_POLL_INTERVAL_MS = 100L
     private val lock = Any()
     private val peerCheckExecutor = Executors.newSingleThreadScheduledExecutor()
+    private val physicalNetworkLock = Any()
+    private val physicalNetworks = LinkedHashMap<Int, Network>()
+    @Volatile private var physicalNetworkConnectivity: ConnectivityManager? = null
+    @Volatile private var physicalNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var physicalNetworkAppContext: Context? = null
+    private val physicalNetworkGeneration = AtomicLong(0L)
     private val peerCheckGeneration = AtomicLong(0L)
     @Volatile private var peerCheckTask: ScheduledFuture<*>? = null
     @Volatile private var backend: GoBackend? = null
@@ -97,6 +106,105 @@ object AmneziaWgController {
         } else {
             persistAwgReason(context, "awg_peer_handshake_not_confirmed", "peer_handshake_timeout",
                 "Туннель запущен, но за 30 секунд свежий handshake от peer не получен.", "WARN")
+        }
+    }
+
+    /**
+     * Publish one unambiguous validated physical underlay while AWG owns the
+     * VPN lifecycle. If Android reports multiple eligible physical networks,
+     * clear the selection rather than guessing which interface should carry DIRECT.
+     */
+    private fun startPhysicalNetworkPublication(context: Context) {
+        val connectivity = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        synchronized(physicalNetworkLock) {
+            if (physicalNetworkCallback != null) return
+            physicalNetworkAppContext = context.applicationContext
+            physicalNetworkConnectivity = connectivity
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = refreshPhysicalNetwork(network)
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+                    refreshPhysicalNetwork(network)
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                    refreshPhysicalNetwork(network)
+                override fun onLost(network: Network) {
+                    synchronized(physicalNetworkLock) {
+                        physicalNetworks.remove(network.hashCode())
+                        publishPhysicalNetworkLocked()
+                    }
+                }
+            }
+            physicalNetworkCallback = callback
+            try {
+                connectivity.registerNetworkCallback(
+                    NetworkRequest.Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                        .build(),
+                    callback,
+                )
+                @Suppress("DEPRECATION")
+                connectivity.allNetworks.forEach(::refreshPhysicalNetwork)
+            } catch (error: RuntimeException) {
+                physicalNetworkCallback = null
+                physicalNetworkConnectivity = null
+                physicalNetworkAppContext = null
+                physicalNetworks.clear()
+                KszPhysicalNetworkSocketBinder.clearSelectedNetwork(physicalNetworkGeneration.incrementAndGet())
+                KszEventLog.record(context, "direct_underlay_publication_unavailable", "WARN",
+                    mapOf("reason" to error.javaClass.simpleName))
+            }
+        }
+    }
+
+    private fun refreshPhysicalNetwork(network: Network) {
+        val connectivity = physicalNetworkConnectivity ?: return
+        val capabilities = runCatching { connectivity.getNetworkCapabilities(network) }.getOrNull()
+        val links = runCatching { connectivity.getLinkProperties(network) }.getOrNull()
+        val eligible = capabilities != null && links != null &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) &&
+            links.linkAddresses.isNotEmpty()
+        synchronized(physicalNetworkLock) {
+            if (eligible) physicalNetworks[network.hashCode()] = network
+            else physicalNetworks.remove(network.hashCode())
+            publishPhysicalNetworkLocked()
+        }
+    }
+
+    private fun publishPhysicalNetworkLocked() {
+        val connectivity = physicalNetworkConnectivity ?: return
+        // Multiple simultaneously validated physical networks are ambiguous
+        // until the platform's actual underlay selection is explicitly known.
+        val selected = physicalNetworks.values.singleOrNull()
+        val generation = physicalNetworkGeneration.incrementAndGet()
+        val result = KszPhysicalNetworkSocketBinder.publishSelectedNetwork(
+            connectivity, selected, generation,
+        )
+        if (result != KszPhysicalNetworkSocketBinder.OK) {
+            physicalNetworkAppContext?.let { context ->
+                KszEventLog.record(context, "direct_underlay_selection_not_ready", "WARN",
+                    mapOf("reason" to result.toString(), "candidate_count" to physicalNetworks.size.toString()))
+            }
+        }
+    }
+
+    private fun stopPhysicalNetworkPublication() {
+        synchronized(physicalNetworkLock) {
+            val connectivity = physicalNetworkConnectivity
+            val callback = physicalNetworkCallback
+            if (connectivity != null && callback != null) {
+                runCatching { connectivity.unregisterNetworkCallback(callback) }
+            }
+            physicalNetworkCallback = null
+            physicalNetworkConnectivity = null
+            physicalNetworkAppContext = null
+            physicalNetworks.clear()
+            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(physicalNetworkGeneration.incrementAndGet())
         }
     }
 
@@ -371,6 +479,7 @@ object AmneziaWgController {
                 ),
             )
         }
+        startPhysicalNetworkPublication(context.applicationContext)
         try {
             activeBackend.setState(tunnel, Tunnel.State.UP, config)
             check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
@@ -409,6 +518,7 @@ object AmneziaWgController {
                 error.addSuppressed(cleanupError)
             }
             activeBackend.setUnderlayChangeListener(null)
+            stopPhysicalNetworkPublication()
             state = Tunnel.State.DOWN
             activeConfigFingerprint = null
             throw error
@@ -532,6 +642,7 @@ object AmneziaWgController {
         peerCheckTask?.cancel(false)
         peerCheckTask = null
         val activeBackend = backend ?: run {
+            stopPhysicalNetworkPublication()
             activeConfigFingerprint = null
             context?.let { KszEventLog.record(it, "awg_disconnect_requested_but_inactive", "WARN") }
             return@synchronized
@@ -555,6 +666,7 @@ object AmneziaWgController {
             activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
         }
         activeBackend.setUnderlayChangeListener(null)
+        stopPhysicalNetworkPublication()
         state = Tunnel.State.DOWN
         configuredEndpoint = null
         activeConfigFingerprint = null
