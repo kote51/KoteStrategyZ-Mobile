@@ -16,7 +16,9 @@ Routine refactors, local bug fixes, and implementation details that do not chang
 4. Record alternatives and trade-offs; distinguish verified facts from assumptions and open validation.
 5. Link relevant source files, tests, commits, and roadmap items.
 6. Update the ADR when evidence changes. Do not silently rewrite history: create a superseding ADR for a materially changed decision.
-7. Keep roadmap completion separate from documentation completion. An accepted ADR does not prove implementation or device-level correctness.\n8. Re-review affected ADRs whenever implementation, tests, or acceptance evidence changes. Update [IMPLEMENTATION_REVIEW.md](IMPLEMENTATION_REVIEW.md) with the reviewed source commit, code/test evidence, status, and remaining gaps.\n9. If implementation materially changes or contradicts an accepted decision, add a superseding ADR and preserve the original record; do not silently rewrite history.
+7. Keep roadmap completion separate from documentation completion. An accepted ADR does not prove implementation or device-level correctness.
+8. Re-review affected ADRs whenever implementation, tests, or acceptance evidence changes. Update [IMPLEMENTATION_REVIEW.md](IMPLEMENTATION_REVIEW.md) with the reviewed source commit, code/test evidence, status, and remaining gaps.
+9. If implementation materially changes or contradicts an accepted decision, add a superseding ADR and preserve the original record; do not silently rewrite history.
 
 ## Status meanings
 
@@ -47,4 +49,8 @@ For each commit that changes architecture-sensitive source (TUN/VPN/AWG, routing
 - `ADR-EXEMPTION: <specific reason>` — use only when the change is demonstrably non-architectural; provide at least 20 characters explaining why.
 
 Routine UI and unrelated changes do not require an ADR. The `KSZ ADR change policy` GitHub Actions workflow inspects each commit in the push or pull-request range and rejects missing or unknown references. ADR document/index/link integrity continues to be checked by `scripts/test_adr_docs.py` in the core and Android workflows.
-\n\n## Implementation review\n\n[IMPLEMENTATION_REVIEW.md](IMPLEMENTATION_REVIEW.md) tracks the current source-and-test review snapshot for every ADR. `scripts/test_adr_implementation_review.py` verifies that each record has a full reviewed commit SHA, local code and test evidence links, and explicit remaining gaps. CI runs this validator and its unit tests. `PARTIAL` is the default until all ADR acceptance criteria—including required device/network evidence—are satisfied; CI checks evidence structure, not the truth of architectural claims.\n
+
+
+## Implementation review
+
+[IMPLEMENTATION_REVIEW.md](IMPLEMENTATION_REVIEW.md) tracks the current source-and-test review snapshot for every ADR. `scripts/test_adr_implementation_review.py` verifies that each record has a full reviewed commit SHA, local code and test evidence links, and explicit remaining gaps. CI runs this validator and its unit tests. `PARTIAL` is the default until all ADR acceptance criteria—including required device/network evidence—are satisfied; CI checks evidence structure, not the truth of architectural claims.
