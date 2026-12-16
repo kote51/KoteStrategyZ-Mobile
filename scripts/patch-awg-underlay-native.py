@@ -375,14 +375,21 @@ JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgRegisterPhysicalBinder(
         return -1;
     }
     jclass global_class = (jclass)(*env)->NewGlobalRef(env, binder_class);
-    if (!global_class) return -2;
+    if (!global_class || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        return -2;
+    }
     JavaVM *vm = NULL;
     if ((*env)->GetJavaVM(env, &vm) != JNI_OK) {
         (*env)->DeleteGlobalRef(env, global_class);
         return -3;
     }
     pthread_mutex_lock(&ksz_binder_mutex);
-    if (ksz_binder_class) (*env)->DeleteGlobalRef(env, ksz_binder_class);
+    if (ksz_binder_class) {
+        pthread_mutex_unlock(&ksz_binder_mutex);
+        (*env)->DeleteGlobalRef(env, global_class);
+        return 0;
+    }
     ksz_vm = vm;
     ksz_binder_class = global_class;
     ksz_bind_socket_fd = method;
@@ -427,8 +434,6 @@ jni = once(jni,
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(JNIEnv *env, jclass c, jint handle)
 """, "physical network publication JNI callback")
 api = api.replace("// #include <android/log.h>\n", "// #include <android/log.h>\n// int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);\n", 1)
-if '"sync/atomic"' not in api:
-    api = api.replace('"sync"\n', '"sync"\n\t"sync/atomic"\n', 1)
 api = once(api,
 """var tunnelHandlesMu sync.RWMutex
 """,
