@@ -381,6 +381,10 @@ class AmneziaMtProtoRelayService : Service() {
                                             .putBoolean("ksz_mtproto_proxy_healthy", false)
                                             .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
                                             .putString("ksz_mtproto_proxy_error", "AUTO_ROUTE_SWITCH_FAILED")
+                                            .putString(
+                                                "ksz_mtproto_last_transition_reason",
+                                                "Автоматическое переключение не удалось; релей остановлен до следующей успешной проверки сети.",
+                                            )
                                             .apply()
                                         KszEventLog.record(applicationContext, "mtproto_auto_route_switch_failed", "WARN",
                                             mapOf("error" to (error.message ?: error.javaClass.simpleName).take(100)))
@@ -1178,7 +1182,7 @@ class AmneziaMtProtoRelayService : Service() {
                                 .putBoolean("ksz_mtproto_proxy_running", false)
                                 .putBoolean("ksz_mtproto_proxy_healthy", false)
                                 .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
-    .putString("ksz_mtproto_proxy_error", "UNDERLAY_ROUTE_RESELECT_FAILED")
+                                .putString("ksz_mtproto_proxy_error", "UNDERLAY_ROUTE_RESELECT_FAILED")
                                 .putString(
                                     "ksz_mtproto_last_transition_reason",
                                     "Не удалось повторно выбрать маршрут после смены сети; релей остановлен до восстановления.",
