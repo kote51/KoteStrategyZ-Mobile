@@ -68,6 +68,49 @@ object AmneziaWgController {
         .digest(configText.toByteArray(Charsets.UTF_8))
         .joinToString("") { byte -> "%02x".format(byte) }
 
+    private fun persistAwgReason(
+        context: Context,
+        event: String,
+        reasonCode: String,
+        userMessage: String,
+        level: String = "INFO",
+    ) {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+            .edit()
+            .putString("ksz_awg_last_transition_reason", userMessage.take(240))
+            .apply()
+        KszEventLog.record(context.applicationContext, event, level, mapOf("cause" to reasonCode))
+    }
+
+    /** Record observed lifecycle outcomes; never infer peer reachability from TUN state. */
+    fun recordPeerHandshakeResult(context: Context, confirmed: Boolean) {
+        if (confirmed) {
+            persistAwgReason(context, "awg_peer_handshake_confirmed", "peer_handshake_confirmed",
+                "Peer ответил: получен свежий handshake после запуска туннеля.")
+        } else {
+            persistAwgReason(context, "awg_peer_handshake_not_confirmed", "peer_handshake_timeout",
+                "Туннель запущен, но за 30 секунд свежий handshake от peer не получен.", "WARN")
+        }
+    }
+
+    private fun connectFailureMessage(error: Exception): Pair<String, String> {
+        val code = error.message.orEmpty().substringBefore(':').trim()
+        return when (code) {
+            "VPN_PERMISSION_REQUIRED" ->
+                "vpn_permission_required" to "Android не предоставил разрешение на VPN. Подтверди системный запрос и повтори запуск."
+            "BYEDPI_STOP_TIMEOUT" ->
+                "previous_vpn_stop_timeout" to "Предыдущая VPN-служба не подтвердила остановку за отведённое время; новый TUN не запускался."
+            "AMNEZIAWG_ALREADY_RUNNING" ->
+                "backend_already_running" to "Backend сообщил, что AmneziaWG уже запущен; повторный запуск не выполнялся."
+            "AMNEZIAWG_DID_NOT_START" ->
+                "backend_did_not_start" to "Backend не подтвердил запуск AmneziaWG. Проверь журнал диагностики."
+            "AWG_CONFIG_SIZE_INVALID", "AMNEZIAWG_CONFIG_REQUIRED" ->
+                "config_rejected" to "Конфигурация AmneziaWG не прошла проверку; туннель не запускался."
+            else ->
+                "startup_exception" to "Запуск AmneziaWG не завершён. Точная причина доступна в техническом журнале."
+        }
+    }
+
     /** Enforce Android per-app VPN inclusion for every path that installs an AWG profile. */
     private fun validateKszAppRouting(config: Config, appPackage: String) {
         val includedApps = config.getInterface().getIncludedApplications()
@@ -154,6 +197,8 @@ object AmneziaWgController {
 
         // Android permits one active VpnService TUN per app/user. Stop either
         // KSZ mode and wait for its own service status to confirm teardown.
+        persistAwgReason(context, "awg_start_requested", "start_requested",
+            "Запуск запрошен; проверяются остановка предыдущей VPN-службы и создание туннеля.")
         KszEventLog.record(context, "awg_connect_requested")
         stopByeDpiAndAwait(context.applicationContext)
 
@@ -166,6 +211,17 @@ object AmneziaWgController {
                 if (wifi) add("wifi")
                 if (cellular) add("cellular")
             }.ifEmpty { listOf("none") }.joinToString("+")
+            val underlayReason = when {
+                event == "LOST" -> "Физическая сеть потеряна; Android сообщил об изменении подложки. Доступность маршрута требует повторной проверки."
+                validatedCount == 0 -> "Физическая сеть обнаружена, но Android не подтвердил доступ в интернет."
+                else -> "Параметры физической сети изменились; доступность маршрута перепроверяется."
+            }
+            persistAwgReason(context.applicationContext, "awg_underlay_changed",
+                when {
+                    event == "LOST" -> "underlay_lost"
+                    validatedCount == 0 -> "underlay_not_validated"
+                    else -> "underlay_changed"
+                }, underlayReason, if (event == "LOST" || validatedCount == 0) "WARN" else "INFO")
             KszEventLog.record(context.applicationContext, "awg_underlay_observed",
                 if (event == "LOST" || validatedCount == 0) "WARN" else "INFO",
                 mapOf(
@@ -184,6 +240,8 @@ object AmneziaWgController {
                 "AMNEZIAWG_DID_NOT_START"
             }
             activeConfigFingerprint = fingerprint(configText)
+            persistAwgReason(context, "awg_tunnel_started", "local_tunnel_up_waiting_peer",
+                "Локальный TUN запущен; подтверждение связи с peer ожидается отдельно по handshake.")
             KszEventLog.record(context, "awg_connected")
             val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
             // AUTO may use the physical route when a split AWG profile does not cover
@@ -200,6 +258,8 @@ object AmneziaWgController {
                 ))
             }
         } catch (error: Exception) {
+            val (reasonCode, userMessage) = connectFailureMessage(error)
+            persistAwgReason(context, "awg_connect_failed", reasonCode, userMessage, "ERROR")
             KszEventLog.record(context, "awg_connect_failed", "ERROR", mapOf("reason" to error.javaClass.simpleName))
             // A backend exception can occur after VPN establishment (for
             // example while protecting sockets). Never leave a half-started TUN.
@@ -332,6 +392,8 @@ object AmneziaWgController {
             return@synchronized
         }
         context?.let {
+            persistAwgReason(it, "awg_disconnect_requested", "user_disconnect",
+                "Отключение AmneziaWG запрошено пользователем.")
             KszEventLog.record(it, "awg_disconnect_requested")
             val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(it.applicationContext)
             prefs.edit().putBoolean("ksz_mtproto_awg_routes_all_ipv4", false).apply()
