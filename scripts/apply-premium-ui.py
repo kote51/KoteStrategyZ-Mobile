@@ -152,6 +152,13 @@ src=activity.read_text(encoding="utf-8")
 anchor="        setContentView(binding.root)"
 if src.count(anchor)!=1:
     raise SystemExit("MainActivity setContentView anchor changed; refusing animation injection")
+field_anchor = "    override fun onCreate(savedInstanceState: Bundle?) {"
+if field_anchor not in src:
+    raise SystemExit("MainActivity onCreate anchor changed; refusing lifecycle observer injection")
+field_decl = "    private var kszDashboardNetworkCallback: android.net.ConnectivityManager.NetworkCallback? = null\n\n"
+if "kszDashboardNetworkCallback" not in src:
+    src = src.replace(field_anchor, field_decl + field_anchor, 1)
+
 if "KszPremiumMotion.apply(binding.root)" not in src:
     src=src.replace(anchor,anchor+"\n        KszPremiumMotion.apply(binding.root)",1)
 activity.write_text(src,encoding="utf-8")
@@ -170,6 +177,48 @@ import com.kotestrategyz.android.AmneziaWgController
 import io.github.dovecoteescapee.byedpi.R
 
 object KszDashboardStatus {
+    /**
+     * Observe internet-capable network changes only while the dashboard is resumed.
+     * Every callback refreshes a read-only snapshot; VPN networks are filtered by refresh().
+     */
+    fun observe(context: Context, root: View): ConnectivityManager.NetworkCallback? {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        val request = android.net.NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                root.post { refresh(context, root) }
+            }
+            override fun onLost(network: android.net.Network) {
+                root.post { refresh(context, root) }
+            }
+            override fun onCapabilitiesChanged(
+                network: android.net.Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                root.post { refresh(context, root) }
+            }
+            override fun onLinkPropertiesChanged(
+                network: android.net.Network,
+                linkProperties: android.net.LinkProperties,
+            ) {
+                root.post { refresh(context, root) }
+            }
+        }
+        return runCatching {
+            manager.registerNetworkCallback(request, callback)
+            callback
+        }.getOrNull()
+    }
+
+    fun stop(context: Context, callback: ConnectivityManager.NetworkCallback?) {
+        if (callback == null) return
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        runCatching { manager?.unregisterNetworkCallback(callback) }
+    }
+
     fun refresh(context: Context, root: View) {
         val underlay = root.findViewById<TextView>(R.id.network_underlay_status) ?: return
         val ip = root.findViewById<TextView>(R.id.network_ip_status) ?: return
@@ -260,7 +309,45 @@ resume = """    override fun onResume() {
     }"""
 if resume not in src:
     raise SystemExit("MainActivity onResume contract changed")
-src = src.replace(resume, resume.replace("        updateStatus()", "        updateStatus()\n        KszDashboardStatus.refresh(this, binding.root)"), 1)
+src = src.replace(
+    resume,
+    resume.replace(
+        "        updateStatus()",
+        "        updateStatus()\n        KszDashboardStatus.refresh(this, binding.root)\n" +
+        "        kszDashboardNetworkCallback?.let { KszDashboardStatus.stop(this, it) }\n" +
+        "        kszDashboardNetworkCallback = KszDashboardStatus.observe(this, binding.root)",
+    ),
+    1,
+)
+pause_header = "    override fun onPause() {"
+if pause_header in src:
+    pause_start = src.index(pause_header)
+    pause_end = src.find("\n    }", pause_start)
+    if pause_end < 0:
+        raise SystemExit("MainActivity onPause block could not be located")
+    pause_block = src[pause_start:pause_end]
+    cleanup = (
+        "        kszDashboardNetworkCallback?.let { KszDashboardStatus.stop(this, it) }\n" +
+        "        kszDashboardNetworkCallback = null\n"
+    )
+    if "KszDashboardStatus.stop(this, it)" not in pause_block:
+        super_pause = "        super.onPause()"
+        if super_pause in pause_block:
+            src = src.replace(super_pause, cleanup + super_pause, 1)
+        else:
+            src = src.replace(pause_header, pause_header + "\n" + cleanup.rstrip("\n"), 1)
+else:
+    on_resume_anchor = "    override fun onResume() {"
+    if on_resume_anchor not in src:
+        raise SystemExit("MainActivity lifecycle anchor missing")
+    pause_method = (
+        "    override fun onPause() {\n" +
+        "        kszDashboardNetworkCallback?.let { KszDashboardStatus.stop(this, it) }\n" +
+        "        kszDashboardNetworkCallback = null\n" +
+        "        super.onPause()\n" +
+        "    }\n\n"
+    )
+    src = src.replace(on_resume_anchor, pause_method + on_resume_anchor, 1)
 activity.write_text(src, encoding="utf-8")
 
 print("KSZ premium dashboard and staggered entrance motion applied")
