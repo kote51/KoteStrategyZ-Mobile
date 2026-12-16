@@ -21,8 +21,6 @@ required = [
     "WHITELIST_PURPOSE_CHANGE_REQUIRES_REVIEW",
     "WHITELIST_STORE_DUPLICATE_SOURCE",
     "sourceIds.add(sourceId)",
-    "val sourceIds = HashSet<String>(json.length())",
-    'require(sourceIds.add(source.id)) { "WHITELIST_SOURCE_DUPLICATE" }',
     "cipher.doFinal(packed, IV_LENGTH, packed.size - IV_LENGTH)",
     "GCMParameterSpec(TAG_BITS, packed, 0, IV_LENGTH)",
     "sourceIdPattern.matches(snapshot.sourceId)",
@@ -55,7 +53,7 @@ for forbidden in ("SharedPreferences", "Log.d(", "Log.i(", "KszEventLog.record")
 source_registry = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedWhitelistSourcesStore.kt").read_text(encoding="utf-8")
 activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 
-for item in ("WhitelistSourceTier.COMMUNITY", "WhitelistSourceRegistry", "WhitelistPurpose", "AtomicFile", "noBackupFilesDir", "source.purpose.name"):
+for item in ("WhitelistSourceTier.COMMUNITY", "WhitelistSourceRegistry", "WhitelistPurpose", "AtomicFile", "noBackupFilesDir", "source.purpose.name", "val sourceIds = HashSet<String>(json.length())", 'require(sourceIds.add(source.id)) { "WHITELIST_SOURCE_DUPLICATE" }'):
     if item not in source_registry:
         raise SystemExit("Community whitelist source registry contract missing: " + item)
 if "WhitelistSourceTier.KSZ_VERIFIED" in source_registry:
