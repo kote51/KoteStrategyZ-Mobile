@@ -199,23 +199,156 @@ jni_path.write_text(jni, encoding="utf-8")
 
 device_path = tunnel_root / "tools/libwg-go/amneziawg-go/device/device.go"
 ds = device_path.read_text(encoding="utf-8")
-field_anchor = """	kszDoHWorkers sync.WaitGroup
+ds = once(ds,
+"""\tstaticIdentity struct {
+""",
+"""\tkszPhysicalNetwork struct {
+\t\tsync.RWMutex
+\t\tnetworkID int32
+\t\tgeneration uint64
+\t}
+
+\tstaticIdentity struct {
+""", "per-device physical network selection state")
+field_anchor = """\tkszDoHWorkers sync.WaitGroup
 """
-ds = once(ds, field_anchor, field_anchor + """	kszUnderlayMu sync.Mutex
-	kszUnderlayBindMu sync.Mutex
-	kszUnderlayCtx context.Context
-	kszUnderlayCancel context.CancelFunc
-	kszDoHUnderlayGeneration atomic.Uint64
+ds = once(ds, field_anchor, field_anchor + """\tkszUnderlayMu sync.Mutex
+\tkszUnderlayBindMu sync.Mutex
+\tkszUnderlayCtx context.Context
+\tkszUnderlayCancel context.CancelFunc
+\tkszDoHUnderlayGeneration atomic.Uint64
 """, "underlay context fields")
-init_anchor = """	device.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())
+init_anchor = """\tdevice.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())
 """
-ds = once(ds, init_anchor, init_anchor + """	device.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
+ds = once(ds, init_anchor, init_anchor + """\tdevice.kszUnderlayCtx, device.kszUnderlayCancel = context.WithCancel(device.kszDoHCtx)
 """, "underlay context initialization")
-ds = once(ds, """	device.kszDoHCancel()
-""", """	device.kszDoHStopUnderlay()
-	device.kszDoHCancel()
+ds = once(ds, """\tdevice.kszDoHCancel()
+""", """\tdevice.kszDoHStopUnderlay()
+\tdevice.kszDoHCancel()
 """, "underlay context shutdown")
 device_path.write_text(ds, encoding="utf-8")
+
+bridge_path = device_path.parent / "ksz_physical_socket_bridge.go"
+bridge_path.write_text("""package device
+
+import (
+    "errors"
+    "fmt"
+    "sync"
+)
+
+var (
+    errKSZPhysicalNetworkUnavailable = errors.New("KSZ physical network unavailable")
+    errKSZPhysicalNetworkStale = errors.New("KSZ physical network generation stale")
+    errKSZPhysicalSocketBinderUnavailable = errors.New("KSZ physical socket binder unavailable")
+)
+
+var kszPhysicalSocketBinderMu sync.RWMutex
+var kszPhysicalSocketBinder func(fd int, networkID int32, generation uint64) int32
+
+// SetPhysicalSocketBinder installs the Android JNI callback. Non-Android
+// builds leave it unset; DIRECT flow admission then fails closed.
+func SetPhysicalSocketBinder(binder func(fd int, networkID int32, generation uint64) int32) {
+    kszPhysicalSocketBinderMu.Lock()
+    kszPhysicalSocketBinder = binder
+    kszPhysicalSocketBinderMu.Unlock()
+}
+
+// SetPhysicalNetworkSelection publishes one Android-selected underlay
+// generation to this Device. A clear uses networkID=-1 and a newer generation.
+func (device *Device) SetPhysicalNetworkSelection(networkID int32, generation uint64) error {
+    if generation == 0 { return errKSZPhysicalNetworkStale }
+    device.kszPhysicalNetwork.Lock()
+    defer device.kszPhysicalNetwork.Unlock()
+    if generation <= device.kszPhysicalNetwork.generation { return errKSZPhysicalNetworkStale }
+    device.kszPhysicalNetwork.networkID = networkID
+    device.kszPhysicalNetwork.generation = generation
+    return nil
+}
+
+// BindPhysicalNetworkSocket binds a newly-created, unconnected socket to the
+// exact published Network. It never closes fd; the flow owner must close the
+// original exactly once. Android duplicates and closes only its own FD copy.
+func (device *Device) BindPhysicalNetworkSocket(fd int) error {
+    if fd < 0 { return fmt.Errorf("invalid physical socket fd: %d", fd) }
+    device.kszPhysicalNetwork.RLock()
+    networkID, generation := device.kszPhysicalNetwork.networkID, device.kszPhysicalNetwork.generation
+    device.kszPhysicalNetwork.RUnlock()
+    if networkID < 0 || generation == 0 { return errKSZPhysicalNetworkUnavailable }
+
+    kszPhysicalSocketBinderMu.RLock()
+    binder := kszPhysicalSocketBinder
+    kszPhysicalSocketBinderMu.RUnlock()
+    if binder == nil { return errKSZPhysicalSocketBinderUnavailable }
+    if result := binder(fd, networkID, generation); result != 0 {
+        return fmt.Errorf("physical socket bind rejected: %d", result)
+    }
+
+    device.kszPhysicalNetwork.RLock()
+    current := device.kszPhysicalNetwork.networkID == networkID &&
+        device.kszPhysicalNetwork.generation == generation
+    device.kszPhysicalNetwork.RUnlock()
+    if !current { return errKSZPhysicalNetworkStale }
+    return nil
+}
+""", encoding="utf-8")
+
+bridge_test_path = device_path.parent / "ksz_physical_socket_bridge_test.go"
+bridge_test_path.write_text("""package device
+
+import "testing"
+
+func TestKSZPhysicalSocketBindRequiresSelection(t *testing.T) {
+    SetPhysicalSocketBinder(func(int, int32, uint64) int32 { return 0 })
+    t.Cleanup(func() { SetPhysicalSocketBinder(nil) })
+    if err := (&Device{}).BindPhysicalNetworkSocket(41); err == nil {
+        t.Fatal("bind without a selected physical network must fail closed")
+    }
+}
+
+func TestKSZPhysicalSocketBindUsesPublishedIdentityAndRetainsFD(t *testing.T) {
+    device := &Device{}
+    if err := device.SetPhysicalNetworkSelection(1234, 7); err != nil { t.Fatal(err) }
+    called := false
+    SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32 {
+        called = true
+        if fd != 41 || networkID != 1234 || generation != 7 {
+            t.Fatalf("unexpected binder arguments fd=%d network=%d generation=%d", fd, networkID, generation)
+        }
+        return 0
+    })
+    t.Cleanup(func() { SetPhysicalSocketBinder(nil) })
+    if err := device.BindPhysicalNetworkSocket(41); err != nil { t.Fatal(err) }
+    if !called { t.Fatal("Android binder callback was not invoked") }
+}
+
+func TestKSZPhysicalSocketBindRejectsStaleGeneration(t *testing.T) {
+    device := &Device{}
+    if err := device.SetPhysicalNetworkSelection(10, 2); err != nil { t.Fatal(err) }
+    if err := device.SetPhysicalNetworkSelection(11, 2); err == nil {
+        t.Fatal("same generation must not replace a selected Network")
+    }
+    if err := device.SetPhysicalNetworkSelection(-1, 3); err != nil {
+        t.Fatalf("new generation clear should be accepted: %v", err)
+    }
+    if err := device.BindPhysicalNetworkSocket(41); err == nil {
+        t.Fatal("cleared selection must reject socket binding")
+    }
+}
+
+func TestKSZPhysicalSocketBindRejectsHandoverDuringCallback(t *testing.T) {
+    device := &Device{}
+    if err := device.SetPhysicalNetworkSelection(10, 2); err != nil { t.Fatal(err) }
+    SetPhysicalSocketBinder(func(int, int32, uint64) int32 {
+        if err := device.SetPhysicalNetworkSelection(11, 3); err != nil { t.Fatal(err) }
+        return 0
+    })
+    t.Cleanup(func() { SetPhysicalSocketBinder(nil) })
+    if err := device.BindPhysicalNetworkSocket(41); err == nil {
+        t.Fatal("generation change during bind must invalidate the socket")
+    }
+}
+""", encoding="utf-8")
 
 proxy_path = device_path.parent / "ksz_doh_proxy.go"
 proxy = proxy_path.read_text(encoding="utf-8")
