@@ -493,6 +493,9 @@ object AmneziaWgController {
             check(activeBackend.getState(tunnel) == Tunnel.State.UP && state == Tunnel.State.UP) {
                 "AMNEZIAWG_DID_NOT_START"
             }
+            // The initial Android callback may run before Go returns its tunnel
+            // handle. Republish with a fresh generation now that the handle exists.
+            synchronized(physicalNetworkLock) { publishPhysicalNetworkLocked() }
             applyVerifiedGeoCatalog(context.applicationContext, activeBackend)
             activeConfigFingerprint = fingerprint(configText)
             persistAwgReason(context, "awg_tunnel_started", "local_tunnel_up_waiting_peer",
