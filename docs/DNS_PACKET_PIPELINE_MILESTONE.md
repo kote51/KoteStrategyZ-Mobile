@@ -17,3 +17,18 @@ The pinned AmneziaWG Go packet loop now has a fail-closed UDP/53 interception pa
 - Oversized UDP DNS answers are reduced to a standards-compliant TC response containing the full question when it fits the tunnel MTU. The client may retry over TCP.
 
 Not complete: TCP/53 is not yet terminated by the DoH proxy. A correct implementation requires a bounded TCP state machine or an embedded TCP/IP stack (SYN/ACK, sequence tracking, retransmission, windows, FIN/RST and timeouts); simply treating TCP payloads as DNS datagrams would corrupt connections. Fragment reassembly is also not implemented. The current UDP path is an implementation milestone, not proof of end-to-end DNS operation on Android; device-level route, TLS, loss/recovery and leak tests remain required.
+
+
+## 2026-12-16 native route-candidate integration and safety gate
+
+The native GeoIP/GeoSite/service classifier is invoked from the existing AmneziaWG outbound TUN reader before the normal AllowedIPs peer lookup. It can attach a country, GeoSite tags, a known service, and a route-policy candidate to an observed flow. DNS A/AAAA answers learned from the in-tunnel DoH response are used for subsequent destination-IP attribution.
+
+The TUN hook now distinguishes **candidate policy** from **applied packet handling** in its diagnostic event. A candidate of DIRECT is explicitly reported as `DIRECT_FORWARDER_NOT_READY`; a candidate of BLOCK is reported as `BLOCK_ENFORCEMENT_NOT_READY`. Until a physical-network packet forwarder and a tested block adapter exist, the packet remains on the existing AWG AllowedIPs/encryption path. No packet is silently skipped or sent to the physical network based solely on a classifier result.
+
+This is an important safe integration step, not completed split routing:
+- The Android control plane still does not load a signed production GeoIP/GeoSite catalog into the native classifier at runtime.
+- Service/GeoSite/country policy configuration is not yet synchronized from user settings into the native packet loop.
+- DIRECT physical-network forwarding, BLOCK enforcement, route-consistent DNS, and real-device route/leak acceptance remain unimplemented.
+- The portable Kotlin `PacketClassificationPipeline` remains a separate tested component; the live native AWG classifier is the packet-loop hook.
+
+Go tests now assert that DIRECT and BLOCK candidates cannot bypass the AWG path before their enforcement adapters are available.
