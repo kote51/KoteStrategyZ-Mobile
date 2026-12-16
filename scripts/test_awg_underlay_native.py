@@ -97,8 +97,9 @@ for token in (
 
 patcher = Path("scripts/patch-awg-underlay-native.py").read_text(encoding="utf-8")
 writes = [i for i in range(len(patcher)) if patcher.startswith('facade_path.write_text(facade, encoding="utf-8")', i)]
-if len(writes) != 1 or writes[0] < patcher.rfind("backend = once(backend,"):
-    raise SystemExit("AWG JNI patcher must persist the final Java facade after adding all declarations")
+backend_write = patcher.rfind('backend_path.write_text(backend, encoding="utf-8")')
+if len(writes) != 1 or writes[0] < patcher.rfind("backend = once(backend,") or writes[0] < backend_write:
+    raise SystemExit("AWG JNI patcher must persist the final Java facade after adding all declarations and writing the backend")
 
 for token in (
     "awgRegisterPhysicalBinder(Class<?> binderClass)",
