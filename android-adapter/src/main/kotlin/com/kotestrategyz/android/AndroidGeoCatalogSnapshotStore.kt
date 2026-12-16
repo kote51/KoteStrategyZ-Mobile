@@ -161,7 +161,7 @@ class AndroidGeoCatalogSnapshotStore(context: Context) : GeoCatalogSnapshotStore
         private const val MAX_SIGNATURE_BYTES = 16 * 1024
         private const val MAX_PLAINTEXT_BYTES = MAX_PAYLOAD_BYTES + MAX_SIGNATURE_BYTES + 128
         private const val MAX_PACKED_BYTES = MAX_PLAINTEXT_BYTES + IV_BYTES + TAG_BYTES
-        private const val AAD = "KSZ-GEO-CATALOG-STORE-V1"
+        private val AAD = "KSZ-GEO-CATALOG-STORE-V1".toByteArray(Charsets.UTF_8)
         private val SHA256_PATTERN = Regex("^[a-fA-F0-9]{64}$")
         private val lock = Any()
     }
