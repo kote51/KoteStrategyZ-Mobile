@@ -18,6 +18,7 @@ physical_bridge_test = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_
 proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text(encoding="utf-8")
 controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 prepare_engine = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
+# The generated module uses explicit plugin IDs; it does not depend on a version catalog.
 binder = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
 
 for token in (
