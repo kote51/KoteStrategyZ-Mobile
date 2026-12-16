@@ -181,7 +181,7 @@ object AmneziaWgController {
                     return@scheduleAtFixedRate
                 }
                 val current = lastHandshakeEpochSeconds()
-                if (current > baseline) {
+                if (baseline >= 0L && current > 0L && current > baseline) {
                     if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
                         persistAwgReason(context, "awg_peer_handshake_confirmed_after_underlay",
                             "peer_handshake_recovered", "После смены физической сети получен новый handshake от AWG peer.")
