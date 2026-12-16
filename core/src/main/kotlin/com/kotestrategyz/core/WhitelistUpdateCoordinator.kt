@@ -45,14 +45,23 @@ class WhitelistUpdateCoordinator(
     fun preview(candidate: WhitelistSnapshot): WhitelistUpdatePreview {
         require(engine.isValidSnapshot(candidate)) { "Whitelist candidate is invalid." }
         val previous = engine.snapshot(candidate.sourceId)
-        val oldKeys = previous?.rules.orEmpty().map { "${it.type}:${it.value}" }.toSet()
-        val newKeys = candidate.rules.map { "${it.type}:${it.value}" }.toSet()
+        val oldKeys = HashSet<Pair<WhitelistRuleType, String>>(previous?.rules?.size ?: 0)
+        previous?.rules?.forEach { oldKeys.add(it.type to it.value) }
+        val newKeys = HashSet<Pair<WhitelistRuleType, String>>(candidate.rules.size)
+        var addedRules = 0
+        candidate.rules.forEach { rule ->
+            val key = rule.type to rule.value
+            newKeys.add(key)
+            if (key !in oldKeys) addedRules++
+        }
+        var removedRules = 0
+        oldKeys.forEach { key -> if (key !in newKeys) removedRules++ }
         return WhitelistUpdatePreview(
             candidate = candidate.copy(rules = candidate.rules.toList()),
             expectedPreviousRevision = previous?.revision,
             expectedPreviousSha256 = previous?.contentSha256,
-            addedRules = (newKeys - oldKeys).size,
-            removedRules = (oldKeys - newKeys).size,
+            addedRules = addedRules,
+            removedRules = removedRules,
         )
     }
 
