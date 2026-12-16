@@ -51,7 +51,7 @@ def validate(content: str, adr_numbers: set[str], root: Path = ROOT) -> list[str
                 if target.startswith(("https://", "http://", "#")):
                     errors.append(f"{adr}: {column} evidence must use repository-local links: {target}")
                     continue
-                resolved = (ADR_DIR / target.split("#", 1)[0]).resolve()
+                resolved = (root / "docs" / "adr" / target.split("#", 1)[0]).resolve()
                 if not resolved.is_relative_to(root.resolve()) or not resolved.is_file():
                     errors.append(f"{adr}: broken or out-of-repository evidence link: {target}")
     return errors
