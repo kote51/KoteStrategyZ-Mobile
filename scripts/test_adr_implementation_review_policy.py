@@ -9,8 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = "docs/adr/IMPLEMENTATION_REVIEW.md"
-ROW = re.compile(r"^\\| (ADR-\\d{4}) \\| (NOT_REVIEWED|PARTIAL|VERIFIED) \\| ([^|]+?) \\| (.+?) \\| (.+?) \\| (.+?) \\|$", re.MULTILINE)
-LINK = re.compile(r"\\[[^\\]]+\\]\\(([^)]+)\\)")
+ROW = re.compile(r"^\| (ADR-\d{4}) \| (NOT_REVIEWED|PARTIAL|VERIFIED) \| ([^|]+?) \| (.+?) \| (.+?) \| (.+?) \|$", re.MULTILINE)
+LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
 def parse_rows(content: str) -> dict[str, dict[str, str]]:
