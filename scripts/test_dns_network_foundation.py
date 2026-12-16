@@ -77,9 +77,9 @@ for item in [
     "private fun setConnectionIndicator(color: Int, message: String)",
     "successfulTlsHosts", "successfulTcpHosts", "totalTestedHosts",
     "greenThreshold", "warningThreshold",
-    "setConnectionIndicator(Color.rgb(22, 163, 74)",
-    "setConnectionIndicator(Color.rgb(255, 181, 71)",
-    "setConnectionIndicator(Color.rgb(220, 38, 38)",
+    "setConnectionIndicator(KszTheme.success",
+    "setConnectionIndicator(KszTheme.warning",
+    "setConnectionIndicator(KszTheme.statusError",
     "Качество физической сети: ожидает проверки",
 ]:
     if item not in activity:
