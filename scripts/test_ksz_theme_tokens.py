@@ -35,3 +35,24 @@ for path in targets:
     if "@color/ksz_" not in text:
         raise SystemExit(f"No shared KSZ color token referenced by: {path}")
 print(f"KSZ semantic theme contract OK: {len(entries)} tokens, {len(targets)} XML resources")
+
+
+# KSZ-owned programmatic screens consume the shared semantic palette.
+repo_root = Path(__file__).resolve().parents[1]
+adapter = repo_root / "android-adapter/src/main/kotlin/com/kotestrategyz/android"
+palette_source = (adapter / "KszTheme.kt").read_text(encoding="utf-8")
+required_palette = {
+    "statusBar", "canvas", "accentCyan", "textPrimary", "surface",
+    "stroke", "textBody", "surfaceRaised", "textSecondary", "statusError",
+    "danger", "success", "warning", "white",
+}
+missing_palette = sorted(name for name in required_palette if not re.search(rf"\\b{name}\\s*=", palette_source))
+if missing_palette:
+    raise SystemExit("Missing shared KSZ theme colors: " + ", ".join(missing_palette))
+for filename in ("AmneziaWgActivity.kt", "NetworkDiagnosticsActivity.kt"):
+    source = (adapter / filename).read_text(encoding="utf-8")
+    if "Color.rgb(" in source or "Color.WHITE" in source:
+        raise SystemExit(f"Hard-coded color remains in KSZ screen: {filename}")
+    if "KszTheme." not in source:
+        raise SystemExit(f"KSZ screen does not use shared theme: {filename}")
+print("KSZ shared Kotlin theme contract OK: semantic palette and both primary screens")
