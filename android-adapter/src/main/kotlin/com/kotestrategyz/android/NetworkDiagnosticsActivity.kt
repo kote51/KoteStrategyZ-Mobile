@@ -212,7 +212,7 @@ class NetworkDiagnosticsActivity : Activity() {
             text = "Самопроверка и восстановление MTProto"
             isAllCaps = false
             setTextColor(KszTheme.white)
-            setBackgroundColor(Color.rgb(38, 63, 88))
+            setBackgroundColor(KszTheme.surfaceBlueMuted)
             setOnClickListener {
                 AmneziaMtProtoRelayService.recover(this@NetworkDiagnosticsActivity)
                 KszEventLog.record(this@NetworkDiagnosticsActivity, "mtproto_self_repair_requested")
