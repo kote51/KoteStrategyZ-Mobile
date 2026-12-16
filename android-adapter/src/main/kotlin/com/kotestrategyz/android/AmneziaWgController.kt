@@ -185,6 +185,12 @@ object AmneziaWgController {
         val result = KszPhysicalNetworkSocketBinder.publishSelectedNetwork(
             connectivity, selected, generation,
         )
+        // Publish the exact same identity/generation to Go. A rejected or
+        // ambiguous Android selection clears the native admission state.
+        backend?.publishPhysicalNetworkSelection(
+            if (result == KszPhysicalNetworkSocketBinder.OK) selected?.hashCode() ?: -1 else -1,
+            generation,
+        )
         if (result != KszPhysicalNetworkSocketBinder.OK) {
             physicalNetworkAppContext?.let { context ->
                 KszEventLog.record(context, "direct_underlay_selection_not_ready", "WARN",
@@ -204,7 +210,9 @@ object AmneziaWgController {
             physicalNetworkConnectivity = null
             physicalNetworkAppContext = null
             physicalNetworks.clear()
-            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(physicalNetworkGeneration.incrementAndGet())
+            val generation = physicalNetworkGeneration.incrementAndGet()
+            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation)
+            backend?.publishPhysicalNetworkSelection(-1, generation)
         }
     }
 
