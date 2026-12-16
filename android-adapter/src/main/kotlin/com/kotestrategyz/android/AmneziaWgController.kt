@@ -249,6 +249,42 @@ object AmneziaWgController {
         }
     }
 
+    /**
+     * Install a publisher-signed catalog through the same repository used at startup.
+     * The repository verifies the detached signature and full schema before atomically
+     * persisting it. If the single AWG TUN is already up, refresh its live classifier;
+     * otherwise the verified snapshot is applied on the next connect.
+     *
+     * Network retrieval is intentionally separate: callers must provide bounded,
+     * already downloaded payload/signature bytes and must not run this on the UI thread.
+     */
+    fun installSignedGeoCatalog(
+        context: Context,
+        payloadBytes: ByteArray,
+        detachedSignature: ByteArray,
+    ): com.kotestrategyz.core.GeoCatalogInstallResult = synchronized(lock) {
+        val appContext = context.applicationContext
+        val repository = GeoCatalogRuntime.repository(appContext)
+        val result = repository.install(payloadBytes, detachedSignature)
+        when (result) {
+            is com.kotestrategyz.core.GeoCatalogInstallResult.Installed -> {
+                val activeBackend = backend
+                if (activeBackend != null &&
+                    runCatching { activeBackend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
+                ) {
+                    applyVerifiedGeoCatalog(appContext, activeBackend)
+                }
+                KszEventLog.record(appContext, "geo_catalog_verified_and_persisted",
+                    details = mapOf("revision" to result.catalog.revision.toString()))
+            }
+            is com.kotestrategyz.core.GeoCatalogInstallResult.Rejected -> {
+                KszEventLog.record(appContext, "geo_catalog_update_rejected", "WARN",
+                    mapOf("reason" to result.reasonCode))
+            }
+        }
+        result
+    }
+
     /** Must be called off the main thread after VpnService authorization. */
     fun connect(context: Context, configText: String) = synchronized(lock) {
         require(configText.isNotBlank() && configText.length <= MAX_CONFIG_CHARS) {
