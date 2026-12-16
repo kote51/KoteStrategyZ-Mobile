@@ -390,6 +390,16 @@ class AmneziaMtProtoRelayService : Service() {
                         }.getOrNull()
                         if (candidate != null) {
                             val (switchedBinding, switchedGeneration) = candidate
+                            prefs.edit()
+                                .putString(
+                                    "ksz_mtproto_last_transition_reason",
+                                    if (currentBinding.routeName == switchedBinding.routeName) {
+                                        "Автоматическая проверка изменила параметры маршрута."
+                                    } else {
+                                        "Автоматически выбран другой доступный маршрут: ${currentBinding.routeName} → ${switchedBinding.routeName}."
+                                    },
+                                )
+                                .apply()
                             KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
                                 "from" to currentBinding.routeName, "to" to switchedBinding.routeName,
                             ))
@@ -1020,6 +1030,13 @@ class AmneziaMtProtoRelayService : Service() {
             }
             generation
         }
+        recoveryPrefs.edit()
+            .putString("ksz_mtproto_last_transition_reason", when (event) {
+                "available" -> "Обнаружена новая сеть; проверяется доступность маршрута."
+                "lost" -> "Текущая сеть потеряна; требуется выбрать доступный маршрут."
+                else -> "Изменились параметры сети; маршрут будет перепроверен."
+            })
+            .apply()
         KszEventLog.record(this, "mtproto_underlay_network_changed", "WARN", mapOf(
             "event" to event, "network" to id, "kind" to details.first,
             "validated" to details.second.toString(),
@@ -1161,7 +1178,11 @@ class AmneziaMtProtoRelayService : Service() {
                                 .putBoolean("ksz_mtproto_proxy_running", false)
                                 .putBoolean("ksz_mtproto_proxy_healthy", false)
                                 .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
-                                .putString("ksz_mtproto_proxy_error", "UNDERLAY_ROUTE_RESELECT_FAILED")
+    .putString("ksz_mtproto_proxy_error", "UNDERLAY_ROUTE_RESELECT_FAILED")
+                                .putString(
+                                    "ksz_mtproto_last_transition_reason",
+                                    "Не удалось повторно выбрать маршрут после смены сети; релей остановлен до восстановления.",
+                                )
                                 .apply()
                             true
                         }
