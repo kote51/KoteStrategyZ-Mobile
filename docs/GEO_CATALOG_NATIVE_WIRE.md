@@ -44,3 +44,12 @@ The digest is calculated over the exact UTF-8 bytes of the payload JSON value, e
 SHA-256 detects accidental corruption and mismatched payload bytes; it does not authenticate a catalog publisher. The Android updater must verify a trusted signature and source/license metadata before invoking the native update API. A digest supplied alongside attacker-controlled data is not a signature.
 
 The current implementation is a Go-side parser and atomic snapshot primitive only. It is not yet exposed through JNI, called by Android, populated from downloaded production GeoIP/GeoSite datasets, or used to enable physical-network DIRECT forwarding. The existing packet path remains fail-closed through AmneziaWG.
+
+
+## Android/JNI transport boundary
+
+The pinned AmneziaWG Android build now generates a narrow live-snapshot entry point through `GoBackend` → JNI → the existing Go tunnel handle → the active `device.Device` classifier. It does not create another tunnel or restart the active one. The Go handle map is read-locked while the replacement runs, so a concurrent handle close cannot invalidate the selected device during the call.
+
+The Java boundary rejects empty snapshots, snapshots larger than 16 MiB, and non-ASCII Java strings. This is intentional: JNI `GetStringUTFChars` uses modified UTF-8. The Android serializer must emit ASCII JSON and encode any non-ASCII JSON characters as `\uXXXX` escapes. The Go decoder continues to enforce the version, exact payload digest, strict fields, size limits, and atomic publication.
+
+**Security gate remains closed:** SHA-256 is an integrity check, not publisher authentication. The Android application must verify a trusted publisher signature over the canonical signed catalog before calling `GoBackend.replaceLiveCatalogSnapshot`. The current controller does not yet invoke this API, and no catalog download, signature trust store, expiry policy, or rollback protection is claimed complete. Route decisions remain observational and applied traffic continues through AWG.
