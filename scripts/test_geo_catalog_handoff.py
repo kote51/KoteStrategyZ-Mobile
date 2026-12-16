@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Guard the verified Geo catalog handoff across every AWG Device lifecycle."""
+# ADR: ADR-0002 — verified catalog state follows the active AWG Device lifecycle.
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
