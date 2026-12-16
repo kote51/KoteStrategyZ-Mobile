@@ -60,7 +60,7 @@ object KszPhysicalNetworkSocketBinder {
             return@synchronized NETWORK_NOT_VALIDATED
         }
         selectedNetwork = network
-        selectedNetworkId = network.hashCode()
+        selectedNetworkId = network.hashCode() and Int.MAX_VALUE
         selectedConnectivity = connectivity
         OK
     }
