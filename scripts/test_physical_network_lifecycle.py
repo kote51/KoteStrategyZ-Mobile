@@ -16,6 +16,8 @@ required = (
     "physicalNetworks.values.singleOrNull()",
     "physicalNetworkGeneration.incrementAndGet()",
     "KszPhysicalNetworkSocketBinder.publishSelectedNetwork(",
+    "backend?.publishPhysicalNetworkSelection(",
+    "synchronized(physicalNetworkLock) { publishPhysicalNetworkLocked() }",
     "KszPhysicalNetworkSocketBinder.clearSelectedNetwork(",
     "stopPhysicalNetworkPublication()",
     "connectivity.unregisterNetworkCallback(callback)",
