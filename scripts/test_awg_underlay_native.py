@@ -130,7 +130,7 @@ for token in (
 ):
     if token not in api:
         raise SystemExit(f"Go physical socket bridge is missing selection/FD contract: {token}")
-if "AWG_BINDER_DST=\"$ENGINE_DIR/awg-tunnel/src/main/java/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine or "rm -f \"$ANDROID_ADAPTER_DST/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine:
+if "AWG_BINDER_DST=\"$ENGINE_DIR/awg-tunnel/src/main/java/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine or "rm -f \"$ANDROID_ADAPTER_DST/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine or "alias(libs.plugins.kotlin.android)" not in prepare_engine or 'kotlinOptions { jvmTarget = "17" }' not in prepare_engine:
     raise SystemExit("Kotlin JNI binder must be compiled in :awg-tunnel to avoid an app/library dependency cycle")
 if "object KszPhysicalNetworkSocketBinder {" not in binder:
     raise SystemExit("Kotlin binder must be public across the app and AWG library module boundary")
