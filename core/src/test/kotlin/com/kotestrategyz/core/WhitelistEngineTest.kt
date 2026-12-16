@@ -297,4 +297,23 @@ class WhitelistEngineTest {
         assertTrue(engine.remove(snapshot.sourceId))
         assertNull(engine.snapshot(snapshot.sourceId))
     }
+    @Test fun engineSnapshotValidationRejectsDuplicateRulesWithoutIntermediateCollections() {
+        val validRule = WhitelistRule(
+            WhitelistRuleType.DOMAIN, "example.com", "community-feed",
+            WhitelistSourceTier.COMMUNITY, "",
+        )
+        val snapshot = WhitelistSnapshot(
+            sourceId = "community-feed",
+            sourceTier = WhitelistSourceTier.COMMUNITY,
+            revision = "r1",
+            contentSha256 = "a".repeat(64),
+            loadedAtEpochMs = 1000,
+            rules = listOf(validRule),
+        )
+        val engine = WhitelistEngine()
+        assertTrue(engine.isValidSnapshot(snapshot))
+        assertFalse(engine.isValidSnapshot(snapshot.copy(rules = listOf(validRule, validRule))))
+    }
+
+
 }
