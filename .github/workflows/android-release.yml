@@ -153,4 +153,5 @@ jobs:
           files: |
             dist/*.apk
             dist/*.txt
+            dist/*.json
             dist/*.tar.gz
