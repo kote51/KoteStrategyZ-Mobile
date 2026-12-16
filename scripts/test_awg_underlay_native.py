@@ -13,6 +13,8 @@ jni = (root / "tools/libwg-go/jni.c").read_text(encoding="utf-8")
 facade = (root / "src/main/java/org/amnezia/awg/GoBackend.java").read_text(encoding="utf-8")
 backend_java = (root / "src/main/java/org/amnezia/awg/backend/GoBackend.java").read_text(encoding="utf-8")
 device = (root / "tools/libwg-go/amneziawg-go/device/device.go").read_text(encoding="utf-8")
+physical_bridge = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_socket_bridge.go").read_text(encoding="utf-8")
+physical_bridge_test = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_socket_bridge_test.go").read_text(encoding="utf-8")
 proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text(encoding="utf-8")
 controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 prepare_engine = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
@@ -122,11 +124,12 @@ for token in (
     if token not in jni:
         raise SystemExit(f"JNI Go-to-Kotlin physical binder callback is incomplete: {token}")
 for token in (
-    "var physicalNetworkSelections = make(map[int32]struct",
     "func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32",
     "func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32",
-    "C.kszBindPhysicalSocket(C.int(fd), C.int(selection.networkID), C.ulonglong(selection.generation))",
-    "the caller retains ownership",
+    "handle.device.BindPhysicalNetworkSocket(int(fd))",
+    "device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32",
+    "C.kszBindPhysicalSocket(C.int(fd), C.int(networkID), C.ulonglong(generation))",
+
 ):
     if token not in api:
         raise SystemExit(f"Go physical socket bridge is missing selection/FD contract: {token}")
@@ -134,6 +137,31 @@ if "AWG_BINDER_DST=\"$ENGINE_DIR/awg-tunnel/src/main/java/com/kotestrategyz/andr
     raise SystemExit("Kotlin JNI binder must be compiled in :awg-tunnel to avoid an app/library dependency cycle")
 if "object KszPhysicalNetworkSocketBinder {" not in binder:
     raise SystemExit("Kotlin binder must be public across the app and AWG library module boundary")
+
+for token in (
+    "kszPhysicalNetwork struct",
+):
+    if token not in device:
+        raise SystemExit(f"AWG Device does not own its physical Network selection: {token}")
+for token in (
+    "func SetPhysicalSocketBinder(",
+    "func (device *Device) SetPhysicalNetworkSelection(",
+    "func (device *Device) BindPhysicalNetworkSocket(fd int) error",
+    "binder(fd, networkID, generation)",
+    "if !current { return errKSZPhysicalNetworkStale }",
+    "the original exactly once",
+):
+    if token not in physical_bridge:
+        raise SystemExit(f"Per-Device physical socket bridge is incomplete: {token}")
+for token in (
+    "TestKSZPhysicalSocketBindRequiresSelection",
+    "TestKSZPhysicalSocketBindUsesPublishedIdentityAndRetainsFD",
+    "TestKSZPhysicalSocketBindRejectsStaleGeneration",
+    "TestKSZPhysicalSocketBindRejectsHandoverDuringCallback",
+):
+    if token not in physical_bridge_test:
+        raise SystemExit(f"Missing Go physical socket bridge regression test: {token}")
+
 if "backend?.publishPhysicalNetworkSelection(" not in controller:
     raise SystemExit("Android lifecycle does not publish selected network identity/generation to Go")
 bind_entry = api.split("func awgBindPhysicalSocket(", 1)[1].split("//export awgGetSocketV4", 1)[0]
