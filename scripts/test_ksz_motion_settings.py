@@ -16,8 +16,8 @@ assert 'android:key="ksz_animation_mode"' in settings_xml
 assert 'android:defaultValue="auto"' in settings_xml
 assert "ValueAnimator.areAnimatorsEnabled()" in motion
 assert "Settings.Global.ANIMATOR_DURATION_SCALE" in motion
-assert 'mode == "off"' in motion
-assert 'mode == "full"' in motion
+assert 'resolvedMode == "off"' in motion
+assert 'resolvedMode == "full"' in motion
 assert "ActivityManager" in motion
 assert "manager.isLowRamDevice" in motion
 assert "memory.lowMemory" in motion
@@ -35,4 +35,4 @@ entries = next(x for x in arrays if x.attrib.get("name") == "ksz_animation_entri
 values = next(x for x in arrays if x.attrib.get("name") == "ksz_animation_values")
 assert [x.text for x in entries] == ["Авто · учитывать память устройства", "Полная · все эффекты", "Лёгкая · одна короткая анимация", "Выключена · без анимации"]
 assert [x.text for x in values] == ["auto", "full", "light", "off"]
-print("KSZ motion settings contract OK: full/light/off, default light, system scale, no animation loops")
+print("KSZ motion settings contract OK: auto low-RAM fallback, full/light/off, system scale, single animator")
