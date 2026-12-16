@@ -188,7 +188,7 @@ object AmneziaWgController {
         // Publish the exact same identity/generation to Go. A rejected or
         // ambiguous Android selection clears the native admission state.
         backend?.publishPhysicalNetworkSelection(
-            if (result == KszPhysicalNetworkSocketBinder.OK) selected?.hashCode() ?: -1 else -1,
+            if (result == KszPhysicalNetworkSocketBinder.OK) selected?.hashCode()?.and(Int.MAX_VALUE) ?: -1 else -1,
             generation,
         )
         if (result != KszPhysicalNetworkSocketBinder.OK) {
