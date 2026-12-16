@@ -53,6 +53,26 @@ class GeoCatalogRepository(
     private val trustedPublisherKey: PublicKey?,
     private val store: GeoCatalogSnapshotStore,
 ) {
+    /**
+     * Return a fully re-decoded and signature-verified snapshot for a runtime consumer.
+     * Byte arrays are copied so callers cannot mutate repository-owned state.
+     */
+    fun currentVerified(): VerifiedGeoCatalog? {
+        val stored = try {
+            store.load()
+        } catch (_: Exception) {
+            return null
+        } ?: return null
+        val verified = verifyStoredSnapshot(stored) ?: return null
+        return verified.copy(
+            payloadBytes = verified.payloadBytes.copyOf(),
+            detachedSignature = verified.detachedSignature.copyOf(),
+            nativeEnvelope = verified.nativeEnvelope.copyOf(),
+            geoIpRecords = verified.geoIpRecords.toList(),
+            geoSiteRecords = verified.geoSiteRecords.toList(),
+        )
+    }
+
     /** Return the persisted snapshot only when its signature and decoded metadata still verify. */
     fun current(): StoredGeoCatalog? {
         val stored = try {
