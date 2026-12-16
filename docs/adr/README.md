@@ -38,3 +38,12 @@ Use the next available four-digit number. Copy 0000-template.md, replace every p
 - [ADR-0004: Treat physical network handover as a new network generation](0004-network-generation-and-handover.md) — Accepted.
 - [ADR-0005: Use bounded, generation-aware recovery for network services](0005-bounded-recovery-and-lifecycle.md) — Accepted.
 - [ADR-0006: Minimize and redact diagnostic data by default](0006-privacy-safe-diagnostics.md) — Accepted.
+
+## Enforced change policy
+
+For each commit that changes architecture-sensitive source (TUN/VPN/AWG, routing, DNS/DoH, GeoIP/GeoSite, network handover, MTProto/proxy, packet flow, lifecycle/recovery, security, or diagnostics), include one of these commit-message lines:
+
+- `ADR: ADR-NNNN` — the referenced record must exist in `docs/adr/`.
+- `ADR-EXEMPTION: <specific reason>` — use only when the change is demonstrably non-architectural; provide at least 20 characters explaining why.
+
+Routine UI and unrelated changes do not require an ADR. The `KSZ ADR change policy` GitHub Actions workflow inspects each commit in the push or pull-request range and rejects missing or unknown references. ADR document/index/link integrity continues to be checked by `scripts/test_adr_docs.py` in the core and Android workflows.
