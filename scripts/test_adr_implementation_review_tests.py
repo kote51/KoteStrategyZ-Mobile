@@ -43,7 +43,7 @@ class AdrImplementationReviewTests(unittest.TestCase):
     def test_missing_test_evidence_fails(self):
         row = self.row.replace("[test](../../tests/source_test.kt)", "none")
         errors = module.validate(row, {"0001"}, self.root)
-        self.assertTrue(any("test evidence" in error for error in errors))
+        self.assertTrue(any("tests evidence" in error for error in errors))
 
     def test_broken_evidence_link_fails(self):
         row = self.row.replace("../../core/source.kt", "../../missing.kt")
