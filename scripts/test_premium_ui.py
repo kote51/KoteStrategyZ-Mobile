@@ -87,6 +87,29 @@ for token in (
 if "KszDashboardStatus.refresh(this, binding.root)" not in source:
     raise SystemExit("Live dashboard status is not refreshed from MainActivity")
 
+# Accessibility contract: headings and changing connection state are announced semantically.
+views = {
+    node.attrib.get(android_id, "").rsplit("/", 1)[-1]: node
+    for node in root.iter()
+    if node.attrib.get(android_id)
+}
+status_view = views.get("status_text")
+if status_view is None or status_view.attrib.get("{http://schemas.android.com/apk/res/android}accessibilityLiveRegion") != "polite":
+    raise SystemExit("Connection status must be exposed as a polite accessibility live region")
+for heading_id in ("status_panel", "network_status_card"):
+    heading = views.get(heading_id)
+    if heading is None:
+        raise SystemExit(f"Accessible dashboard section missing: {heading_id}")
+for node in root.iter():
+    if node.tag.endswith("MaterialButton"):
+        height = node.attrib.get("{http://schemas.android.com/apk/res/android}layout_height", "")
+        label = node.attrib.get("{http://schemas.android.com/apk/res/android}text", "").strip()
+        match = re.fullmatch(r"([0-9]+)dp", height)
+        if not match or int(match.group(1)) < 48:
+            raise SystemExit(f"Dashboard button touch target must be at least 48dp, got {height!r}")
+        if not label:
+            raise SystemExit("Dashboard button is missing an accessible visible text label")
+
 print(
     "KSZ premium UI contract OK: "
     f"{len(layout_ids)} XML IDs, {len(binding_refs)} ViewBinding references, "
