@@ -26,6 +26,14 @@ func TestKSZPhysicalTCPDialBindsBeforeConnect(t *testing.T) {
 		return 0
 	})
 	t.Cleanup(func() { SetPhysicalSocketBinder(nil) })
+	SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32 {
+		if fd < 0 || networkID != 1234 || generation != 9 {
+			t.Errorf("unexpected source verification args fd=%d network=%d generation=%d", fd, networkID, generation)
+			return -1
+		}
+		return 0
+	})
+	t.Cleanup(func() { SetPhysicalSocketVerifier(nil) })
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
