@@ -10,12 +10,16 @@ import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.text.InputType
+import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Spinner
@@ -399,40 +403,72 @@ class AmneziaWgActivity : AppCompatActivity() {
         controls.addView(all, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(none, LinearLayout.LayoutParams(0, -2, 1f))
         val count = TextView(this).apply { setTextColor(KszTheme.textMuted) }
-        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(rows) }
+        // Cache normalized search keys once; ListView recycles row views instead of
+        // rebuilding every CheckBox whenever the query changes.
+        data class SearchableApp(
+            val app: AwgAppSplitRouting.AppEntry,
+            val labelKey: String,
+            val packageKey: String,
+        )
+        val searchableApps = apps.map { app ->
+            SearchableApp(
+                app = app,
+                labelKey = app.label.lowercase(java.util.Locale.ROOT),
+                packageKey = app.packageName.lowercase(java.util.Locale.ROOT),
+            )
+        }
+        var visible = apps
+        val list = ListView(this).apply {
+            choiceMode = ListView.CHOICE_MODE_NONE
+            divider = null
+            isVerticalScrollBarEnabled = true
+        }
+        val countLabel = { "Выбрано: ${selected.size} / найдено: ${visible.size} / всего: ${apps.size}" }
+        val adapter = object : BaseAdapter() {
+            override fun getCount(): Int = visible.size
+            override fun getItem(position: Int): AwgAppSplitRouting.AppEntry = visible[position]
+            override fun getItemId(position: Int): Long = getItem(position).packageName.hashCode().toLong()
+            override fun hasStableIds(): Boolean = true
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val app = getItem(position)
+                val row = (convertView as? CheckBox) ?: CheckBox(this@AmneziaWgActivity).apply {
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    minHeight = dp(48)
+                    textSize = 13f
+                    setTextColor(KszTheme.textBody)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(KszTheme.accentCyan)
+                }
+                row.setOnCheckedChangeListener(null)
+                row.text = app.label + " · " + app.packageName
+                row.isChecked = app.packageName in selected
+                row.setOnCheckedChangeListener { _, checked ->
+                    if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
+                    count.text = countLabel()
+                }
+                return row
+            }
+        }
+        list.adapter = adapter
         panel.addView(search)
         panel.addView(controls)
         panel.addView(count)
-        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(400)))
-        var visible = apps
+        panel.addView(list, LinearLayout.LayoutParams(-1, dp(400)))
         fun render() {
             val query = search.text.toString().trim().lowercase(java.util.Locale.ROOT)
-            visible = apps.filter {
-                query.isEmpty() || it.label.lowercase(java.util.Locale.ROOT).contains(query) ||
-                    it.packageName.lowercase(java.util.Locale.ROOT).contains(query)
-            }
-            rows.removeAllViews()
-            visible.forEach { app ->
-                val item = CheckBox(this).apply {
-                    text = app.label + " · " + app.packageName
-                    isChecked = app.packageName in selected
-                    setOnCheckedChangeListener { _, checked ->
-                        if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
-                        count.text = "Выбрано: ${selected.size} / найдено: ${visible.size} / всего: ${apps.size}"
-                    }
-                }
-                rows.addView(item)
-            }
-            count.text = "Выбрано: ${selected.size} / найдено: ${visible.size} / всего: ${apps.size}"
+            visible = if (query.isEmpty()) apps else searchableApps.asSequence()
+                .filter { it.labelKey.contains(query) || it.packageKey.contains(query) }
+                .map { it.app }
+                .toList()
+            adapter.notifyDataSetChanged()
+            count.text = countLabel()
         }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = render()
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        all.setOnClickListener { selected.addAll(visible.map { it.packageName }); render() }
-        none.setOnClickListener { selected.removeAll(visible.map { it.packageName }.toSet()); render() }
+        all.setOnClickListener { selected.addAll(visible.map { it.packageName }); adapter.notifyDataSetChanged(); count.text = countLabel() }
+        none.setOnClickListener { selected.removeAll(visible.map { it.packageName }.toSet()); adapter.notifyDataSetChanged(); count.text = countLabel() }
         render()
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (mode == AwgAppSplitRouting.Mode.INCLUDE_ONLY) "Через AWG" else "Исключить из AWG")
