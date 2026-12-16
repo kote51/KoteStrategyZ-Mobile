@@ -11,8 +11,9 @@ layout = engine / "app/src/main/res/layout/activity_main.xml"
 activity = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt"
 motion = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt"
 status_helper = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszDashboardStatus.kt"
+mascot = engine / "app/src/main/res/drawable/ksz_cyber_cat_mascot.xml"
 
-for path in (layout, activity, motion, status_helper):
+for path in (layout, activity, motion, status_helper, mascot):
     if not path.is_file():
         raise SystemExit(f"Required generated Android file missing: {path}")
 
@@ -86,6 +87,23 @@ for token in (
         raise SystemExit(f"Live dashboard status source missing required signal: {token}")
 if "KszDashboardStatus.refresh(this, binding.root)" not in source:
     raise SystemExit("Live dashboard status is not refreshed from MainActivity")
+
+# The branded header must use the original, accessible Cyber Cat vector mascot.
+mascot_views = [
+    node for node in root.iter()
+    if node.tag.endswith("ImageView")
+    and node.attrib.get("{http://schemas.android.com/apk/res/android}src") == "@drawable/ksz_cyber_cat_mascot"
+]
+if len(mascot_views) != 1:
+    raise SystemExit("Dashboard must show exactly one Cyber Cat mascot image")
+if mascot_views[0].attrib.get("{http://schemas.android.com/apk/res/android}contentDescription") != "Cyber Cat — маскот KSZ":
+    raise SystemExit("Cyber Cat mascot must have an accessible content description")
+try:
+    mascot_root = ET.parse(mascot).getroot()
+except ET.ParseError as exc:
+    raise SystemExit(f"Cyber Cat vector drawable is invalid: {exc}")
+if mascot_root.tag != "vector" or len(list(mascot_root)) < 3:
+    raise SystemExit("Cyber Cat vector drawable is incomplete")
 
 # Accessibility contract: headings and changing connection state are announced semantically.
 views = {
