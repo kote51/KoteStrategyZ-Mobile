@@ -71,12 +71,13 @@ class AndroidGeoCatalogSnapshotStore(context: Context) : GeoCatalogSnapshotStore
         System.arraycopy(encrypted, 0, packed, cipher.iv.size, encrypted.size)
         require(packed.size <= MAX_PACKED_BYTES) { "GEO_STORE_SIZE_INVALID" }
 
-        val output = atomicFile().startWrite()
+        val atomic = atomicFile()
+        val output = atomic.startWrite()
         try {
             output.write(packed)
-            atomicFile().finishWrite(output)
+            atomic.finishWrite(output)
         } catch (error: Throwable) {
-            atomicFile().failWrite(output)
+            atomic.failWrite(output)
             throw error
         }
     }
