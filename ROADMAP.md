@@ -167,7 +167,7 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 
 ## 10. UI and user controls
 
-- [ ] Show truthful VPN/TUN, DNS provider/transport, resolver health, latency, MTProto transport, and recovery state.
+- [~] Show truthful VPN/TUN, DNS provider/transport, resolver health, latency, MTProto transport, and recovery state. Initial AmneziaWG screen summary now distinguishes tunnel/handshake, validated internet reachability, MTProto relay health, and configured MTProto route mode. DNS/DoH is explicitly shown as unverified because end-to-end resolver telemetry is not yet wired; actual transport/latency and recovery-reason telemetry remain pending.
 - [ ] Show automatic-switch and recovery reasons in understandable language.
 - [ ] Provide Auto and manual modes, resolver selection/pinning, and clear controls without silently overriding user choices.
 - [ ] Keep service-specific controls and diagnostics understandable; distinguish "socket connected" from "service verified".
