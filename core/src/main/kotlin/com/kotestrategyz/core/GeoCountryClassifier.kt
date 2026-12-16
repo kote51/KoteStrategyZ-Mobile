@@ -2,8 +2,9 @@ package com.kotestrategyz.core
 
 import java.net.InetAddress
 import java.util.Locale
+import com.google.re2j.Pattern as SafePattern
 
-enum class GeoSiteMatchType { FULL, DOMAIN, KEYWORD }
+enum class GeoSiteMatchType { FULL, DOMAIN, KEYWORD, REGEX }
 
 data class GeoIpRecord(
     val countryCode: String,
@@ -20,6 +21,8 @@ data class GeoSiteRecord(
     /** Optional ISO-3166-1 alpha-2 country hint carried by a country-specific GeoSite list. */
     val countryCode: String? = null,
     val priority: Int = 0,
+    /** V2Fly GeoSite rule attributes, preserved by the binary decoder. */
+    val attributes: Map<String, String> = emptyMap(),
 )
 
 data class GeoCatalogSnapshot(
@@ -65,6 +68,7 @@ class GeoCountryClassifier(snapshot: GeoCatalogSnapshot) {
         val sourceId: String,
         val countryCode: String?,
         val priority: Int,
+        val regex: SafePattern?,
     )
 
     private val ipRecords: List<ParsedCidr>
@@ -103,9 +107,15 @@ class GeoCountryClassifier(snapshot: GeoCatalogSnapshot) {
                         char.isWhitespace() || char.isISOControl()
                     }
                 } ?: error("GEO_KEYWORD_INVALID")
+                GeoSiteMatchType.REGEX -> record.domain.takeIf {
+                    it.isNotBlank() && it.length <= 1024 && it.none { char -> char.isISOControl() }
+                } ?: error("GEO_REGEX_INVALID")
             }
             val country = record.countryCode?.let { normalizeCountry(it) ?: error("GEO_COUNTRY_INVALID") }
-            ParsedDomain(record.tag.lowercase(Locale.ROOT), domain, record.matchType, record.sourceId, country, record.priority)
+            val compiled = if (record.matchType == GeoSiteMatchType.REGEX) {
+                runCatching { SafePattern.compile(domain) }.getOrElse { error("GEO_REGEX_INVALID") }
+            } else null
+            ParsedDomain(record.tag.lowercase(Locale.ROOT), domain, record.matchType, record.sourceId, country, record.priority, compiled)
         }.sortedWith(
             compareByDescending<ParsedDomain> { it.domain.length }
                 .thenByDescending { it.priority }
@@ -122,6 +132,7 @@ class GeoCountryClassifier(snapshot: GeoCatalogSnapshot) {
                 GeoSiteMatchType.FULL -> host == record.domain
                 GeoSiteMatchType.DOMAIN -> host == record.domain || host.endsWith(".${record.domain}")
                 GeoSiteMatchType.KEYWORD -> host.contains(record.domain)
+                GeoSiteMatchType.REGEX -> record.regex!!.matcher(host).find()
             }
         }
 
