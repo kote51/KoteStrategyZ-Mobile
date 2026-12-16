@@ -30,7 +30,7 @@ class ReviewPolicyTests(unittest.TestCase):
         self.assertTrue(any(REGISTER in e for e in errors))
 
     def test_requires_new_review_sha(self):
-        errors = evaluate(BASE, HEAD, {REGISTER, "src/owner.kt"}, set(), self.root)
+        errors = evaluate(BASE, BASE, {REGISTER, "src/owner.kt"}, set(), self.root)
         self.assertTrue(any("not refreshed" in e for e in errors))
 
     def test_refreshed_sha_must_be_in_range(self):
