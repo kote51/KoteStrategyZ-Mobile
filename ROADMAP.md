@@ -561,7 +561,7 @@ Portable core foundation, encrypted Android persistence, and the first user-faci
 
 Provide a user-visible release history and a persistent, privacy-safe record of update attempts. The detailed product behavior, state model, security constraints, and acceptance criteria are defined in [docs/UPDATE_HISTORY_AND_RESULTS.md](docs/UPDATE_HISTORY_AND_RESULTS.md).
 
-- [~] Show installed app versionName and versionCode from Android PackageManager; selected stable/preview channel display and selection remain pending.
+- [~] Show installed app versionName and versionCode from Android PackageManager, display the selected update channel, and persist Stable/Preview selection in app preferences; channel-aware GitHub release retrieval remains pending.
 - [~] Add the portable release-history model: channel filtering, immutable-tag deduplication, newest-first ordering, versionCode comparison, and release evidence fields are implemented in `KszUpdateHistory`; GitHub Releases retrieval and the Android UI remain pending.
 - [~] Add the portable update-attempt record and bounded journal helper (100 entries, deduplication by attempt ID, clear operation); encrypted Android Keystore + AtomicFile persistence in app-private no-backup storage now supports list/get/upsert/delete/clear with bounded decoding and stable reason-code validation. redacted JSON export, user-confirmed clear action, and a read-only timeline UI are implemented; end-to-end Android persistence and device validation remain pending.
 - [~] Add a deterministic portable update state machine for lookup, download/verification failures, installer handoff, cancellation, pending, unknown outcome, and verified installation; Android lifecycle integration and durable persistence remain pending.
