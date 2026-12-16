@@ -22,6 +22,7 @@ required = [
     "WHITELIST_STORE_DUPLICATE_SOURCE",
     "sourceIds.add(sourceId)",
     "cipher.doFinal(packed, IV_LENGTH, packed.size - IV_LENGTH)",
+    "GCMParameterSpec(TAG_BITS, packed, 0, IV_LENGTH)",
     "sourceIdPattern.matches(snapshot.sourceId)",
     "contentSha256Pattern.matches(snapshot.contentSha256)",
     "HashSet<Pair<WhitelistRuleType, String>>(snapshot.rules.size)",
@@ -32,6 +33,9 @@ required = [
 missing = [item for item in required if item not in source]
 if missing:
     raise SystemExit("Encrypted whitelist snapshot storage contract missing: " + ", ".join(missing))
+
+if "packed.copyOfRange(0, IV_LENGTH)" in source:
+    raise SystemExit("Whitelist decryption must pass the IV slice without copying it")
 
 if "packed.copyOfRange(IV_LENGTH, packed.size)" in source:
     raise SystemExit("Whitelist decryption must not allocate a second ciphertext-sized byte array")
