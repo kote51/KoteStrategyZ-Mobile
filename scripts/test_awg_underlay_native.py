@@ -17,6 +17,11 @@ proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text
 for token in (
     "private volatile int currentTunnelHandle = -1",
     "awgNotifyUnderlayChanged(backend.currentTunnelHandle)",
+    "if (validated == 0)",
+    "!event.equals(\"TUN_UP\")",
+    "AWG_BIND_REFRESH_DEFERRED",
+    "AWG_BIND_REFRESH_FAILED",
+    "AWG_BIND_REFRESHED",
     "networkIds.add(network.hashCode() + \":\" + caps.hashCode() + \":\" + (links == null ? 0 : links.hashCode()))",
     "final Network defaultNetwork = defaultUnderlayNetwork",
     "defaultNetwork.hashCode()",
@@ -26,12 +31,12 @@ for token in (
 ):
     if token not in backend:
         raise SystemExit(f"Android AWG backend does not publish stable underlay transitions: {token}")
-if "awgNotifyUnderlayChanged" not in facade:
+if "public static native int awgNotifyUnderlayChanged(int handle)" not in facade:
     raise SystemExit("Java native facade is missing awgNotifyUnderlayChanged")
 for token in (
     "var tunnelHandlesMu sync.RWMutex",
-    "func awgNotifyUnderlayChanged(tunnelHandle int32)",
-    "handle.device.NotifyUnderlayChanged()",
+    "func awgNotifyUnderlayChanged(tunnelHandle int32) int32",
+    "if err := handle.device.NotifyUnderlayChanged(); err != nil { return -1 }
 ):
     if token not in api:
         raise SystemExit(f"Go Android API is missing synchronized underlay callback: {token}")
@@ -46,7 +51,9 @@ for token in (
     if token not in device:
         raise SystemExit(f"AWG Device is missing underlay lifecycle state: {token}")
 for token in (
-    "func (device *Device) NotifyUnderlayChanged()",
+    "func (device *Device) NotifyUnderlayChanged() error",
+    "if err := device.BindUpdate(); err != nil {",
+    "device.log.Infof(\"KSZ underlay changed; UDP bind refreshed without cycling TUN\")",
     "device.kszTunWriteMu.Lock()",
     "device.kszDoHRouteProof.reset()",
     "context.AfterFunc(underlayCtx, cancel)",
