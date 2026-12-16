@@ -113,6 +113,9 @@ jobs:
       - name: Test encrypted GeoIP catalog storage
         run: python3 scripts/test_geo_catalog_android_store.py
 
+      - name: Test encrypted APK update-attempt storage
+        run: python3 scripts/test_update_attempt_store.py
+
       - name: Test verified Geo catalog TUN handoff lifecycle
         run: python3 scripts/test_geo_catalog_handoff.py
       - name: Test bounded HTTPS Geo catalog update transport
