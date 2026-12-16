@@ -16,6 +16,10 @@ import org.amnezia.awg.config.Config
 import java.io.BufferedReader
 import java.io.StringReader
 import java.security.MessageDigest
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Adapter over the official AmneziaWG Android userspace backend.
@@ -29,6 +33,9 @@ object AmneziaWgController {
     private const val BYEDPI_STOP_TIMEOUT_MS = 15_000L
     private const val STOP_POLL_INTERVAL_MS = 100L
     private val lock = Any()
+    private val peerCheckExecutor = Executors.newSingleThreadScheduledExecutor()
+    private val peerCheckGeneration = AtomicLong(0L)
+    @Volatile private var peerCheckTask: ScheduledFuture<*>? = null
     @Volatile private var backend: GoBackend? = null
     @Volatile private var state: Tunnel.State = Tunnel.State.DOWN
     @Volatile private var configuredEndpoint: String? = null
@@ -165,6 +172,36 @@ object AmneziaWgController {
      * Values -1/-2/-3 retain the upstream backend's parse/error/inactive meanings;
      * zero means the peer has not completed a handshake yet.
      */
+    /** Confirm that the peer completed a NEW handshake after the latest underlay bind refresh. */
+    private fun scheduleUnderlayPeerHandshakeCheck(context: Context) {
+        val generation = peerCheckGeneration.incrementAndGet()
+        peerCheckTask?.cancel(false)
+        peerCheckTask = peerCheckExecutor.schedule({
+            val baseline = lastHandshakeEpochSeconds()
+            val deadline = SystemClock.elapsedRealtime() + 30_000L
+            val task = peerCheckExecutor.scheduleAtFixedRate({
+                if (peerCheckGeneration.get() != generation || !isRunning()) return@scheduleAtFixedRate
+                val current = lastHandshakeEpochSeconds()
+                if (current > baseline) {
+                    if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
+                        persistAwgReason(context, "awg_peer_handshake_confirmed_after_underlay",
+                            "peer_handshake_recovered", "После смены физической сети получен новый handshake от AWG peer.")
+                        KszEventLog.record(context, "awg_peer_handshake_confirmed_after_underlay", details = mapOf(
+                            "baseline_epoch_seconds" to baseline.toString(), "handshake_epoch_seconds" to current.toString()))
+                        peerCheckTask?.cancel(false)
+                    }
+                } else if (SystemClock.elapsedRealtime() >= deadline && peerCheckGeneration.compareAndSet(generation, generation + 1)) {
+                    persistAwgReason(context, "awg_peer_handshake_not_confirmed_after_underlay",
+                        "peer_handshake_timeout", "После смены физической сети за 30 секунд новый handshake от AWG peer не получен.", "WARN")
+                    KszEventLog.record(context, "awg_peer_handshake_not_confirmed_after_underlay", "WARN", mapOf(
+                        "baseline_epoch_seconds" to baseline.toString(), "last_handshake_epoch_seconds" to current.toString()))
+                    peerCheckTask?.cancel(false)
+                }
+            }, 1, 1, TimeUnit.SECONDS)
+            peerCheckTask = task
+        }, 0, TimeUnit.MILLISECONDS)
+    }
+
     fun lastHandshakeEpochSeconds(): Long = synchronized(lock) {
         val current = backend ?: return@synchronized -3L
         runCatching { current.getLastHandshake(tunnel) }.getOrDefault(-2L)
@@ -213,10 +250,13 @@ object AmneziaWgController {
             }.ifEmpty { listOf("none") }.joinToString("+")
             val underlayLost = event == "LOST" || event.endsWith("_LOST")
             when (event) {
-                "AWG_BIND_REFRESHED" -> persistAwgReason(
-                    context.applicationContext, "awg_underlay_bind_refreshed", "udp_bind_refreshed",
-                    "Новая физическая сеть подтверждена Android; UDP-сокеты AWG перепривязаны. Ответ peer ещё проверяется handshake.",
-                )
+                "AWG_BIND_REFRESHED" -> {
+                    persistAwgReason(
+                        context.applicationContext, "awg_underlay_bind_refreshed", "udp_bind_refreshed",
+                        "Новая физическая сеть подтверждена Android; UDP-сокеты AWG перепривязаны. Ответ peer ещё проверяется handshake.",
+                    )
+                    scheduleUnderlayPeerHandshakeCheck(context.applicationContext)
+                }
                 "AWG_BIND_REFRESH_FAILED" -> persistAwgReason(
                     context.applicationContext, "awg_underlay_bind_refresh_failed", "udp_bind_refresh_failed",
                     "Android обнаружил новую сеть, но перепривязать UDP-сокеты AWG не удалось. Связь с peer не подтверждена.",
@@ -405,6 +445,9 @@ object AmneziaWgController {
 
     /** Must be called off the main thread. */
     fun disconnect(context: Context? = null) = synchronized(lock) {
+        peerCheckGeneration.incrementAndGet()
+        peerCheckTask?.cancel(false)
+        peerCheckTask = null
         val activeBackend = backend ?: run {
             activeConfigFingerprint = null
             context?.let { KszEventLog.record(it, "awg_disconnect_requested_but_inactive", "WARN") }
