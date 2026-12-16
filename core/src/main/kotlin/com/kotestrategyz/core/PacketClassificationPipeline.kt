@@ -6,6 +6,7 @@ data class PacketClassification(
     val dnsAddressesLearned: Int = 0,
     val trafficKind: PacketTrafficKind = PacketTrafficKind.UNKNOWN,
     val geo: GeoClassification? = null,
+    val routeDecision: DestinationRouteDecision? = null,
 )
 
 /**
@@ -20,6 +21,7 @@ class PacketClassificationPipeline(
     private val tcpStreams: TcpPayloadAssembler = TcpPayloadAssembler(),
     private val tcpDnsStreams: TcpPayloadAssembler = TcpPayloadAssembler(maxBytesPerFlow = 8 * 1024),
     private val geoClassifier: GeoCountryClassifier? = null,
+    private val routePolicy: DestinationRoutePolicy? = null,
 ) {
     private var lastNetworkGeneration: Long? = null
 
@@ -52,9 +54,11 @@ class PacketClassificationPipeline(
 
         if (decoded.protocol == TransportProtocol.UDP && decoded.destination.port == DNS_PORT) {
             hostname = HostnameExtractor.dnsQuestionHostname(decoded.payload)
+            val service = classifier.classify(hostname)
+            val geo = geoClassifier?.classify(hostname, null)
             return PacketClassification(
-                classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS,
-                geoClassifier?.classify(hostname, null),
+                service, hostname, learned, PacketTrafficKind.DNS, geo,
+                routePolicy?.decide(geo, service),
             )
         }
 
@@ -81,9 +85,11 @@ class PacketClassificationPipeline(
                 } else {
                     hostname = HostnameExtractor.dnsQuestionHostname(dnsMessage)
                 }
+                val service = classifier.classify(hostname)
+                val geo = geoClassifier?.classify(hostname, null)
                 return PacketClassification(
-                    classifier.classify(hostname), hostname, learned, PacketTrafficKind.DNS,
-                    geoClassifier?.classify(hostname, null),
+                    service, hostname, learned, PacketTrafficKind.DNS, geo,
+                    routePolicy?.decide(geo, service),
                 )
             }
         }
@@ -111,9 +117,10 @@ class PacketClassificationPipeline(
         ).sorted()
         val flowKey = "$networkGeneration|${decoded.protocol.name}|${endpoints[0]}|${endpoints[1]}"
         val service = flowRoutes.bind(flowKey, hostname)
+        val geo = geoClassifier?.classify(hostname, decoded.destination.address)
         return PacketClassification(
-            service, hostname, learned, decoded.trafficKind,
-            geoClassifier?.classify(hostname, decoded.destination.address),
+            service, hostname, learned, decoded.trafficKind, geo,
+            routePolicy?.decide(geo, service),
         )
     }
 
