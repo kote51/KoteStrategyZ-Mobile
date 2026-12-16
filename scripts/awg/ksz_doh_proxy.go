@@ -512,6 +512,9 @@ func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error
 		cancel()
 		if err == nil {
 			manager.reportSuccess(provider.id, time.Since(started))
+			if device.kszClassifier != nil {
+				device.kszClassifier.learnDNSResponse(dns, response, time.Now())
+			}
 			device.log.Verbosef("KSZ DoH provider selected provider=%s latency_ms=%d", provider.id, time.Since(started).Milliseconds())
 			return response, nil
 		}
