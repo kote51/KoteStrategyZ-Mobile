@@ -23,6 +23,7 @@ required = [
     "sourceIds.add(sourceId)",
     "cipher.doFinal(packed, IV_LENGTH, packed.size - IV_LENGTH)",
     "sourceIdPattern.matches(snapshot.sourceId)",
+    "contentSha256Pattern.matches(snapshot.contentSha256)",
     "HashSet<Pair<WhitelistRuleType, String>>(snapshot.rules.size)",
     "ruleKeys.add(rule.type to rule.value)",
     "atomic.finishWrite(output)",
