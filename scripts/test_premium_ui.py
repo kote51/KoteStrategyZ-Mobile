@@ -89,6 +89,25 @@ for token in (
 if "KszDashboardStatus.refresh(this, binding.root)" not in source:
     raise SystemExit("Live dashboard status is not refreshed from MainActivity")
 
+# Network facts must refresh on network changes, and observers must be lifecycle-bounded.
+for token in (
+    "fun observe(context: Context, root: View)",
+    "registerNetworkCallback(request, callback)",
+    "onAvailable(network:", "onLost(network:",
+    "onCapabilitiesChanged(", "onLinkPropertiesChanged(",
+    "fun stop(context: Context, callback:",
+    "unregisterNetworkCallback(callback)",
+):
+    if token not in status_source:
+        raise SystemExit(f"Live network observer contract missing: {token}")
+for token in (
+    "KszDashboardStatus.observe(this, binding.root)",
+    "KszDashboardStatus.stop(this, it)",
+    "kszDashboardNetworkCallback = null",
+):
+    if token not in source:
+        raise SystemExit(f"Dashboard network observer lifecycle missing: {token}")
+
 # The branded header must use the original, accessible Cyber Cat vector mascot.
 mascot_views = [
     node for node in root.iter()
