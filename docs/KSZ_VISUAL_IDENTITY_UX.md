@@ -160,3 +160,9 @@ Workflow run `49657363832` on the active work branch passed the following UI-spe
 - Responsive layout, screen-reader semantics, minimum touch target audit, contrast measurements, font-scale stress tests, and Android 9+ device screenshots remain unverified.
 - Existing Android screens use a mixture of XML and programmatic views. The next safe step is a component/theme inventory and semantic token extraction, not a broad rewrite.
 
+### Accessibility hardening (2026-12-16)
+
+- The main connection state is exposed as a polite accessibility live region so a changed connection label can be announced by assistive technology.
+- Dashboard section labels for system state, live network status, and tools are marked as accessibility headings.
+- The premium UI contract test now checks these semantics and enforces a minimum 48dp height plus a visible text label for every dashboard MaterialButton.
+- This is source-level regression coverage only. TalkBack behavior, large font rendering, contrast, switch access, and real-device touch usability remain unverified and must stay open in the acceptance checklist.
