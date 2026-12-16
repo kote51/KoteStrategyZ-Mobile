@@ -126,7 +126,7 @@ for token in (
     "func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation int64) int32",
     "func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32",
     "C.kszBindPhysicalSocket(C.int(fd), C.int(selection.networkID), C.ulonglong(selection.generation))",
-    "the Go caller retains ownership",
+    "the caller retains ownership",
 ):
     if token not in api:
         raise SystemExit(f"Go physical socket bridge is missing selection/FD contract: {token}")
