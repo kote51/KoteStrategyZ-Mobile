@@ -95,8 +95,15 @@ class GeoCountryClassifier(snapshot: GeoCatalogSnapshot) {
         siteRecords = snapshot.geoSiteRecords.map { record ->
             require(record.tag.matches(TAG_PATTERN)) { "GEO_TAG_INVALID" }
             require(record.sourceId.isNotBlank() && record.sourceId.length <= 64) { "GEO_SOURCE_INVALID" }
-            val domain = WhitelistNormalizer.normalizeDomain(record.domain)
-                ?: error("GEO_DOMAIN_INVALID")
+            val domain = when (record.matchType) {
+                GeoSiteMatchType.FULL, GeoSiteMatchType.DOMAIN ->
+                    WhitelistNormalizer.normalizeDomain(record.domain) ?: error("GEO_DOMAIN_INVALID")
+                GeoSiteMatchType.KEYWORD -> record.domain.trim().lowercase(Locale.ROOT).takeIf {
+                    it.isNotEmpty() && it.length <= 253 && it.none { char ->
+                        char.isWhitespace() || char.isISOControl()
+                    }
+                } ?: error("GEO_KEYWORD_INVALID")
+            }
             val country = record.countryCode?.let { normalizeCountry(it) ?: error("GEO_COUNTRY_INVALID") }
             ParsedDomain(record.tag.lowercase(Locale.ROOT), domain, record.matchType, record.sourceId, country, record.priority)
         }.sortedWith(
