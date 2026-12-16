@@ -565,3 +565,17 @@ Provide a user-visible release history and a persistent, privacy-safe record of 
 - [ ] Unify version name/code metadata and enforce tag/build/package consistency in release CI.
 - [ ] Add unit, Android integration, interrupted-update, and Android 9+ real-device acceptance tests.
 - [ ] Keep APK update history separate from whitelist/catalog update results and the general diagnostic event log.
+
+## 29. Clear loading, connectivity, and error states
+
+Define consistent user-facing states across KSZ. Detailed behavior and acceptance criteria are in [docs/UI_LOADING_CONNECTIVITY_ERROR_STATES.md](docs/UI_LOADING_CONNECTIVITY_ERROR_STATES.md). This is a specification until UI/state integration and tests are completed.
+
+- [ ] Add a shared typed operation-state model: IDLE, LOADING, RETRYING, SUCCESS, OFFLINE, SERVICE_UNAVAILABLE, TIMEOUT, ERROR, CANCELLED, STALE, and UNKNOWN.
+- [ ] Keep operation progress separate from component health (CONNECTED, CONNECTING, DISCONNECTED, DEGRADED, FAILED, UNKNOWN).
+- [ ] Show actionable plain-language loading and error messages; distinguish device offline, remote-service outage, timeout, invalid input, integrity failure, and user cancellation.
+- [ ] Add bounded, deduplicated retry behavior with backoff; preserve user input and last-known-good configuration.
+- [ ] Label cached results as stale with their last successful update time when refresh fails.
+- [ ] Report AWG, physical underlay, TUN, DNS/DoH, MTProto, catalog updater, and APK updater independently; do not infer global VPN state from internet reachability.
+- [ ] Prevent stale asynchronous callbacks from overwriting newer results after network handover, cancellation, or screen/process recreation.
+- [ ] Add accessible state announcements and reduced-motion/low-memory behavior without relying on color or animation alone.
+- [ ] Add unit, UI, lifecycle, fault-injection, and Android 9+ real-device tests for offline startup, mid-operation loss, remote outage while online, timeout, retry, and recovery.
