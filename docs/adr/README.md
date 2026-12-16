@@ -33,3 +33,4 @@ Use the next available four-digit number. Copy 0000-template.md, replace every p
 ## Index
 
 - [ADR-0001: Keep a single Android VPN/TUN owner](0001-single-android-vpn-tun-owner.md) — Accepted.
+- [ADR-0002: Separate destination classification from route enforcement](0002-separate-classification-from-route-enforcement.md) — Proposed.
