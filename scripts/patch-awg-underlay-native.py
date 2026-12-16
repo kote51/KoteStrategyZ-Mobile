@@ -182,7 +182,7 @@ jni = once(jni,
 """extern void awgTurnOff(int handle);
 """,
 """extern void awgTurnOff(int handle);
-extern void awgNotifyUnderlayChanged(int handle);
+extern int awgNotifyUnderlayChanged(int handle);
 """, "JNI native declaration")
 jni = once(jni,
 """JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
