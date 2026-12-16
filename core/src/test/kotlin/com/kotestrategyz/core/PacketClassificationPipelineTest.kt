@@ -70,6 +70,36 @@ class PacketClassificationPipelineTest {
         assertEquals("youtube.com", quic?.hostname) // Hostname comes from DNS, not encrypted QUIC SNI.
     }
 
+    @Test
+    fun associatesDnsLearnedHostnameWithGeoIpAndGeoSiteForLaterFlow() {
+        val geo = GeoCountryClassifier(
+            GeoCatalogSnapshot(
+                revision = "geo-r1",
+                contentSha256 = "a".repeat(64),
+                geoIpRecords = listOf(GeoIpRecord("RU", "203.0.113.0/24", "fixture-geoip")),
+                geoSiteRecords = listOf(
+                    GeoSiteRecord("ru-media", "youtube.com", GeoSiteMatchType.FULL, "fixture-geosite", "RU"),
+                ),
+            ),
+        )
+        val pipeline = PacketClassificationPipeline(geoClassifier = geo)
+        val dnsReply = dnsAReply("youtube.com", byteArrayOf(203.toByte(), 0, 113, 9))
+        val learned = pipeline.inspect(udpPacket(
+            sourceAddress = byteArrayOf(8, 8, 8, 8), destinationAddress = byteArrayOf(192.toByte(), 0, 2, 10),
+            sourcePort = 53, destinationPort = 53000, payload = dnsReply,
+        ), 1_000)
+        assertEquals(1, learned?.dnsAddressesLearned)
+
+        val flow = pipeline.inspect(udpPacket(
+            sourceAddress = byteArrayOf(192.toByte(), 0, 2, 10), destinationAddress = byteArrayOf(203.toByte(), 0, 113, 9),
+            sourcePort = 53000, destinationPort = 443, payload = quicV1Initial(),
+        ), 1_001)
+        assertEquals("youtube.com", flow?.hostname)
+        assertEquals("RU", flow?.geo?.countryCode)
+        assertEquals(setOf("ru-media"), flow?.geo?.geoSiteTags)
+        assertEquals("203.0.113.0/24", flow?.geo?.matchedGeoIpCidr)
+    }
+
     private fun quicV1Initial() = byteArrayOf(
         0xc0.toByte(), 0, 0, 0, 1, 0, 0, 0, 1, 0
     )
