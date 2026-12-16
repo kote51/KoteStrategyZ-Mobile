@@ -72,6 +72,41 @@ object KszUpdateAttemptStore {
         persist(context, emptyList())
     }
 
+    /** Export only the bounded, already-redacted journal; no URLs or raw exceptions exist here. */
+    fun exportRedacted(context: Context): String = synchronized(lock) {
+        val records = JSONArray()
+        readAll(context).forEach { record ->
+            records.put(JSONObject()
+                .put("id", record.id)
+                .put("started_at", record.startedAtEpochMs)
+                .put("updated_at", record.updatedAtEpochMs)
+                .putNullable("previous_version_name", record.previousVersionName)
+                .putNullable("previous_version_code", record.previousVersionCode)
+                .putNullable("target_version_name", record.targetVersionName)
+                .putNullable("target_version_code", record.targetVersionCode)
+                .putNullable("release_tag", record.releaseTag)
+                .put("channel", record.channel.name)
+                .putNullable("source_commit", record.sourceCommit)
+                .putNullable("workflow_run_id", record.workflowRunId)
+                .putNullable("asset_name", record.assetName)
+                .put("downloaded_bytes", record.downloadedBytes)
+                .putNullable("expected_sha256", record.expectedSha256)
+                .putNullable("observed_sha256", record.observedSha256)
+                .putNullable("signing_certificate_sha256", record.signingCertificateSha256)
+                .put("state", record.state.name)
+                .putNullable("reason_code", record.reasonCode))
+        }
+        JSONObject()
+            .put("format", "ksz-update-attempt-history")
+            .put("version", 1)
+            .put("exported_at", System.currentTimeMillis())
+            .put("records", records)
+            .toString(2)
+            .also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_PLAINTEXT_BYTES) {
+                "UPDATE_EXPORT_SIZE_INVALID"
+            } }
+    }
+
     private fun readAll(context: Context): List<UpdateAttemptRecord> {
         val atomic = atomicFile(context)
         val packed = try {
