@@ -33,5 +33,13 @@ func (device *Device) DialPhysicalNetworkContext(ctx context.Context, network, a
 			return bindErr
 		},
 	}
-	return dialer.DialContext(ctx, network, address)
+	conn, err := dialer.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	if err := device.VerifyPhysicalNetworkSocket(conn); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
