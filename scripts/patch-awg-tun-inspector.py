@@ -16,8 +16,9 @@ source = send.read_text(encoding="utf-8")
 needle = "\t\t\telem.padding = padding\n"
 replacement = needle + (
     '\t\t\tif decision, ok := device.kszClassifier.classify(elem.packet, time.Now()); ok {\n'
+    '\t\t\t\tappliedRoute, enforcement := kszApplyLiveDecision(decision)\n'
     '\t\t\t\tif decision.hostname != "" || decision.country != "" || len(decision.geoSiteTags) != 0 || decision.service != "" {\n'
-    '\t\t\t\t\tdevice.log.Verbosef("KSZ TUN classified route=%s reason=%s country=%s service=%s", decision.route, decision.reason, decision.country, decision.service)\n'
+    '\t\t\t\t\tdevice.log.Verbosef("KSZ TUN policy candidate_route=%s candidate_reason=%s applied_route=%s enforcement=%s country=%s service=%s", decision.route, decision.reason, appliedRoute, enforcement, decision.country, decision.service)\n'
     '\t\t\t\t}\n'
     '\t\t\t}\n'
     '\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\n'
@@ -128,5 +129,5 @@ if "device.kszObserveDoHBootstrapPacket(elem.packet)" not in source:
 
 send.write_text(source, encoding="utf-8")
 
-print("KSZ native flow classifier, DNS-to-IP attribution, UDP/TCP DNS interception and DoH route proof wired into the existing AWG packet loop")
+print("KSZ native flow classifier and DNS-to-IP attribution wired into the AWG TUN loop; route candidates remain fail-closed through AWG until DIRECT/BLOCK adapters are implemented")
 
