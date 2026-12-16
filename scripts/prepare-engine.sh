@@ -295,6 +295,11 @@ if 'implementation(project(":awg-tunnel"))' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation(project(":awg-tunnel"))', 1)
 if 'com.google.code.gson:gson:2.11.0' not in ag:
     ag = ag.replace('dependencies {', 'dependencies {\n    implementation("com.google.code.gson:gson:2.11.0")', 1)
+# The portable GeoSite classifier uses RE2J so untrusted catalog regexes
+# cannot trigger Java-regex catastrophic backtracking. The generated Android
+# app must carry the same runtime dependency as the JVM core module.
+if 'com.google.re2j:re2j:1.8' not in ag:
+    ag = ag.replace('dependencies {', 'dependencies {\n    implementation("com.google.re2j:re2j:1.8")', 1)
 app_gradle.write_text(ag, encoding='utf-8')
 
 def patch_once(relative_path, replacements):
