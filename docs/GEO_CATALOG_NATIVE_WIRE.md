@@ -68,6 +68,28 @@ fails closed. Unit tests cover a valid publisher signature, payload tampering,
 a signature from a different key, missing trust, and oversized payloads.
 
 
+
+## Android encrypted snapshot storage
+
+`AndroidGeoCatalogSnapshotStore` implements the portable store contract with an
+AES-256-GCM key held by Android Keystore, authenticated format/version metadata,
+bounded binary decoding, and `AtomicFile` replacement under `noBackupFilesDir`.
+The original signed payload and detached signature are retained byte-for-byte.
+A missing file is an empty store; authentication, format, or decryption failures
+are surfaced as storage errors and are not silently treated as an empty catalog.
+`GeoCatalogRuntime` constructs the repository with the APK-packaged trust anchor
+and this encrypted store. The Android workflow runs a static source-contract test
+for these properties.
+
+The Android adapter is currently a source layer outside the root Gradle
+`:core` module, and the engine APK workflow compiles the upstream engine rather
+than this adapter source tree. Thus the storage implementation has a static
+contract check but is not yet demonstrated as Android-compiled or device-tested.
+The runtime factory is not yet called by a download/update coordinator or
+`AmneziaWgController`; no live catalog is sent to JNI. Transport, publisher key
+provisioning, expiry/rotation policy, and end-to-end device verification remain
+open.
+
 ## Signature-first portable repository
 
 The portable core now includes `GeoCatalogRepository`. It authenticates the exact
