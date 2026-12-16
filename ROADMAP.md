@@ -529,6 +529,8 @@ DNS policy detail: Russian direct-route queries should use the DNS servers repor
 
 ## 26. Country-aware and service-aware split routing
 
+- [~] Stage A DIRECT socket bridge — Android AWG lifecycle now publishes one unambiguous validated physical Network and generation into the fail-closed socket binder; callback teardown and static CI contract are present. Go/JNI propagation and invocation, native FD ownership/cleanup, and source-address proof remain open. This does not enable DIRECT forwarding.
+
 Target behavior: Russian apps and Russian destinations use the physical network directly; foreign apps/services and destinations restricted on the Russian network use AmneziaWG. This is a policy and design target, not a claim that split routing is already implemented.
 
 Detailed route classes, package/destination catalog rules, precedence, DNS/IP association, IPv4/IPv6 behavior, safe defaults, route inspection, and acceptance tests are tracked in [docs/COUNTRY_AWARE_SPLIT_ROUTING.md](docs/COUNTRY_AWARE_SPLIT_ROUTING.md).
