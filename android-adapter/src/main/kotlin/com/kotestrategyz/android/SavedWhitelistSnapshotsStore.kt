@@ -38,6 +38,7 @@ object SavedWhitelistSnapshotsStore {
     private const val MAX_TOTAL_RULES = 100_000
     private const val MAX_REVISION_CHARS = 128
     private const val MAX_REASON_CHARS = 240
+    private val sourceIdPattern = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
     private val lock = Any()
 
     fun list(context: Context): List<WhitelistSnapshot> = synchronized(lock) {
@@ -91,14 +92,15 @@ object SavedWhitelistSnapshotsStore {
             "WHITELIST_STORE_SIZE_INVALID"
         }
         val iv = packed.copyOfRange(0, IV_LENGTH)
-        val ciphertext = packed.copyOfRange(IV_LENGTH, packed.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
-        val plaintext = cipher.doFinal(ciphertext)
+        // Decrypt directly from the packed buffer: avoid a second ciphertext-sized allocation.
+        val plaintext = cipher.doFinal(packed, IV_LENGTH, packed.size - IV_LENGTH)
         require(plaintext.size <= MAX_FILE_BYTES) { "WHITELIST_STORE_SIZE_INVALID" }
         val json = JSONArray(String(plaintext, StandardCharsets.UTF_8))
         require(json.length() <= MAX_SNAPSHOTS) { "WHITELIST_STORE_SOURCE_LIMIT" }
         val snapshots = ArrayList<WhitelistSnapshot>(json.length())
+        val sourceIds = HashSet<String>(json.length())
         var totalRules = 0
         for (index in 0 until json.length()) {
             val item = json.getJSONObject(index)
@@ -107,6 +109,7 @@ object SavedWhitelistSnapshotsStore {
             totalRules += rulesJson.length()
             require(totalRules <= MAX_TOTAL_RULES) { "WHITELIST_STORE_TOTAL_RULE_LIMIT" }
             val sourceId = item.getString("source_id")
+            require(sourceIds.add(sourceId)) { "WHITELIST_STORE_DUPLICATE_SOURCE" }
             val tier = WhitelistSourceTier.valueOf(item.getString("source_tier"))
             // Legacy encrypted snapshots have no purpose; keep them inert by default.
             val purpose = runCatching { WhitelistPurpose.valueOf(item.optString("purpose", "UNCLASSIFIED")) }
@@ -135,9 +138,6 @@ object SavedWhitelistSnapshotsStore {
             )
             validate(snapshot)
             snapshots += snapshot
-        }
-        require(snapshots.map { it.sourceId }.distinct().size == snapshots.size) {
-            "WHITELIST_STORE_DUPLICATE_SOURCE"
         }
         return snapshots
     }
@@ -188,7 +188,7 @@ object SavedWhitelistSnapshotsStore {
     }
 
     private fun validate(snapshot: WhitelistSnapshot) {
-        require(snapshot.sourceId.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))) {
+        require(sourceIdPattern.matches(snapshot.sourceId)) {
             "WHITELIST_SOURCE_ID_INVALID"
         }
         require(snapshot.revision.isNotBlank() && snapshot.revision.length <= MAX_REVISION_CHARS) {
@@ -200,13 +200,14 @@ object SavedWhitelistSnapshotsStore {
         require(snapshot.rules.isNotEmpty() && snapshot.rules.size <= MAX_RULES_PER_SNAPSHOT) {
             "WHITELIST_RULE_COUNT_INVALID"
         }
-        require(snapshot.rules.all {
-            it.sourceId == snapshot.sourceId && it.sourceTier == snapshot.sourceTier &&
-                it.purpose == snapshot.purpose && it.reason.length <= MAX_REASON_CHARS &&
-                WhitelistNormalizer.normalize(WhitelistManifestEntry(it.type, it.value, it.reason)) == it.value
-        }) { "WHITELIST_RULE_PROVENANCE_INVALID" }
-        require(snapshot.rules.map { "${it.type}:${it.value}" }.distinct().size == snapshot.rules.size) {
-            "WHITELIST_RULE_DUPLICATE"
+        val ruleKeys = HashSet<Pair<WhitelistRuleType, String>>(snapshot.rules.size)
+        for (rule in snapshot.rules) {
+            require(
+                rule.sourceId == snapshot.sourceId && rule.sourceTier == snapshot.sourceTier &&
+                    rule.purpose == snapshot.purpose && rule.reason.length <= MAX_REASON_CHARS &&
+                    WhitelistNormalizer.normalize(WhitelistManifestEntry(rule.type, rule.value, rule.reason)) == rule.value
+            ) { "WHITELIST_RULE_PROVENANCE_INVALID" }
+            require(ruleKeys.add(rule.type to rule.value)) { "WHITELIST_RULE_DUPLICATE" }
         }
     }
 
