@@ -39,6 +39,7 @@ object SavedWhitelistSnapshotsStore {
     private const val MAX_REVISION_CHARS = 128
     private const val MAX_REASON_CHARS = 240
     private val sourceIdPattern = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+    private val contentSha256Pattern = Regex("^[a-fA-F0-9]{64}$")
     private val lock = Any()
 
     fun list(context: Context): List<WhitelistSnapshot> = synchronized(lock) {
@@ -194,7 +195,7 @@ object SavedWhitelistSnapshotsStore {
         require(snapshot.revision.isNotBlank() && snapshot.revision.length <= MAX_REVISION_CHARS) {
             "WHITELIST_REVISION_INVALID"
         }
-        require(snapshot.contentSha256.matches(Regex("^[a-fA-F0-9]{64}$"))) {
+        require(contentSha256Pattern.matches(snapshot.contentSha256)) {
             "WHITELIST_DIGEST_INVALID"
         }
         require(snapshot.rules.isNotEmpty() && snapshot.rules.size <= MAX_RULES_PER_SNAPSHOT) {
