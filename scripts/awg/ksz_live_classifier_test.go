@@ -104,3 +104,21 @@ func TestKSZLiveRoutePolicyRejectsInvalidReplacementAtomically(t *testing.T) {
 		t.Fatalf("invalid policy partially replaced active policy: %s %s", route, reason)
 	}
 }
+
+func TestKSZLiveClassifierAppliesServiceOverrideToDNSAttributedFlow(t *testing.T) {
+	c := &kszLiveClassifier{}
+	if err := c.replaceCatalog(
+		[]kszLiveGeoIPRule{{prefix: netip.MustParsePrefix("203.0.113.0/24"), country: "RU"}},
+		[]kszLiveGeoSiteRule{{tag: "video", domain: "youtube.com", matchType: "FULL"}},
+	); err != nil { t.Fatal(err) }
+	policy := defaultKSZLiveRoutePolicy()
+	policy.serviceOverrides["youtube"] = "AMNEZIA_WG"
+	if err := c.replaceRoutePolicy(policy); err != nil { t.Fatal(err) }
+	query, response := liveDNSPair()
+	c.learnDNSResponse(query, response, time.Now())
+	decision, ok := c.classify(liveIPv4UDP("203.0.113.9"), time.Now())
+	if !ok || decision.hostname != "youtube.com" || decision.country != "RU" || decision.service != "youtube" ||
+		decision.route != "AMNEZIA_WG" || decision.reason != "SERVICE_OVERRIDE" {
+		t.Fatalf("service policy did not override DNS-attributed Russian flow: %+v ok=%v", decision, ok)
+	}
+}
