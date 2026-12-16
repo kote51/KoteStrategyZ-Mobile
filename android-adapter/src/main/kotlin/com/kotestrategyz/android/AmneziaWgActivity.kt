@@ -3,7 +3,6 @@ package com.kotestrategyz.android
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -82,27 +81,27 @@ class AmneziaWgActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "KSZ · AmneziaWG"
-        window.statusBarColor = Color.rgb(5, 10, 20)
-        window.navigationBarColor = Color.rgb(5, 10, 20)
+        window.statusBarColor = KszTheme.statusBar
+        window.navigationBarColor = KszTheme.statusBar
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(12), dp(10), dp(12), dp(12))
-            setBackgroundColor(Color.rgb(7, 17, 31))
+            setBackgroundColor(KszTheme.canvas)
         }
         val scroll = ScrollView(this).apply {
             clipToPadding = false
             isFillViewport = true
             addView(content)
-            setBackgroundColor(Color.rgb(7, 17, 31))
+            setBackgroundColor(KszTheme.canvas)
         }
 
         content.addView(TextView(this).apply {
             text = "KOTESTRATEGYZ  ·  VPN"
             textSize = 10f
             letterSpacing = 0.10f
-            setTextColor(Color.rgb(50, 216, 244))
+            setTextColor(KszTheme.accentCyan)
         })
         val headingRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -113,21 +112,21 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = "AmneziaWG"
             textSize = 21f
             typeface = Typeface.create("sans-serif-rounded", Typeface.NORMAL)
-            setTextColor(Color.rgb(232, 241, 250))
+            setTextColor(KszTheme.textPrimary)
             setPadding(0, dp(2), 0, dp(2))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         headingRow.addView(Button(this).apply {
             text = "i"
             isAllCaps = false
             textSize = 18f
-            setTextColor(Color.rgb(50, 216, 244))
+            setTextColor(KszTheme.accentCyan)
             minWidth = dp(44)
             minimumWidth = dp(44)
             minHeight = dp(44)
             minimumHeight = dp(44)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(9, 24, 42), dp(24), Color.rgb(57, 111, 143), dp(1))
+            background = roundedBackground(KszTheme.surface, dp(24), KszTheme.stroke, dp(1))
             contentDescription = "Информация о связке AmneziaWG и Telegram"
             setOnClickListener { showTelegramInfo() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -136,11 +135,11 @@ class AmneziaWgActivity : AppCompatActivity() {
         status = TextView(this).apply {
             text = "Туннель отключён. Добавь конфиг AmneziaWG или подключи последний успешный."
             textSize = 13f
-            setTextColor(Color.rgb(220, 232, 245))
+            setTextColor(KszTheme.textBody)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
             minHeight = dp(62)
-            background = roundedBackground(Color.rgb(13, 29, 49), dp(22), Color.rgb(35, 65, 91), dp(1))
+            background = roundedBackground(KszTheme.surfaceRaised, dp(22), KszTheme.strokeSubtle, dp(1))
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2))
 
@@ -169,7 +168,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         peerValue = TextView(this).apply {
             text = "Peer · ожидает подключения"
             textSize = 12f
-            setTextColor(Color.rgb(145, 171, 195))
+            setTextColor(KszTheme.textSecondary)
             setPadding(dp(3), dp(8), dp(3), dp(7))
         }
         content.addView(peerValue)
@@ -177,7 +176,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val telegramCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11), dp(8), dp(11), dp(8))
-            background = roundedBackground(Color.rgb(13, 29, 49), dp(15), Color.rgb(35, 65, 91), dp(1))
+            background = roundedBackground(KszTheme.surfaceRaised, dp(15), KszTheme.strokeSubtle, dp(1))
             isClickable = true
             isFocusable = true
             contentDescription = "Добавить локальный MTProto-прокси в Telegram"
@@ -187,13 +186,13 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = "TELEGRAM  ·  MTProto"
             textSize = 11f
             letterSpacing = 0.08f
-            setTextColor(Color.rgb(50, 216, 244))
+            setTextColor(KszTheme.accentCyan)
         })
         telegramState = TextView(this).apply {
             text = "Релей не запущен"
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(220, 232, 245))
+            setTextColor(KszTheme.textBody)
             setPadding(0, dp(4), 0, dp(2))
         }
         val telegramStatusRow = LinearLayout(this).apply {
@@ -203,7 +202,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         telegramLight = TextView(this).apply {
             text = "●"
             textSize = 17f
-            setTextColor(Color.rgb(220, 38, 38))
+            setTextColor(KszTheme.statusError)
             contentDescription = "Состояние MTProto"
         }
         telegramStatusRow.addView(telegramLight, LinearLayout.LayoutParams(dp(22), dp(32)))
@@ -215,8 +214,8 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = mtProtoRouteModeLabel()
             isAllCaps = false
             textSize = 13f
-            setTextColor(Color.rgb(220, 232, 245))
-            background = roundedBackground(Color.rgb(20, 43, 65), dp(14), Color.rgb(35, 65, 91), dp(1))
+            setTextColor(KszTheme.textBody)
+            background = roundedBackground(KszTheme.surfaceBlue, dp(14), KszTheme.strokeSubtle, dp(1))
             setOnClickListener { showMtProtoRouteModeDialog() }
         }
         content.addView(routeModeAction, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
@@ -225,8 +224,8 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = mtProtoDirectTcpFallbackLabel()
             isAllCaps = false
             textSize = 12f
-            setTextColor(Color.rgb(220, 232, 245))
-            background = roundedBackground(Color.rgb(17, 35, 54), dp(14), Color.rgb(35, 65, 91), dp(1))
+            setTextColor(KszTheme.textBody)
+            background = roundedBackground(KszTheme.surfaceBlueAlt, dp(14), KszTheme.strokeSubtle, dp(1))
             setOnClickListener { showMtProtoDirectTcpFallbackDialog() }
         }
         content.addView(directTcpAction, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
@@ -235,8 +234,8 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = "Раздельная маршрутизация приложений"
             isAllCaps = false
             textSize = 13f
-            setTextColor(Color.rgb(220, 232, 245))
-            background = roundedBackground(Color.rgb(17, 39, 62), dp(14), Color.rgb(57, 111, 143), dp(1))
+            setTextColor(KszTheme.textBody)
+            background = roundedBackground(KszTheme.surfaceBlueDeep, dp(14), KszTheme.stroke, dp(1))
             setOnClickListener { showAppSplitRoutingDialog() }
         }
         content.addView(appSplitAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
@@ -245,12 +244,12 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = "Подключить последний успешный конфиг"
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.rgb(3, 18, 30))
+            setTextColor(KszTheme.ink)
             minHeight = dp(48)
             minimumHeight = dp(48)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(54, 211, 239), dp(14))
+            background = roundedBackground(KszTheme.accentCyanBright, dp(14))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
@@ -265,12 +264,12 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = "＋  Добавить конфиг (.conf)"
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.rgb(216, 235, 248))
+            setTextColor(KszTheme.textSupport)
             minHeight = dp(48)
             minimumHeight = dp(48)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(13, 29, 49), dp(14), Color.rgb(57, 111, 143), dp(1))
+            background = roundedBackground(KszTheme.surfaceRaised, dp(14), KszTheme.stroke, dp(1))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
@@ -288,12 +287,12 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = "Мои конфиги · ${runCatching { SavedAmneziaProfilesStore.list(applicationContext).size }.getOrDefault(0)}"
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.rgb(216, 235, 248))
+            setTextColor(KszTheme.textSupport)
             minHeight = dp(48)
             minimumHeight = dp(48)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(17, 39, 62), dp(14), Color.rgb(57, 111, 143), dp(1))
+            background = roundedBackground(KszTheme.surfaceBlueDeep, dp(14), KszTheme.stroke, dp(1))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener { showProfilesDialog() }
         }
@@ -303,12 +302,12 @@ class AmneziaWgActivity : AppCompatActivity() {
             text = whitelistSourcesLabel()
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.rgb(216, 235, 248))
+            setTextColor(KszTheme.textSupport)
             minHeight = dp(48)
             minimumHeight = dp(48)
             stateListAnimator = null
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(17, 39, 62), dp(14), Color.rgb(57, 111, 143), dp(1))
+            background = roundedBackground(KszTheme.surfaceBlueDeep, dp(14), KszTheme.stroke, dp(1))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener { showWhitelistSourcesDialog() }
         }
@@ -321,9 +320,9 @@ class AmneziaWgActivity : AppCompatActivity() {
             minHeight = dp(48)
             minimumHeight = dp(48)
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            setTextColor(Color.rgb(3, 18, 30))
+            setTextColor(KszTheme.ink)
             backgroundTintList = null
-            background = roundedBackground(Color.rgb(54, 211, 239), dp(14))
+            background = roundedBackground(KszTheme.accentCyanBright, dp(14))
             setOnClickListener {
                 if (AmneziaWgController.isRunning()) {
                     showStatus("Сначала отключи текущий туннель, затем создай новый профиль.")
@@ -344,7 +343,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         text = initial
         textSize = 20f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(Color.rgb(220, 235, 248))
+        setTextColor(KszTheme.textSupportStrong)
         setPadding(0, dp(5), 0, 0)
         maxLines = 1
     }
@@ -352,12 +351,12 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun metricCard(caption: String, value: TextView) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(9), dp(10), dp(8))
-        background = roundedBackground(Color.rgb(17, 39, 62), dp(20))
+        background = roundedBackground(KszTheme.surfaceBlueDeep, dp(20))
         addView(TextView(this@AmneziaWgActivity).apply {
             text = caption
             textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(145, 171, 195))
+            setTextColor(KszTheme.textSecondary)
         })
         addView(value)
     }
@@ -589,7 +588,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         panel.addView(TextView(this).apply {
             text = "Используется только указанный тобой сервер. Secret хранится зашифрованно в Android Keystore и не попадает в логи. Владелец MTProxy видит IP и время соединений — добавляй только доверенный сервер. Fake-TLS secret с ee пока не поддерживается. После сохранения переподключи AmneziaWG."
             textSize = 11f
-            setTextColor(Color.rgb(160, 184, 205))
+            setTextColor(KszTheme.textMuted)
             setPadding(0, dp(10), 0, 0)
         }, LinearLayout.LayoutParams(-1, -2))
 
@@ -834,7 +833,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 else -> "MTProto · Не запущен"
             } + if (mtError.isNotBlank()) "\n${mtError}" else ""
             savedAction.text = "Подключить последний успешный конфиг"
-            savedAction.background = roundedBackground(Color.rgb(54, 211, 239), dp(18))
+            savedAction.background = roundedBackground(KszTheme.accentCyanBright, dp(18))
             savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
             importAction.isEnabled = true
             return
@@ -894,21 +893,21 @@ class AmneziaWgActivity : AppCompatActivity() {
         status.text = "Туннель активен\n" +
             (if (snapshot.handshakeEpochSeconds > 0L) "Peer ответил. Туннель работает." else diagnosis) +
             "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
-        savedAction.background = roundedBackground(Color.rgb(48, 28, 38), dp(18), Color.rgb(255, 91, 104), dp(1))
+        savedAction.background = roundedBackground(KszTheme.surfaceDanger, dp(18), KszTheme.danger, dp(1))
 
     }
 
     private fun updateMtProtoIndicator(state: String, healthy: Boolean) {
         if (!::telegramLight.isInitialized) return
         val color = when {
-            state == "READY" && healthy -> Color.rgb(22, 163, 74)
-            state == "STARTING" || state == "RECOVERING" || state == "READY" -> Color.rgb(255, 181, 71)
-            else -> Color.rgb(220, 38, 38)
+            state == "READY" && healthy -> KszTheme.success
+            state == "STARTING" || state == "RECOVERING" || state == "READY" -> KszTheme.warning
+            else -> KszTheme.statusError
         }
         telegramLight.setTextColor(color)
         telegramLight.contentDescription = when (color) {
-            Color.rgb(22, 163, 74) -> "MTProto: подключение подтверждено"
-            Color.rgb(255, 181, 71) -> "MTProto: проверка или восстановление"
+            KszTheme.success -> "MTProto: подключение подтверждено"
+            KszTheme.warning -> "MTProto: проверка или восстановление"
             else -> "MTProto: соединение не подтверждено"
         }
     }
@@ -1100,12 +1099,12 @@ class AmneziaWgActivity : AppCompatActivity() {
                 previewForm.addView(TextView(this@AmneziaWgActivity).apply {
                     text = message
                     textSize = 13f
-                    setTextColor(Color.rgb(220, 232, 245))
+                    setTextColor(KszTheme.textBody)
                 })
                 previewForm.addView(TextView(this@AmneziaWgActivity).apply {
                     text = "Проверка пробного узла · введи IP, который должен идти через AWG"
                     textSize = 12f
-                    setTextColor(Color.rgb(159, 178, 200))
+                    setTextColor(KszTheme.textSecondarySoft)
                     setPadding(0, dp(14), 0, dp(4))
                 })
                 val probeInput = EditText(this@AmneziaWgActivity).apply {
@@ -1113,8 +1112,8 @@ class AmneziaWgActivity : AppCompatActivity() {
                     setSingleLine(true)
                     inputType = InputType.TYPE_CLASS_TEXT
                     textSize = 14f
-                    setTextColor(Color.WHITE)
-                    setHintTextColor(Color.rgb(120, 143, 165))
+                    setTextColor(KszTheme.white)
+                    setHintTextColor(KszTheme.slate)
                 }
                 previewForm.addView(probeInput, LinearLayout.LayoutParams(-1, dp(48)))
                 val tlsNameInput = EditText(this@AmneziaWgActivity).apply {
@@ -1123,14 +1122,14 @@ class AmneziaWgActivity : AppCompatActivity() {
                     setText("cloudflare-dns.com")
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                     textSize = 14f
-                    setTextColor(Color.WHITE)
-                    setHintTextColor(Color.rgb(120, 143, 165))
+                    setTextColor(KszTheme.white)
+                    setHintTextColor(KszTheme.slate)
                 }
                 previewForm.addView(tlsNameInput, LinearLayout.LayoutParams(-1, dp(48)))
                 val probeResult = TextView(this@AmneziaWgActivity).apply {
                     text = "Проверка локальная: DNS-запросы не выполняются, конфиг и туннель не меняются."
                     textSize = 12f
-                    setTextColor(Color.rgb(159, 178, 200))
+                    setTextColor(KszTheme.textSecondarySoft)
                     setPadding(0, dp(8), 0, dp(2))
                 }
                 previewForm.addView(probeResult)
@@ -1160,7 +1159,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                             } else {
                                 "Применение запрещено: пробный IP не покрывается текущим профилем. Выбери адрес, доступный через оба профиля."
                             }
-                            probeResult.setTextColor(Color.rgb(255, 170, 120))
+                            probeResult.setTextColor(KszTheme.warningSoft)
                             return@setOnClickListener
                         }
                         AlertDialog.Builder(this@AmneziaWgActivity)
@@ -1214,8 +1213,8 @@ class AmneziaWgActivity : AppCompatActivity() {
                             else -> "✕ Не удалось проверить адрес: ${error ?: "неверный формат"}"
                         }
                         probeResult.setTextColor(
-                            if (checked.isSuccess && checked.getOrThrow()) Color.rgb(80, 220, 150)
-                            else Color.rgb(255, 170, 120)
+                            if (checked.isSuccess && checked.getOrThrow()) KszTheme.successBright
+                            else KszTheme.warningSoft
                         )
                     }
                 }
@@ -1340,8 +1339,8 @@ class AmneziaWgActivity : AppCompatActivity() {
             setSingleLine(true)
             setText(initial)
             textSize = 14f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(120, 143, 165))
+            setTextColor(KszTheme.white)
+            setHintTextColor(KszTheme.slate)
         }
         val idInput = field("ID: community-feed")
         val nameInput = field("Название источника")
@@ -1369,27 +1368,27 @@ class AmneziaWgActivity : AppCompatActivity() {
         form.addView(TextView(this).apply {
             text = "Формат данных"
             textSize = 12f
-            setTextColor(Color.rgb(159, 178, 200))
+            setTextColor(KszTheme.textSecondarySoft)
             setPadding(0, dp(8), 0, dp(3))
         })
         form.addView(formatSpinner, LinearLayout.LayoutParams(-1, dp(48)))
         form.addView(TextView(this).apply {
             text = "Назначение данных (не формат файла)"
             textSize = 12f
-            setTextColor(Color.rgb(159, 178, 200))
+            setTextColor(KszTheme.textSecondarySoft)
             setPadding(0, dp(8), 0, dp(3))
         })
         form.addView(purposeSpinner, LinearLayout.LayoutParams(-1, dp(48)))
         form.addView(TextView(this).apply {
             text = "Назначение определяет смысл данных, но пока не меняет маршруты AWG. Для обхода допускается только DIRECT_BYPASS после отдельной проверки и подтверждения."
             textSize = 11f
-            setTextColor(Color.rgb(159, 178, 200))
+            setTextColor(KszTheme.textSecondarySoft)
             setPadding(0, dp(7), 0, 0)
         })
         form.addView(TextView(this).apply {
             text = "Новый источник всегда получает уровень COMMUNITY. Повысить его до KSZ_VERIFIED можно только после отдельной проверки KSZ."
             textSize = 11f
-            setTextColor(Color.rgb(159, 178, 200))
+            setTextColor(KszTheme.textSecondarySoft)
             setPadding(0, dp(8), 0, 0)
         })
         val scroll = ScrollView(this).apply { addView(form) }
@@ -1436,7 +1435,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             form.addView(TextView(this).apply {
                 text = label
                 textSize = 12f
-                setTextColor(Color.rgb(159, 178, 200))
+                setTextColor(KszTheme.textSecondarySoft)
                 setPadding(0, dp(8), 0, dp(3))
             })
             val edit = EditText(this).apply {
@@ -1445,8 +1444,8 @@ class AmneziaWgActivity : AppCompatActivity() {
                 this.hint = hint
                 textSize = 14f
                 inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.rgb(120, 143, 165))
+                setTextColor(KszTheme.white)
+                setHintTextColor(KszTheme.slate)
             }
             fields[key] = edit
             form.addView(edit, LinearLayout.LayoutParams(-1, dp(46)))
