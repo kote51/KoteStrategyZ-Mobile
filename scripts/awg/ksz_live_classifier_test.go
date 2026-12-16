@@ -51,3 +51,21 @@ func TestKSZLiveClassifierRejectsInvalidCatalogAtomically(t *testing.T) {
 	if err:=c.replaceCatalog([]kszLiveGeoIPRule{{prefix:netip.MustParsePrefix("203.0.113.0/24"),country:"RUS"}},nil); err==nil { t.Fatal("accepted invalid country code") }
 	d,ok:=c.classify(liveIPv4UDP("203.0.113.9"),time.Now()); if !ok || d.country!="RU" { t.Fatal("invalid catalog partially replaced active snapshot") }
 }
+
+func TestKSZLiveRouteCandidateNeverBypassesAWGWithoutForwarder(t *testing.T) {
+	decision := kszLiveDecision{route: "DIRECT", reason: "COUNTRY_POLICY"}
+	applied, reason := kszApplyLiveDecision(decision)
+	if applied != "AMNEZIA_WG" || reason != "DIRECT_FORWARDER_NOT_READY" {
+		t.Fatalf("DIRECT candidate escaped AWG safety gate: applied=%s reason=%s", applied, reason)
+	}
+	decision.route = "BLOCK"
+	applied, reason = kszApplyLiveDecision(decision)
+	if applied != "AMNEZIA_WG" || reason != "BLOCK_ENFORCEMENT_NOT_READY" {
+		t.Fatalf("BLOCK candidate changed packet handling before block adapter exists: applied=%s reason=%s", applied, reason)
+	}
+	decision.route = "AMNEZIA_WG"
+	applied, reason = kszApplyLiveDecision(decision)
+	if applied != "AMNEZIA_WG" || reason != "AWG_TUN_PATH" {
+		t.Fatalf("AWG decision was not preserved: applied=%s reason=%s", applied, reason)
+	}
+}
