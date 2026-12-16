@@ -547,7 +547,7 @@ Establish a durable, reviewable record of significant KSZ architecture decisions
 - [x] Add the ADR directory, index, lifecycle/status conventions, and reusable template in `docs/adr/`.
 - [x] Record the accepted single Android VPN/TUN ownership decision as ADR-0001, grounded in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`.
 - [x] Accept ADR-0002: separate destination classification from route enforcement, including route-policy precedence, physical-network DIRECT forwarding, AWG enforcement, and DNS route consistency. This is an accepted architecture decision, not evidence that the runtime behavior is implemented.
-- [~] Add further ADRs for DNS/DoH bootstrap, network handover, privacy-safe diagnostics, and recovery/lifecycle as those decisions are audited and confirmed.
+- [~] Add further ADRs for DNS/DoH bootstrap, network handover, privacy-safe diagnostics, and recovery/lifecycle as those decisions are audited and confirmed. Accepted ADR-0003 (DNS/DoH), ADR-0004 (network-generation handover), and ADR-0005 (bounded recovery/lifecycle) are recorded; privacy-safe diagnostics ADR remains open.
 - [ ] Require new or materially changed architecture proposals to include an ADR link in the PR/commit description and relevant roadmap item.
 - [ ] Review ADRs against implementation and tests when architecture changes; supersede rather than silently rewriting decisions.
 - [~] Add automated documentation/link checks for the ADR index and template references; validator is wired into portable-core and Android CI, awaiting green workflow runs.
