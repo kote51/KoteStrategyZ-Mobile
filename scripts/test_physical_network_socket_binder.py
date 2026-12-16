@@ -39,3 +39,5 @@ if "ParcelFileDescriptor.fromFd(fd)" not in fd_entry or "duplicate.use" not in f
     raise SystemExit("JNI FD bridge must bind and close only a duplicate descriptor")
 if "adoptFd(" in fd_entry:
     raise SystemExit("JNI FD bridge must not adopt/close the caller-owned descriptor")
+if "catch (_: IOException)" not in fd_entry or "catch (_: RuntimeException)" not in fd_entry:
+    raise SystemExit("JNI FD bridge must convert duplicate-close failures into a status, not leak a JNI exception")
