@@ -1,6 +1,6 @@
 # DIRECT physical-network forwarder — implementation plan
 
-- **Status:** Stage A partial — Android fail-closed per-socket binding endpoint and AWG-lifecycle publication of one unambiguous validated physical Network are implemented. Go/JNI invocation, native call-site close-once enforcement, source verification from the native flow, and device acceptance remain open. The Kotlin JNI-facing adapter now duplicates the caller FD with ParcelFileDescriptor.fromFd(), binds/closes only that duplicate, and leaves the original owned by the native caller. No DIRECT packet forwarding is enabled.
+- **Status:** Stage A partial — Android lifecycle now publishes a validated physical Network identity and generation into Go. The Go-to-Kotlin JNI callback is registered from the Java-owned classloader and exposes a Go entry point that calls Kotlin bindSocketFd() on an attached JNI thread. The Kotlin endpoint duplicates and closes only its copy of the caller FD. The Go helper deliberately retains original-FD ownership; a real DIRECT-flow call site with close-once cleanup, post-connect source verification, and device acceptance remains open. No DIRECT packet forwarding is enabled.
 - **Date:** 2026-12-16
 - **Related decisions:** ADR-0001, ADR-0002, ADR-0003
 
@@ -10,7 +10,7 @@
 - `scripts/awg/ksz_live_classifier.go` classifies packets in the AWG TUN reader, but `kszApplyLiveDecision` deliberately maps DIRECT and BLOCK candidates back to AMNEZIA_WG.
 - `scripts/awg/ksz_tcp_dns_proxy.go` already embeds gVisor's TCP/IP stack, a channel link endpoint, packet injection, and a TCP listener. Its scope is TCP/53 termination for DNS-over-HTTPS, not general-purpose flow forwarding.
 - `android-adapter/.../MtProtoPhysicalNetworkRoute.kt` demonstrates validation and socket binding for ordinary Kotlin MTProto sockets. It is not a raw-IP TUN packet forwarder and is not currently connected to the AWG Go packet loop.
-- The existing underlay JNI bridge reports network changes and refreshes AWG's own UDP sockets. It does not expose a physical-network socket-binding service to arbitrary DIRECT flows.
+- The existing underlay JNI bridge reports network changes and refreshes AWG's own UDP sockets. A separate Go-to-Kotlin callback now exists for future DIRECT flow sockets; it is not called by the AWG peer bind and no production DIRECT flow is enabled.
 
 ## Required data-plane shape
 
@@ -37,14 +37,15 @@ Progress (2026-12-16):
 - Failed publication invalidates the previous selection before checking the replacement; failed binds return a non-zero status and leave descriptor closure to the native owner.
 - Added a static contract test and wired it into the Android engine workflow.
 - The AWG controller now registers a physical-network callback for the lifetime of the active tunnel, filters out VPN/unvalidated/non-Internet networks, and publishes a monotonically increasing generation to the Android endpoint. If zero or multiple eligible physical networks exist, it clears the selection rather than guessing. Callback registration is removed and the endpoint invalidated on connect failure and disconnect.
-- A static lifecycle contract test is wired into Android Engine CI. This closes Android-to-endpoint lifecycle publication only; it does not yet publish the identity/generation into Go, invoke the binder from a Go-created socket, or prove descriptor ownership/source verification.
+- A static lifecycle contract test is wired into Android Engine CI. After GoBackend obtains its native tunnel handle, the controller republishes the selected Network with a fresh generation; subsequent changes and clears are propagated into a per-tunnel Go selection registry.
+- The patched Go JNI facade registers the Kotlin binder class as a global reference from the Android classloader. Go's `awgBindPhysicalSocket(handle, fd)` calls a C JNI trampoline, attaches the calling goroutine's native thread when required, invokes Kotlin `bindSocketFd(fd, networkId, generation)`, clears Java exceptions into a non-zero status, and detaches threads it attached. The callback is fail-closed when registration, selection, generation, or FD is missing. This is a callable bridge contract, not yet a production DIRECT-flow call site.
 
 ### Stage A — socket-binding bridge — remaining acceptance gates
-- Publish the selected physical Network identity and monotonically increasing generation from Android to the existing AWG backend. (Android lifecycle → Kotlin endpoint is implemented; Go/backend propagation remains open.)
-- Add a narrowly scoped native request/response contract for binding a newly created socket to that exact Network. The Android endpoint now exposes the JNI-friendly duplicate-FD entry point; the Go/JNI callback path is still open.
+- Publish the selected physical Network identity and monotonically increasing generation from Android into the per-tunnel Go selection registry. (Implemented in the generated-engine patch; still requires generated-source CI and device verification.)
+- Add a narrowly scoped native request/response contract for binding a newly created socket to that exact Network. The Go-to-C-JNI-to-Kotlin callback and Go entry point now exist; wiring that entry point into a real DIRECT TCP/UDP socket creation path remains open.
 - Verify that a bound socket's local source address belongs to the selected Network's LinkProperties.
 - Fail closed on missing, stale, ambiguous, or unvalidated Network; do not substitute the process default.
-- Test concurrent Wi-Fi/cellular availability, VPN-as-default, network loss during bind, and descriptor cleanup. Current static coverage verifies that Android closes only its duplicate; Go close-once and JNI failure-path tests are still required.
+- Test concurrent Wi-Fi/cellular availability, VPN-as-default, network loss during bind, and descriptor cleanup. Static coverage checks callback registration/thread attach/exception containment and Android duplicate-only ownership. Go caller close-once, JNI runtime failure injection, post-connect getsockname verification, and real-device acceptance remain required.
 
 ### Stage B — TCP flow forwarding
 - Extend the existing gVisor stack with transparent TCP forwarding for explicitly eligible DIRECT flows.
