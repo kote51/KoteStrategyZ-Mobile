@@ -49,5 +49,5 @@ func TestKSZLiveClassifierRejectsInvalidCatalogAtomically(t *testing.T) {
 	c:=&kszLiveClassifier{}
 	if err:=c.replaceCatalog([]kszLiveGeoIPRule{{prefix:netip.MustParsePrefix("203.0.113.0/24"),country:"RU"}},nil); err!=nil { t.Fatal(err) }
 	if err:=c.replaceCatalog([]kszLiveGeoIPRule{{prefix:netip.MustParsePrefix("203.0.113.0/24"),country:"RUS"}},nil); err==nil { t.Fatal("accepted invalid country code") }
-	if len(c.geoIP)!=1 || c.geoIP[0].country!="RU" { t.Fatal("invalid catalog partially replaced active snapshot") }
+	d,ok:=c.classify(liveIPv4UDP("203.0.113.9"),time.Now()); if !ok || d.country!="RU" { t.Fatal("invalid catalog partially replaced active snapshot") }
 }
