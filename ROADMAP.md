@@ -549,3 +549,19 @@ Establish a durable, reviewable record of significant KSZ architecture decisions
 - [ ] Require new or materially changed architecture proposals to include an ADR link in the PR/commit description and relevant roadmap item.
 - [ ] Review ADRs against implementation and tests when architecture changes; supersede rather than silently rewriting decisions.
 - [ ] Add automated documentation/link checks for the ADR index and template references.
+
+
+## 28. Version history and update results
+
+Provide a user-visible release history and a persistent, privacy-safe record of update attempts. The detailed product behavior, state model, security constraints, and acceptance criteria are defined in [docs/UPDATE_HISTORY_AND_RESULTS.md](docs/UPDATE_HISTORY_AND_RESULTS.md).
+
+- [ ] Show the installed app version from Android package metadata, version code, and selected stable/preview update channel.
+- [ ] Display published release history with release notes, compatibility information, source commit, workflow run, APK variant/ABI, SHA-256, and signing-certificate identity where available.
+- [ ] Add a distinct local update-attempt timeline; do not confuse published releases with updates actually downloaded or installed on this device.
+- [ ] Persist explicit update outcomes (lookup, download, checksum/signature verification, installer handoff, cancellation, pending, failure, and post-install verified success).
+- [ ] Verify package identity, APK checksum, and trusted signing-certificate identity before installer handoff; retain Android's required user confirmation.
+- [ ] Confirm installation by re-reading Android package metadata after installer completion; never mark success solely because the installer was launched.
+- [ ] Keep update history app-private, bounded, crash-safe, redacted, exportable, and clearable; no update telemetry is uploaded.
+- [ ] Unify version name/code metadata and enforce tag/build/package consistency in release CI.
+- [ ] Add unit, Android integration, interrupted-update, and Android 9+ real-device acceptance tests.
+- [ ] Keep APK update history separate from whitelist/catalog update results and the general diagnostic event log.
