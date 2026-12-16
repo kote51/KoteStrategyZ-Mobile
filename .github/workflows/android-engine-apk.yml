@@ -95,6 +95,9 @@ jobs:
       - name: Test encrypted whitelist snapshot storage
         run: python3 scripts/test_whitelist_storage.py
 
+      - name: Test bounded diagnostics rendering and whitelist performance
+        run: python3 scripts/test_diagnostics_render_limits.py
+
       - name: Test MTProto fallback route admission
         run: python3 scripts/test_mtproto_fallback_runtime.py
 
