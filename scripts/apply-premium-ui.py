@@ -27,8 +27,8 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
      android:text="Сеть под твоим контролем" android:textColor="#9CB1C9" android:textSize="14sp"/>
    </LinearLayout>
-   <ImageView android:layout_width="64dp" android:layout_height="64dp"
-    android:src="@drawable/ksz_cyber_cat_mascot" android:contentDescription="Cyber Cat — маскот KSZ"
+   <ImageView android:id="@+id/ksz_cyber_cat_mascot" android:layout_width="64dp" android:layout_height="64dp"
+    android:src="@drawable/ksz_cyber_cat_idle" android:contentDescription="Cyber Cat — маскот KSZ"
     android:importantForAccessibility="yes" android:scaleType="fitCenter"/>
   </LinearLayout>
   <com.google.android.material.card.MaterialCardView android:id="@+id/status_panel"
