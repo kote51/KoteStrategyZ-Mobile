@@ -11,7 +11,8 @@ layout = engine / "app/src/main/res/layout/activity_main.xml"
 activity = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt"
 motion = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszPremiumMotion.kt"
 status_helper = engine / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/KszDashboardStatus.kt"
-mascot = engine / "app/src/main/res/drawable/ksz_cyber_cat_mascot.xml"
+mascot = engine / "app/src/main/res/drawable/ksz_cyber_cat_idle.xml"
+mascot_states = ["idle", "connecting", "protected", "degraded", "error"]
 
 for path in (layout, activity, motion, status_helper, mascot):
     if not path.is_file():
@@ -92,7 +93,7 @@ if "KszDashboardStatus.refresh(this, binding.root)" not in source:
 mascot_views = [
     node for node in root.iter()
     if node.tag.endswith("ImageView")
-    and node.attrib.get("{http://schemas.android.com/apk/res/android}src") == "@drawable/ksz_cyber_cat_mascot"
+    and node.attrib.get("{http://schemas.android.com/apk/res/android}src") == "@drawable/ksz_cyber_cat_idle"
 ]
 if len(mascot_views) != 1:
     raise SystemExit("Dashboard must show exactly one Cyber Cat mascot image")
@@ -104,6 +105,27 @@ except ET.ParseError as exc:
     raise SystemExit(f"Cyber Cat vector drawable is invalid: {exc}")
 if mascot_root.tag != "vector" or len(list(mascot_root)) < 3:
     raise SystemExit("Cyber Cat vector drawable is incomplete")
+
+for state_name in mascot_states:
+    state_drawable = layout.parent / "drawable" / f"ksz_cyber_cat_{state_name}.xml"
+    if not state_drawable.is_file():
+        raise SystemExit(f"Cyber Cat {state_name} expression drawable is missing")
+    try:
+        state_root = ET.parse(state_drawable).getroot()
+    except ET.ParseError as exc:
+        raise SystemExit(f"Cyber Cat {state_name} drawable is invalid: {exc}")
+    if state_root.tag != "vector":
+        raise SystemExit(f"Cyber Cat {state_name} drawable must be a vector")
+for token in (
+    "R.id.ksz_cyber_cat_mascot",
+    "ksz_cyber_cat_connecting", "ksz_cyber_cat_protected",
+    "ksz_cyber_cat_degraded", "ksz_cyber_cat_error",
+    'state == "FAILED"', 'state == "ROUTE_ERROR"',
+    'state == "STARTING"', 'state == "READY"',
+    "mascot.contentDescription",
+):
+    if token not in status_source:
+        raise SystemExit(f"Cyber Cat live state mapping missing: {token}")
 
 # Accessibility contract: headings and changing connection state are announced semantically.
 views = {
