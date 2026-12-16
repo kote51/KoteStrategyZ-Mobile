@@ -580,7 +580,7 @@ func awgNotifyUnderlayChanged(tunnelHandle int32) int32 {
     handle, ok := tunnelHandles[tunnelHandle]
     tunnelHandlesMu.RUnlock()
     if !ok { return -1 }
-    if err := handle.device.NotifyUnderlayChanged(); err != nil { return -2 }
+    if err := handle.device.NotifyUnderlayChanged(); err != nil { return -1 }
     return 0
 }
 
