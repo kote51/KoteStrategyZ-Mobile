@@ -529,7 +529,7 @@ DNS policy detail: Russian direct-route queries should use the DNS servers repor
 
 ## 26. Country-aware and service-aware split routing
 
-- [~] Stage A DIRECT socket bridge — Android AWG lifecycle now publishes one unambiguous validated physical Network and generation into the fail-closed socket binder; callback teardown and static CI contract are present. Android-to-Go identity/generation propagation and a callable Go-to-C-JNI-to-Kotlin binder callback are implemented in the generated-engine patch with static contract coverage. Actual DIRECT flow call-site integration and Go caller close-once enforcement remain open. Android-side duplicate-FD ownership is statically tested; post-connect source-address proof remains open. This does not enable DIRECT forwarding.
+- [~] Stage A DIRECT socket bridge — Android AWG lifecycle publishes the validated physical Network and generation into the fail-closed binder; Android-to-Go identity/generation propagation, JNI callback wiring, duplicate-FD ownership, and Go post-connect source-address verification are implemented with static/Go regression coverage. The MTProto physical route now revalidates that its selected Network remains the current validated route before bind and after connect; it logs selection/bind/source-verification outcomes with privacy-safe network metadata. Actual DIRECT flow integration into the transparent TUN TCP path and Go caller close-once enforcement remain open. This does not enable country-aware DIRECT forwarding.
 
 Target behavior: Russian apps and Russian destinations use the physical network directly; foreign apps/services and destinations restricted on the Russian network use AmneziaWG. This is a policy and design target, not a claim that split routing is already implemented.
 
