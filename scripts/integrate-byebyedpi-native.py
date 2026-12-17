@@ -147,7 +147,7 @@ target_compile_options(kszbyedpi PRIVATE
     -std=c99 -O2 -Wall -Wno-unused -Wextra -Wno-unused-parameter -pedantic)
 target_compile_definitions(kszbyedpi PRIVATE ANDROID_APP)
 target_link_libraries(kszbyedpi PRIVATE android log dl)
-target_link_options(kszbyedpi PRIVATE "-Wl,--wrap=daemon")
+target_link_options(kszbyedpi PRIVATE "-Wl,--wrap=daemon" "-Wl,-z,max-page-size=16384")
 '''
 block = block.replace(r"\${", "${")
 if block.strip() not in text:
