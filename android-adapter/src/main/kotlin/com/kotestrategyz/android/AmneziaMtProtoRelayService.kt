@@ -697,7 +697,21 @@ class AmneziaMtProtoRelayService : Service() {
         val handshake = handshakeAge()
         val awgReady = awgNetworkReady &&
             (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshake != "never" && handshake != "unavailable"))
-        val physical = runCatching { MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity) }.getOrNull()
+        val physicalSelection = runCatching {
+            MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity)
+        }
+        val physical = physicalSelection.getOrNull()
+        if (physical == null) {
+            val failure = physicalSelection.exceptionOrNull()
+            val reason = failure?.message?.takeIf {
+                it == "MTPROTO_DIRECT_NETWORK_UNAVAILABLE" ||
+                    it == "MTPROTO_DIRECT_NETWORK_AMBIGUOUS"
+            } ?: (failure?.javaClass?.simpleName ?: "unknown")
+            KszEventLog.record(this, "mtproto_direct_network_selection_failed", "WARN", mapOf(
+                "reason" to reason,
+                "mode" to mode.name,
+            ))
+        }
         val physicalReady = physical?.isReady() == true
         val decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
             mode,
