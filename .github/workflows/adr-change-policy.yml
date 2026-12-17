@@ -51,6 +51,10 @@ jobs:
         run: python3 scripts/test_adr_change_policy_tests.py
       - name: Require ADR references for architecture changes
         run: python3 scripts/test_adr_change_policy.py "${{ steps.range.outputs.base }}" "${{ steps.range.outputs.head }}"
+      - name: Test ADR implementation review validator
+        run: python3 scripts/test_adr_implementation_review_tests.py
+      - name: Validate ADR implementation review register
+        run: python3 scripts/test_adr_implementation_review.py
       - name: Test ADR implementation review change policy
         run: python3 scripts/test_adr_implementation_review_policy_tests.py
       - name: Require ADR evidence review refreshes
