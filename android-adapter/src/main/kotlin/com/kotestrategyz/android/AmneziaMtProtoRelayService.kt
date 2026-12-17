@@ -41,6 +41,7 @@ class AmneziaMtProtoRelayService : Service() {
     @Volatile private var startupComplete = false
     @Volatile private var pendingSelfRepair = false
     @Volatile private var relay: MtProtoProxyServer? = null
+    @Volatile private var activeSettings: MtProtoProxySettings? = null
     private val physicalNetworkIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -148,6 +149,7 @@ class AmneziaMtProtoRelayService : Service() {
                         val settings = MtProtoProxySettings(secretHex = secret)
                         val binding = buildSelectedRouteBinding(prefs)
                         restartListener(settings, "SECRET_ROTATED", binding)
+                        activeSettings = settings
                         selectedRoute = binding
                         relay?.resetUpstreamCircuitBreaker("secret_rotated")
                         prefs.edit()
@@ -207,6 +209,7 @@ class AmneziaMtProtoRelayService : Service() {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
                 val secret = MtProtoSecretStore(prefs).loadOrCreate()
                 val settings = MtProtoProxySettings(secretHex = secret)
+                activeSettings = settings
                 val mtProxyEndpoint = MtProxyEndpointStore(prefs).load()
                 var selectedBinding: SelectedRouteBinding? = null
                 var selectedServer: MtProtoProxyServer? = null
@@ -296,7 +299,7 @@ class AmneziaMtProtoRelayService : Service() {
                     "port" to settings.port.toString(), "mode" to binding.mode.name, "route" to binding.routeName,
                 ))
                 if (startupStatePublished) {
-                    val probe = runHealthProbe(settings)
+                    val probe = runHealthProbe(activeSettings ?: settings)
                     val healthPublished = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != startupGeneration) {
                             false
@@ -354,7 +357,7 @@ class AmneziaMtProtoRelayService : Service() {
                             relayRestartMutex.withLock {
                                 val next = buildSelectedRouteBinding(prefs)
                                 selectedRoute = next
-                                restartListener(settings, "ROUTE_MODE_CHANGED", next)
+                                restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)
                                 next
                             }
                         }.getOrNull()
@@ -362,7 +365,7 @@ class AmneziaMtProtoRelayService : Service() {
                             KszEventLog.record(applicationContext, "mtproto_route_mode_applied", details = mapOf(
                                 "mode" to candidate.mode.name, "route" to candidate.routeName,
                             ))
-                            val modeProbe = runHealthProbe(settings, timeoutMillis = 8_000)
+                            val modeProbe = runHealthProbe(activeSettings ?: settings, timeoutMillis = 8_000)
                             prefs.edit()
                                 .putBoolean("ksz_mtproto_proxy_healthy", modeProbe.passed)
                                 .putString("ksz_mtproto_proxy_state", if (modeProbe.passed) "READY" else "DEGRADED")
@@ -412,7 +415,7 @@ class AmneziaMtProtoRelayService : Service() {
                                     // Publish the new binding only after its listener starts.
                                     // A network callback may advance the generation while
                                     // restartListener is replacing the old underlay.
-                                    restartListener(settings, "AUTO_ROUTE_SWITCH", next)
+                                    restartListener(activeSettings ?: settings, "AUTO_ROUTE_SWITCH", next)
                                     if (underlayChangeGeneration.get() != generation) {
                                         runCatching { relay?.close() }
                                         relay = null
@@ -490,7 +493,7 @@ class AmneziaMtProtoRelayService : Service() {
                         relayRestartMutex.withLock {
                             val current = selectedRoute
                             if (relay?.isRunning() != true && current?.awaitUpstreamReady?.invoke() == true) {
-                                restartListener(settings, "WATCHDOG_LISTENER_DOWN", current)
+                                restartListener(activeSettings ?: settings, "WATCHDOG_LISTENER_DOWN", current)
                             }
                         }
                     }
@@ -529,6 +532,7 @@ class AmneziaMtProtoRelayService : Service() {
         startJob = null
         runCatching { relay?.close() }
         relay = null
+        activeSettings = null
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         networkCallback?.let { callback -> runCatching { connectivity?.unregisterNetworkCallback(callback) } }
         networkCallback = null
