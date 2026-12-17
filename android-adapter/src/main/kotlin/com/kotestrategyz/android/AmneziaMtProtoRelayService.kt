@@ -471,7 +471,7 @@ class AmneziaMtProtoRelayService : Service() {
                             KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
                                 "from" to currentBinding.routeName, "to" to switchedBinding.routeName,
                             ))
-                            val switchedProbe = runHealthProbe(settings, timeoutMillis = 8_000)
+                            val switchedProbe = runHealthProbe(activeSettings ?: settings, timeoutMillis = 8_000)
                             if (underlayChangeGeneration.get() == switchedGeneration &&
                                 selectedRoute === switchedBinding
                             ) {
@@ -504,7 +504,7 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                     if (SystemClock.elapsedRealtime() - lastProbeAt >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.healthProbeIntervalMs(clientCount)) {
                         lastProbeAt = SystemClock.elapsedRealtime()
-                        val health = runHealthProbe(settings)
+                        val health = runHealthProbe(activeSettings ?: settings)
                         prefs.edit()
                             .putBoolean("ksz_mtproto_proxy_healthy", health.passed)
                             .putString("ksz_mtproto_proxy_state", if (health.passed) "READY" else "DEGRADED")
@@ -963,6 +963,7 @@ class AmneziaMtProtoRelayService : Service() {
                 } else {
                     selectedRoute = binding
                     restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)
+                    activeSettings = settings
                     if (!isCurrentGeneration()) {
                         // A newer callback may have invalidated the old relay just
                         // before this stale replacement was installed.
@@ -1245,6 +1246,7 @@ class AmneziaMtProtoRelayService : Service() {
                     val secret = MtProtoSecretStore(prefs).loadOrCreate()
                     val settings = MtProtoProxySettings(secretHex = secret)
                     restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)
+                    activeSettings = settings
                     if (underlayChangeGeneration.get() != recoveryGeneration) {
                         // A newer callback may have invalidated the previous relay
                         // just before this stale restart published its replacement.
