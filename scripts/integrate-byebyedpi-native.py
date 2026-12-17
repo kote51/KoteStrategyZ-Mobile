@@ -27,9 +27,27 @@ for item in native.iterdir():
         shutil.copy2(item, target_core / item.name)
 shutil.copy2(main_header, jni_target / "main.h")
 
+# The upstream event loop blocks in epoll_wait(). shutdown(listen_fd) alone
+# does not reliably wake epoll_wait on Android. Interrupt the worker thread
+# with SIGTERM and let the upstream handler close the listener; then let the
+# loop observe the KSZ stop flag and unwind through its normal cleanup path.
+conev = target_core / "conev.c"
+conev_text = conev.read_text(encoding="utf-8")
+loop_anchor = "while (!pool->brk)"
+if conev_text.count(loop_anchor) != 1:
+    raise SystemExit("Could not safely patch the pinned ByeDPI event-loop stop condition")
+conev_text = conev_text.replace(
+    loop_anchor,
+    "while (!pool->brk && !ksz_should_stop())",
+    1,
+)
+conev_text = '#include <signal.h>\\nextern int ksz_should_stop(void);\\n' + conev_text
+conev.write_text(conev_text, encoding="utf-8")
+
 jni = r'''#include <errno.h>
 #include <jni.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -40,7 +58,13 @@ jni = r'''#include <errno.h>
 extern int server_fd;
 static pthread_mutex_t ksz_proxy_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int ksz_proxy_running;
-static int ksz_stop_requested;
+static volatile sig_atomic_t ksz_stop_requested;
+static pthread_t ksz_worker_thread;
+
+int ksz_should_stop(void)
+{
+    return ksz_stop_requested ? 1 : 0;
+}
 
 void ksz_set_server_fd(int fd)
 {
@@ -72,6 +96,7 @@ Java_com_kotestrategyz_android_KSZByeByeDpiNative_startProxy(
     }
     ksz_proxy_running = 1;
     ksz_stop_requested = 0;
+    ksz_worker_thread = pthread_self();
     server_fd = -1;
     pthread_mutex_unlock(&ksz_proxy_mutex);
 
@@ -119,8 +144,8 @@ Java_com_kotestrategyz_android_KSZByeByeDpiNative_stopProxy(
 {
     pthread_mutex_lock(&ksz_proxy_mutex);
     ksz_stop_requested = 1;
-    int result = ksz_proxy_running && server_fd >= 0
-            ? shutdown(server_fd, SHUT_RDWR) : 0;
+    int result = ksz_proxy_running
+            ? pthread_kill(ksz_worker_thread, SIGTERM) : 0;
     pthread_mutex_unlock(&ksz_proxy_mutex);
     return result;
 }
