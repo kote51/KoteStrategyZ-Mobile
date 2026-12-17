@@ -778,7 +778,8 @@ class MtProtoProxyServer(
                     } catch (error: Exception) {
                         record("mtproto_ws_candidate_failed", "WARN", mapOf(
                             "dc" to route.dcId.toString(), "candidate_host" to target.host,
-                            "candidate_ip" to target.address, "reason" to error.javaClass.simpleName,
+                            "candidate_ip" to target.address, "stage" to failureStage(error),
+                            "reason" to error.javaClass.simpleName,
                         ))
                         null
                     }
@@ -1256,6 +1257,22 @@ class MtProtoProxyServer(
             return if (count < 0) null else buffer.copyOf(count)
         }
         override fun close() = socket.close()
+    }
+
+    private fun failureStage(error: Throwable?): String {
+        var current = error
+        while (current != null) {
+            val message = current.message.orEmpty()
+            if (message.contains("MTPROTO_WS_DNS_FAILED") ||
+                current is java.net.UnknownHostException
+            ) return "dns"
+            val encoded = Regex("MTPROTO_WEBSOCKET_ROUTE_FAILED:([a-z_]+)")
+                .find(message)?.groupValues?.getOrNull(1)
+            if (encoded != null) return encoded
+            if (current is javax.net.ssl.SSLException) return "tls_handshake"
+            current = current.cause
+        }
+        return "unknown"
     }
 
     private fun isRouteBindingFailure(error: Throwable?): Boolean {
