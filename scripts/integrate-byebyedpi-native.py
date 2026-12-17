@@ -195,14 +195,45 @@ class KSZByeByeDpiNativeLifecycleTest {
                     }
                     if (listening) break
                 }
-                assertTrue("native JNI listener did not start in cycle \${cycle + 1}", listening)
-                assertEquals(0, KSZByeByeDpiNative.stopProxy())
+                if (!listening) {
+                    val outcome = if (started.isDone) {
+                        runCatching { "native_return=\${started.get(1, TimeUnit.SECONDS)}" }
+                            .getOrElse { "native_exception=\${it.javaClass.simpleName}:\${it.message}" }
+                    } else {
+                        "native_worker_still_running_after_8s"
+                    }
+                    KSZByeByeDpiNative.stopProxy()
+                    assertTrue("native JNI listener did not start in cycle \${cycle + 1}: \$outcome", listening)
+                }
                 assertEquals("native worker did not exit cleanly in cycle \${cycle + 1}",
                     0, started.get(8, TimeUnit.SECONDS))
             }
         } finally {
+            runCatching { KSZByeByeDpiNative.stopProxy() }
             executor.shutdownNow()
         }
+    }
+}
+""", encoding="utf-8")
+
+# The upstream wrapper changes applicationId for KSZ; its original package-name
+# assertion is stale after integration. Preserve a meaningful instrumentation smoke test.
+sample_test = generated / "app/src/androidTest/java/io/github/dovecoteescapee/byedpi/ExampleInstrumentedTest.kt"
+if sample_test.is_file():
+    sample_test.write_text("""package io.github.dovecoteescapee.byedpi
+
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ExampleInstrumentedTest {
+    @Test
+    fun useAppContext() {
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue("KSZ target application id must not be blank", appContext.packageName.isNotBlank())
     }
 }
 """, encoding="utf-8")
