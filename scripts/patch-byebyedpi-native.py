@@ -23,6 +23,131 @@ def patch_file(root: Path, relative: str, edits: list[tuple[str, str, str]]) -> 
     path.write_text(source, encoding="utf-8")
 
 
+
+def patch_eventfd_lifecycle(native: Path) -> None:
+    """Add an explicit, race-safe eventfd wakeup to the pinned Linux epoll loop."""
+    conev = native / "conev.c"
+    source = conev.read_text(encoding="utf-8")
+    if "ksz_publish_wake_fd" not in source:
+        include_anchor = '#include "conev.h"\n'
+        wake_code = r"""
+#include <stdint.h>
+#include <pthread.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
+extern int ksz_should_stop(void);
+
+static pthread_mutex_t ksz_wake_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int ksz_active_wake_fd = -1;
+
+void ksz_publish_wake_fd(int fd)
+{
+    pthread_mutex_lock(&ksz_wake_mutex);
+    ksz_active_wake_fd = fd;
+    if (fd >= 0 && ksz_should_stop()) {
+        uint64_t one = 1;
+        (void)write(fd, &one, sizeof(one));
+    }
+    pthread_mutex_unlock(&ksz_wake_mutex);
+}
+
+void ksz_unpublish_wake_fd(int fd)
+{
+    pthread_mutex_lock(&ksz_wake_mutex);
+    if (ksz_active_wake_fd == fd) ksz_active_wake_fd = -1;
+    pthread_mutex_unlock(&ksz_wake_mutex);
+}
+
+void ksz_wake_event_loop(void)
+{
+    pthread_mutex_lock(&ksz_wake_mutex);
+    if (ksz_active_wake_fd >= 0) {
+        uint64_t one = 1;
+        (void)write(ksz_active_wake_fd, &one, sizeof(one));
+    }
+    pthread_mutex_unlock(&ksz_wake_mutex);
+}
+"""
+        if source.count(include_anchor) != 1:
+            raise SystemExit("Could not safely add eventfd lifecycle helpers to conev.c")
+        source = source.replace(include_anchor, include_anchor + wake_code, 1)
+        init_anchor = "    pool->efd = efd;\n"
+        init_patch = """    pool->efd = efd;
+    pool->wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (pool->wake_fd < 0) {
+        close(efd);
+        free(pool);
+        return 0;
+    }
+    struct epoll_event wake_ev = { .events = EPOLLIN, .data = { .ptr = 0 } };
+    if (epoll_ctl(pool->efd, EPOLL_CTL_ADD, pool->wake_fd, &wake_ev)) {
+        close(pool->wake_fd);
+        close(pool->efd);
+        free(pool);
+        return 0;
+    }
+    ksz_publish_wake_fd(pool->wake_fd);
+"""
+        if source.count(init_anchor) != 1:
+            raise SystemExit("Could not safely register the eventfd with epoll")
+        source = source.replace(init_anchor, init_patch, 1)
+        max_anchor = "    pool->max = count;\n"
+        if source.count(max_anchor) != 1:
+            raise SystemExit("Could not initialize the eventfd descriptor field")
+        source = source.replace(max_anchor, "    pool->wake_fd = -1;\n" + max_anchor, 1)
+        cleanup_anchor = "    #ifndef NOEPOLL\n    if (pool->efd)\n        close(pool->efd);\n"
+        cleanup_patch = """    #ifndef NOEPOLL
+    if (pool->wake_fd >= 0) {
+        ksz_unpublish_wake_fd(pool->wake_fd);
+        close(pool->wake_fd);
+        pool->wake_fd = -1;
+    }
+    if (pool->efd)
+        close(pool->efd);
+"""
+        if source.count(cleanup_anchor) != 1:
+            raise SystemExit("Could not safely add eventfd cleanup")
+        source = source.replace(cleanup_anchor, cleanup_patch, 1)
+        event_anchor = "        struct eval *val = pool->pevents[i].data.ptr;\n        *offs = i - 1;\n"
+        event_patch = """        struct eval *val = pool->pevents[i].data.ptr;
+        *offs = i - 1;
+        if (!val) {
+            uint64_t counter;
+            while (read(pool->wake_fd, &counter, sizeof(counter)) > 0) { }
+            pool->brk = true;
+            *offs = -1;
+            return 0;
+        }
+"""
+        if source.count(event_anchor) != 1:
+            raise SystemExit("Could not safely handle the eventfd epoll event")
+        source = source.replace(event_anchor, event_patch, 1)
+        loop_anchor = "while (!pool->brk)"
+        if source.count(loop_anchor) != 1:
+            raise SystemExit("Could not safely patch the upstream event-loop condition")
+        source = source.replace(loop_anchor, "while (!pool->brk && !ksz_should_stop())", 1)
+        null_anchor = "        if (!val) {\n            if (get_e() == EINTR)"
+        null_patch = "        if (!val) {\n            if (pool->brk || ksz_should_stop()) break;\n            if (get_e() == EINTR)"
+        if source.count(null_anchor) != 1:
+            raise SystemExit("Could not safely add event-loop cancellation exit")
+        source = source.replace(null_anchor, null_patch, 1)
+        conev.write_text(source, encoding="utf-8")
+
+    conev_h = native / "conev.h"
+    header = conev_h.read_text(encoding="utf-8")
+    if "    int wake_fd;" not in header:
+        field_anchor = "    int efd;\n"
+        if header.count(field_anchor) != 1:
+            raise SystemExit("Could not add the eventfd descriptor to struct poolhd")
+        header = header.replace(field_anchor, field_anchor + "    int wake_fd;\n", 1)
+        conev_h.write_text(header, encoding="utf-8")
+
+    required = ("eventfd(", "ksz_publish_wake_fd", "ksz_unpublish_wake_fd",
+                "ksz_wake_event_loop", "while (!pool->brk && !ksz_should_stop())")
+    if any(token not in conev.read_text(encoding="utf-8") for token in required):
+        raise SystemExit("ByeByeDPI eventfd lifecycle patch is incomplete")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("usage: patch-byebyedpi-native.py <ByeByeDPI-checkout>")
@@ -93,7 +218,8 @@ def main() -> None:
          "            if (params.ip_family == 4)\n                return -S_ER_ATP;",
          "IPv6 literal family enforcement"),
     ])
-    print("Ported KSZ IP-family policy and restart-safe single-worker lifecycle to ByeByeDPI v1.8.3.")
+    patch_eventfd_lifecycle(native)
+    print("Ported KSZ IP-family policy and eventfd-wakeable restart-safe lifecycle to ByeByeDPI v1.8.3.")
 
 
 if __name__ == "__main__":
