@@ -41,7 +41,7 @@ conev_text = conev_text.replace(
     "while (!pool->brk && !ksz_should_stop())",
     1,
 )
-conev_text = '#include <signal.h>\\nextern int ksz_should_stop(void);\\n' + conev_text
+conev_text = '#include <signal.h>\nextern int ksz_should_stop(void);\n' + conev_text
 conev.write_text(conev_text, encoding="utf-8")
 
 jni = r'''#include <errno.h>
