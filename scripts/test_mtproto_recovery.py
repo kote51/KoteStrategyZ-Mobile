@@ -366,7 +366,7 @@ auto_block = service[auto_start:auto_end]
 for item in [
     "val generation = underlayChangeGeneration.get()",
     'throw java.io.IOException("MTPROTO_AUTO_ROUTE_SUPERSEDED")',
-    'restartListener(settings, "AUTO_ROUTE_SWITCH", next)',
+    'restartListener(activeSettings ?: settings, "AUTO_ROUTE_SWITCH", next)',
     "selectedRoute = next",
     "AUTO_ROUTE_SWITCH_FAILED",
 ]:
