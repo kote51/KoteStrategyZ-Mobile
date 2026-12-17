@@ -145,7 +145,6 @@ conev_h.write_text(conev_h_text, encoding="utf-8")
 
 jni = r'''#include <errno.h>
 #include <jni.h>
-#include <signal.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -158,11 +157,14 @@ extern int server_fd;
 extern void ksz_wake_event_loop(void);
 static pthread_mutex_t ksz_proxy_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int ksz_proxy_running;
-static volatile sig_atomic_t ksz_stop_requested;
+static int ksz_stop_requested;
 
 int ksz_should_stop(void)
 {
-    return ksz_stop_requested ? 1 : 0;
+    pthread_mutex_lock(&ksz_proxy_mutex);
+    int stopping = ksz_stop_requested;
+    pthread_mutex_unlock(&ksz_proxy_mutex);
+    return stopping;
 }
 
 void ksz_set_server_fd(int fd)
