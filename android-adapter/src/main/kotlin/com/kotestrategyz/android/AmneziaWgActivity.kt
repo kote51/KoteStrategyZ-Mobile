@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** KSZ screen for importing, securely saving and reusing a working AmneziaWG tunnel. */
 class AmneziaWgActivity : AppCompatActivity() {
@@ -195,8 +196,8 @@ class AmneziaWgActivity : AppCompatActivity() {
             background = roundedBackground(KszTheme.surfaceRaised, dp(18), KszTheme.strokeSubtle, dp(1))
             isClickable = true
             isFocusable = true
-            contentDescription = "Добавить локальный MTProto-прокси в Telegram"
-            setOnClickListener { openLocalMtProtoInTelegram() }
+            contentDescription = "Запустить локальный MTProto без обязательного AmneziaWG и добавить его в Telegram"
+            setOnClickListener { startLocalMtProtoAndOpenTelegram() }
         }
         telegramCard.addView(TextView(this).apply {
             text = "TELEGRAM  ·  MTProto"
@@ -205,7 +206,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             setTextColor(KszTheme.accentCyan)
         })
         telegramState = TextView(this).apply {
-            text = "Релей не запущен"
+            text = "Нажми, чтобы запустить локальный MTProto"
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(KszTheme.textBody)
@@ -864,6 +865,42 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    /**
+     * Starts the loopback relay on its own foreground-service lifecycle.
+     * AUTO uses a verified physical Network when AWG is absent; the Telegram
+     * deep link is opened only after the local listener is actually bound.
+     */
+    private fun startLocalMtProtoAndOpenTelegram() {
+        val prefs = mainPreferences()
+        if (prefs.getBoolean("ksz_mtproto_proxy_running", false)) {
+            openLocalMtProtoInTelegram()
+            return
+        }
+        telegramState.text = "Запускаю локальный MTProto без обязательного AmneziaWG…"
+        lifecycleScope.launch {
+            runCatching {
+                AmneziaMtProtoRelayService.start(applicationContext)
+                val listenerReady = withTimeoutOrNull(15_000L) {
+                    while (!prefs.getBoolean("ksz_mtproto_proxy_running", false)) {
+                        val state = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
+                        if (state == "ROUTE_ERROR" || state == "FAILED") break
+                        delay(100L)
+                    }
+                    prefs.getBoolean("ksz_mtproto_proxy_running", false)
+                } ?: false
+                if (listenerReady) {
+                    openLocalMtProtoInTelegram()
+                } else {
+                    val state = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
+                    val reason = prefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
+                    showStatus("Локальный MTProto не запустился ($state): ${reason.ifBlank { "проверенная физическая сеть или WSS недоступны" }}")
+                }
+            }.onFailure { error ->
+                showStatus("Не удалось запустить локальный MTProto: ${error.message ?: error.javaClass.simpleName}")
+            }
+        }
     }
 
     private fun openLocalMtProtoInTelegram() {
