@@ -47,6 +47,9 @@ class AmneziaMtProtoRelayService : Service() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
     private val healthProbeMutex = Mutex()
+    private val autoRouteProbeExecutor = java.util.concurrent.Executors.newFixedThreadPool(2) { task ->
+        Thread(task, "KSZ-MTProto-AutoRouteProbe").apply { isDaemon = true }
+    }
     // Every underlay event supersedes pending recovery work. Only the newest
     // generation may rebind the listener or publish a health result.
     private val underlayChangeGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -544,6 +547,7 @@ class AmneziaMtProtoRelayService : Service() {
             .apply()
         KszEventLog.record(applicationContext, "mtproto_relay_stopped")
         scope.cancel()
+        autoRouteProbeExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -793,7 +797,7 @@ class AmneziaMtProtoRelayService : Service() {
             ))
         }
         val physicalReady = physical?.isReady() == true
-        val decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
+        var decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
             mode,
             com.kotestrategyz.core.MtProtoRouteAvailability(
                 awgNetworkReady = awgReady,
@@ -801,6 +805,14 @@ class AmneziaMtProtoRelayService : Service() {
                 physicalNetworkBindingVerified = physical != null,
             ),
         )
+        // AUTO races real, route-bound TCP probes instead of waiting for a long
+        // DIRECT failure before trying an already-live AWG (or vice versa).
+        if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+            awgReady && physicalReady && awgVpnNetwork != null && physical != null
+        ) {
+            val winner = raceAutoRouteCandidates(awgVpnNetwork, physical, handshakeFresh)
+            if (winner != null) decision = winner
+        }
         val fallbackNetworkMode = if (decision == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
             com.kotestrategyz.core.MtProtoNetworkMode.AMNEZIAWG
         } else {
@@ -1079,6 +1091,83 @@ class AmneziaMtProtoRelayService : Service() {
                 detail = "DC2=${dc2.detail};DC4=${dc4.detail}",
             )
         }
+
+    /**
+     * Race independent TCP/443 probes bound to the exact candidate Networks.
+     * The first verified connection wins; a failed/slow candidate never blocks
+     * the other route beyond the shared 2.4s selection budget.
+     */
+    private fun raceAutoRouteCandidates(
+        awgNetwork: Network,
+        physical: MtProtoPhysicalNetworkRoute,
+        handshakeFresh: Boolean,
+    ): com.kotestrategyz.core.MtProtoUpstreamRoute? {
+        val started = SystemClock.elapsedRealtime()
+        val awg = autoRouteProbeExecutor.submit<Boolean> {
+            probeAutoCandidate(awgNetwork, handshakeFresh) {
+                AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == awgNetwork &&
+                    handshakeAge().toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
+            }
+        }
+        val direct = autoRouteProbeExecutor.submit<Boolean> {
+            probeAutoCandidate(physical, physical::isReady)
+        }
+        val deadline = started + AUTO_ROUTE_RACE_TIMEOUT_MS
+        var winner: com.kotestrategyz.core.MtProtoUpstreamRoute? = null
+        try {
+            while (SystemClock.elapsedRealtime() < deadline && winner == null) {
+                if (awg.isDone && runCatching { awg.get() }.getOrDefault(false)) {
+                    winner = com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG
+                }
+                if (winner == null && direct.isDone && runCatching { direct.get() }.getOrDefault(false)) {
+                    winner = com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
+                }
+                if (winner == null) Thread.sleep(20L)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            if (winner != com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) awg.cancel(true)
+            if (winner != com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) direct.cancel(true)
+        }
+        KszEventLog.record(applicationContext, "mtproto_auto_route_race_completed",
+            if (winner == null) "WARN" else "INFO", mapOf(
+                "winner" to (winner?.name?.lowercase() ?: "none"),
+                "awg_probe" to if (awg.isDone && !awg.isCancelled) runCatching { awg.get().toString() }.getOrDefault("error") else "pending_or_cancelled",
+                "direct_probe" to if (direct.isDone && !direct.isCancelled) runCatching { direct.get().toString() }.getOrDefault("error") else "pending_or_cancelled",
+                "duration_ms" to (SystemClock.elapsedRealtime() - started).toString(),
+                "timeout_ms" to AUTO_ROUTE_RACE_TIMEOUT_MS.toString(),
+            ))
+        return winner
+    }
+
+    private fun probeAutoCandidate(
+        network: Network,
+        stillValid: () -> Boolean,
+    ): Boolean = runCatching {
+        if (!stillValid()) return@runCatching false
+        val address = network.getAllByName(AWG_DNS_READINESS_HOST).firstOrNull()
+            ?: return@runCatching false
+        java.net.Socket().use { socket ->
+            network.bindSocket(socket)
+            socket.connect(java.net.InetSocketAddress(address, AUTO_ROUTE_PROBE_PORT), AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS)
+            stillValid()
+        }
+    }.getOrDefault(false)
+
+    private fun probeAutoCandidate(
+        physical: MtProtoPhysicalNetworkRoute,
+        stillValid: () -> Boolean,
+    ): Boolean = runCatching {
+        if (!stillValid()) return@runCatching false
+        val address = physical.resolveHost(AWG_DNS_READINESS_HOST).firstOrNull()
+            ?: return@runCatching false
+        java.net.Socket().use { socket ->
+            if (!physical.bindSocket(socket)) return@use false
+            socket.connect(java.net.InetSocketAddress(address, AUTO_ROUTE_PROBE_PORT), AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS)
+            physical.verifySocketSource(socket) && stillValid()
+        }
+    }.getOrDefault(false)
 
     /** Wait at most 10 seconds for both the AWG Network and a peer handshake. */
     private fun awaitAwgReadyForCandidateProbe(): Boolean {
@@ -1415,6 +1504,9 @@ class AmneziaMtProtoRelayService : Service() {
     companion object {
         private const val AWG_HANDSHAKE_MAX_AGE_SECONDS = 180L
         private const val AWG_DNS_READINESS_HOST = "kws2.web.telegram.org"
+        private const val AUTO_ROUTE_RACE_TIMEOUT_MS = 2_400L
+        private const val AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS = 1_700
+        private const val AUTO_ROUTE_PROBE_PORT = 443
         const val ACTION_START = "com.kotestrategyz.mobile.action.START_AWG_MTPROTO_RELAY"
         private const val CHANNEL_ID = "ksz-awg-mtproto"
         private const val NOTIFICATION_ID = 51443
