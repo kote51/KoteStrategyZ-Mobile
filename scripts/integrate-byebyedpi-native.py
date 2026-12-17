@@ -145,6 +145,7 @@ conev_h.write_text(conev_h_text, encoding="utf-8")
 
 jni = r'''#include <errno.h>
 #include <jni.h>
+#include <signal.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
