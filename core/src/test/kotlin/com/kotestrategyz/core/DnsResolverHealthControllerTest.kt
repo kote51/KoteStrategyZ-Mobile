@@ -33,7 +33,7 @@ class DnsResolverHealthControllerTest {
         assertEquals(1_010L, failed.retryAfterMillis)
         assertEquals("google", controller.select(100)?.provider?.id)
 
-        listOf("google", "quad9", "adguard").forEach { provider ->
+        listOf("google").forEach { provider ->
             controller.recordProbe(provider, false, null, 20)
             controller.recordProbe(provider, false, null, 30)
         }
@@ -64,11 +64,11 @@ class DnsResolverHealthControllerTest {
     @Test
     fun manualPinNeverFallsThroughToAnotherResolver() {
         val controller = DnsResolverHealthController()
-        controller.recordProbe("quad9", false, null, 0)
-        controller.recordProbe("quad9", false, null, 10)
-        assertNull(controller.select(100, pinnedProviderId = "quad9"))
-        assertEquals("quad9", controller.select(1_010, pinnedProviderId = "quad9")?.provider?.id)
-        assertNotNull(controller.select(0, pinnedProviderId = "adguard"))
+        controller.recordProbe("google", false, null, 0)
+        controller.recordProbe("google", false, null, 10)
+        assertNull(controller.select(100, pinnedProviderId = "google"))
+        assertEquals("google", controller.select(1_010, pinnedProviderId = "google")?.provider?.id)
+        assertNotNull(controller.select(0, pinnedProviderId = "cloudflare"))
     }
 
     @Test
