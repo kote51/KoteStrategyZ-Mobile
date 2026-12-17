@@ -32,6 +32,12 @@ for token in ("Java_com_kotestrategyz_android_KSZByeByeDpiNative_startProxy",
               "ksz_stop_requested", "ksz_reset_native_state()", "pthread_mutex_lock"):
     if token not in jni:
         raise SystemExit("KSZ v1.8.3 JNI lifecycle contract missing: " + token)
+for token in ("pthread_kill(ksz_worker_thread, SIGTERM)", "ksz_should_stop(void)"):
+    if token not in jni:
+        raise SystemExit("KSZ v1.8.3 Android worker cancellation contract missing: " + token)
+conev = (native / "byedpi" / "conev.c").read_text(encoding="utf-8")
+if "while (!pool->brk && !ksz_should_stop())" not in conev:
+    raise SystemExit("Upstream event loop does not observe the KSZ stop latch after signal interruption")
 for token in ("System.loadLibrary(\"kszbyedpi\")", "external fun startProxy(args: Array<String>): Int",
               "external fun stopProxy(): Int"):
     if token not in kotlin:
