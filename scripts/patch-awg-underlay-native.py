@@ -418,6 +418,7 @@ func (device *Device) NotifyUnderlayChanged() error {
 	device.kszUnderlayMu.Lock()
 	device.kszDoHUnderlayGeneration.Add(1)
 	device.kszDoHRouteProof.reset()
+	device.kszDNSCache.Reset()
 	if device.kszUnderlayCancel != nil { device.kszUnderlayCancel() }
 	if device.isClosed() || device.kszDoHCtx == nil || device.kszDoHCtx.Err() != nil {
 		device.kszUnderlayCtx, device.kszUnderlayCancel = nil, nil
