@@ -234,6 +234,7 @@ class MtProtoTlsWebSocketConnector(
         ))
 
         var lastError: Exception? = null
+        var lastFailureStage = "dns"
         for (address in addresses.distinctBy { it.hostAddress }) {
             val addressFamily = if (address is Inet6Address) "ipv6" else "ipv4"
             val addressText = address.hostAddress.orEmpty()
@@ -375,6 +376,7 @@ class MtProtoTlsWebSocketConnector(
                 }
             } catch (error: Exception) {
                 lastError = error
+                lastFailureStage = failureStage
                 if (useNegativeCache) {
                     MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error)
                 }
@@ -390,7 +392,7 @@ class MtProtoTlsWebSocketConnector(
                 runCatching { candidate.close() }
             }
         }
-        throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED:$failureStage", lastError)
+        throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED:$lastFailureStage", lastError)
     }
 
     private fun remainingTimeout(deadline: Long): Int {
