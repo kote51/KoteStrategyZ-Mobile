@@ -152,3 +152,10 @@ The first runtime optimization is now implemented in `core/MtProtoRelayPowerPoli
 Explicit network callbacks, startup checks, route-switch probes, AWG readiness gates, and generation-fenced recovery remain in place. Four portable unit tests cover idle/active cadence and monotonicity. This is a reduction in scheduled work by design; no measured battery percentage, radio-wakeup, or CPU improvement is claimed until physical-device profiling is completed. APK size, ABI contents, R8, and class/dependency cleanup are not changed by this patch.
 
 CI validation is pending for the current branch head. The earlier ADR workflow run exposed a force-push range issue during commit-message repair; the branch history is being restored with a normal follow-up commit before treating ADR policy as green.
+
+
+## Additional call-site and concurrency review
+
+- `NetworkFamilyAutoProbe.probeServices()` has one current Android call site in `NetworkDiagnosticsActivity`'s explicit network-diagnostics operation. It is not a permanent background loop. Each run creates at most six workers for DNS/TCP/TLS checks and shuts the executor down afterward. This is a low-priority thread-churn candidate for repeated manual diagnostics, not a steady-state battery finding; no shared always-alive pool is recommended without measurements.
+- `MtProtoProxyServer` defaults to at most 64 concurrent client sessions, enforced by a semaphore before a worker is submitted. The cached handler pool therefore cannot accept unlimited active sessions through this listener. Each session still creates two blocking relay threads and uses 16 KiB stream buffers, so worst-case thread/memory pressure deserves a measured concurrency test. Do not lower the cap or replace the transport with a different threading model without load and Telegram regression tests.
+- A `while (true)` in `NetworkDiagnosticsActivity` belongs to bounded settings-backup file reading: it breaks on EOF and enforces a 1 MiB maximum. It is not a background polling loop.
