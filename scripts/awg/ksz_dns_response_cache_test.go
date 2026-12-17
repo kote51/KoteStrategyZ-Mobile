@@ -83,3 +83,19 @@ func TestKSZDNSCacheBoundAndMonotonicExpiry(t *testing.T) {
 	q,r:=cacheDNSPair(60,0,false); _=r
 	if _,ok:=cache.Get(q,now.Add(2*time.Hour)); ok { t.Fatal("expired entry served after clock advance") }
 }
+
+func TestKSZDNSCacheResetInvalidatesAllUnderlayScopedAnswers(t *testing.T) {
+	cache := &kszDNSResponseCache{}
+	now := time.Now()
+	q1, r1 := cacheDNSPair(60, 0, false)
+	q2, r2 := cacheDNSPair(60, 0, false)
+	binary.BigEndian.PutUint16(q2[15:17], 28)
+	binary.BigEndian.PutUint16(r2[15:17], 28)
+	if !cache.Put(q1, r1, now) || !cache.Put(q2, r2, now) {
+		t.Fatal("test responses were not cached")
+	}
+	cache.Reset()
+	if len(cache.entries) != 0 { t.Fatalf("reset left %d entries", len(cache.entries)) }
+	if _, ok := cache.Get(q1, now); ok { t.Fatal("pre-handover answer survived cache reset") }
+	if _, ok := cache.Get(q2, now); ok { t.Fatal("second pre-handover answer survived cache reset") }
+}
