@@ -52,6 +52,9 @@ for source, label in ((host, "live worker"), (strategy_test, "candidate worker")
 if "integrate-byebyedpi-native.py" not in prepare:
     raise SystemExit("Generated Android preparation does not stage the v1.8.3 native library")
 for token in ("KSZByeByeDpiNative.startProxy(args)", "KSZByeByeDpiNative.stopProxy()", "repeat(2)", "connectedDebugAndroidTest"):
+for token in ("ServerSocket(0)", "InetSocketAddress(\"127.0.0.1\", port)", "started.get(8, TimeUnit.SECONDS)"):
+    if token not in android_test:
+        raise SystemExit("Android instrumentation does not verify native listener and clean worker exit: " + token)
     source = android_test if token != "connectedDebugAndroidTest" else Path(".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
     if token not in source:
         raise SystemExit("Android JNI lifecycle instrumentation is incomplete: " + token)
