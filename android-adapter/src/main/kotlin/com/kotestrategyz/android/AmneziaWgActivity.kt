@@ -772,10 +772,10 @@ class AmneziaWgActivity : AppCompatActivity() {
      * secret is used by AmneziaMtProtoRelayService; users must not copy it by hand.
      */
     private fun mtProtoRouteMode(): String =
-        mainPreferences().getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+        mainPreferences().getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name) ?: com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name
 
     private fun mtProtoRouteModeLabel(): String = when (mtProtoRouteMode()) {
-        "AUTO" -> "Маршрут MTProto: Авто (AWG → прямая сеть)"
+        "AUTO" -> "Маршрут MTProto: Авто (AWG, иначе физическая сеть)"
         "DIRECT_ONLY" -> "Маршрут MTProto: Физическая сеть"
         "DIRECT_WSS" -> "Маршрут MTProto: Прямой WSS (без AWG/TCP)"
         else -> "Маршрут MTProto: Только AmneziaWG"
@@ -817,7 +817,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun showMtProtoRouteModeDialog() {
         val modes = arrayOf("AUTO", "AWG_ONLY", "DIRECT_ONLY", "DIRECT_WSS")
         val labels = arrayOf(
-            "Авто — сначала AWG, затем проверенная физическая сеть",
+            "Авто — проверенный AWG, иначе физическая сеть (без обязательного VPN)",
             "Только AmneziaWG — без прямого fallback",
             "Физическая сеть — с разрешённым TCP fallback по настройке",
             "Прямой WSS — физическая сеть, без AWG и TCP fallback",
