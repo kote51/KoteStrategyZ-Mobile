@@ -570,7 +570,14 @@ class AmneziaMtProtoRelayService : Service() {
             recordRouteFailure("awg_tunnel_or_vpn_network_lost", "pre_bind")
             return false
         }
-        val bindingStage = if (exactMatches.size == 1) "exact_awg_network" else "single_vpn_fallback"
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val selectedCaps = manager?.getNetworkCapabilities(awgNetwork)
+        val bindingStage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            selectedCaps != null && vpnSessionId(selectedCaps) == "kszawg") {
+            "exact_awg_network"
+        } else {
+            "single_vpn_fallback"
+        }
         for (attempt in 1..3) {
             try {
                 awgNetwork.bindSocket(socket)
@@ -581,7 +588,7 @@ class AmneziaMtProtoRelayService : Service() {
                 KszEventLog.record(this, "mtproto_awg_socket_bound", details = mapOf(
                     "stage" to bindingStage,
                     "session" to (if (bindingStage == "exact_awg_network") "kszawg" else "single_vpn_candidate"),
-                    "vpn_candidates" to vpnNetworks.size.toString(),
+                    "vpn_candidates" to "1",
                     "attempt" to attempt.toString(),
                 ))
                 return true
