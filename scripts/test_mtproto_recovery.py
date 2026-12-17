@@ -238,6 +238,43 @@ if "if (!running.compareAndSet(true, false)) return" in server:
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
 
+# AWG MTProto upstream admission must verify a stable VPN Network, a recent
+# WireGuard handshake, and DNS over that same Network before any socket is bound.
+service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+ready_start = service.index("private fun awaitAwgReadyForCandidateProbe()")
+ready_end = service.index("private fun onUnderlayNetworkChanged(", ready_start)
+ready = service[ready_start:ready_end]
+for item in [
+    "AWG_HANDSHAKE_MAX_AGE_SECONDS",
+    "AWG_DNS_READINESS_HOST",
+    "network.getAllByName(AWG_DNS_READINESS_HOST)",
+    "stableSamples >= 2",
+    "findAwgVpnNetwork() == network",
+    '"mtproto_awg_upstream_ready"',
+    '"mtproto_awg_upstream_not_ready"',
+]:
+    if item not in ready:
+        raise SystemExit(f"AWG MTProto readiness gate missing: {item}")
+if "age <= AWG_HANDSHAKE_MAX_AGE_SECONDS" not in ready:
+    raise SystemExit("AWG readiness must reject an old WireGuard handshake")
+network_selector = service[service.index("private fun findAwgVpnNetwork()"):ready_end]
+if 'vpnSessionId(caps) == "kszawg"' not in network_selector or "exactMatches.size > 1 -> null" not in network_selector:
+    raise SystemExit("AWG readiness must select the unique KSZ VPN Network and fail closed on ambiguity")
+dns_start = service.index("private fun resolveAwgHost(")
+dns_end = service.index("private fun prepareAwgSocket(", dns_start)
+dns = service[dns_start:dns_end]
+for item in ["for (attempt in 1..3)", "AWG_NETWORK_CHANGED_DURING_DNS", '"mtproto_awg_dns_failed"']:
+    if item not in dns:
+        raise SystemExit(f"AWG DNS retry/fencing contract missing: {item}")
+prep_start = service.index("private fun prepareAwgSocket(")
+prep_end = service.index("private fun verifyAwgSocketSource(", prep_start)
+prep = service[prep_start:prep_end]
+if "awaitAwgReadyForCandidateProbe()" not in prep or prep.index("awaitAwgReadyForCandidateProbe()") > prep.index("awgNetwork.bindSocket(socket)"):
+    raise SystemExit("AWG socket bind must repeat the stable readiness gate immediately before bind")
+if "awg_network_changed_during_bind" not in prep:
+    raise SystemExit("AWG socket bind must reject a Network handover during bind")
+
+
 
 # Both MTProto caches are bounded: volatile WSS failures use an LRU cap,
 # while persistent last-good routes are limited to Telegram DC 1..5 and TTL.
