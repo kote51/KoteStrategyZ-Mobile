@@ -1,0 +1,42 @@
+# ADR-0006: Adopt romanvht/ByeByeDPI as the DPI engine upstream
+
+- **Status:** Accepted for migration; implementation is staged and not yet complete
+- **Date:** 2026-12-17
+- **Related roadmap items:** 26 (routing/TUN ownership), 30 (service-aware DPI Strategy Lab), 31 (generated engine audit)
+- **Supersedes:** The ByeDPI engine-source selection described in `docs/ENGINE_DECISION.md`; does not supersede ADR-0001's single-TUN-owner rule.
+
+## Context
+
+KSZ currently generates its Android engine from `dovecoteescapee/ByeDPIAndroid` v1.2.0 and pins an older `hufrea/byedpi` native submodule revision. The KSZ service-engine manager invokes the native ByeDPI proxy through a custom per-service worker layer. The user has selected `romanvht/ByeByeDPI` as the upstream implementation to adopt instead of continuing to independently maintain the current ByeDPI Android integration.
+
+The selected upstream contains a newer Android wrapper, native ByeDPI integration, strategy catalog/tester, strategy history, domain lists, and lifecycle/diagnostic code. It is GPL-3.0. Its latest reviewed release is v1.8.3 at commit `0815998d9ed00b9a4e44fde3642a7110b166d8fe`; its ByeDPI native submodule at the reviewed repository head points to `hufrea/byedpi` commit `ba532298de7b28cfe854aea83d061369d13ca290`.
+
+## Decision
+
+1. Adopt `https://github.com/romanvht/ByeByeDPI` as the authoritative Android DPI implementation upstream, pinned to a reviewed immutable commit/release rather than tracking a moving branch.
+2. Port its current ByeDPI native core, strategy catalog and strategy-testing/history behavior into KSZ. Preserve upstream attribution, license notices, source provenance, and required corresponding-source distribution.
+3. Preserve KSZ's own product identity, MTProto/AWG services, diagnostics, and route policy. The upstream app UI and its independent VPN ownership must not replace KSZ's application shell or VPN controller wholesale.
+4. Preserve ADR-0001: only one Android VPN/TUN owner may be active. AWG remains the active combined-mode TUN owner. Do not start the upstream `ByeDpiVpnService` alongside AWG or attach its independent hev SOCKS tunnel to the AWG TUN descriptor without a separately reviewed, tested design.
+5. Keep the existing KSZ service worker and per-service routing integration only where compatible with the upstream engine APIs. Port or replace adapters based on compile-time/API evidence; do not retain the old native core merely because old patch scripts depend on its struct layout.
+6. Treat upstream strategy-test success as a candidate result, not proof that a service works through KSZ. Retain independent end-to-end verification for each service, network, and protocol; only verified profiles may be applied.
+7. Do not enable strategies that require raw packet control on ordinary socket paths. Keep TCP, TLS, HTTP, QUIC/UDP capabilities explicit and evidence-based.
+8. Keep AWG/MTProto route selection independent from DPI strategy selection. DPI failures must not silently change DIRECT/AWG routing, and unknown traffic must retain the existing safe route.
+9. Keep R8/resource shrinking disabled until JNI/reflection/process/service keep rules and runtime acceptance are demonstrated.
+
+## Migration sequence
+
+- Pin and record the selected ByeByeDPI release commit and native submodule commit.
+- Audit upstream Kotlin/JNI/native APIs against KSZ's generated engine, worker processes, service probes, command arguments, and custom native extensions.
+- Port native command-line extensions (including KSZ IP-family and diagnostics behavior) onto the new upstream native structures with compile-time checks; never apply old struct-field patches blindly.
+- Import upstream strategy assets and strategy tester/history with provenance and bounded parsing; retain only KSZ-specific service orchestration and routing.
+- Adapt generated manifest/process declarations and JNI package names while preserving isolated native globals per worker.
+- Add source/license bundle generation and verify GPL-3.0 corresponding-source contents for every distributed APK.
+- Run native tests, Kotlin tests, generated Android compilation, APK packaging, static routing checks, then device tests on Android 9+ and Xiaomi Android 16.
+- Verify AWG and MTProto still work, and that DPI workers cannot create a competing VPN/TUN.
+
+## Consequences
+
+- KSZ stops treating the old dovecoteescapee v1.2.0 wrapper/native pin as its long-term DPI implementation.
+- The migration is not complete merely by changing a repository URL: JNI signatures, native struct layouts, Kotlin package names, worker lifecycle, manifest declarations, and strategy semantics must all be checked.
+- Until the new source is ported and CI/device acceptance passes, the current known build path remains the fallback; no successful replacement APK is claimed.
+- Distribution must satisfy GPL-3.0 obligations for the combined covered work, including access to the corresponding source and preservation of notices. This decision is not legal advice; release packaging must be reviewed before distribution.
