@@ -29,9 +29,9 @@ shutil.copy2(main_header, jni_target / "main.h")
 
 # The shared native preparation step owns the eventfd patch so both the
 # host lifecycle harness and generated Android JNI target compile identical code.
-conev = target_core / "byedpi" / "conev.c"
+conev = target_core / "conev.c"
 conev_text = conev.read_text(encoding="utf-8")
-conev_h_text = (target_core / "byedpi" / "conev.h").read_text(encoding="utf-8")
+conev_h_text = (target_core / "conev.h").read_text(encoding="utf-8")
 for token in ("eventfd(", "ksz_publish_wake_fd", "ksz_unpublish_wake_fd",
               "ksz_wake_event_loop", "while (!pool->brk && !ksz_should_stop())"):
     if token not in conev_text:
