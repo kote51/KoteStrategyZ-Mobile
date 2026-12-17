@@ -1,8 +1,8 @@
 # KSZ performance, battery, APK-size, and code-quality audit
 
-**Status:** Initial static audit — PARTIAL. No runtime power profile, generated APK, dependency report, or device benchmark was available during this review.
+**Status:** Static audit and first scheduling optimizations — PARTIAL. No generated APK, release dependency report, or physical-device benchmark has been collected.
 **Reviewed branch:** `work/ksz-45-mtproto-route-modes`
-**Reviewed baseline:** `5720a95f28bba060b527f8f32fad1b50a09a2630`
+**Reviewed baseline:** `23867af58401222672f2b16e78577acc6bada95a`
 **Scope:** Repository source, Android adapter, engine-generation/build scripts, and Android CI workflow.
 
 ## Executive summary
@@ -34,17 +34,17 @@ No source files were deleted or behavior changed as part of this initial audit.
 
 **Do not:** remove health checks, rely only on a connected socket, or weaken AWG readiness/source-route verification.
 
-### P2 — AWG post-handover handshake polling
+### P2 — AWG post-handover handshake polling (backoff implemented; device validation pending)
 
-**Evidence:** `AmneziaWgController.kt`, `scheduleUnderlayPeerHandshakeCheck()` around lines 285–320.
+**Evidence:** `AmneziaWgController.kt`, `scheduleUnderlayPeerHandshakeCheck()` and `scheduleUnderlayPeerHandshakeAttempt()`; pure policy in `core/AwgHandshakePollPolicy.kt`.
 
-- After an underlay change, a scheduled task polls the latest handshake every second.
-- It stops after a fresh handshake is observed or after a 30-second deadline.
-- The task is generation-fenced and cancelled when superseded/disconnected.
+- The first observation remains immediate after an underlay change.
+- Retries now back off at 1s, 2s, 4s, then at most every 8s.
+- Every delay is capped by the remaining portion of the original 30-second deadline; the deadline is not extended by retries.
+- Existing generation fencing, cancellation on superseding handover/disconnect, and fresh-handshake comparison remain in place.
+- Portable tests cover the backoff sequence and deadline cap; an Android CI static integration check was added.
 
-**Risk:** short-lived periodic wakeups during network handover, especially if several changes occur close together.
-
-**Recommended change:** prefer a backend handshake-change callback/event if available; otherwise use bounded backoff (for example 1s, 2s, 4s, then slower intervals) while preserving the 30-second deadline and generation fencing. Validate behavior under rapid Wi-Fi/mobile handovers.
+**Remaining validation:** CI for the latest integration commit and rapid Wi-Fi/mobile handover testing on a physical device. No backend event API was assumed or invented.
 
 ### P2 — Startup SOCKS readiness polling
 
@@ -151,10 +151,17 @@ The first runtime optimization is now implemented in `core/MtProtoRelayPowerPoli
 
 Explicit network callbacks, startup checks, route-switch probes, AWG readiness gates, and generation-fenced recovery remain in place. Four portable unit tests cover idle/active cadence and monotonicity. This is a reduction in scheduled work by design; no measured battery percentage, radio-wakeup, or CPU improvement is claimed until physical-device profiling is completed. APK size, ABI contents, R8, and class/dependency cleanup are not changed by this patch.
 
-CI validation is pending for the current branch head. The earlier ADR workflow run exposed a force-push range issue during commit-message repair; the branch history is being restored with a normal follow-up commit before treating ADR policy as green.
+At the previous validated source point, portable Core tests, ADR policy, and Android source compilation all passed (Android Engine run `50002859042`; APK build steps were intentionally skipped). The AWG polling backoff was added after that run; its new CI validation is pending. No history rewrite is part of this optimization.
 
 
-## Additional call-site and concurrency review
+## Additional call-site, import, and responsibility review
+
+A lexical unused-import scan was run against the four largest frequently reviewed Android Kotlin files: `AmneziaMtProtoRelayService.kt`, `AmneziaWgController.kt`, `MtProtoProxyServer.kt`, and `NetworkDiagnosticsActivity.kt`. It found no obvious unused imports. This is only a conservative text-level check; it does not prove that every declaration is reachable or that no generated/reflection/JNI consumer exists. No source declarations or native libraries were deleted.
+
+The large classes remain candidates for responsibility-boundary extraction, not mechanical splitting. Before extraction, each proposed unit needs a caller map, lifecycle owner, concurrency contract, and focused regression test. `MtProtoProxyServer` thread/session limits must remain behaviorally unchanged until load tests exist.
+
+The generated upstream engine is fetched and patched during CI by `scripts/prepare-engine.sh`; its generated app module and resources are not committed in this repository. `releaseRuntimeClasspath` dependency output and APK size reports are generated only in the explicit `workflow_dispatch` APK path, so neither is currently available as an artifact.
+
 
 - `NetworkFamilyAutoProbe.probeServices()` has one current Android call site in `NetworkDiagnosticsActivity`'s explicit network-diagnostics operation. It is not a permanent background loop. Each run creates at most six workers for DNS/TCP/TLS checks and shuts the executor down afterward. This is a low-priority thread-churn candidate for repeated manual diagnostics, not a steady-state battery finding; no shared always-alive pool is recommended without measurements.
 - `MtProtoProxyServer` defaults to at most 64 concurrent client sessions, enforced by a semaphore before a worker is submitted. The cached handler pool therefore cannot accept unlimited active sessions through this listener. Each session still creates two blocking relay threads and uses 16 KiB stream buffers, so worst-case thread/memory pressure deserves a measured concurrency test. Do not lower the cap or replace the transport with a different threading model without load and Telegram regression tests.
@@ -163,4 +170,4 @@ CI validation is pending for the current branch head. The earlier ADR workflow r
 
 ## Repeatable device measurement procedure
 
-The physical-device baseline and comparison procedure is now documented in [PERFORMANCE_BENCHMARK_PROTOCOL.md](PERFORMANCE_BENCHMARK_PROTOCOL.md). It defines controlled idle/active/AWG/TUN/handover scenarios, three-run median comparisons, and ADB batterystats/Perfetto collection. No device measurements have been collected yet.
+The physical-device baseline and comparison procedure is documented in [PERFORMANCE_BENCHMARK_PROTOCOL.md](PERFORMANCE_BENCHMARK_PROTOCOL.md). It defines controlled idle/active/AWG/TUN/handover scenarios, three-run median comparisons, and ADB batterystats/Perfetto collection. No device measurements have been collected yet.
