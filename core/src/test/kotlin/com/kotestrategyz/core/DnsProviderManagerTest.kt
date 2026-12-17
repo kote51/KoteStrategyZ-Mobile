@@ -29,9 +29,6 @@ class DnsProviderManagerTest {
         assertEquals("google", fallback.provider.id)
         assertNull(manager.select(1_099)?.takeIf { it.provider.id == "cloudflare" })
         manager.reportFailure("google", 100)
-        manager.reportFailure("quad9", 100)
-        manager.reportFailure("adguard", 100)
-        manager.reportFailure("mullvad", 100)
         assertNull(manager.select(1_099))
         assertEquals("cloudflare", manager.select(1_100)?.provider?.id)
     }
@@ -39,11 +36,11 @@ class DnsProviderManagerTest {
     @Test
     fun manualPinDoesNotSilentlyFailOver() {
         val manager = DnsProviderManager()
-        manager.configure(DnsSelectionMode.MANUAL, "quad9")
-        assertEquals("quad9", manager.select(0)?.provider?.id)
-        manager.reportFailure("quad9", 0)
+        manager.configure(DnsSelectionMode.MANUAL, "google")
+        assertEquals("google", manager.select(0)?.provider?.id)
+        manager.reportFailure("google", 0)
         assertNull(manager.select(500))
-        assertEquals("quad9", manager.select(1_000)?.provider?.id)
+        assertEquals("google", manager.select(1_000)?.provider?.id)
     }
 
     @Test
