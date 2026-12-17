@@ -95,3 +95,37 @@ func TestKSZPhysicalTCPDialRejectsUnverifiedSourceAddress(t *testing.T) {
     conn, err := device.DialPhysicalNetworkContext(context.Background(), "tcp", listener.Addr().String())
     if err == nil || conn != nil { t.Fatal("unverified local source address must reject and close the connection") }
 }
+
+
+func TestKSZPhysicalTCPDialRequiresContext(t *testing.T) {
+	device := &Device{}
+	if _, err := device.DialPhysicalNetworkContext(nil, "tcp4", "127.0.0.1:1"); err == nil || err.Error() != "KSZ_DIRECT_TCP_CONTEXT_REQUIRED" {
+		t.Fatalf("nil context must be rejected explicitly, got %v", err)
+	}
+}
+
+func TestKSZPhysicalTCPDialRequiresSelectedPhysicalNetwork(t *testing.T) {
+	device := &Device{}
+	if _, err := device.DialPhysicalNetworkContext(context.Background(), "tcp4", "127.0.0.1:1"); err == nil {
+		t.Fatal("dial without a published physical Network must fail closed")
+	}
+}
+
+func TestKSZPhysicalTCPDialHonorsCancellationBeforeSocketCreation(t *testing.T) {
+	device := &Device{}
+	if err := device.SetPhysicalNetworkSelection(1234, 10); err != nil { t.Fatal(err) }
+	binderCalled := false
+	SetPhysicalSocketBinder(func(int, int32, uint64) int32 {
+		binderCalled = true
+		return 0
+	})
+	t.Cleanup(func() { SetPhysicalSocketBinder(nil) })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if conn, err := device.DialPhysicalNetworkContext(ctx, "tcp4", "127.0.0.1:1"); err == nil || conn != nil {
+		t.Fatalf("canceled dial must not return a connection: conn=%v err=%v", conn, err)
+	}
+	if binderCalled {
+		t.Fatal("canceled dial unexpectedly created/bound a socket")
+	}
+}
