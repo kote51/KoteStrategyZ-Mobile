@@ -232,11 +232,11 @@ cp "$BYEBYEDPI_UPSTREAM_DIR"/app/src/main/assets/proxytest_*.sites "$UPSTREAM_TE
 mkdir -p "$ENGINE_DIR/LICENSES"
 cp "$BYEBYEDPI_UPSTREAM_DIR/LICENSE" "$ENGINE_DIR/LICENSES/ROMANVHT-BYEBYEDPI-GPL-3.0.txt"
 cat > "$ENGINE_DIR/LICENSES/ROMANVHT-BYEBYEDPI-NOTICE.txt" <<'NOTICE'
-Component: romanvht/ByeByeDPI upstream strategy and domain-test assets
+Component: romanvht/ByeByeDPI v1.8.3 proxy-only native engine and strategy/domain-test assets
 Repository: https://github.com/romanvht/ByeByeDPI
 Source commit: 0815998d9ed00b9a4e44fde3642a7110b166d8fe
 Native submodule: hufrea/byedpi ba532298de7b28cfe854aea83d061369d13ca290
-Imported files: proxytest_strategies.list and proxytest_*.sites
+Imported files: app/src/main/cpp/byedpi/*.c, app/src/main/cpp/byedpi/*.h, app/src/main/cpp/main.h, proxytest_strategies.list, proxytest_*.sites, and KSZ JNI lifecycle adaptation
 License: GPL-3.0; see ROMANVHT-BYEBYEDPI-GPL-3.0.txt
 NOTICE
 
@@ -1706,7 +1706,7 @@ based on ByeDPIAndroid by dovecoteescapee.
 Upstream Android base: https://github.com/dovecoteescapee/ByeDPIAndroid (v1.2.0)
 ByeDPI engine: https://github.com/hufrea/byedpi (author: hufrea)
 TUN/SOCKS5 tunnel: https://github.com/heiher/hev-socks5-tunnel (author: heiher)
-Additional bundled strategy data: romanvht/ByeByeDPI, GPL-3.0.
+Additional bundled proxy-only native engine source and strategy/domain data: romanvht/ByeByeDPI v1.8.3, GPL-3.0. KSZ's JNI wrapper and native lifecycle adaptation are included in the corresponding-source bundle.
 The app includes KSZ's own Android UI, icon, service health checks and strategy control plane.
 The official AmneziaWG Android tunnel module is pinned to amnezia-vpn/amneziawg-android
 v3.1.20260814 (Apache-2.0), with its upstream source and submodules in awg-upstream.
