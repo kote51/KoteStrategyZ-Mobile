@@ -27,5 +27,9 @@ assert "params.await_int = 10;" in main
 assert "params.max_open = 512;" in main
 assert "ksz_set_server_fd(srvfd);" in proxy
 assert proxy.count("ksz_set_server_fd(-1);") >= 3
+event_loop_exit = proxy.index("loop_event(pool);")
+listener_unpublish = proxy.index("ksz_set_server_fd(-1);", event_loop_exit)
+pool_cleanup = proxy.index("destroy_pool(pool);", listener_unpublish)
+assert listener_unpublish < pool_cleanup
 assert "server_fd = -1;" in proxy
 print("ByeByeDPI v1.8.3 IP-family and restart-safe lifecycle patch contract passed")
