@@ -27,25 +27,67 @@ internal class MtProtoPhysicalNetworkRoute(
     }
 
     fun bindSocket(socket: Socket): Boolean = runCatching {
-        requireStillValidated()
+        requireStillSelectedAndValidated()
         network.bindSocket(socket)
         true
     }.getOrElse { false }
 
     fun verifySocketSource(socket: Socket): Boolean {
-        requireStillValidated()
+        requireStillSelectedAndValidated()
         val source = socket.localAddress ?: return false
         if (source.isAnyLocalAddress || source.isLoopbackAddress) return false
         val linkProperties: LinkProperties = connectivity.getLinkProperties(network) ?: return false
         return linkProperties.linkAddresses.any { it.address == source }
     }
 
-    fun isReady(): Boolean = runCatching { requireStillValidated(); true }.getOrDefault(false)
+    fun isReady(): Boolean = runCatching { requireStillSelectedAndValidated(); true }.getOrDefault(false)
 
-    private fun requireStillValidated() {
+    /** Safe diagnostics: no local IP addresses or user data are emitted. */
+    fun diagnosticDetails(): Map<String, String> {
+        val caps = connectivity.getNetworkCapabilities(network)
+        val transport = when {
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ethernet"
+            else -> "unknown"
+        }
+        return mapOf(
+            "network_handle" to network.networkHandle.toString(),
+            "transport" to transport,
+            "validated" to (caps != null && isValidatedPhysical(caps)).toString(),
+        )
+    }
+
+    private fun requireStillSelectedAndValidated() {
         val caps = connectivity.getNetworkCapabilities(network)
             ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_LOST")
         if (!isValidatedPhysical(caps)) throw java.io.IOException("MTPROTO_DIRECT_NETWORK_NOT_VALIDATED")
+
+        val active = connectivity.activeNetwork
+        val activeCaps = active?.let(connectivity::getNetworkCapabilities)
+        if (active != null && activeCaps != null && isValidatedPhysical(activeCaps)) {
+            if (active != network) throw java.io.IOException("MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED")
+            return
+        }
+
+        // If a VPN is Android's default, only a single validated physical
+        // underlay is safe to use. Two live underlays are ambiguous, even if
+        // this object still references one that remains VALIDATED.
+        if (activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+            @Suppress("DEPRECATION")
+            val candidates = connectivity.allNetworks.filter { candidate ->
+                val candidateCaps = connectivity.getNetworkCapabilities(candidate) ?: return@filter false
+                isValidatedPhysical(candidateCaps)
+            }
+            if (candidates.size != 1 || candidates.singleOrNull() != network) {
+                throw java.io.IOException(
+                    if (candidates.size > 1) "MTPROTO_DIRECT_NETWORK_AMBIGUOUS"
+                    else "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED",
+                )
+            }
+            return
+        }
+        throw java.io.IOException("MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED")
     }
 
     companion object {
