@@ -41,3 +41,7 @@ The current persisted preference fallback is `AWG_ONLY`. On a fresh install this
 - Unit tests cover AUTO preferring AWG when ready and selecting the verified physical route when AWG is unavailable.
 - Static contract tests verify the shared default is AUTO and the UI/service use it consistently.
 - Android Engine CI and physical-device tests must separately verify service startup, Telegram WSS, and Wi-Fi/mobile handover without AmneziaWG.
+
+## Change history
+
+- 2026-12-17 — Accepted AUTO as the fresh-install default and added independent tap-to-start for the loopback MTProto relay. Existing explicit route preferences remain unchanged.
