@@ -20,7 +20,7 @@ if not (native / "main.h").is_file():
 for filename in ("main.c", "proxy.c", "params.h", "error.h", "packets.c"):
     if not (native / "byedpi" / filename).is_file():
         raise SystemExit("Missing staged v1.8.3 native source: " + filename)
-for token in ("add_library(kszbyedpi SHARED", "ksz-byedpi-jni.c", "target_link_libraries(kszbyedpi PRIVATE android log dl)"):
+for token in ("add_library(kszbyedpi SHARED", "ksz-byedpi-jni.c", "target_link_libraries(kszbyedpi PRIVATE android log dl)", "-Wl,-z,max-page-size=16384"):
     if token not in cmake:
         raise SystemExit("Generated CMake does not compile the KSZ v1.8.3 JNI target: " + token)
 for token in ("Java_com_kotestrategyz_android_KSZByeByeDpiNative_startProxy",
