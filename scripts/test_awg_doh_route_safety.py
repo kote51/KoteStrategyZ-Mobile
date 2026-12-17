@@ -162,6 +162,9 @@ if "kszDoHProviders *kszDoHProviderManager" not in patcher or "device.kszDoHProv
 for provider in ("cloudflare-dns.com", "dns.google"):
     if provider not in proxy:
         raise SystemExit("DoH provider missing from AWG runtime: " + provider)
+for retired in ("dns.quad9.net", "dns.adguard-dns.com"):
+    if retired in proxy or retired in catalog:
+        raise SystemExit("Retired DNS provider must not re-enter the minimal release catalog: " + retired)
 for item in ("cloudflare", "google", "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"):
     if item not in catalog:
         raise SystemExit("Android DNS provider catalog is missing runtime-mirrored entry: " + item)
