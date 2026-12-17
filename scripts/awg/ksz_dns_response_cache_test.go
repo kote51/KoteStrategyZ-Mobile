@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+package device
+
+import (
+	"encoding/binary"
+	"testing"
+	"time"
+)
+
+func cacheDNSPair(ttl uint32, rcode byte, withSOA bool) ([]byte,[]byte) {
+	query:=append([]byte(nil),testKSZIPv4DNSQuery()[28:]...)
+	response:=append([]byte(nil),query...)
+	response[2]=0x81
+	response[3]=rcode
+	if rcode==0 && !withSOA {
+		answer:=[]byte{0xc0,0x0c,0x00,0x01,0x00,0x01,0,0,0,0,0,4,192,0,2,1}
+		binary.BigEndian.PutUint16(response[6:8],1)
+		binary.BigEndian.PutUint32(answer[6:10],ttl)
+		response=append(response,answer...)
+	}
+	if withSOA {
+		// Owner is the queried name; SOA MNAME and RNAME are root labels.
+		soa:=[]byte{0xc0,0x0c,0x00,0x06,0x00,0x01,0,0,0,0,0,22,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,ttl}
+		binary.BigEndian.PutUint16(response[8:10],1)
+		binary.BigEndian.PutUint32(soa[6:10],ttl)
+		response=append(response,soa...)
+	}
+	return query,response
+}
+
+func TestKSZDNSCachePositiveTTLAndTransactionID(t *testing.T) {
+	q,r:=cacheDNSPair(30,0,false)
+	cache:=&kszDNSResponseCache{}
+	now:=time.Now()
+	if !cache.Put(q,r,now) { t.Fatal("positive response not cached") }
+	q2:=append([]byte(nil),q...); q2[0],q2[1]=0xab,0xcd
+	got,ok:=cache.Get(q2,now.Add(7*time.Second))
+	if !ok { t.Fatal("fresh positive cache entry missed") }
+	if got[0]!=0xab || got[1]!=0xcd { t.Fatal("client transaction ID not restored") }
+	if ttl:=binary.BigEndian.Uint32(got[len(got)-10:len(got)-6]); ttl!=23 { t.Fatalf("remaining TTL=%d, want 23",ttl) }
+	if _,ok:=cache.Get(q2,now.Add(31*time.Second)); ok { t.Fatal("expired positive entry served") }
+}
+
+func TestKSZDNSCacheNegativeRequiresSOAAndUsesMinimumTTL(t *testing.T) {
+	q,r:=cacheDNSPair(45,3,true)
+	cache:=&kszDNSResponseCache{}
+	now:=time.Now()
+	if !cache.Put(q,r,now) { t.Fatal("SOA-backed NXDOMAIN not cached") }
+	if _,ok:=cache.Get(q,now.Add(46*time.Second)); ok { t.Fatal("expired negative entry served") }
+	q2,r2:=cacheDNSPair(45,3,false)
+	if cache.Put(q2,r2,now) { t.Fatal("negative response without SOA cached") }
+}
+
+func TestKSZDNSCacheDoesNotCacheTransientOrZeroTTL(t *testing.T) {
+	cache:=&kszDNSResponseCache{}
+	now:=time.Now()
+	q,r:=cacheDNSPair(30,2,false)
+	if cache.Put(q,r,now) { t.Fatal("SERVFAIL cached") }
+	q,r=cacheDNSPair(0,0,false)
+	if cache.Put(q,r,now) { t.Fatal("zero-TTL answer cached") }
+}
+
+func TestKSZDNSCacheBoundAndMonotonicExpiry(t *testing.T) {
+	cache:=&kszDNSResponseCache{}
+	now:=time.Now()
+	for i:=0;i<kszDNSCacheMaxEntries+1;i++ {
+		q,r:=cacheDNSPair(60,0,false)
+		binary.BigEndian.PutUint16(q[0:2],uint16(i+1))
+		binary.BigEndian.PutUint16(r[0:2],uint16(i+1))
+		if !cache.Put(q,r,now.Add(time.Duration(i)*time.Millisecond)) { t.Fatalf("entry %d rejected",i) }
+	}
+	if len(cache.entries)!=kszDNSCacheMaxEntries { t.Fatalf("cache size=%d",len(cache.entries)) }
+	q,r:=cacheDNSPair(60,0,false); _=r
+	if _,ok:=cache.Get(q,now.Add(2*time.Hour)); ok { t.Fatal("expired entry served after clock advance") }
+}
