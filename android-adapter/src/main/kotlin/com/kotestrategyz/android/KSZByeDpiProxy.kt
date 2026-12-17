@@ -9,8 +9,8 @@ import io.github.dovecoteescapee.byedpi.core.ByeDpiProxyCmdPreferences
  * JNI/native pair is ported and passes generated Android compilation.
  */
 internal interface KSZByeDpiProxy {
-    fun startProxy(args: Array<String>): Int
-    fun stopProxy(): Int
+    suspend fun startProxy(args: Array<String>): Int
+    suspend fun stopProxy(): Int
 }
 
 internal object KSZByeDpiProxyFactory {

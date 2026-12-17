@@ -14,8 +14,8 @@ assert "ByeDpiProxyCmdPreferences" not in host
 assert "KSZByeDpiProxyFactory.create()" in test_service
 assert "proxy.startProxy(commandArgs)" in test_service
 assert "io.github.dovecoteescapee.byedpi" not in test_service
-assert "fun startProxy(args: Array<String>): Int" in adapter
-assert "fun stopProxy(): Int" in adapter
+assert "suspend fun startProxy(args: Array<String>): Int" in adapter
+assert "suspend fun stopProxy(): Int" in adapter
 assert "BYEBYEDPI_UPSTREAM_REF" in prepare
 assert "verify-byebyedpi-upstream.py" in prepare
 assert "ByeDpiVpnService" not in adapter
