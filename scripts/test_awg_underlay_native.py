@@ -100,6 +100,13 @@ for token in (
 
 
 patcher = Path("scripts/patch-awg-underlay-native.py").read_text(encoding="utf-8")
+for token in (
+    'extern int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);',
+    'extern int kszVerifyPhysicalSocketSource(int fd, int network_id, unsigned long long generation);',
+    'cgo physical socket JNI declarations',
+):
+    if token not in patcher:
+        raise SystemExit(f"Go cgo preamble is missing physical socket declarations: {token}")
 writes = [i for i in range(len(patcher)) if patcher.startswith('facade_path.write_text(facade, encoding="utf-8")', i)]
 backend_write = patcher.rfind('backend_path.write_text(backend, encoding="utf-8")')
 if len(writes) != 1 or writes[0] < patcher.rfind("backend = once(backend,") or writes[0] < backend_write:
