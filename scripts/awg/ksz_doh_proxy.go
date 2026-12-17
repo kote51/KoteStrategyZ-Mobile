@@ -508,6 +508,12 @@ func kszDoHQueryProvider(device *Device, ctx context.Context, dns []byte, provid
 // endpoint is tried without ever falling back to plaintext DNS.
 func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error) {
 	if device == nil { return nil, errors.New("DOH_AWG_TUN_ROUTE_PROOF_CONTEXT_MISSING") }
+	if device.kszDNSCache != nil {
+		if cached, ok := device.kszDNSCache.Get(dns, time.Now()); ok {
+			device.log.Verbosef("KSZ DNS response cache hit")
+			return cached, nil
+		}
+	}
 	manager := device.kszDoHProviders
 	if manager == nil { return nil, errors.New("DOH_PROVIDER_MANAGER_UNAVAILABLE") }
 	excluded := make(map[string]bool, len(kszDoHProviders))
@@ -524,6 +530,9 @@ func kszDoHQuery(device *Device, ctx context.Context, dns []byte) ([]byte, error
 			manager.reportSuccess(provider.id, time.Since(started))
 			if device.kszClassifier != nil {
 				device.kszClassifier.learnDNSResponse(dns, response, time.Now())
+			}
+			if device.kszDNSCache != nil {
+				device.kszDNSCache.Put(dns, response, time.Now())
 			}
 			device.log.Verbosef("KSZ DoH provider selected provider=%s latency_ms=%d", provider.id, time.Since(started).Milliseconds())
 			return response, nil
