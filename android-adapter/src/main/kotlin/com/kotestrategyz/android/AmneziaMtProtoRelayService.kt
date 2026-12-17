@@ -138,6 +138,36 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RECONFIGURE_MTPROTO && startJob?.isActive == true) {
+            scope.launch {
+                runCatching {
+                    while (!startupComplete && isActive) delay(50L)
+                    relayRestartMutex.withLock {
+                        val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                        val secret = MtProtoSecretStore(prefs).loadOrCreate()
+                        val settings = MtProtoProxySettings(secretHex = secret)
+                        val binding = buildSelectedRouteBinding(prefs)
+                        restartListener(settings, "SECRET_ROTATED", binding)
+                        selectedRoute = binding
+                        relay?.resetUpstreamCircuitBreaker("secret_rotated")
+                        prefs.edit()
+                            .putBoolean("ksz_mtproto_proxy_running", true)
+                            .putBoolean("ksz_mtproto_proxy_healthy", false)
+                            .putString("ksz_mtproto_proxy_state", "STARTING")
+                            .putString("ksz_mtproto_proxy_error", "")
+                            .apply()
+                        KszEventLog.record(applicationContext, "mtproto_secret_rotated_relay_reconfigured", details = mapOf(
+                            "route" to binding.routeName,
+                            "mode" to binding.mode.name,
+                        ))
+                    }
+                }.onFailure { error ->
+                    KszEventLog.record(applicationContext, "mtproto_secret_rotation_reconfigure_failed", "ERROR",
+                        mapOf("reason" to error.javaClass.simpleName))
+                }
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_RECOVER && startJob?.isActive == true) {
             if (!startupComplete) {
                 pendingSelfRepair = true
