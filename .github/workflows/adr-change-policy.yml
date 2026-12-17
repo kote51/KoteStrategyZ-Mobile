@@ -1,5 +1,7 @@
 name: KSZ ADR change policy
 
+# ADR decision files and IMPLEMENTATION_REVIEW.md must be synchronized in one commit.
+
 on:
   push:
     branches: [ 'work/ksz-45-mtproto-route-modes' ]
