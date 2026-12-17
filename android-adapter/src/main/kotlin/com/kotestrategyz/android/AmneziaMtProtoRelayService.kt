@@ -196,7 +196,7 @@ class AmneziaMtProtoRelayService : Service() {
         // starting/running. Never create a second listener or duplicate health loop.
         if (startJob?.isActive == true) {
             val currentMode = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-                .getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+                .getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name) ?: com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name
             KszEventLog.record(applicationContext, "mtproto_relay_start_ignored", "INFO", mapOf(
                 "reason" to "already_starting_or_running",
                 "action" to (intent?.action ?: "null"),
@@ -779,9 +779,9 @@ class AmneziaMtProtoRelayService : Service() {
 
     /** Build one immutable routing binding so DNS and every socket use the same Android Network. */
     private fun readRouteMode(prefs: android.content.SharedPreferences): com.kotestrategyz.core.MtProtoRouteMode =
-        prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY")
+        prefs.getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name)
             ?.let { raw -> runCatching { com.kotestrategyz.core.MtProtoRouteMode.valueOf(raw.trim().uppercase()) }.getOrNull() }
-            ?: com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY
+            ?: com.kotestrategyz.core.MtProtoRouteMode.DEFAULT
 
     private fun buildSelectedRouteBinding(prefs: android.content.SharedPreferences): SelectedRouteBinding {
         val mode = readRouteMode(prefs)
@@ -1562,7 +1562,7 @@ class AmneziaMtProtoRelayService : Service() {
             // instead of starting a second service on the same loopback port.
             if (appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN) {
                 KszEventLog.record(context, "mtproto_route_delegated_to_byedpi", details = mapOf("mode" to (
-                    PreferenceManager.getDefaultSharedPreferences(context).getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+                    PreferenceManager.getDefaultSharedPreferences(context).getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name) ?: com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name
                 )))
                 context.startService(Intent(context, ByeDpiVpnService::class.java).setAction(ACTION_RECONFIGURE_MTPROTO))
                 return
