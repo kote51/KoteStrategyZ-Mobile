@@ -136,3 +136,19 @@ Before claiming improvement, capture:
 ## Audit limitations
 
 This is a static source review. It does not establish measured battery consumption, exact APK size, unused classes/resources in the generated upstream project, or device runtime behavior. The generated engine sources and final APK were not present in the repository tree at the reviewed commit. Those require a successful CI build artifact and device profiling.
+
+
+## Implementation update — adaptive MTProto watchdog
+
+The first runtime optimization is now implemented in `core/MtProtoRelayPowerPolicy.kt` and integrated into `AmneziaMtProtoRelayService`. The policy is deliberately adaptive:
+
+| Work | No active clients | Active clients |
+|---|---:|---:|
+| Main watchdog sleep | 5 s | 2 s |
+| Route-mode preference recheck | 5 s | 2 s |
+| AUTO route reevaluation | 15 s | 5 s |
+| DC2/DC4 health probe interval | 120 s | 30 s |
+
+Explicit network callbacks, startup checks, route-switch probes, AWG readiness gates, and generation-fenced recovery remain in place. Four portable unit tests cover idle/active cadence and monotonicity. This is a reduction in scheduled work by design; no measured battery percentage, radio-wakeup, or CPU improvement is claimed until physical-device profiling is completed. APK size, ABI contents, R8, and class/dependency cleanup are not changed by this patch.
+
+CI validation is pending for the current branch head. The earlier ADR workflow run exposed a force-push range issue during commit-message repair; the branch history is being restored with a normal follow-up commit before treating ADR policy as green.
