@@ -67,7 +67,7 @@ def main() -> None:
          "int parse_args(int argc, char **argv) \n",
          "restart-safe native default reset"),
     ])
-    patch_file(native, "main.h", [
+    patch_file(root / "app/src/main/cpp", "main.h", [
         ("int main(int argc, char **argv);\n",
          "int main(int argc, char **argv);\nvoid ksz_reset_native_state(void);\n",
          "native reset declaration"),
