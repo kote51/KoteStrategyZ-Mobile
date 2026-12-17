@@ -14,6 +14,8 @@ kotlin = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZByeB
 adapter = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZByeDpiProxy.kt").read_text(encoding="utf-8")
 prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
+host = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8")
+strategy_test = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZStrategyTestService.kt").read_text(encoding="utf-8")
 
 if not (native / "main.h").is_file():
     raise SystemExit("Missing staged v1.8.3 JNI main.h header")
@@ -38,6 +40,11 @@ for token in ("ByeByeDpiV183Adapter", "KSZByeByeDpiNative.startProxy(args)",
         raise SystemExit("Kotlin v1.8.3 worker lifecycle adapter incomplete: " + token)
 if "fun create(): KSZByeDpiProxy = ByeByeDpiV183Adapter()" not in adapter:
     raise SystemExit("KSZ live and candidate workers have not switched to the v1.8.3 adapter")
+if "profile.engineArgs.drop(1).toTypedArray()" not in manager:
+    raise SystemExit("Service manager must omit the catalog program-name token before host argv assembly")
+for source, label in ((host, "live worker"), (strategy_test, "candidate worker")):
+    if 'listOf("ciadpi", "-i", "127.0.0.1", "-p"' not in source:
+        raise SystemExit(label + " does not build the native argv program name/listener prefix")
 if "integrate-byebyedpi-native.py" not in prepare:
     raise SystemExit("Generated Android preparation does not stage the v1.8.3 native library")
 # Native process-global state is safe only while each engine component has its
