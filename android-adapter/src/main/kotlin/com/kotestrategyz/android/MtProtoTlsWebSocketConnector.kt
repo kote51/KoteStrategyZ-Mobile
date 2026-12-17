@@ -54,8 +54,8 @@ internal object MtProtoWsFailureCache {
     fun isFailed(context: Context?, host: String, address: String): Boolean =
         isFailed(context, 0, host, address)
 
-    fun isFailed(context: Context?, dcId: Int, host: String, address: String): Boolean {
-        val cacheKey = key(context, dcId, host, address)
+    fun isFailed(context: Context?, dcId: Int, host: String, address: String, stage: String = "tcp_connect"): Boolean {
+        val cacheKey = key(context, dcId, host, address, stage)
         val now = android.os.SystemClock.elapsedRealtime()
         synchronized(lock) {
             pruneExpired(now)
@@ -115,7 +115,11 @@ internal object MtProtoWsFailureCache {
 
     /** A completed TLS + HTTP 101 connection proves this WSS endpoint is alive. */
     fun markSucceeded(context: Context?, dcId: Int, host: String, address: String) {
-        synchronized(lock) { failures.remove(key(context, dcId, host, address)) }
+        val prefix = keyPrefix(context, dcId, host, address)
+        synchronized(lock) {
+            val iterator = failures.keys.iterator()
+            while (iterator.hasNext()) if (iterator.next().startsWith(prefix)) iterator.remove()
+        }
     }
 
     fun clearAll() {
@@ -128,8 +132,8 @@ internal object MtProtoWsFailureCache {
     fun remainingMillis(context: Context?, host: String, address: String): Long =
         remainingMillis(context, 0, host, address)
 
-    fun remainingMillis(context: Context?, dcId: Int, host: String, address: String): Long {
-        val cacheKey = key(context, dcId, host, address)
+    fun remainingMillis(context: Context?, dcId: Int, host: String, address: String, stage: String = "tcp_connect"): Long {
+        val cacheKey = key(context, dcId, host, address, stage)
         val now = android.os.SystemClock.elapsedRealtime()
         synchronized(lock) {
             pruneExpired(now)
@@ -156,8 +160,11 @@ internal object MtProtoWsFailureCache {
     private fun failureReason(stage: String, error: Throwable): String =
         "${stage}:${error.javaClass.simpleName}".take(96)
 
-    private fun key(context: Context?, dcId: Int, host: String, address: String): String =
-        "${networkKey(context)}|dc=$dcId|wss|${host.lowercase(java.util.Locale.US)}|$address|443"
+    private fun keyPrefix(context: Context?, dcId: Int, host: String, address: String): String =
+        "${networkKey(context)}|dc=$dcId|wss|${host.lowercase(java.util.Locale.US)}|$address|443|stage="
+
+    private fun key(context: Context?, dcId: Int, host: String, address: String, stage: String): String =
+        keyPrefix(context, dcId, host, address) + stage.lowercase(java.util.Locale.US).take(32)
 
     private fun networkKey(context: Context?): String {
         val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -259,6 +266,20 @@ class MtProtoTlsWebSocketConnector(
                 ))
 
                 failureStage = "tls_handshake"
+                if (useNegativeCache && MtProtoWsFailureCache.isFailed(
+                        eventContext, dcId, host, addressText, failureStage,
+                    )
+                ) {
+                    record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
+                        "endpoint" to host,
+                        "address" to addressText,
+                        "stage" to failureStage,
+                        "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(
+                            eventContext, dcId, host, addressText, failureStage,
+                        ).toString(),
+                    ))
+                    throw IOException("MTPROTO_TLS_STAGE_NEGATIVE_CACHE")
+                }
                 val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(candidate, host, 443, true) as SSLSocket
                 val tlsTimeoutMillis = minOf(tlsHandshakeTimeoutMillis, remainingTimeout(deadline))
