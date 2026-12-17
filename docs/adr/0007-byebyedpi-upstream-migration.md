@@ -73,6 +73,7 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 
 - 2026-12-17 — Initial migration decision and API compatibility audit.
 - 2026-12-17 — Added immutable upstream source staging/verifier, worker API seam for live and test services, upstream strategy asset staging, and a bounded v1.8.3 strategy parser (not yet active in runtime).
+- 2026-12-17 — Android CI run `50011142143` passed source/JNI pin and asset staging checks; generated Android compile/device acceptance remain open.
 
 
 ## Migration progress (2026-12-17)
@@ -83,6 +84,6 @@ The first migration seam has been implemented on the KSZ working branch:
 - `KSZServiceEngineHost` and `KSZStrategyTestService` now depend on the upstream-neutral `KSZByeDpiProxy` interface. The temporary adapter still delegates to the legacy wrapper; this isolates both live and candidate worker lifecycles from package and constructor changes before the engine switch.
 - `StrategyCatalog.parseUpstreamV17Catalog` and unit tests now parse the upstream v1.8.3 command catalog with bounded line/token counts while preserving argument order and `{sni}` placeholders. It is deliberately not selected by the current runtime catalog yet: the generated app still uses ByeDPI v0.13, and sending v1.8.3 options to that older parser would make workers exit.
 - The generated strategy asset is sourced from upstream `proxytest_strategies.list`. It was compared with the current KSZ parser fixture and is byte-for-byte identical after newline normalization (60 lines). Upstream `proxytest_*.sites` lists are staged into the generated assets.
-- Static tests and Android workflow steps were added for the adapter boundary, upstream source pin, and imported assets. The Android workflow result is not yet accepted at the time of this update.
+- Static tests and Android workflow steps were added for the adapter boundary, upstream source pin, and imported assets. Android workflow run `50011142143` passed ADR documentation checks, portable core tests, the upstream-neutral worker adapter check, source/JNI pin verification, and upstream asset staging; the full generated Android compile remains in progress.
 
 **Not migrated yet:** native source/JNI, KSZ native extensions, strategy tester/history runtime, and upstream service/process integration. The generated APK still compiles against the legacy engine until those ports pass. No APK replacement or device acceptance is claimed.
