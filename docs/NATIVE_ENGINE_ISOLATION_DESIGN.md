@@ -82,3 +82,27 @@ This classifier is a routing prerequisite only. It is not yet connected to DNS o
 ## DNS-to-destination mapping rules
 
 The new `ServiceDestinationRegistry` stores bounded, TTL-expiring DNS observations. It associates an IP address with a service only while all non-expired host mappings for that address agree. If a CDN IP is observed for more than one service, classification returns unknown rather than choosing whichever DNS response arrived last. This avoids silently routing shared infrastructure through an arbitrary strategy. The registry is a core primitive and is not yet wired into packet capture or SOCKS CONNECT dispatch.
+
+## Confirmed upstream JNI/lifecycle inventory (romanvht/ByeByeDPI v1.8.3)
+
+Reviewed immutable source commit `0815998d9ed00b9a4e44fde3642a7110b166d8fe` and native submodule `ba532298de7b28cfe854aea83d061369d13ca290`:
+
+| Surface | Confirmed behavior | KSZ consequence |
+|---|---|---|
+| Kotlin `core/ByeDpiProxy.kt` | Loads `byedpi`; exposes synchronous `startProxy(Array<String>)` and `stopProxy()`. | The KSZ suspend adapter must dispatch the blocking start call to an IO worker and keep stop callable concurrently. |
+| JNI `byedpi-jni.c` | Exports symbols for `io.github.romanvht.byedpi.core.ByeDpiProxy`; guards process-global `proxy_started` and `proxy_running` with one mutex. | JNI class/package and C wrapper must be copied/compiled as a pair. A Kotlin-only package switch will fail at runtime. |
+| JNI start | Sets `proxy_started = 1` once, sets global `server_fd = -1`, marks running, then calls the native `main(argc, argv)` synchronously. | This is a one-shot process API, not a restartable per-instance handle API. The flag is not reset when native main returns. |
+| JNI stop | Calls `shutdown(server_fd, SHUT_RDWR)` only when the global running flag is true and descriptor is valid. | Stop is a wake-up request, not a join or destroy operation; Kotlin must await start-thread exit before considering the worker stopped. |
+| Upstream `NativeSession` | Runs the native proxy on a dedicated thread, probes the SOCKS listener, requests stop, joins threads, closes tunnel descriptors, then terminates its service process with `Process.killProcess`. | Upstream relies on process termination to reset one-shot JNI/native globals. Reusing the same process for KSZ recovery is unsafe without a native reset/context refactor. |
+| Upstream manifest | Places `ByeDpiProxyService` in the shared `:native` process; `ByeDpiVpnService` also uses that process. | Do not import its VPN service or assume its process layout is compatible with KSZ's per-service workers and single-TUN-owner rule. |
+| CMake | Builds `libbyedpi.so` from the pinned native submodule plus `byedpi-jni.c` and `hev-jni.c`. | The matching native core, JNI wrapper, headers, and CMake target are one build unit; copying only the C wrapper is insufficient. |
+
+### Required KSZ adaptation before switching the factory
+
+1. Port the pinned v1.8.3 native source and CMake target as a single unit, preserving the KSZ native routing extensions through explicit forward-ports rather than old-struct patch reuse.
+2. Implement a KSZ JNI contract with opaque context handles (`create/start/stop/destroy`) and per-context listener/stop state. The upstream process-global one-shot JNI API is not sufficient for simultaneous service engines or in-process recovery.
+3. Keep the native event loop on a dedicated worker thread; stop must only signal/shutdown. Join the worker before freeing profile/mempool/context memory.
+4. Make the Kotlin adapter own exactly one native handle, serialize start/stop transitions, reject duplicate starts, and make cleanup idempotent. Cancellation must still execute stop and join in a non-cancellable cleanup section.
+5. Keep the factory on the legacy adapter until native context isolation, repeated lifecycle tests, generated Android compilation, and AWG/MTProto regression checks pass.
+
+**Audit status:** source/API behavior is confirmed; no v1.8.3 native context implementation or generated Android compilation is claimed by this section. The current legacy adapter remains active.
