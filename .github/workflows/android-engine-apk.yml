@@ -154,6 +154,9 @@ jobs:
       - name: Verify ByeByeDPI v1.8.3 JNI lifecycle integration
         run: python3 scripts/test_byebyedpi_native_integration.py engine/ByeDPIAndroid
 
+      - name: Exercise ByeByeDPI v1.8.3 native start-stop-restart lifecycle
+        run: python3 scripts/test_byebyedpi_native_lifecycle.py engine/ByeByeDPI
+
       - name: Compile ByeByeDPI v1.8.3 native JNI target
         working-directory: engine/ByeDPIAndroid
         run: |
