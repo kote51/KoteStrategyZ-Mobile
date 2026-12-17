@@ -72,3 +72,15 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 ## Change history
 
 - 2026-12-17 — Initial migration decision and API compatibility audit.
+
+
+## Migration progress (2026-12-17)
+
+The first migration seam has been implemented on the KSZ working branch:
+
+- `scripts/prepare-engine.sh` now stages the immutable v1.8.3 checkout separately from the legacy generated engine, initializes its submodules, and invokes `scripts/verify-byebyedpi-upstream.py` to enforce both source pins and the Kotlin/JNI/CMake API contract.
+- `KSZServiceEngineHost` now depends on the upstream-neutral `KSZByeDpiProxy` interface. The temporary adapter still delegates to the legacy wrapper; this isolates the worker lifecycle from package and constructor changes before the engine switch.
+- The generated strategy asset is sourced from upstream `proxytest_strategies.list`. It was compared with the current KSZ parser fixture and is byte-for-byte identical after newline normalization (60 lines). Upstream `proxytest_*.sites` lists are staged into the generated assets.
+- Static tests and Android workflow steps were added for the adapter boundary, upstream source pin, and imported assets. The Android workflow result is not yet accepted at the time of this update.
+
+**Not migrated yet:** native source/JNI, KSZ native extensions, strategy tester/history runtime, and upstream service/process integration. The generated APK still compiles against the legacy engine until those ports pass. No APK replacement or device acceptance is claimed.
