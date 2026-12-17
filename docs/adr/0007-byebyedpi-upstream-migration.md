@@ -66,7 +66,7 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 ## Verification and evidence
 
 - The upstream v1.8.3 source, immutable repository commit, native submodule pin, Kotlin proxy wrapper, JNI symbol coupling, VPN service ownership, CMake targets, and legacy KSZ patch-script assumptions were inspected and recorded above.
-- This is a source/API audit only. No replacement native source has been integrated, no generated Android engine build against the new upstream is claimed, and no APK/device acceptance has occurred.
+- This began as a source/API audit. The pinned v1.8.3 native source and KSZ-owned JNI wrapper are now staged as a separate generated Android CMake target; however, successful NDK compilation, runtime lifecycle acceptance, APK replacement, and device acceptance have not yet been demonstrated.
 - The current legacy engine remains the fallback until the proxy-only Kotlin/JNI/native unit and its start/stop lifecycle compile and pass Android, AWG, MTProto, and device regression tests.
 
 ## Change history
@@ -74,7 +74,7 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 - 2026-12-17 — Initial migration decision and API compatibility audit.
 - 2026-12-17 — Added immutable upstream source staging/verifier, worker API seam for live and test services, upstream strategy asset staging, and a bounded v1.8.3 strategy parser (not yet active in runtime).
 - 2026-12-17 — Android CI run `50011142143` passed source/JNI pin and asset staging checks; generated Android compile/device acceptance remain open.
-- 2026-12-17 — Added the first native v17.3 IP-family forward-port and a static contract test; CI validation pending.
+- 2026-12-17 — Added the first native v1.8.3 IP-family forward-port and a static contract test; CI validation pending.
 
 
 ## Migration progress (2026-12-17)
@@ -88,4 +88,15 @@ The first migration seam has been implemented on the KSZ working branch:
 - The generated strategy asset is sourced from upstream `proxytest_strategies.list`. It was compared with the current KSZ parser fixture and is byte-for-byte identical after newline normalization (60 lines). Upstream `proxytest_*.sites` lists are staged into the generated assets.
 - Static tests and Android workflow steps were added for the adapter boundary, upstream source pin, and imported assets. Android workflow run `50011142143` passed ADR documentation checks, portable core tests, the upstream-neutral worker adapter check, source/JNI pin verification, and upstream asset staging; the full generated Android compile remains in progress.
 
-**Not migrated yet:** native source/JNI, KSZ native extensions, strategy tester/history runtime, and upstream service/process integration. The generated APK still compiles against the legacy engine until those ports pass. No APK replacement or device acceptance is claimed.
+**Not migrated yet:** KSZ native routing/DNS/TCP extension forward-ports, strategy tester/history runtime, GPL corresponding-source packaging, factory switch, and Android device acceptance. The generated APK still selects the legacy engine until the new native target compiles and lifecycle tests pass. No APK replacement or device acceptance is claimed.
+
+
+## Migration progress update — 2026-12-17 (JNI/native lifecycle staging)
+
+The v1.8.3 proxy-only native core is now copied from the pinned submodule into the generated Android app as a separate `kszbyedpi` CMake target, leaving the known legacy `byedpi` target untouched during validation. A KSZ-owned JNI wrapper and Kotlin bridge are staged together; the upstream VPN/TUN service and its independent tunnel owner are not imported.
+
+The JNI lifecycle is deliberately process-isolated rather than multi-handle: each KSZ service engine and the candidate tester have a dedicated Android process, as declared by the generated manifest. Within one such process, the JNI wrapper allows one active worker, protects listener publication with a mutex, remembers stop requests made before listener creation, shuts down the listener to wake the event loop, and resets native parameters/listener/running state only after native `main()` returns. The Kotlin adapter dispatches blocking start/stop calls to `Dispatchers.IO`; the service host signals stop and joins the start job.
+
+The native patch also releases the argument-allocation list during `clear_params()` and unpublishes the listener descriptor before native descriptor cleanup to avoid a stop/descriptor-reuse race. The legacy factory remains selected until the new CMake target compiles and lifecycle checks pass.
+
+**Evidence boundary:** static source and adapter contracts are present. The Android workflow now explicitly runs the native target build via `:app:externalNativeBuildDebug`; that build is pending. No runtime start/stop cycle, new-engine APK, AWG/MTProto regression, or device acceptance is claimed yet.
