@@ -209,7 +209,8 @@ class AmneziaMtProtoRelayService : Service() {
                     // freshly-created TUN. Give the peer a bounded readiness window;
                     // only fall back to a validated physical Network after that gate.
                     if (readRouteMode(prefs) == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
-                        hasUsableAwgNetwork()
+                        prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
+                        AmneziaWgController.isRunning() && hasUsableAwgNetwork()
                     ) {
                         awaitAwgReadyForCandidateProbe()
                     }
