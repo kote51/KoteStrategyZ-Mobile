@@ -40,6 +40,48 @@ object StrategyCatalog {
         )
     }
 
+    /**
+     * Parses the pinned romanvht/ByeByeDPI v1.8.3 strategy file without
+     * translating or filtering its command-line tokens. This parser is kept
+     * separate from the legacy v0.13 profile set until the matching native
+     * engine/JNI pair is active in the generated Android app.
+     */
+    fun parseUpstreamV17Catalog(
+        lines: Iterable<String>,
+        services: List<ServiceId> = ServiceId.values().toList(),
+        maxProfilesPerService: Int = 64,
+    ): List<StrategyProfile> {
+        require(maxProfilesPerService in 1..128)
+        val candidates = lines.mapIndexedNotNull { lineIndex, raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) {
+                null
+            } else {
+                require(line.length <= 4096) { "ByeByeDPI strategy line is too long" }
+                val tokens = line.split(Regex("\\s+"))
+                require(tokens.isNotEmpty() && tokens.first().startsWith("-")) {
+                    "Invalid ByeByeDPI strategy at line ${lineIndex + 1}"
+                }
+                require(tokens.size <= 256 && tokens.none { token -> token.any(Char::isISOControl) }) {
+                    "Invalid ByeByeDPI strategy tokens at line ${lineIndex + 1}"
+                }
+                (lineIndex + 1) to tokens
+            }
+        }.take(maxProfilesPerService)
+
+        require(candidates.isNotEmpty()) { "ByeByeDPI upstream strategy catalog is empty" }
+        return services.flatMap { service ->
+            candidates.map { (sourceLine, tokens) ->
+                StrategyProfile(
+                    id = "byebye-v17-$sourceLine-${service.name.lowercase()}",
+                    service = service,
+                    engineArgs = listOf("ciadpi") + tokens,
+                    description = "ByeByeDPI v1.8.3 upstream strategy #$sourceLine",
+                )
+            }
+        }
+    }
+
     fun parseByeByeDpi(
         lines: Iterable<String>,
         services: List<ServiceId> = ServiceId.values().toList(),
