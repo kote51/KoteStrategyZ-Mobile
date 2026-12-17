@@ -616,7 +616,14 @@ class AmneziaWgActivity : AppCompatActivity() {
 
     private fun showAppSplitRoutingDialog() {
         val choices = arrayOf("Только выбранные приложения через AWG", "Все через AWG, кроме выбранных", "Сбросить правило")
-        AlertDialog.Builder(this).setTitle("Раздельная маршрутизация").setItems(choices) { dialog, which ->
+        AlertDialog.Builder(this)
+            .setTitle("Раздельная маршрутизация")
+            .setMessage(
+                "Важно: правило применяется ко всему приложению, а не к отдельным доменам или соединениям. " +
+                    "Android может по-прежнему сообщать приложениям о системном состоянии VPN. " +
+                    "KSZ не скрывает и не подменяет системные API VPN."
+            )
+            .setItems(choices) { dialog, which ->
             dialog.dismiss()
             when (which) {
                 0 -> showInstalledAppsForSplit(AwgAppSplitRouting.Mode.INCLUDE_ONLY)
@@ -695,6 +702,12 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
         }
         list.adapter = adapter
+        panel.addView(TextView(this).apply {
+            text = "Выбор действует на весь пакет приложения. Это не маршрутизация по доменам: смешанные приложения требуют отдельной классификации каждого соединения. Системное состояние VPN Android не скрывается."
+            textSize = 12f
+            setTextColor(KszTheme.textSecondary)
+            setPadding(0, dp(4), 0, dp(8))
+        })
         panel.addView(search)
         panel.addView(controls)
         panel.addView(count)
