@@ -259,35 +259,55 @@ func (device *Device) SetPhysicalNetworkSelection(networkID int32, generation ui
 // Android duplicates and closes only its own FD copy.
 // VerifyPhysicalNetworkSocket confirms the connected socket's getsockname()
 // address belongs to the exact selected Android Network generation.
-func (device *Device) VerifyPhysicalNetworkSocket(conn net.Conn) error {
-	if conn == nil { return errors.New("KSZ_DIRECT_TCP_CONNECTION_REQUIRED") }
-	raw, ok := conn.(syscall.Conn)
-	if !ok { return errors.New("KSZ_DIRECT_TCP_RAW_SOCKET_UNAVAILABLE") }
-	device.kszPhysicalNetwork.RLock()
-	networkID, generation := device.kszPhysicalNetwork.networkID, device.kszPhysicalNetwork.generation
-	device.kszPhysicalNetwork.RUnlock()
-	if networkID < 0 || generation == 0 { return errKSZPhysicalNetworkUnavailable }
-	rawConn, err := raw.SyscallConn()
-	if err != nil { return err }
-	var verifyErr error
-	if err := rawConn.Control(func(fd uintptr) {
-		verifyErr = verifyPhysicalSocketSource(int(fd), networkID, generation)
-	}); err != nil { return err }
-	if verifyErr != nil { return verifyErr }
-	device.kszPhysicalNetwork.RLock()
-	current := device.kszPhysicalNetwork.networkID == networkID && device.kszPhysicalNetwork.generation == generation
-	device.kszPhysicalNetwork.RUnlock()
-	if !current { return errKSZPhysicalNetworkStale }
-	return nil
-}
-
-func (device *Device) BindPhysicalNetworkSocket(fd int) error {
-    if fd < 0 { return fmt.Errorf("invalid physical socket fd: %d", fd) }
+func (device *Device) physicalNetworkSelection() (int32, uint64, error) {
     device.kszPhysicalNetwork.RLock()
     networkID, generation := device.kszPhysicalNetwork.networkID, device.kszPhysicalNetwork.generation
     device.kszPhysicalNetwork.RUnlock()
-    if networkID < 0 || generation == 0 { return errKSZPhysicalNetworkUnavailable }
+    if networkID < 0 || generation == 0 { return -1, 0, errKSZPhysicalNetworkUnavailable }
+    return networkID, generation, nil
+}
 
+func (device *Device) selectionIsCurrent(networkID int32, generation uint64) bool {
+    device.kszPhysicalNetwork.RLock()
+    current := device.kszPhysicalNetwork.networkID == networkID &&
+        device.kszPhysicalNetwork.generation == generation
+    device.kszPhysicalNetwork.RUnlock()
+    return current
+}
+
+func (device *Device) VerifyPhysicalNetworkSocket(conn net.Conn) error {
+    networkID, generation, err := device.physicalNetworkSelection()
+    if err != nil { return err }
+    return device.VerifyPhysicalNetworkSocketForSelection(conn, networkID, generation)
+}
+
+func (device *Device) VerifyPhysicalNetworkSocketForSelection(conn net.Conn, networkID int32, generation uint64) error {
+    if conn == nil { return errors.New("KSZ_DIRECT_TCP_CONNECTION_REQUIRED") }
+    if networkID < 0 || generation == 0 { return errKSZPhysicalNetworkUnavailable }
+    if !device.selectionIsCurrent(networkID, generation) { return errKSZPhysicalNetworkStale }
+    raw, ok := conn.(syscall.Conn)
+    if !ok { return errors.New("KSZ_DIRECT_TCP_RAW_SOCKET_UNAVAILABLE") }
+    rawConn, err := raw.SyscallConn()
+    if err != nil { return err }
+    var verifyErr error
+    if err := rawConn.Control(func(fd uintptr) {
+        verifyErr = verifyPhysicalSocketSource(int(fd), networkID, generation)
+    }); err != nil { return err }
+    if verifyErr != nil { return verifyErr }
+    if !device.selectionIsCurrent(networkID, generation) { return errKSZPhysicalNetworkStale }
+    return nil
+}
+
+func (device *Device) BindPhysicalNetworkSocket(fd int) error {
+    networkID, generation, err := device.physicalNetworkSelection()
+    if err != nil { return err }
+    return device.BindPhysicalNetworkSocketForSelection(fd, networkID, generation)
+}
+
+func (device *Device) BindPhysicalNetworkSocketForSelection(fd int, networkID int32, generation uint64) error {
+    if fd < 0 { return fmt.Errorf("invalid physical socket fd: %d", fd) }
+    if networkID < 0 || generation == 0 { return errKSZPhysicalNetworkUnavailable }
+    if !device.selectionIsCurrent(networkID, generation) { return errKSZPhysicalNetworkStale }
     kszPhysicalSocketBinderMu.RLock()
     binder := kszPhysicalSocketBinder
     kszPhysicalSocketBinderMu.RUnlock()
@@ -295,12 +315,7 @@ func (device *Device) BindPhysicalNetworkSocket(fd int) error {
     if result := binder(fd, networkID, generation); result != 0 {
         return fmt.Errorf("physical socket bind rejected: %d", result)
     }
-
-    device.kszPhysicalNetwork.RLock()
-    current := device.kszPhysicalNetwork.networkID == networkID &&
-        device.kszPhysicalNetwork.generation == generation
-    device.kszPhysicalNetwork.RUnlock()
-    if !current { return errKSZPhysicalNetworkStale }
+    if !device.selectionIsCurrent(networkID, generation) { return errKSZPhysicalNetworkStale }
     return nil
 }
 """, encoding="utf-8")
