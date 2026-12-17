@@ -203,7 +203,10 @@ for token in (
     'Control: func(_, _ string, raw syscall.RawConn) error',
     'raw.Control(func(fd uintptr)',
     'device.BindPhysicalNetworkSocket(int(fd))',
-    'return dialer.DialContext(ctx, network, address)',
+    'conn, err := dialer.DialContext(ctx, network, address)',
+    'if err != nil {\n\t\treturn nil, err\n\t}',
+    'if err := device.VerifyPhysicalNetworkSocket(conn); err != nil {',
+    'return conn, nil',
 ):
     if token not in physical_tcp_dial:
         raise SystemExit(f"Physical TCP dial helper is missing pre-connect binding: {token}")
