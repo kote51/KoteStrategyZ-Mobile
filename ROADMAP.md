@@ -585,3 +585,25 @@ Define consistent user-facing states across KSZ. Detailed behavior and acceptanc
 - [ ] Prevent stale asynchronous callbacks from overwriting newer results after network handover, cancellation, or screen/process recreation.
 - [ ] Add accessible state announcements and reduced-motion/low-memory behavior without relying on color or animation alone.
 - [ ] Add unit, UI, lifecycle, fault-injection, and Android 9+ real-device tests for offline startup, mid-operation loss, remote outage while online, timeout, retry, and recovery.
+
+## 30. Service-aware DPI Strategy Lab and automatic strategy testing
+
+Build a controlled, per-service laboratory for defining, measuring, and safely selecting DPI/desynchronization strategies. The model is inspired by the documented Zapret2 profile system, but KSZ behavior must be implemented and verified against the actual engines and supported protocol versions. This work is separate from item 26: DPI strategy selection must never be treated as physical DIRECT routing, and a DPI `NO_ACTION` result must never imply a route change.
+
+- [ ] Define a versioned Service Profile model with explicit profile identity, service scope, protocol/port/hostname/IP-set/app filters, priority, enabled state, compatibility, and fallback behavior.
+- [ ] Define ordered profile selection semantics, including first-match precedence, explicit exception/pass profiles, deterministic fallback, and documented reclassification when hostname or Layer-7 information becomes available.
+- [ ] Keep route policy and DPI policy as independent decisions: route action (AWG / DIRECT / BLOCK) is evaluated separately from DPI action (NO_ACTION / STRATEGY_CHAIN); unknown or insufficiently classified traffic must retain the existing safe route policy.
+- [ ] Define in-profile strategy conditions for protocol phase, payload signature, packet direction/number, connection state, and supported packet/sequence ranges; reject unsupported or unavailable observations explicitly.
+- [ ] Support ordered strategy chains with typed parameters and per-step conditions, rather than selecting a single strategy preset; preserve exact order and scope of each strategy invocation.
+- [ ] Add managed binary blob resources for supported protocol templates (for example, approved fake ClientHello/HTTP/QUIC payload templates), with versioning, integrity checks, size bounds, provenance, and safe import/rejection behavior.
+- [ ] Model TCP and QUIC/UDP separately: account for ClientHello/SNI availability, QUIC Initial parsing and fragmentation, hostname discovery, and any later profile reclassification; do not assume that TCP timing or filters apply to QUIC.
+- [ ] Build an automatic tester that generates and evaluates candidate chains per service and protocol. Run candidates in isolated test sessions, change only the target service profile, and leave unrelated services on their last-known-good configuration.
+- [ ] Define observable per-step outcomes: eligible, applied, skipped, cancelled, failed, or unsupported, with a bounded reason code and relevant measurements; distinguish a strategy being selected from it actually being applied to packets.
+- [ ] Measure service-appropriate stages independently (for example DNS, TCP, TLS, QUIC, HTTP/WSS, and application-level response where safely testable); a socket connection or one successful protocol stage must not alone count as service success.
+- [ ] Maintain per-service and per-network-condition last-known-good state, candidate history, cooldowns, retry limits, hysteresis, and automatic rollback; a failed or inconclusive candidate must never replace a verified working profile.
+- [ ] Treat Wi-Fi and mobile networks as separate test conditions; record the network generation and non-sensitive test context so results are reproducible without storing credentials or payload contents.
+- [ ] Verify list/filter edge cases, including empty and missing hostlists, inclusion/exclusion precedence, unavailable hostnames, malformed payloads, and deterministic fallback; do not infer empty-list semantics without tests against the selected engine version.
+- [ ] Add deterministic unit, parser, chain-order, fault-injection, and regression tests, followed by controlled Android device/network acceptance for each supported service and protocol.
+- [ ] Integrate the lab with the existing diagnostics and experimental-mode safeguards: clear stable/experimental labels, bounded resource use, explicit user control, privacy-safe exports, and isolation from the core AWG/MTProto path.
+- [ ] Document supported engine versions, strategy compatibility, limitations, acceptance evidence, and upstream Zapret2 references; do not copy upstream behavior or configuration semantics without verifying compatibility with the actual KSZ implementation.
+
