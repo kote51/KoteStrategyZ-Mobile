@@ -41,6 +41,7 @@ Use the next available four-digit number. Copy 0000-template.md, replace every p
 - [ADR-0005: Use bounded, generation-aware recovery for network services](0005-bounded-recovery-and-lifecycle.md) — Accepted.
 - [ADR-0006: Minimize and redact diagnostic data by default](0006-privacy-safe-diagnostics.md) — Accepted.
 - [ADR-0007: Adopt romanvht/ByeByeDPI as the DPI engine upstream](0007-byebyedpi-upstream-migration.md) — Accepted.
+- [ADR-0008: Start the local MTProto relay independently of AmneziaWG](0008-local-mtproto-without-awg.md) — Accepted.
 
 ## Enforced change policy
 
