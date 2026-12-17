@@ -122,8 +122,8 @@ func TestKSZLiveRouteCandidateNeverBypassesAWGWithoutForwarder(t *testing.T) {
 	}
 	decision.route = "BLOCK"
 	applied, reason = kszApplyLiveDecision(decision)
-	if applied != "AMNEZIA_WG" || reason != "BLOCK_ENFORCEMENT_NOT_READY" {
-		t.Fatalf("BLOCK candidate changed packet handling before block adapter exists: applied=%s reason=%s", applied, reason)
+	if applied != "BLOCK" || reason != "PACKET_DROP_ENFORCED" {
+		t.Fatalf("BLOCK candidate was not enforced at TUN egress: applied=%s reason=%s", applied, reason)
 	}
 	decision.route = "AMNEZIA_WG"
 	applied, reason = kszApplyLiveDecision(decision)

@@ -17,6 +17,10 @@ needle = "\t\t\telem.padding = padding\n"
 replacement = needle + (
     '\t\t\tif decision, ok := device.kszClassifier.classify(elem.packet, time.Now()); ok {\n'
     '\t\t\t\tappliedRoute, enforcement := kszApplyLiveDecision(decision)\n'
+    '\t\t\t\tif appliedRoute == "BLOCK" {\n'
+    '\t\t\t\t\tdevice.log.Verbosef("KSZ TUN packet dropped route=%s reason=%s country=%s service=%s", decision.route, decision.reason, decision.country, decision.service)\n'
+    '\t\t\t\t\tcontinue // BLOCK is enforced before the packet enters the AWG peer path.\n'
+    '\t\t\t\t}\n'
     '\t\t\t\tif decision.hostname != "" || decision.country != "" || len(decision.geoSiteTags) != 0 || decision.service != "" {\n'
     '\t\t\t\t\tdevice.log.Verbosef("KSZ TUN policy candidate_route=%s candidate_reason=%s applied_route=%s enforcement=%s country=%s service=%s", decision.route, decision.reason, appliedRoute, enforcement, decision.country, decision.service)\n'
     '\t\t\t\t}\n'
