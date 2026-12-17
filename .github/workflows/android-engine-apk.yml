@@ -1,5 +1,7 @@
 name: KSZ Android - engine APK
 
+# Re-run native integration validation when the shared source-preparation workflow changes.
+
 on:
   workflow_dispatch:
     inputs:
