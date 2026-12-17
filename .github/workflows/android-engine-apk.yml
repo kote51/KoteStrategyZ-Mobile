@@ -150,6 +150,9 @@ jobs:
       - name: Verify DPI startup readiness and cleanup
         run: python3 scripts/test_dpi_startup_recovery.py engine/ByeDPIAndroid
 
+      - name: Test APK footprint report categories and ABI accounting
+        run: python3 scripts/test_report_apk_size.py
+
       - name: Verify release build has R8 and resource shrinking disabled
         run: python3 scripts/test_release_no_r8.py
 
@@ -314,6 +317,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
         run: |
           mkdir -p dist
+          ./engine/ByeDPIAndroid/gradlew --no-daemon -p engine/ByeDPIAndroid :app:dependencies --configuration releaseRuntimeClasspath > dist/APP_RELEASE_DEPENDENCIES.txt
           cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
           cp engine/ByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
           cp engine/ByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
