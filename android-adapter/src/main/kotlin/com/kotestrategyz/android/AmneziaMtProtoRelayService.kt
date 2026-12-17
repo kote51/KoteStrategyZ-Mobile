@@ -751,12 +751,23 @@ class AmneziaMtProtoRelayService : Service() {
         val awgNetworkReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
             AmneziaWgController.isRunning() && hasUsableAwgNetwork()
         val handshake = handshakeAge()
-        // AUTO may use AWG only when its peer handshake is recent, not merely
-        // because the TUN interface exists or an old handshake was once observed.
-        // This prevents stale TUN_UP/physical-link events from admitting dead routes.
+        // AUTO may use AWG only when its peer handshake is recent and DNS works
+        // through that exact VPN Network. A physical-network callback or stale
+        // handshake must never masquerade as end-to-end AWG readiness.
         val handshakeFresh = handshake.toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
+        val awgVpnNetwork = if (awgNetworkReady) findAwgVpnNetwork() else null
+        val awgDnsReady = mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO ||
+            (handshakeFresh && awgVpnNetwork != null &&
+                runCatching { awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST).isNotEmpty() }.getOrDefault(false))
         val awgReady = awgNetworkReady &&
-            (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || handshakeFresh)
+            (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshakeFresh && awgDnsReady))
+        if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO && awgNetworkReady && !awgReady) {
+            KszEventLog.record(this, "mtproto_awg_route_not_ready", "WARN", mapOf(
+                "reason" to if (!handshakeFresh) "peer_handshake_not_fresh" else "awg_dns_not_ready",
+                "handshake_age_s" to handshake,
+                "fallback" to "validated_physical_network_only",
+            ))
+        }
         val physicalSelection = runCatching {
             MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity)
         }
