@@ -19,14 +19,12 @@ object StrategyCatalog {
         listOf("-s1", "-q1"),
     )
 
-    /** Stable family IDs persisted by Android network profiles (service suffix is added at resolution). */
     fun androidV013FamilyIds(): List<String> =
         androidV013Presets.indices.map { "bbdpi-v013-${it + 1}" }
 
     fun isAndroidV013FamilyId(id: String): Boolean =
         id in androidV013FamilyIds()
 
-    /** Resolves a persisted family choice to the concrete per-service engine profile. */
     fun resolveAndroidV013Family(familyId: String, service: ServiceId): StrategyProfile? {
         val index = androidV013FamilyIds().indexOf(familyId)
         if (index < 0) return null
@@ -40,33 +38,45 @@ object StrategyCatalog {
     }
 
     /**
-     * Parses the pinned romanvht/ByeByeDPI v1.8.3 strategy file without
-     * translating or filtering its command-line tokens. This larger catalog
-     * remains separate from the conservative default profile set; the
-     * Strategy Lab must validate candidates before adopting them.
+     * Bounded structural parser for the pinned v1.8.3 upstream strategy file.
+     * It deliberately does not enable candidates or claim that arbitrary
+     * native options are semantically safe; that requires Strategy Lab tests.
+     * Argument order and the upstream {sni} placeholder are preserved exactly.
      */
     fun parseUpstreamV17Catalog(
         lines: Iterable<String>,
         services: List<ServiceId> = ServiceId.values().toList(),
         maxProfilesPerService: Int = 64,
+        maxCatalogLines: Int = 128,
     ): List<StrategyProfile> {
         require(maxProfilesPerService in 1..128)
-        val candidates = lines.mapIndexedNotNull { lineIndex, raw ->
+        require(maxCatalogLines in 1..256)
+        require(services.isNotEmpty()) { "ByeByeDPI strategy services are empty" }
+        require(services.distinct().size == services.size) { "ByeByeDPI strategy services contain duplicates" }
+
+        val candidates = mutableListOf<Pair<Int, List<String>>>()
+        lines.forEachIndexed { index, raw ->
+            val lineNumber = index + 1
+            require(lineNumber <= maxCatalogLines) { "ByeByeDPI strategy catalog exceeds $maxCatalogLines lines" }
             val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("#")) {
-                null
-            } else {
-                require(line.length <= 4096) { "ByeByeDPI strategy line is too long" }
-                val tokens = line.split(Regex("\\s+"))
-                require(tokens.isNotEmpty() && tokens.first().startsWith("-")) {
-                    "Invalid ByeByeDPI strategy at line ${lineIndex + 1}"
-                }
-                require(tokens.size <= 256 && tokens.none { token -> token.any { it.isISOControl() } }) {
-                    "Invalid ByeByeDPI strategy tokens at line ${lineIndex + 1}"
-                }
-                (lineIndex + 1) to tokens
+            if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
+
+            require(line.length <= 4096) { "ByeByeDPI strategy line $lineNumber is too long" }
+            val tokens = line.split(Regex("\\s+"))
+            require(tokens.isNotEmpty() && tokens.first().startsWith("-")) {
+                "Invalid ByeByeDPI strategy at line $lineNumber: expected an option"
             }
-        }.take(maxProfilesPerService)
+            require(tokens.size <= 256) { "ByeByeDPI strategy line $lineNumber has too many tokens" }
+            require(tokens.all { token ->
+                token.length <= 256 &&
+                    token.none(Char::isISOControl) &&
+                    token.none(Char::isWhitespace)
+            }) { "Invalid ByeByeDPI strategy token at line $lineNumber" }
+            candidates += lineNumber to tokens
+            require(candidates.size <= maxProfilesPerService) {
+                "ByeByeDPI strategy catalog exceeds $maxProfilesPerService profiles per service"
+            }
+        }
 
         require(candidates.isNotEmpty()) { "ByeByeDPI upstream strategy catalog is empty" }
         return services.flatMap { service ->
@@ -87,10 +97,6 @@ object StrategyCatalog {
         maxProfilesPerService: Int = 24,
     ): List<StrategyProfile> {
         require(maxProfilesPerService > 0)
-        // Fail early if the bundled source catalog is missing or empty. The
-        // live worker uses the pinned v1.8.3 parser; only this known-safe
-        // Android subset is selected by default until the Strategy Lab adopts
-        // individually tested upstream candidates.
         require(lines.any { it.isNotBlank() && !it.trimStart().startsWith("#") }) {
             "ByeDPI strategy catalog is empty"
         }
