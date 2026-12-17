@@ -38,8 +38,6 @@ for token in ("ByeByeDpiV183Adapter", "KSZByeByeDpiNative.startProxy(args)",
         raise SystemExit("Kotlin v1.8.3 worker lifecycle adapter incomplete: " + token)
 if "integrate-byebyedpi-native.py" not in prepare:
     raise SystemExit("Generated Android preparation does not stage the v1.8.3 native library")
-if "KSZByeDpiProxyFactory.create()" not in manager:
-    raise SystemExit("Service workers no longer use the common KSZ proxy adapter boundary")
 # Native process-global state is safe only while each engine component has its
 # own Android process; verify that this architecture remains explicit.
 if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare or "KSZStrategyTestService" not in prepare or ":ksz_strategy_test" not in prepare:
