@@ -625,6 +625,12 @@ func awgPublishPhysicalNetwork(tunnelHandle int32, networkID int32, generation i
     tunnelHandlesMu.RUnlock()
     if !ok || generation <= 0 { return -1 }
     if err := handle.device.SetPhysicalNetworkSelection(networkID, uint64(generation)); err != nil { return -2 }
+    device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32 {
+        return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(networkID), C.ulonglong(generation)))
+    })
+    device.SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32 {
+        return int32(C.kszVerifyPhysicalSocketSource(C.int(fd), C.int(networkID), C.ulonglong(generation)))
+    })
     return 0
 }
 
@@ -636,12 +642,6 @@ func awgBindPhysicalSocket(tunnelHandle int32, fd int32) int32 {
     handle, ok := tunnelHandles[tunnelHandle]
     tunnelHandlesMu.RUnlock()
     if !ok { return -2 }
-    device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32 {
-        return int32(C.kszBindPhysicalSocket(C.int(fd), C.int(networkID), C.ulonglong(generation)))
-    })
-    device.SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32 {
-        return int32(C.kszVerifyPhysicalSocketSource(C.int(fd), C.int(networkID), C.ulonglong(generation)))
-    })
     if err := handle.device.BindPhysicalNetworkSocket(int(fd)); err != nil { return -3 }
     return 0
 }
