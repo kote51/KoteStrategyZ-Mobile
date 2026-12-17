@@ -17,6 +17,7 @@ manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZSer
 host = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8")
 strategy_test = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZStrategyTestService.kt").read_text(encoding="utf-8")
 strategy_client = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZStrategyTestClient.kt").read_text(encoding="utf-8")
+android_test = (root / "app/src/androidTest/java/com/kotestrategyz/android/KSZByeByeDpiNativeLifecycleTest.kt").read_text(encoding="utf-8")
 
 if not (native / "main.h").is_file():
     raise SystemExit("Missing staged v1.8.3 JNI main.h header")
@@ -50,10 +51,14 @@ for source, label in ((host, "live worker"), (strategy_test, "candidate worker")
         raise SystemExit(label + " does not build the native argv program name/listener prefix")
 if "integrate-byebyedpi-native.py" not in prepare:
     raise SystemExit("Generated Android preparation does not stage the v1.8.3 native library")
+for token in ("KSZByeByeDpiNative.startProxy(args)", "KSZByeByeDpiNative.stopProxy()", "repeat(2)", "connectedDebugAndroidTest"):
+    source = android_test if token != "connectedDebugAndroidTest" else Path(".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
+    if token not in source:
+        raise SystemExit("Android JNI lifecycle instrumentation is incomplete: " + token)
 # Native process-global state is safe only while each engine component has its
 # own Android process; verify that this architecture remains explicit.
 if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare or "KSZStrategyTestService" not in prepare or ":ksz_strategy_test" not in prepare:
     raise SystemExit("Per-service Android process isolation contract missing")
 if "ksz_proxy_running = 0;" not in jni or "ksz_set_server_fd(-1);" not in (native / "byedpi" / "proxy.c").read_text(encoding="utf-8"):
     raise SystemExit("Native worker does not reset listener/running state after exit")
-print("ByeByeDPI v1.8.3 native JNI integration contract passed (factory intentionally remains legacy pending build).")
+print("ByeByeDPI v1.8.3 native JNI integration contract passed (active adapter and Android instrumentation staged).")
