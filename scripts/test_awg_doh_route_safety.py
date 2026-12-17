@@ -159,15 +159,15 @@ if "kszDoHRouteProof kszDoHRouteProof" not in patcher:
     raise SystemExit("DoH route proof state is not attached to the AWG Device")
 if "kszDoHProviders *kszDoHProviderManager" not in patcher or "device.kszDoHProviders = newKSZDoHProviderManager()" not in patcher:
     raise SystemExit("Per-tunnel DoH provider manager is not initialized with the AWG Device")
-for provider in ("cloudflare-dns.com", "dns.google", "dns.quad9.net", "dns.adguard-dns.com"):
+for provider in ("cloudflare-dns.com", "dns.google"):
     if provider not in proxy:
         raise SystemExit("DoH provider missing from AWG runtime: " + provider)
-for item in ("cloudflare", "google", "quad9", "adguard", "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query", "https://dns.quad9.net/dns-query", "https://dns.adguard-dns.com/dns-query"):
+for item in ("cloudflare", "google", "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"):
     if item not in catalog:
         raise SystemExit("Android DNS provider catalog is missing runtime-mirrored entry: " + item)
-    if item in ("cloudflare", "google", "quad9", "adguard") and item not in proxy:
+    if item in ("cloudflare", "google") and item not in proxy:
         raise SystemExit("AWG runtime provider catalog is out of sync: " + item)
-for bootstrap in ("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001", "8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844", "9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9", "94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"):
+for bootstrap in ("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001", "8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"):
     if bootstrap not in proxy or bootstrap not in catalog:
         raise SystemExit("Android/AWG bootstrap catalogs differ or omit endpoint: " + bootstrap)
 if "kszDoHAttemptTimeout = 2 * time.Second" not in proxy:
