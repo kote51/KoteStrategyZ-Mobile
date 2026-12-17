@@ -205,6 +205,14 @@ class AmneziaMtProtoRelayService : Service() {
                 // otherwise close the stale candidate and select again.
                 while (true) {
                     startupGeneration = underlayChangeGeneration.get()
+                    // During AUTO startup, do not race the relay against a
+                    // freshly-created TUN. Give the peer a bounded readiness window;
+                    // only fall back to a validated physical Network after that gate.
+                    if (readRouteMode(prefs) == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+                        hasUsableAwgNetwork()
+                    ) {
+                        awaitAwgReadyForCandidateProbe()
+                    }
                     val binding = buildSelectedRouteBinding(prefs)
                     val server = MtProtoProxyServer(
                         settings = settings,
@@ -400,8 +408,12 @@ class AmneziaMtProtoRelayService : Service() {
                             if (error.message != "MTPROTO_AUTO_ROUTE_SUPERSEDED") {
                                 relayRestartMutex.withLock {
                                     val current = selectedRoute
+                                    val currentAwgIsDead = current?.route ==
+                                        com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG &&
+                                        (!hasUsableAwgNetwork() ||
+                                            handshakeAge().toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } != true)
                                     if (current?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
-                                        relay?.isRunning() != true
+                                        (relay?.isRunning() != true || currentAwgIsDead)
                                     ) {
                                         runCatching { relay?.close() }
                                         relay = null
