@@ -20,6 +20,8 @@ assert "suspend fun stopProxy(): Int" in adapter
 assert "override suspend fun startProxy(args: Array<String>): Int" in adapter
 assert "override suspend fun stopProxy(): Int" in adapter
 assert "ByeByeDpiV183Adapter" in adapter
+assert "fun create(): KSZByeDpiProxy = ByeByeDpiV183Adapter()" in adapter
+assert "fun createLegacy(): KSZByeDpiProxy = LegacyByeDpiProxyAdapter()" in adapter
 assert "KSZByeByeDpiNative.startProxy(args)" in adapter
 assert "KSZByeByeDpiNative.stopProxy()" in adapter
 assert "System.loadLibrary(\"kszbyedpi\")" in bridge
