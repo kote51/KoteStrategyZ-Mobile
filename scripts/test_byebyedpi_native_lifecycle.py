@@ -32,7 +32,7 @@ harness = r"""
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-#include "main.h"
+void ksz_reset_native_state(void);
 
 extern int server_fd;
 extern int optind;
