@@ -15,7 +15,7 @@ adapter = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZBye
 prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
 
-if not (native.parent / "main.h").is_file():
+if not (native / "main.h").is_file():
     raise SystemExit("Missing staged v1.8.3 JNI main.h header")
 for filename in ("main.c", "proxy.c", "params.h", "error.h", "packets.c"):
     if not (native / "byedpi" / filename).is_file():
