@@ -16,6 +16,7 @@ prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
 host = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text(encoding="utf-8")
 strategy_test = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZStrategyTestService.kt").read_text(encoding="utf-8")
+strategy_client = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZStrategyTestClient.kt").read_text(encoding="utf-8")
 
 if not (native / "main.h").is_file():
     raise SystemExit("Missing staged v1.8.3 JNI main.h header")
@@ -42,6 +43,8 @@ if "fun create(): KSZByeDpiProxy = ByeByeDpiV183Adapter()" not in adapter:
     raise SystemExit("KSZ live and candidate workers have not switched to the v1.8.3 adapter")
 if "profile.engineArgs.drop(1).toTypedArray()" not in manager:
     raise SystemExit("Service manager must omit the catalog program-name token before host argv assembly")
+if "profile.engineArgs.drop(1).toTypedArray()" not in strategy_client:
+    raise SystemExit("Candidate tester must omit the catalog program-name token before native argv assembly")
 for source, label in ((host, "live worker"), (strategy_test, "candidate worker")):
     if 'listOf("ciadpi", "-i", "127.0.0.1", "-p"' not in source:
         raise SystemExit(label + " does not build the native argv program name/listener prefix")
