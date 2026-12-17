@@ -33,11 +33,20 @@ func (device *Device) DialPhysicalNetworkContext(ctx context.Context, network, a
 			return bindErr
 		},
 	}
+	networkID, generation, err := device.physicalNetworkSelection()
+	if err != nil { return nil, err }
+	dialer.Control = func(_, _ string, raw syscall.RawConn) error {
+		var bindErr error
+		if err := raw.Control(func(fd uintptr) {
+			bindErr = device.BindPhysicalNetworkSocketForSelection(int(fd), networkID, generation)
+		}); err != nil { return err }
+		return bindErr
+	}
 	conn, err := dialer.DialContext(ctx, network, address)
 	if err != nil {
 		return nil, err
 	}
-	if err := device.VerifyPhysicalNetworkSocket(conn); err != nil {
+	if err := device.VerifyPhysicalNetworkSocketForSelection(conn, networkID, generation); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
