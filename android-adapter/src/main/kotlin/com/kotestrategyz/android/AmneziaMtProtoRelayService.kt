@@ -628,14 +628,41 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     private fun prepareAwgSocket(socket: java.net.Socket): Boolean {
-        // Re-check readiness immediately before binding; the tunnel can disappear
-        // after candidate admission but before this new socket is created.
-        if (!awaitAwgReadyForCandidateProbe()) {
-            recordRouteFailure("awg_route_not_ready", "pre_bind")
+        // The TUN can disappear between AUTO candidate admission and socket bind.
+        // Treat that as transient: re-check readiness three times at 500 ms intervals
+        // before reporting a route failure. No Telegram host/IP failure is cached.
+        var awgNetwork: Network? = null
+        for (attempt in 1..PRE_BIND_RETRY_ATTEMPTS) {
+            val ready = awaitAwgReadyForCandidateProbe(PRE_BIND_READINESS_WINDOW_MS)
+            val candidate = if (ready && AmneziaWgController.isTunnelUp()) findAwgVpnNetwork() else null
+            if (candidate != null && AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == candidate) {
+                awgNetwork = candidate
+                break
+            }
+            if (attempt < PRE_BIND_RETRY_ATTEMPTS) {
+                KszEventLog.record(this, "mtproto_awg_pre_bind_retry_scheduled", "WARN", mapOf(
+                    "attempt" to attempt.toString(),
+                    "next_attempt" to (attempt + 1).toString(),
+                    "delay_ms" to PRE_BIND_RETRY_DELAY_MS.toString(),
+                    "reason" to if (!AmneziaWgController.isTunnelUp()) "awg_tunnel_not_up" else "awg_route_not_ready",
+                ))
+                try { Thread.sleep(PRE_BIND_RETRY_DELAY_MS) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+        }
+        val selectedNetwork = awgNetwork
+        if (selectedNetwork == null) {
+            recordRouteFailure(
+                if (!AmneziaWgController.isTunnelUp()) "awg_tunnel_not_up" else "awg_route_not_ready",
+                "pre_bind",
+                mapOf("retry_attempts" to PRE_BIND_RETRY_ATTEMPTS.toString()),
+            )
             return false
         }
-        val awgNetwork = findAwgVpnNetwork()
-        if (!AmneziaWgController.isTunnelUp() || awgNetwork == null) {
+        val awgNetwork = selectedNetwork
+        if (!AmneziaWgController.isTunnelUp() || findAwgVpnNetwork() != awgNetwork) {
             recordRouteFailure("awg_tunnel_or_vpn_network_lost", "pre_bind")
             return false
         }
@@ -1170,8 +1197,8 @@ class AmneziaMtProtoRelayService : Service() {
     }.getOrDefault(false)
 
     /** Wait at most 10 seconds for both the AWG Network and a peer handshake. */
-    private fun awaitAwgReadyForCandidateProbe(): Boolean {
-        val deadline = SystemClock.elapsedRealtime() + 12_000L
+    private fun awaitAwgReadyForCandidateProbe(timeoutMillis: Long = 12_000L): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMillis.coerceIn(1L, 12_000L)
         var stableNetwork: Network? = null
         var stableSamples = 0
         var lastFailure = "awg_tunnel_not_up"
@@ -1506,6 +1533,9 @@ class AmneziaMtProtoRelayService : Service() {
         private const val AWG_DNS_READINESS_HOST = "kws2.web.telegram.org"
         private const val AUTO_ROUTE_RACE_TIMEOUT_MS = 2_400L
         private const val AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS = 1_700
+        private const val PRE_BIND_RETRY_ATTEMPTS = 3
+        private const val PRE_BIND_RETRY_DELAY_MS = 500L
+        private const val PRE_BIND_READINESS_WINDOW_MS = 500L
         private const val AUTO_ROUTE_PROBE_PORT = 443
         const val ACTION_START = "com.kotestrategyz.mobile.action.START_AWG_MTPROTO_RELAY"
         private const val CHANNEL_ID = "ksz-awg-mtproto"
