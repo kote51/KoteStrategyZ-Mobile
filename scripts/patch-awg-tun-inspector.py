@@ -39,7 +39,7 @@ if replace_line not in mod_text:
     consumer_go_mod.write_text(mod_text, encoding="utf-8")
 
 repo_root = Path(__file__).resolve().parents[1]
-for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_live_classifier.go", "ksz_live_classifier_test.go", "ksz_live_catalog_wire.go", "ksz_live_catalog_wire_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go", "ksz_tcp_dns_proxy.go", "ksz_tcp_dns_proxy_test.go", "ksz_physical_tcp_dial.go", "ksz_physical_tcp_dial_test.go"):
+for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_live_classifier.go", "ksz_live_classifier_test.go", "ksz_live_catalog_wire.go", "ksz_live_catalog_wire_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go", "ksz_tcp_dns_proxy.go", "ksz_tcp_dns_proxy_test.go", "ksz_physical_tcp_dial.go", "ksz_physical_tcp_dial_test.go", "ksz_gvisor_tcp_forwarder_api_test.go"):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
         raise SystemExit(f"KSZ inspector source missing: {src}")
