@@ -52,6 +52,7 @@ if '"tcp_attempts" to if (stage == "TCP") item.tcpAttempts.toString() else "0"' 
 if '.append(item.tcpAttempts).append(" попыток)")' not in activity:
     raise SystemExit("Network Lab no longer displays TCP attempt counts")
 
+# ADR-0005: guard the bounded MTProto handshake, secret-rotation and recovery lifecycle.
 # Obfuscated2 rejection diagnostics expose only safe marker booleans, never bytes or keys.
 inspector = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoHandshakeInspector.kt").read_text(encoding="utf-8")
 secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoSecretStore.kt").read_text(encoding="utf-8")
