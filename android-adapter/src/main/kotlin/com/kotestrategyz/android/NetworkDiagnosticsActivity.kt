@@ -36,6 +36,7 @@ import java.util.concurrent.Executors
 class NetworkDiagnosticsActivity : Activity() {
     private companion object {
         const val MAX_VISIBLE_REPORT_CHARS = 24_000
+        val lastProfileEvent = java.util.concurrent.atomic.AtomicReference<String?>(null)
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -49,7 +50,6 @@ class NetworkDiagnosticsActivity : Activity() {
     private lateinit var profileAutoToggle: CheckBox
     private var networkMonitor: KoteNetworkMonitor? = null
     private val profileRuntime by lazy { NetworkProfileRuntime(this) }
-    private var lastProfileEvent: String? = null
     @Volatile private var lastObservedSnapshot: NetworkSnapshot? = null
     private var latestReport: String = ""
     private var diagnosticsGeneration: Long = 0L
@@ -338,9 +338,8 @@ class NetworkDiagnosticsActivity : Activity() {
             lastObservedSnapshot = active
             val decision = active?.let(profileRuntime::evaluate)
             if (decision != null) {
-                val signature = "${decision.networkKind}|${decision.profile.strategyProfileId}|${decision.profile.ipFamilyMode}|${decision.reason}"
-                if (signature != lastProfileEvent) {
-                    lastProfileEvent = signature
+                val signature = "${active.networkId}|${decision.networkKind}|${decision.profile.strategyProfileId}|${decision.profile.ipFamilyMode}|${decision.reason}"
+                if (lastProfileEvent.getAndSet(signature) != signature) {
                     KszEventLog.record(this, "network_profile_selected", details = mapOf(
                         "network_kind" to decision.networkKind.name,
                         "strategy_profile" to decision.profile.strategyProfileId,
@@ -392,7 +391,7 @@ class NetworkDiagnosticsActivity : Activity() {
                         "identity" to if (snapshot.kind == AndroidNetworkKind.WIFI) "sha256_opaque" else "not_applicable",
                     ))
                     Toast.makeText(this, "Профиль сохранён: ${choices[which].first}. Используется текущая стратегия по умолчанию.", Toast.LENGTH_LONG).show()
-                    lastProfileEvent = null
+                    lastProfileEvent.set(null)
                     networkMonitor?.refreshAll()
                 } else {
                     Toast.makeText(this, "Не удалось сохранить профиль сети", Toast.LENGTH_LONG).show()
