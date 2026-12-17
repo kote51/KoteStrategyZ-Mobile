@@ -317,11 +317,16 @@ class MtProtoProxyServer(
             }
             val parsed = MtProtoHandshakeInspector.inspect(handshake, localSecret)
             if (parsed == null) {
-                val failureReason = MtProtoHandshakeInspector.failureReason(handshake, localSecret)
-                // Keep diagnostics useful without ever logging the secret or
-                // raw Obfuscated2 header bytes.
+                val diagnosis = MtProtoHandshakeInspector.diagnose(handshake, localSecret)
+                val failureReason = diagnosis.reason
+                // Emit only boolean marker checks; never log decrypted bytes,
+                // the configured secret, derived AES material, or the raw header.
                 record("mtproto_client_handshake_rejected", "WARN", mapOf(
                     "reason" to failureReason,
+                    "abridged_marker_valid" to diagnosis.abridgedMarkerValid.toString(),
+                    "intermediate_marker_valid" to diagnosis.intermediateMarkerValid.toString(),
+                    "padded_intermediate_marker_valid" to diagnosis.paddedIntermediateMarkerValid.toString(),
+                    "supported_dc" to diagnosis.supportedDc.toString(),
                     "received_bytes" to handshake.size.toString(),
                     "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
                     "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
