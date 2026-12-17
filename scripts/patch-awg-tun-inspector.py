@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the KSZ read-only DNS packet observer to the pinned AWG Go module."""
+"""Apply KSZ TUN inspection and ADR-0004 physical TCP test sources to pinned AWG."""
 from pathlib import Path
 import sys
 
