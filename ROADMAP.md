@@ -615,3 +615,18 @@ Build a controlled, per-service laboratory for defining, measuring, and safely s
 - [ ] Mark raw-packet-dependent techniques (for example TTL/checksum/SEQ-ACK/window manipulation, IP fragmentation, SYN-data tricks, out-of-order/overlapping TCP segments, and UDP datagram rewriting) unsupported on ordinary Android socket paths unless a separately implemented and verified packet-level mechanism provides the required control.
 - [ ] Treat QUIC-to-TCP fallback as client-dependent transport behavior, not as a guaranteed consequence of blocking or suppressing UDP/443; test each supported application and record whether it retries, falls back, or fails.
 - [ ] Diagnose connection failures by observed protocol stage before choosing a strategy: distinguish DNS failure, TCP connect/SYN timeout, TLS ClientHello/handshake failure, HTTP/WSS failure, and application-protocol failure. Do not prescribe ClientHello transformations for failures proven to occur before ClientHello is sent; a timeout alone is not proof of DPI dropping SYN.
+
+
+## 31. Battery, APK-size, and code-quality optimization
+
+The initial static audit is recorded in [docs/PERFORMANCE_AUDIT.md](docs/PERFORMANCE_AUDIT.md). It identifies the MTProto relay's 2-second steady-state loop, 5-second AUTO route evaluation, 30-second sequential DC2/DC4 health probes, transient AWG handshake polling, four-ABI packaging, and disabled R8/resource shrinking as review targets. No measured battery or APK-size improvement is claimed yet.
+
+- [~] Complete static audit of persistent services, timers, probes, network callbacks, file I/O, dependency/build configuration, and large Android classes; initial source review is documented, while call-graph coverage and generated upstream project review remain open.
+- [ ] Capture baseline universal/per-ABI APK sizes and APK Analyzer breakdown (DEX, resources, assets, native libraries); identify the largest contributing components.
+- [ ] Profile battery/CPU/network behavior on a physical Android device in idle, relay-idle, active-client, AWG-idle, active-TUN/DPI, and handover scenarios; retain reproducible test conditions and traces.
+- [ ] Replace unnecessary steady-state MTProto polling with event-driven/adaptive scheduling; preserve bounded watchdog behavior, health verification, generation fencing, and fail-closed recovery.
+- [ ] Review AWG handshake polling, startup readiness loops, probe executor creation, diagnostics triggers, and background retries; optimize only where measurements show a real cost.
+- [ ] Audit dependencies, duplicate libraries/classes, native library consumers, resources, assets, and ABI packaging; preserve the universal APK unless product compatibility requirements explicitly change.
+- [ ] Prototype R8 and resource shrinking separately with explicit JNI/reflection/service keep rules; do not enable in production until release build, MTProto/AWG/DPI regression, and physical-device acceptance pass.
+- [ ] Refactor oversized classes by responsibility and remove dead/duplicate code only with call-graph evidence and focused regression tests; no behavior removal based only on text search.
+- [ ] Compare before/after APK size, CPU wakeups, network probes/bytes, allocations/GC, and battery use under identical conditions; record measured deltas and test evidence before marking complete.
