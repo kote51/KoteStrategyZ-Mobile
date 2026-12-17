@@ -4,7 +4,6 @@ package device
 
 import (
 	"encoding/binary"
-	"net"
 	"sync"
 	"time"
 )
@@ -98,8 +97,7 @@ func (c *kszDNSResponseCache) Get(query []byte, now time.Time) ([]byte,bool) {
 	for _,offset:=range entry.ttlOffsets {
 		if offset<0 || offset+4>len(out) { delete(c.entries,key); return nil,false }
 		ttl:=binary.BigEndian.Uint32(out[offset:offset+4])
-		if elapsed>=ttl { delete(c.entries,key); return nil,false }
-		binary.BigEndian.PutUint32(out[offset:offset+4],ttl-elapsed)
+		if elapsed>=ttl { binary.BigEndian.PutUint32(out[offset:offset+4],0) } else { binary.BigEndian.PutUint32(out[offset:offset+4],ttl-elapsed) }
 	}
 	out[0],out[1]=query[0],query[1]
 	return out,true
@@ -120,4 +118,3 @@ func (c *kszDNSResponseCache) Put(query,response []byte,now time.Time) bool {
 	return true
 }
 
-var _ net.IP = net.IP(nil)
