@@ -53,6 +53,19 @@ class MtProtoSecretStore(
         secret
     }
 
+    /**
+     * Explicit user-requested rotation. The new encrypted value is committed
+     * before it is returned; failures leave the previous secret untouched.
+     */
+    fun rotate(): String = synchronized(LOCK) {
+        val secret = MtProtoProxySettings.generate().secretHex
+        val encrypted = encrypt(secret)
+        check(preferences.edit().putString(ENCRYPTED_PREF, encrypted).commit()) {
+            "Could not persist rotated MTProto secret"
+        }
+        secret
+    }
+
     private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
