@@ -39,7 +39,7 @@ if replace_line not in mod_text:
     consumer_go_mod.write_text(mod_text, encoding="utf-8")
 
 repo_root = Path(__file__).resolve().parents[1]
-for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_live_classifier.go", "ksz_live_classifier_test.go", "ksz_live_catalog_wire.go", "ksz_live_catalog_wire_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go", "ksz_tcp_dns_proxy.go", "ksz_tcp_dns_proxy_test.go", "ksz_physical_tcp_dial.go", "ksz_physical_tcp_dial_test.go", "ksz_gvisor_tcp_forwarder_api_test.go"):
+for name in ("ksz_packet_inspector.go", "ksz_packet_inspector_test.go", "ksz_live_classifier.go", "ksz_live_classifier_test.go", "ksz_live_catalog_wire.go", "ksz_live_catalog_wire_test.go", "ksz_doh_proxy.go", "ksz_doh_proxy_test.go", "ksz_dns_response_cache.go", "ksz_dns_response_cache_test.go", "ksz_tcp_dns_proxy.go", "ksz_tcp_dns_proxy_test.go", "ksz_physical_tcp_dial.go", "ksz_physical_tcp_dial_test.go", "ksz_gvisor_tcp_forwarder_api_test.go"):
     src = repo_root / "scripts" / "awg" / name
     if not src.is_file():
         raise SystemExit(f"KSZ inspector source missing: {src}")
@@ -52,7 +52,7 @@ ds = device_go.read_text(encoding="utf-8")
 if '"context"' not in ds:
     ds = ds.replace("import (\n", "import (\n\t\"context\"\n", 1)
 field_anchor = "\ttun struct {\n\t\tdevice tun.Device\n\t\tmtu    atomic.Int32\n\t}\n"
-field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszDoHCtx context.Context\n\tkszDoHCancel context.CancelFunc\n\tkszDoHWorkers sync.WaitGroup\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n\tkszClassifier *kszLiveClassifier\n"
+field_add = field_anchor + "\n\t// KSZ serializes injected DNS replies with normal decrypted TUN writes.\n\tkszTunWriteMu sync.Mutex\n\tkszDoHQueue   chan []byte\n\tkszDoHCtx context.Context\n\tkszDoHCancel context.CancelFunc\n\tkszDoHWorkers sync.WaitGroup\n\tkszTCPDNS     *kszTCPDNSProxy\n\tkszDoHRouteProof kszDoHRouteProof\n\tkszDoHProviders *kszDoHProviderManager\n\tkszDNSCache *kszDNSResponseCache\n\tkszClassifier *kszLiveClassifier\n"
 if "kszDoHQueue" not in ds:
     if field_anchor not in ds:
         raise SystemExit("Pinned AWG Device TUN field anchor changed; refusing DoH integration")
@@ -66,7 +66,7 @@ init_anchor = "\tdevice.closed = make(chan struct{})\n"
 if "device.kszDoHQueue = make(chan []byte, 64)" not in ds:
     if init_anchor not in ds:
         raise SystemExit("Pinned AWG Device initialization anchor changed")
-    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n\tdevice.kszClassifier = newKSZLiveClassifier()\n", 1)
+    ds = ds.replace(init_anchor, init_anchor + "\tdevice.kszDoHQueue = make(chan []byte, 64)\n\tdevice.kszDoHProviders = newKSZDoHProviderManager()\n\tdevice.kszDNSCache = &kszDNSResponseCache{}\n\tdevice.kszClassifier = newKSZLiveClassifier()\n", 1)
 if "device.kszDoHCtx, device.kszDoHCancel = context.WithCancel" not in ds:
     queue_init = "\tdevice.kszDoHQueue = make(chan []byte, 64)\n"
     if queue_init not in ds:
