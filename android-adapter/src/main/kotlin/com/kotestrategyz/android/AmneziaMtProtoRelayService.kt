@@ -695,8 +695,12 @@ class AmneziaMtProtoRelayService : Service() {
         val awgNetworkReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
             AmneziaWgController.isRunning() && hasUsableAwgNetwork()
         val handshake = handshakeAge()
+        // AUTO may use AWG only when its peer handshake is recent, not merely
+        // because the TUN interface exists or an old handshake was once observed.
+        // This prevents stale TUN_UP/physical-link events from admitting dead routes.
+        val handshakeFresh = handshake.toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
         val awgReady = awgNetworkReady &&
-            (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshake != "never" && handshake != "unavailable"))
+            (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || handshakeFresh)
         val physicalSelection = runCatching {
             MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity)
         }
