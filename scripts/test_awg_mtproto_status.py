@@ -27,6 +27,16 @@ if "MtProtoRouteMode.DEFAULT" not in service:
 if "DIRECT_WSS" not in activity or "без обязательного VPN" not in activity:
     raise SystemExit("MTProto route selector must disclose the independent physical WSS option")
 
+for item in (
+    'setOnClickListener { startLocalMtProtoAndOpenTelegram() }',
+    'AmneziaMtProtoRelayService.start(applicationContext)',
+    'withTimeoutOrNull(15_000L)',
+    'ksz_mtproto_proxy_running',
+    'openLocalMtProtoInTelegram()',
+):
+    if item not in activity:
+        raise SystemExit(f"Telegram local relay tap-to-start flow is incomplete: {item}")
+
 candidate_probe = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoCandidateProbe.kt").read_text(encoding="utf-8")
 
 required_service = [
