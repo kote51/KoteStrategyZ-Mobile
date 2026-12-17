@@ -93,7 +93,9 @@ func (c *kszDNSResponseCache) Get(query []byte, now time.Time) ([]byte,bool) {
 	if !ok { return nil,false }
 	if !entry.expiresAt.After(now) { delete(c.entries,key); return nil,false }
 	out:=append([]byte(nil),entry.response...)
-	elapsed:=uint32(now.Sub(entry.storedAt)/time.Second)
+	elapsedDuration:=now.Sub(entry.storedAt)
+	if elapsedDuration < 0 { elapsedDuration = 0 }
+	elapsed:=uint32(elapsedDuration/time.Second)
 	for _,offset:=range entry.ttlOffsets {
 		if offset<0 || offset+4>len(out) { delete(c.entries,key); return nil,false }
 		ttl:=binary.BigEndian.Uint32(out[offset:offset+4])
