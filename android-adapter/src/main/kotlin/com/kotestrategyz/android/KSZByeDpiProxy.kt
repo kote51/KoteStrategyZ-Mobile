@@ -6,9 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Narrow API boundary between KSZ's worker lifecycle and the selected DPI
- * implementation. The legacy adapter remains active until the romanvht
- * JNI/native pair is ported and passes generated Android compilation.
+ * Narrow API boundary between KSZ worker lifecycle and the selected native DPI engine.
+ * v1.8.3 is the default; the legacy adapter remains available for an explicit rollback.
  */
 internal interface KSZByeDpiProxy {
     suspend fun startProxy(args: Array<String>): Int
@@ -16,16 +15,16 @@ internal interface KSZByeDpiProxy {
 }
 
 internal object KSZByeDpiProxyFactory {
-    fun create(): KSZByeDpiProxy = LegacyByeDpiProxyAdapter()
+    fun create(): KSZByeDpiProxy = ByeByeDpiV183Adapter()
+    fun createLegacy(): KSZByeDpiProxy = LegacyByeDpiProxyAdapter()
 }
 
 /**
  * v1.8.3 runs the native event loop synchronously. Each KSZ engine component
  * has a dedicated Android process, so native process-global state is isolated
  * by service; stop signals the listener and the caller joins the start job.
- * The factory stays on legacy until the v1.8.3 native target passes CI.
+ * One process owns one native worker; the service host joins the start job after stop.
  */
-@Suppress("unused")
 private class ByeByeDpiV183Adapter : KSZByeDpiProxy {
     override suspend fun startProxy(args: Array<String>): Int =
         withContext(Dispatchers.IO) { KSZByeByeDpiNative.startProxy(args) }
