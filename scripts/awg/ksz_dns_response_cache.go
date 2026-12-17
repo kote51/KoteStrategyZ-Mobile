@@ -120,3 +120,12 @@ func (c *kszDNSResponseCache) Put(query,response []byte,now time.Time) bool {
 	return true
 }
 
+
+// Reset discards every cached answer when the physical underlay generation
+// changes. A DNS response learned on one network must not survive handover.
+func (c *kszDNSResponseCache) Reset() {
+	if c == nil { return }
+	c.mu.Lock()
+	c.entries = make(map[string]kszDNSCacheEntry)
+	c.mu.Unlock()
+}
