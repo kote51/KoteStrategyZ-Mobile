@@ -5,6 +5,7 @@
 - **Owners:** KSZ maintainers
 - **Related roadmap items:** 26 (routing/TUN ownership), 30 (service-aware DPI Strategy Lab), 31 (generated engine audit)
 - **Supersedes:** The ByeDPI engine-source selection described in `docs/ENGINE_DECISION.md`; does not supersede ADR-0001's single-TUN-owner rule.
+- **Superseded by:** None
 
 ## Context
 
