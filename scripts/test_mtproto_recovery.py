@@ -372,7 +372,7 @@ for item in [
 ]:
     if item not in auto_block:
         raise SystemExit(f"AUTO route switch must be generation-fenced: {item}")
-if auto_block.index('restartListener(settings, "AUTO_ROUTE_SWITCH", next)') > auto_block.index("selectedRoute = next"):
+if auto_block.index('restartListener(activeSettings ?: settings, "AUTO_ROUTE_SWITCH", next)') > auto_block.index("selectedRoute = next"):
     raise SystemExit("AUTO must publish selectedRoute only after listener restart succeeds")
 
 
