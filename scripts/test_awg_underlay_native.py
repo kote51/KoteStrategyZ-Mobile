@@ -176,7 +176,7 @@ for token in (
     "func SetPhysicalSocketBinder(",
     "func (device *Device) SetPhysicalNetworkSelection(",
     "func (device *Device) BindPhysicalNetworkSocket(fd int) error",
-    "func (device *Device) VerifyPhysicalNetworkSocket(conn net.Conn) error",
+    "func (device *Device) VerifyPhysicalNetworkSocket(conn net.Conn) error",\n    "func (device *Device) VerifyPhysicalNetworkSocketForSelection(conn net.Conn, networkID int32, generation uint64) error",\n    "func (device *Device) BindPhysicalNetworkSocketForSelection(fd int, networkID int32, generation uint64) error",\n    "func (device *Device) physicalNetworkSelection() (int32, uint64, error)",
     "verifyPhysicalSocketSource(int(fd), networkID, generation)",
     "func SetPhysicalSocketVerifier(verifier func(fd int, networkID int32, generation uint64) int32)",
 
@@ -216,14 +216,14 @@ if "ParcelFileDescriptor.fromFd(fd)" not in binder or "duplicate.use" not in bin
 
 for token in (
     'func (device *Device) DialPhysicalNetworkContext(ctx context.Context, network, address string) (net.Conn, error)',
-    "device.VerifyPhysicalNetworkSocket(conn)",
+    "device.VerifyPhysicalNetworkSocketForSelection(conn, networkID, generation)",
 
     'Control: func(_, _ string, raw syscall.RawConn) error',
     'raw.Control(func(fd uintptr)',
-    'device.BindPhysicalNetworkSocket(int(fd))',
-    'conn, err := dialer.DialContext(ctx, network, address)',
+    'device.BindPhysicalNetworkSocketForSelection(int(fd), networkID, generation)',
+    'networkID, generation, err := device.physicalNetworkSelection()',\n    'device.BindPhysicalNetworkSocketForSelection(int(fd), networkID, generation)',\n    'conn, err := dialer.DialContext(ctx, network, address)',
     'if err != nil {\n\t\treturn nil, err\n\t}',
-    'if err := device.VerifyPhysicalNetworkSocket(conn); err != nil {',
+    'if err := device.VerifyPhysicalNetworkSocketForSelection(conn, networkID, generation); err != nil {',
     'return conn, nil',
 ):
     if token not in physical_tcp_dial:
@@ -231,7 +231,7 @@ for token in (
 for token in (
     "TestKSZPhysicalTCPDialBindsBeforeConnect",
     "TestKSZPhysicalTCPDialRejectsUnsupportedNetwork",
-    "TestKSZPhysicalTCPDialRejectsUnverifiedSourceAddress",
+    "TestKSZPhysicalTCPDialRejectsUnverifiedSourceAddress",\n    "TestKSZPhysicalTCPDialUsesCapturedGenerationForPostConnectVerification",
 
 ):
     if token not in physical_tcp_dial_test:
