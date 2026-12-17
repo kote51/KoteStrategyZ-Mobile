@@ -12,8 +12,6 @@ import com.kotestrategyz.core.ConnectionRecoveryPolicy
 import com.kotestrategyz.core.RecoveryAction
 import com.kotestrategyz.core.RecoveryState
 import com.kotestrategyz.core.ServiceId
-import io.github.dovecoteescapee.byedpi.core.ByeDpiProxy
-import io.github.dovecoteescapee.byedpi.core.ByeDpiProxyCmdPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,7 +37,7 @@ abstract class KSZServiceEngineHost : Service() {
     protected abstract val listenPort: Int
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var engine: ByeDpiProxy? = null
+    private var engine: KSZByeDpiProxy? = null
     private var engineJob: Job? = null
     private var activeProfileId: String? = null
     private val recoveryPolicy = ConnectionRecoveryPolicy(maxRetries = 5)
@@ -121,7 +119,7 @@ abstract class KSZServiceEngineHost : Service() {
         startForeground(notificationId(), notification(profileId))
         activeProfileId = profileId
         KszEventLog.record(this, "engine_starting", details = mapOf("service" to serviceId.name, "port" to listenPort.toString()))
-        engine = ByeDpiProxy()
+        engine = KSZByeDpiProxyFactory.create()
         // Pass argv directly. The string constructor reparses a shell command;
         // that parser can reject otherwise valid catalog tokens and only exposes
         // a generic native -1 to the caller. Keeping argv boundaries intact also
@@ -150,7 +148,7 @@ abstract class KSZServiceEngineHost : Service() {
             val startedAt = android.os.SystemClock.elapsedRealtime()
             var jniException = ""
             val result = try {
-                proxy.startProxy(ByeDpiProxyCmdPreferences(commandArgs))
+                proxy.startProxy(commandArgs)
             } catch (error: Exception) {
                 jniException = error.javaClass.simpleName
                 Log.e(TAG, "$serviceId engine failed", error)
