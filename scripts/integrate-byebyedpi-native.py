@@ -72,6 +72,7 @@ void ksz_set_server_fd(int fd)
     server_fd = fd;
     if (fd >= 0 && ksz_stop_requested) {
         (void)shutdown(fd, SHUT_RDWR);
+        (void)pthread_kill(ksz_worker_thread, SIGTERM);
     }
     pthread_mutex_unlock(&ksz_proxy_mutex);
 }
@@ -144,7 +145,7 @@ Java_com_kotestrategyz_android_KSZByeByeDpiNative_stopProxy(
 {
     pthread_mutex_lock(&ksz_proxy_mutex);
     ksz_stop_requested = 1;
-    int result = ksz_proxy_running
+    int result = ksz_proxy_running && server_fd >= 0
             ? pthread_kill(ksz_worker_thread, SIGTERM) : 0;
     pthread_mutex_unlock(&ksz_proxy_mutex);
     return result;
