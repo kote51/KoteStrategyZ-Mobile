@@ -197,6 +197,17 @@ for token in (
 
 if "backend?.publishPhysicalNetworkSelection(" not in controller:
     raise SystemExit("Android lifecycle does not publish selected network identity/generation to Go")
+
+for token in (
+    "private fun physicalNetworkSelectionReason(result: Int)",
+    '"reason" to physicalNetworkSelectionReason(result)',
+    '"result_code" to result.toString()',
+    'NETWORK_UNAVAILABLE -> "network_unavailable"',
+    'STALE_GENERATION -> "stale_generation"',
+    'NETWORK_NOT_VALIDATED -> "network_not_validated"',
+):
+    if token not in controller:
+        raise SystemExit(f"Physical underlay diagnostics need stable reason enums: {token}")
 bind_entry = api.split("func awgBindPhysicalSocket(", 1)[1].split("//export awgGetSocketV4", 1)[0]
 if "unix.Close(" in bind_entry:
     raise SystemExit("Go bridge helper must not close the caller-owned FD; the flow owner closes it exactly once")
