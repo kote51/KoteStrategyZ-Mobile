@@ -159,3 +159,8 @@ CI validation is pending for the current branch head. The earlier ADR workflow r
 - `NetworkFamilyAutoProbe.probeServices()` has one current Android call site in `NetworkDiagnosticsActivity`'s explicit network-diagnostics operation. It is not a permanent background loop. Each run creates at most six workers for DNS/TCP/TLS checks and shuts the executor down afterward. This is a low-priority thread-churn candidate for repeated manual diagnostics, not a steady-state battery finding; no shared always-alive pool is recommended without measurements.
 - `MtProtoProxyServer` defaults to at most 64 concurrent client sessions, enforced by a semaphore before a worker is submitted. The cached handler pool therefore cannot accept unlimited active sessions through this listener. Each session still creates two blocking relay threads and uses 16 KiB stream buffers, so worst-case thread/memory pressure deserves a measured concurrency test. Do not lower the cap or replace the transport with a different threading model without load and Telegram regression tests.
 - A `while (true)` in `NetworkDiagnosticsActivity` belongs to bounded settings-backup file reading: it breaks on EOF and enforces a 1 MiB maximum. It is not a background polling loop.
+
+
+## Repeatable device measurement procedure
+
+The physical-device baseline and comparison procedure is now documented in [PERFORMANCE_BENCHMARK_PROTOCOL.md](PERFORMANCE_BENCHMARK_PROTOCOL.md). It defines controlled idle/active/AWG/TUN/handover scenarios, three-run median comparisons, and ADB batterystats/Perfetto collection. No device measurements have been collected yet.
