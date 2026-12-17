@@ -1,0 +1,27 @@
+package com.kotestrategyz.android
+
+import io.github.dovecoteescapee.byedpi.core.ByeDpiProxy
+import io.github.dovecoteescapee.byedpi.core.ByeDpiProxyCmdPreferences
+
+/**
+ * Narrow API boundary between KSZ's worker lifecycle and the selected DPI
+ * implementation. The legacy adapter remains active until the romanvht
+ * JNI/native pair is ported and passes generated Android compilation.
+ */
+internal interface KSZByeDpiProxy {
+    fun startProxy(args: Array<String>): Int
+    fun stopProxy(): Int
+}
+
+internal object KSZByeDpiProxyFactory {
+    fun create(): KSZByeDpiProxy = LegacyByeDpiProxyAdapter()
+}
+
+private class LegacyByeDpiProxyAdapter : KSZByeDpiProxy {
+    private val delegate = ByeDpiProxy()
+
+    override fun startProxy(args: Array<String>): Int =
+        delegate.startProxy(ByeDpiProxyCmdPreferences(args))
+
+    override fun stopProxy(): Int = delegate.stopProxy()
+}
