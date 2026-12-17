@@ -162,6 +162,11 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                     }
                 }.onFailure { error ->
+                    // A failed rebind must never leave the old listener accepting
+                    // clients on a route/secret that is no longer current.
+                    runCatching { relay?.close() }
+                    relay = null
+                    selectedRoute = null
                     PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
                         .putBoolean("ksz_mtproto_proxy_running", false)
                         .putBoolean("ksz_mtproto_proxy_healthy", false)
