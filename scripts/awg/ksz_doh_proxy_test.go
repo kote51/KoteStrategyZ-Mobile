@@ -181,8 +181,6 @@ func TestKSZInternalDNSForwardingExemptionIsExactAndConservative(t *testing.T) {
 	for _, literal := range []string{
 		"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001",
 		"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844",
-		"9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9",
-		"94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff",
 	} {
 		ip := netip.MustParseAddr(literal)
 		if !kszIsInternalDNSForwardingExempt(ip, 443) {
@@ -256,8 +254,8 @@ func TestKSZDoHRouteProofIsBounded(t *testing.T) {
 
 
 func TestKSZDoHProviderCatalogAndFailover(t *testing.T) {
-	if len(kszDoHProviders) != 4 {
-		t.Fatalf("provider count=%d, want 4", len(kszDoHProviders))
+	if len(kszDoHProviders) != 2 {
+		t.Fatalf("provider count=%d, want 2", len(kszDoHProviders))
 	}
 	seen := make(map[string]bool)
 	for _, provider := range kszDoHProviders {
@@ -290,7 +288,7 @@ func TestKSZDoHProviderBackoffAndExclusion(t *testing.T) {
 	first := manager.selectProvider(now, nil)
 	if first == nil { t.Fatal("no initial provider") }
 	manager.reportFailure(first.id, now)
-	if got := manager.selectProvider(now, map[string]bool{ "google": true, "quad9": true, "adguard": true }); got != nil {
+	if got := manager.selectProvider(now, map[string]bool{ "google": true }); got != nil {
 		t.Fatalf("failed provider was not quarantined during backoff: %s", got.id)
 	}
 	retry := manager.selectProvider(now.Add(kszDoHProviderBackoff), map[string]bool{ "google": true, "quad9": true, "adguard": true })
