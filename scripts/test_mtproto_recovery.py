@@ -257,6 +257,17 @@ for item in [
         raise SystemExit(f"AWG MTProto readiness gate missing: {item}")
 if "age <= AWG_HANDSHAKE_MAX_AGE_SECONDS" not in ready:
     raise SystemExit("AWG readiness must reject an old WireGuard handshake")
+route_start = service.index("private fun buildSelectedRouteBinding(")
+route_end = service.index("private suspend fun selfCheckAndRepair()", route_start)
+route_binding = service[route_start:route_end]
+for token in (
+    "val awgVpnNetwork = if (awgNetworkReady) findAwgVpnNetwork() else null",
+    "awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST)",
+    '"mtproto_awg_route_not_ready"',
+    '"awg_dns_not_ready"',
+):
+    if token not in route_binding:
+        raise SystemExit(f"AUTO route admission must require AWG-bound DNS readiness: {token}")
 network_selector = service[service.index("private fun findAwgVpnNetwork()"):ready_end]
 if 'vpnSessionId(caps) == "kszawg"' not in network_selector or "exactMatches.size > 1 -> null" not in network_selector:
     raise SystemExit("AWG readiness must select the unique KSZ VPN Network and fail closed on ambiguity")
