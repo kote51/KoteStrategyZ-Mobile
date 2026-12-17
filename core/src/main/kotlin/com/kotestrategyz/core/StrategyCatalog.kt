@@ -62,7 +62,7 @@ object StrategyCatalog {
                 require(tokens.isNotEmpty() && tokens.first().startsWith("-")) {
                     "Invalid ByeByeDPI strategy at line ${lineIndex + 1}"
                 }
-                require(tokens.size <= 256 && tokens.none { token -> token.any(Char::isISOControl) }) {
+                require(tokens.size <= 256 && tokens.none { token -> token.any { it.isISOControl() } }) {
                     "Invalid ByeByeDPI strategy tokens at line ${lineIndex + 1}"
                 }
                 (lineIndex + 1) to tokens
