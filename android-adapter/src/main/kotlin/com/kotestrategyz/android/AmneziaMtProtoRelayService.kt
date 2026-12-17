@@ -288,7 +288,7 @@ class AmneziaMtProtoRelayService : Service() {
                     val now = SystemClock.elapsedRealtime()
                     val activeBinding = selectedRoute
                     val desiredMode = readRouteMode(prefs)
-                    if (now - lastModeEvaluationAtMs >= 2_000L &&
+                    if (now - lastModeEvaluationAtMs >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.routeModeCheckIntervalMs(relay?.activeClientCount() ?: 0) &&
                         (activeBinding == null ||
                             activeBinding.mode != desiredMode ||
                             activeBinding.allowDirectTcpFallback != prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false))) {
@@ -338,7 +338,7 @@ class AmneziaMtProtoRelayService : Service() {
                     // to a verified physical Network when the AWG route disappears.
                     val currentBinding = selectedRoute
                     if (currentBinding?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
-                        now - lastAutoRouteEvaluationAtMs >= 5_000L) {
+                        now - lastAutoRouteEvaluationAtMs >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.autoRouteCheckIntervalMs(relay?.activeClientCount() ?: 0)) {
                         lastAutoRouteEvaluationAtMs = now
                         val candidate = runCatching {
                             relayRestartMutex.withLock {
@@ -438,7 +438,7 @@ class AmneziaMtProtoRelayService : Service() {
                         prefs.edit().putInt("ksz_mtproto_proxy_clients", clientCount).apply()
                         lastClientCount = clientCount
                     }
-                    if (SystemClock.elapsedRealtime() - lastProbeAt >= 30_000L) {
+                    if (SystemClock.elapsedRealtime() - lastProbeAt >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.healthProbeIntervalMs(clientCount)) {
                         lastProbeAt = SystemClock.elapsedRealtime()
                         val health = runHealthProbe(settings)
                         prefs.edit()
@@ -447,7 +447,7 @@ class AmneziaMtProtoRelayService : Service() {
                             .putString("ksz_mtproto_proxy_error", if (health.passed) "" else health.detail.take(160))
                             .apply()
                     }
-                    delay(2_000)
+                    delay(com.kotestrategyz.core.MtProtoRelayPowerPolicy.loopDelayMs(clientCount))
                 }
             }.onFailure {
                 val reason = it.message ?: it.javaClass.simpleName
