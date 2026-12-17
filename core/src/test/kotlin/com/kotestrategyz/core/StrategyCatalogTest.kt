@@ -49,6 +49,48 @@ class StrategyCatalogTest {
     }
 
     @Test
+    fun preservesUpstreamV17ArgumentsAndLineOrder() {
+        val lines = listOf(
+            "# upstream",
+            "-s3:5:2+sm -f-200 -Qr -a1 -At,r,s,c",
+            "-n {sni} -Qr -s1+sm -f-204 -a1",
+        )
+        val profiles = StrategyCatalog.parseUpstreamV17Catalog(
+            lines,
+            services = listOf(ServiceId.YOUTUBE, ServiceId.TELEGRAM),
+        )
+
+        assertEquals(4, profiles.size)
+        assertEquals("byebye-v17-2-youtube", profiles[0].id)
+        assertEquals(
+            listOf("ciadpi", "-s3:5:2+sm", "-f-200", "-Qr", "-a1", "-At,r,s,c"),
+            profiles[0].engineArgs,
+        )
+        assertEquals(
+            listOf("ciadpi", "-n", "{sni}", "-Qr", "-s1+sm", "-f-204", "-a1"),
+            profiles[1].engineArgs,
+        )
+        assertEquals(ServiceId.TELEGRAM, profiles[2].service)
+        assertEquals(profiles[0].engineArgs, profiles[2].engineArgs)
+    }
+
+    @Test
+    fun boundsUpstreamCatalogAndRejectsMalformedEntries() {
+        val profiles = StrategyCatalog.parseUpstreamV17Catalog(
+            listOf("-s1", "-d1", "-q1"),
+            services = listOf(ServiceId.DISCORD),
+            maxProfilesPerService = 2,
+        )
+        assertEquals(2, profiles.size)
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            StrategyCatalog.parseUpstreamV17Catalog(listOf("not-a-command"))
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            StrategyCatalog.parseUpstreamV17Catalog(listOf("-s1"), maxProfilesPerService = 129)
+        }
+    }
+
+    @Test
     fun rejectsMissingCatalogInsteadOfSilentlyStartingWithoutStrategies() {
         kotlin.test.assertFailsWith<IllegalArgumentException> {
             StrategyCatalog.parseByeByeDpi(emptyList())
