@@ -20,6 +20,7 @@ proxy = (root / "tools/libwg-go/amneziawg-go/device/ksz_doh_proxy.go").read_text
 physical_tcp_dial = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_tcp_dial.go").read_text(encoding="utf-8")
 physical_tcp_dial_test = (root / "tools/libwg-go/amneziawg-go/device/ksz_physical_tcp_dial_test.go").read_text(encoding="utf-8")
 controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
+relay_service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 prepare_engine = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
 # The generated module uses explicit plugin IDs; it does not depend on a version catalog.
 binder = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
@@ -242,5 +243,17 @@ for token in (
 ):
     if token not in physical_tcp_dial_test:
         raise SystemExit(f"Missing physical TCP dial regression test: {token}")
+
+for token in (
+    "private const val PRE_BIND_RETRY_ATTEMPTS = 3",
+    "private const val PRE_BIND_RETRY_DELAY_MS = 500L",
+    "private const val PRE_BIND_READINESS_WINDOW_MS = 500L",
+    "awaitAwgReadyForCandidateProbe(PRE_BIND_READINESS_WINDOW_MS)",
+    '"mtproto_awg_pre_bind_retry_scheduled"',
+    '"delay_ms" to PRE_BIND_RETRY_DELAY_MS.toString()',
+    '"retry_attempts" to PRE_BIND_RETRY_ATTEMPTS.toString()',
+):
+    if token not in relay_service:
+        raise SystemExit(f"Transient AWG pre-bind retry contract is incomplete: {token}")
 
 print("Android-to-Go AWG underlay invalidation and physical TCP pre-connect bind contract passed.")
