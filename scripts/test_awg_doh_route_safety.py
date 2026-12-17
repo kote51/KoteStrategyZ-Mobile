@@ -98,8 +98,8 @@ for item in (
 ):
     if item not in dns_cache_tests:
         raise SystemExit("DNS TTL cache regression test missing: " + item)
-if "device.kszDNSCache.Get(dns, time.Now())" not in proxy or "device.kszDNSCache.Put(dns, response, time.Now())" not in proxy:
-    raise SystemExit("UDP/TCP DoH query path does not consult/populate the shared DNS TTL cache")
+if "device.kszDNSCache.Get(dns, time.Now())" not in proxy or "device.kszDoHCachePutIfCurrent(generation, dns, response)" not in proxy:
+    raise SystemExit("UDP/TCP DoH query path does not consult/populate the generation-fenced shared DNS TTL cache")
 if "func (c *kszDNSResponseCache) Reset()" not in dns_cache:
     raise SystemExit("DNS TTL cache cannot be invalidated safely on underlay handover")
 if "device.kszDNSCache.Reset()" not in (root / "scripts/patch-awg-underlay-native.py").read_text(encoding="utf-8"):
