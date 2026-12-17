@@ -104,7 +104,7 @@ Implementation note (2026-12-15): the pinned AWG TUN path now intercepts UDP/53 
 
 ## 6. MTProto transport manager and recovery
 
-- [ ] Complete and validate Native TCP and WSS independently.
+- [~] Complete and validate Native TCP and WSS independently. The local listener, MTProto handshake path, WSS/TLS connector, physical-network binding, and route selection are present; independent transport acceptance, end-to-end Telegram use, and real-device validation remain open.
 - [ ] For WSS, separately verify DNS, TCP, TLS handshake/certificate validation, WebSocket upgrade, and bidirectional data exchange.
 - [ ] For Native TCP, verify socket connection and actual protocol response—not merely a connected socket.
 - [ ] Use a valid end-to-end MTProto probe (including correct nonce/response validation) before marking a transport healthy.
@@ -114,15 +114,22 @@ Implementation note (2026-12-15): the pinned AWG TUN path now intercepts UDP/53 
 - [ ] Track per-DC and per-transport outcomes and expose meaningful failure stages.
 - [ ] Keep the official Telegram app separate; KSZ remains a local MTProto relay/proxy.
 
-### Current MTProto recovery correction — in progress
+### Current MTProto recovery and no-AWG startup — in progress (2026-12-17)
 
-- [~] AUTO now runs bounded parallel TCP/443 probes over the exact validated physical Network and exact KSZ AWG Network, verifies each socket's source route, and selects the first successful candidate. This removes the intentional DIRECT-first serial wait when AWG is already usable. Source-level regression coverage is added; Android compile/CI and real Wi-Fi/mobile acceptance are still pending.
+- [~] AUTO runs bounded parallel TCP/443 probes over the exact validated physical Network and exact KSZ AWG Network, verifies each socket's source route, and selects the first successful candidate. Source-level regression coverage exists; latest Android Engine CI is running on commit `578fdcc564fef365b5b667bbaea5bedc68833e4a` (run `50146911444`), and real Wi-Fi/mobile acceptance remains pending.
 - [~] Replace permissive half-open retry admission with a monotonic-clock breaker: one half-open attempt after the full wait, exponential reopening capped at 30 seconds, and a five-second half-open guard.
 - [~] Make the default upstream path deterministic: sequential WSS endpoint probes followed by Native TCP, with negative address caching disabled in simple mode.
 - [~] Reset circuit state, sticky transport decisions, and negative address cache after AWG connection, underlay changes, and AWG route recovery.
 - [~] Emit dc_unreachable only after a real upstream attempt; report skipped work separately with a reason and remaining cooldown.
-- [ ] Verify virtual-clock 29s/31s, handover-reset, empty-candidate, and single-half-open tests in CI.
+- [~] Verify virtual-clock 29s/31s, handover-reset, empty-candidate, and single-half-open behavior; retain the focused regression tests and require the latest Android Engine CI run to complete.
 - [ ] Verify the acceptance log on Xiaomi 15T over one stable mobile underlay for at least 60 seconds.
+
+### Local MTProto startup without mandatory AmneziaWG — in progress (ADR-0008)
+
+- [~] Default a fresh install to `AUTO`: prefer a verified AWG route; otherwise use only a validated physical Android Network for WSS/TLS. Existing explicitly saved route modes remain unchanged.
+- [~] Start the loopback MTProto foreground service directly from the Telegram card, without requiring the AWG tunnel to be active; wait for the listener-ready signal before opening the Telegram proxy deep link.
+- [~] Keep native direct TCP fallback opt-in; `DIRECT_WSS` remains WSS-only and ambiguous/unvalidated physical networks fail closed.
+- [ ] Verify Telegram import, authorization, messages/media, reconnect, Wi-Fi-only, mobile-only, and Wi-Fi/mobile handover on physical devices. CI/static checks do not prove Telegram service access.
 
 ## 7. Reliability of engines and application lifecycle
 
@@ -195,7 +202,7 @@ Target behavior: **Russian apps and Russian destinations use the physical networ
 - [ ] 5. Add resolver health, automatic failover, caching, and provider expansion.
 - [ ] 6. Add DNS/IP leak protection and explicit fail-safe behavior.
 - [ ] 7. Complete layered DNS → TCP → TLS → WSS → MTProto diagnostics.
-- [ ] 8. Complete MTProto end-to-end transport selection and recovery.
+- [~] 8. Complete MTProto end-to-end transport selection and recovery. AUTO fresh-install default, independent local relay startup, tap-to-start Telegram card, and physical WSS fallback are implemented with ADR-0008; CI and physical-device acceptance are still required.
 - [ ] 9. Add watchdog, crash recovery, backup/restore, and lifecycle hardening.
 - [ ] 10. Add service-aware/split routing and investigate SOCKS5, HTTP CONNECT, and extra MTProxy options.
 - [~] 11. Finish UI polish, battery/resource optimization, and broader device validation. Cyber Cat dashboard/motion and several allocation/rendering optimizations are implemented and CI-checked; full-device performance measurements and broader device validation remain pending.
@@ -221,7 +228,7 @@ Design direction: **KSZ Cyber Core / Cybernetic Network Intelligence**. Create a
 - [~] Document the KSZ brand system and audit the existing generated UI in `docs/KSZ_VISUAL_IDENTITY_UX.md`; shared semantic color resources now cover the generated dashboard/DPI shell and are guarded by CI. Kotlin screen tokens, light-theme counterparts, and measured contrast verification remain pending.
 - [~] Define the original **Cyber Cat** identity and state language in `docs/KSZ_VISUAL_IDENTITY_UX.md`; a generated vector launcher icon and adaptive/legacy resources already exist via `scripts/apply-cyber-cat-icon.py` and pass CI contract checks. Cinematic concept artwork is exploratory only; final reviewed artwork/export family and in-app state expressions remain pending.
 - [~] A branded main dashboard exists via `scripts/apply-premium-ui.py` and passes its ViewBinding/click-handler contract test; compact truthful live indicators for AWG, DNS, MTProto, IP family, and physical underlay are still missing.
-- [~] Main-screen local protection, AmneziaWG, and Network Lab/Diagnostics actions are wired and contract-tested. MTProto intentionally remains inside the AmneziaWG screen (no duplicate main-screen button); accessibility acceptance and live-state polish remain open.
+- [~] Main-screen local protection, AmneziaWG, and Network Lab/Diagnostics actions are wired and contract-tested. MTProto intentionally remains inside the AmneziaWG screen (no duplicate main-screen button), but its Telegram card can now start the standalone local relay without first connecting AWG; accessibility acceptance and live-state polish remain open.
 - [ ] Create a **Network Intelligence** view that explains the actual device → AWG → resolver/transport path, with live state, latency, and errors. Any illustrative topology must be labelled as conceptual until backed by measured routing data.
 - [ ] Add an interactive route/topology visualization only for paths and components that the app can verify; distinguish verified, unavailable, and inferred links.
 - [~] A short dashboard entrance animation and full/light/off preference respecting Android system animation settings are implemented and contract-tested. Event-driven connection/reconnect/DNS-failover/diagnostics animations and battery-saving acceptance remain pending.
@@ -650,3 +657,12 @@ Implementation decision and immutable pins are recorded in [ADR-0007](docs/adr/0
 - [~] Extend the corresponding-source archive inputs with the v1.8.3 native patch/integration scripts and include GPL-3.0 provenance for the native core, JNI adaptation, strategy catalog, and domain lists. Archive generation/contents and full dependency-license verification still need CI/release validation.
 - [~] Native patch tests, host-native start/stop/restart, Kotlin/Android source compilation, and static routing/TUN ownership checks pass (runs `50029752552` and `50027148663`). Android emulator JNI instrumentation is now wired into CI; Android 9+ device and full route/TUN regression acceptance remain open.
 - [ ] Complete Android 9+ and Xiaomi Android 16 device acceptance for YouTube, Discord, Telegram, Wi-Fi/mobile handover, worker restart/rollback, AWG, and MTProto before removing the legacy fallback.
+
+
+## 2026-12-17 implementation update — ADR-0008
+
+- Fresh-install MTProto route preference now defaults to AUTO. A verified, ready AmneziaWG route is preferred; otherwise the relay uses a validated physical Android Network for WSS/TLS.
+- The Telegram card starts the local MTProto foreground service independently, waits for the loopback listener to become ready, and only then opens the Telegram proxy deep link.
+- Existing explicitly saved route modes are preserved. Native direct TCP fallback remains opt-in; the physical fallback described here is WSS/TLS, not an unrestricted direct-TCP bypass.
+- Static navigation contract and portable core policy tests pass on the preceding baseline. Android Engine CI for commit `578fdcc564fef365b5b667bbaea5bedc68833e4a` is currently in progress (run `50146911444`). No APK build or physical-device acceptance is claimed.
+- Still required: CI completion; Xiaomi 15T Wi-Fi-only and MegaFon mobile-only tests without AWG; Telegram proxy import and end-to-end use; Wi-Fi/mobile handover; regression test with AWG available to confirm AUTO still prefers AWG.
