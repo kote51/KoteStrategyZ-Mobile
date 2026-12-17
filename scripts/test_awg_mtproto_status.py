@@ -321,6 +321,25 @@ if "resolveHost(connectAddress)" not in connector:
 physical_route = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
 if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in service + physical_route:
     raise SystemExit("MTProto DNS is not resolved through the selected Android Network")
+for item in [
+    "requireStillSelectedAndValidated()",
+    "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED",
+    "MTPROTO_DIRECT_NETWORK_AMBIGUOUS",
+    "candidates.size != 1 || candidates.singleOrNull() != network",
+    "fun diagnosticDetails(): Map<String, String>",
+]:
+    if item not in physical_route:
+        raise SystemExit(f"DIRECT physical Network freshness guard is missing: {item}")
+for item in [
+    '"mtproto_direct_network_selected"',
+    '"mtproto_direct_socket_bound"',
+    '"mtproto_direct_socket_bind_failed"',
+    '"mtproto_direct_source_verified"',
+    '"mtproto_direct_source_rejected"',
+    "selected.diagnosticDetails()",
+]:
+    if item not in service:
+        raise SystemExit(f"DIRECT route binding observability is missing: {item}")
 
 activity_route = [
     'private fun showMtProtoRouteModeDialog()',
