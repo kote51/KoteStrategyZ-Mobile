@@ -226,6 +226,16 @@ class AmneziaWgActivity : AppCompatActivity() {
         telegramCard.addView(telegramStatusRow)
         content.addView(telegramCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
+        val rotateSecretAction = Button(this).apply {
+            text = "Перевыпустить секрет Telegram"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(KszTheme.textBody)
+            background = roundedBackground(KszTheme.surfaceBlueAlt, dp(12), KszTheme.strokeSubtle, dp(1))
+            setOnClickListener { showRotateMtProtoSecretDialog() }
+        }
+        content.addView(rotateSecretAction, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
+
         routeModeAction = Button(this).apply {
             text = mtProtoRouteModeLabel()
             isAllCaps = false
@@ -825,6 +835,32 @@ class AmneziaWgActivity : AppCompatActivity() {
                     .onFailure { showStatus("Не удалось запустить MTProto: ${it.message ?: it.javaClass.simpleName}") }
                 showStatus("Режим MTProto изменён: ${labels[which]}. Проверяю доступность маршрута.")
                 dialog.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showRotateMtProtoSecretDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Перевыпустить секрет Telegram?")
+            .setMessage(
+                "Будет создан новый секрет локального MTProto-прокси. Старая ссылка в Telegram перестанет работать. " +
+                    "KSZ перезапустит релей и автоматически откроет новую ссылку для импорта в Telegram."
+            )
+            .setPositiveButton("Перевыпустить") { _, _ ->
+                lifecycleScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            MtProtoSecretStore(mainPreferences()).rotate()
+                        }
+                        AmneziaMtProtoRelayService.start(applicationContext)
+                        delay(1_000L)
+                        openLocalMtProtoInTelegram()
+                        showStatus("Новый секрет создан. Импортируй обновлённую ссылку в Telegram; старую запись прокси удали.")
+                    }.onFailure { error ->
+                        showStatus("Не удалось перевыпустить секрет: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
             }
             .setNegativeButton("Отмена", null)
             .show()
