@@ -62,7 +62,7 @@ func kszDNSResponseTTL(response []byte) (time.Duration, []int, bool) {
 			if rdlen<0 || rdata+rdlen>len(response) { return 0,nil,false }
 			offsets=append(offsets,ttlOffset)
 			if section==0 && ttl<minPositive { minPositive=ttl }
-			if section==1 && rrType==6 { // SOA: MINIMUM is the final 32-bit field in RDATA.
+			if section==1 && rrType==6 { // SOA MINIMUM is the final 32-bit field in RDATA; negative TTL is min(SOA RR TTL, SOA MINIMUM).
 				mnameEnd,_,ok:=kszDNSName(response,rdata); if !ok || mnameEnd>rdata+rdlen { return 0,nil,false }
 				rnameEnd,_,ok:=kszDNSName(response,mnameEnd); if !ok || rnameEnd+20!=rdata+rdlen { return 0,nil,false }
 				minimum:=binary.BigEndian.Uint32(response[rnameEnd+16:rnameEnd+20])
