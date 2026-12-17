@@ -323,6 +323,7 @@ if "resolveAwgHost(host)" not in service or "network.getAllByName(host)" not in 
     raise SystemExit("MTProto DNS is not resolved through the selected Android Network")
 for item in [
     "requireStillSelectedAndValidated()",
+    "DNS can complete after Android has switched its default physical route.",
     "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED",
     "MTPROTO_DIRECT_NETWORK_AMBIGUOUS",
     "candidates.size != 1 || candidates.singleOrNull() != network",
