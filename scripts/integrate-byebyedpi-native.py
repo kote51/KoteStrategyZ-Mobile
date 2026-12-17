@@ -155,4 +155,56 @@ if block.strip() not in text:
         raise SystemExit("Could not safely add v1.8.3 native target to generated CMakeLists.txt")
     text = text.replace(anchor, anchor + "\n" + block, 1)
 cmake.write_text(text, encoding="utf-8")
+# Instrumented Android test exercises the actual JNI bridge on an Android runtime.
+android_test = generated / "app/src/androidTest/java/com/kotestrategyz/android/KSZByeByeDpiNativeLifecycleTest.kt"
+android_test.parent.mkdir(parents=True, exist_ok=True)
+android_test.write_text(r"""package com.kotestrategyz.android
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class KSZByeByeDpiNativeLifecycleTest {
+    @Test
+    fun nativeJniStartsStopsAndRestartsOnAndroid() {
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            repeat(2) { cycle ->
+                val port = ServerSocket(0).use { it.localPort }
+                val args = arrayOf("ciadpi", "-i", "127.0.0.1", "-p", port.toString(), "-x", "0")
+                val started = executor.submit<Int> { KSZByeByeDpiNative.startProxy(args) }
+
+                var listening = false
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+                while (System.nanoTime() < deadline && !started.isDone) {
+                    try {
+                        Socket().use { socket ->
+                            socket.connect(InetSocketAddress("127.0.0.1", port), 150)
+                            listening = true
+                        }
+                    } catch (_: Exception) {
+                        Thread.sleep(50)
+                    }
+                    if (listening) break
+                }
+                assertTrue("native JNI listener did not start in cycle \${cycle + 1}", listening)
+                assertEquals(0, KSZByeByeDpiNative.stopProxy())
+                assertEquals("native worker did not exit cleanly in cycle \${cycle + 1}",
+                    0, started.get(8, TimeUnit.SECONDS))
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+}
+""", encoding="utf-8")
+
 print("Staged pinned ByeByeDPI v1.8.3 native sources and isolated libkszbyedpi target.")
