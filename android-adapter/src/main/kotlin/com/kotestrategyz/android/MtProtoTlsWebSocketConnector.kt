@@ -215,8 +215,15 @@ class MtProtoTlsWebSocketConnector(
         val addresses = try {
             resolveHost(connectAddress).filter { it is Inet4Address || (allowIpv6 && it is Inet6Address) }
         } catch (error: Exception) {
-            record("mtproto_ws_dns_failed", "WARN", mapOf("endpoint" to host, "reason" to error.javaClass.simpleName))
-            throw IOException("MTPROTO_WS_IPV4_DNS_FAILED", error)
+            // DNS is a configuration/route-resolution failure, never an IP
+            // transport verdict. Keep it observable but outside the negative cache.
+            record("mtproto_ws_dns_failed", "WARN", mapOf(
+                "endpoint" to host,
+                "stage" to "dns",
+                "reason" to error.javaClass.simpleName,
+                "negative_cache" to "false",
+            ))
+            throw IOException("MTPROTO_WS_DNS_FAILED", error)
         }
         if (addresses.isEmpty()) throw IOException(if (allowIpv6) "MTPROTO_WS_NO_IP_ADDRESS" else "MTPROTO_WS_NO_IPV4_ADDRESS")
         record("mtproto_ws_dns_resolved", details = mapOf(
@@ -383,7 +390,7 @@ class MtProtoTlsWebSocketConnector(
                 runCatching { candidate.close() }
             }
         }
-        throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED", lastError)
+        throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED:$failureStage", lastError)
     }
 
     private fun remainingTimeout(deadline: Long): Int {
