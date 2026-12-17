@@ -1,5 +1,7 @@
 # Native ByeDPI engine isolation — implementation plan
 
+> **Implementation note:** the opaque-handle/thread-local context design below records an earlier option for multiple workers in one process. The selected v1.8.3 KSZ runtime instead keeps one native worker per dedicated Android service process and makes that process-local worker restartable. Do not remove the per-service process declarations or treat the handle-based design as implemented.
+
 ## Decision
 
 Use one native engine context per ByeDPI proxy instance, not three Kotlin wrappers around the current JNI library. The current upstream C implementation has process-global mutable state (`params`, its desync arrays and mempool, `NOT_EXIT`, and mutable fake-TLS packet bytes). Multiple listeners in one process would overwrite configuration or stop one another.
