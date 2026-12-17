@@ -52,4 +52,52 @@ if '"tcp_attempts" to if (stage == "TCP") item.tcpAttempts.toString() else "0"' 
 if '.append(item.tcpAttempts).append(" попыток)")' not in activity:
     raise SystemExit("Network Lab no longer displays TCP attempt counts")
 
-print("KSZ MTProto session correlation, close-once cleanup, and layered diagnostics: OK")
+# Obfuscated2 rejection diagnostics expose only safe marker booleans, never bytes or keys.
+inspector = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoHandshakeInspector.kt").read_text(encoding="utf-8")
+secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoSecretStore.kt").read_text(encoding="utf-8")
+relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
+for token in (
+    "fun diagnose(handshake: ByteArray, secret: ByteArray)",
+    "abridgedMarkerValid",
+    "intermediateMarkerValid",
+    "paddedIntermediateMarkerValid",
+    "secret_or_obfuscated_header_mismatch",
+):
+    if token not in inspector:
+        raise SystemExit(f"Safe Obfuscated2 handshake diagnosis missing: {token}")
+for token in (
+    "fun rotate(): String",
+    'putString(ENCRYPTED_PREF, encrypted).commit()',
+    "MTPROTO_SECRET_STORE_UNAVAILABLE",
+):
+    if token not in secret_store:
+        raise SystemExit(f"Explicit encrypted MTProto secret rotation missing: {token}")
+for token in (
+    "showRotateMtProtoSecretDialog()",
+    "Старая ссылка в Telegram перестанет работать",
+    "AmneziaMtProtoRelayService.reconfigure(applicationContext)",
+):
+    if token not in activity:
+        raise SystemExit(f"Telegram secret rotation/relink UI missing: {token}")
+for token in (
+    "ACTION_RECONFIGURE_MTPROTO && startJob?.isActive == true",
+    '"mtproto_secret_rotated_relay_reconfigured"',
+    '"SECRET_ROTATION_RECONFIGURE_FAILED"',
+    "fun reconfigure(context: android.content.Context)",
+    "awaitAwgReadyForCandidateProbe()",
+    "currentAwgIsDead",
+):
+    if token not in relay_service:
+        raise SystemExit(f"MTProto readiness/secret reconfiguration contract missing: {token}")
+for token in (
+    '"stage" to "dns"',
+    '"negative_cache" to "false"',
+    '"MTPROTO_WS_DNS_FAILED"',
+    "|stage=",
+    "key(context, dcId, host, address, stage)",
+):
+    if token not in connector:
+        raise SystemExit(f"Stage-separated DNS/TCP/TLS verdict contract missing: {token}")
+
+print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, and layered diagnostics: OK")
