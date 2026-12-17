@@ -10,6 +10,8 @@ params = (root / "params.h").read_text(encoding="utf-8")
 main = (root / "main.c").read_text(encoding="utf-8")
 main_h = (root.parent / "main.h").read_text(encoding="utf-8")
 proxy = (root / "proxy.c").read_text(encoding="utf-8")
+conev = (root / "conev.c").read_text(encoding="utf-8")
+conev_h = (root / "conev.h").read_text(encoding="utf-8")
 assert "int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */" in params
 assert ".ip_family = 0" in main
 assert '{"ipv6-only",     0, 0, \'6\'}' in main
@@ -34,4 +36,7 @@ listener_unpublish = proxy.index("ksz_set_server_fd(-1);", event_loop_exit)
 pool_cleanup = proxy.index("destroy_pool(pool);", listener_unpublish)
 assert listener_unpublish < pool_cleanup
 assert "server_fd = -1;" in proxy
+assert "int wake_fd;" in conev_h
+for token in ("eventfd(", "ksz_publish_wake_fd", "ksz_unpublish_wake_fd", "ksz_wake_event_loop", "while (!pool->brk && !ksz_should_stop())"):
+    assert token in conev, "Missing eventfd-based native cancellation: " + token
 print("ByeByeDPI v1.8.3 IP-family and restart-safe lifecycle patch contract passed")
