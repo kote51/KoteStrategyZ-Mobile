@@ -116,3 +116,8 @@ Still open: exercise repeated native start/stop/restart on an Android process/de
 Android workflow run `50029752552` passed the JNI integration contract, the native start-stop-restart lifecycle test, NDK compilation of `libkszbyedpi.so`, and generated Android source compilation. The lifecycle harness starts the actual pinned v1.8.3 native event loop twice on separate ephemeral loopback ports, waits for each listener, requests stop, joins the worker, and verifies that listener state is reset before the next start. APK packaging was skipped by policy.
 
 This is host-native lifecycle evidence, not proof of Android runtime behavior. The remaining migration gates are Android process-level JNI start/stop on an emulator or device, Wi-Fi/mobile service acceptance, AWG/MTProto regression, remaining KSZ routing/DNS/TCP extension forward-ports, Strategy Lab integration, and GPL corresponding-source release validation. The explicit legacy rollback adapter remains until those gates pass.
+
+
+## Migration progress update — Android JNI instrumentation gate (2026-12-17)
+
+The generated v1.8.3 Android app now receives an `androidTest` lifecycle test that calls the real `KSZByeByeDpiNative` JNI methods on an Android runtime. It starts the native SOCKS listener on an ephemeral loopback port, confirms the listener accepts a connection, requests stop, waits for the native entry point to return, and repeats the cycle. The Android workflow runs this test through an x86_64 API 35 emulator using `:app:connectedDebugAndroidTest`. This closes the gap between the host-native C lifecycle harness and the Android JNI bridge; CI result is pending. The legacy rollback adapter remains until this emulator gate and physical-device/service regressions pass.
