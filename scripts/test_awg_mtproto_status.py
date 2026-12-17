@@ -37,6 +37,14 @@ for item in (
     if item not in activity:
         raise SystemExit(f"Telegram local relay tap-to-start flow is incomplete: {item}")
 
+# With no other VPN active, the local proxy owns a normal foreground service.
+# Only an already-running ByeDPI VpnService may host the same listener itself.
+start_body = service[service.index("fun start(context: android.content.Context)"):service.index("fun reconfigure(context: android.content.Context)")]
+if 'Intent(context, AmneziaMtProtoRelayService::class.java).setAction(ACTION_START)' not in start_body:
+    raise SystemExit("Local MTProto must start its standalone service when no VPN service owns it")
+if "context.startForegroundService(intent)" not in start_body or "context.startService(intent)" not in start_body:
+    raise SystemExit("Standalone MTProto service must support foreground startup on Android 8+ and legacy startup")
+
 candidate_probe = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoCandidateProbe.kt").read_text(encoding="utf-8")
 
 required_service = [
