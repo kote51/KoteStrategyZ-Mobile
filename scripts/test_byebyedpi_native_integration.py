@@ -40,7 +40,7 @@ if "KSZByeDpiProxyFactory.create()" not in manager:
     raise SystemExit("Service workers no longer use the common KSZ proxy adapter boundary")
 # Native process-global state is safe only while each engine component has its
 # own Android process; verify that this architecture remains explicit.
-if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare:
+if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare or "KSZStrategyTestService" not in prepare or ":ksz_strategy_test" not in prepare:
     raise SystemExit("Per-service Android process isolation contract missing")
 if "ksz_proxy_running = 0;" not in jni or "ksz_set_server_fd(-1);" not in (native / "byedpi" / "proxy.c").read_text(encoding="utf-8"):
     raise SystemExit("Native worker does not reset listener/running state after exit")
