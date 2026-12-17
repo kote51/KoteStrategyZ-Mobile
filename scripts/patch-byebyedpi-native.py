@@ -175,6 +175,8 @@ def main() -> None:
          "\n\nextern void ksz_set_server_fd(int fd);\n\n"
          "void ksz_reset_native_state(void)\n"
          "{\n"
+         "    /* getopt_long keeps process-global parser state across JNI restarts. */\n"
+         "    optind = 1;\n"
          "    memset(&params, 0, sizeof(params));\n"
          "    params.await_int = 10;\n"
          "    params.ip_family = 0;\n"
