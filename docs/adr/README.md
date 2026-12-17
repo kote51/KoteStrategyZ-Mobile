@@ -42,6 +42,7 @@ Use the next available four-digit number. Copy 0000-template.md, replace every p
 - [ADR-0006: Minimize and redact diagnostic data by default](0006-privacy-safe-diagnostics.md) — Accepted.
 - [ADR-0007: Adopt romanvht/ByeByeDPI as the DPI engine upstream](0007-byebyedpi-upstream-migration.md) — Accepted.
 - [ADR-0008: Start the local MTProto relay independently of AmneziaWG](0008-local-mtproto-without-awg.md) — Accepted.
+- [ADR-0009: Keep the AWG DNS resolver pool minimal](0009-minimal-awg-dns-resolver-pool.md) — Accepted.
 
 ## Enforced change policy
 
