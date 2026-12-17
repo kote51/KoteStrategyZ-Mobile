@@ -50,6 +50,33 @@ func TestKSZPhysicalTCPDialBindsBeforeConnect(t *testing.T) {
 	accepted.Close()
 }
 
+
+func TestKSZPhysicalTCPDialUsesCapturedGenerationForPostConnectVerification(t *testing.T) {
+    device := &Device{}
+    if err := device.SetPhysicalNetworkSelection(1234, 7); err != nil { t.Fatal(err) }
+    listener, err := net.Listen("tcp4", "127.0.0.1:0")
+    if err != nil { t.Fatal(err) }
+    defer listener.Close()
+    accepted := make(chan struct{})
+    go func() { conn, e := listener.Accept(); if e == nil { _ = conn.Close(); close(accepted) } }()
+    verifiedID, verifiedGeneration := int32(-1), uint64(0)
+    SetPhysicalSocketVerifier(func(_ int, networkID int32, generation uint64) int32 {
+        verifiedID, verifiedGeneration = networkID, generation
+        if err := device.SetPhysicalNetworkSelection(5678, 8); err != nil { t.Errorf("handover update failed: %v", err) }
+        return 0
+    })
+    t.Cleanup(func() { SetPhysicalSocketVerifier(nil) })
+    conn, err := net.Dial("tcp4", listener.Addr().String())
+    if err != nil { t.Fatal(err) }
+    defer conn.Close()
+    err = device.VerifyPhysicalNetworkSocketForSelection(conn, 1234, 7)
+    if err == nil { t.Fatal("socket must be rejected when underlay changes before post-connect verification") }
+    if verifiedID != 1234 || verifiedGeneration != 7 {
+        t.Fatalf("verification used mutable selection instead of captured generation: network=%d generation=%d", verifiedID, verifiedGeneration)
+    }
+    if verifiedID == 5678 || verifiedGeneration == 8 { t.Fatal("verification silently migrated to the new underlay") }
+}
+
 func TestKSZPhysicalTCPDialRejectsUnsupportedNetwork(t *testing.T) {
 	_, err := (&Device{}).DialPhysicalNetworkContext(context.Background(), "udp", "127.0.0.1:53")
 	if err == nil { t.Fatal("UDP must not use the TCP physical dial helper") }
