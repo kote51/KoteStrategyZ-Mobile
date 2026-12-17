@@ -736,12 +736,29 @@ class AmneziaMtProtoRelayService : Service() {
             )
             com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK -> {
                 val selected = physical ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
+                KszEventLog.record(this, "mtproto_direct_network_selected", details = selected.diagnosticDetails())
                 SelectedRouteBinding(
                     mode = mode,
                     route = decision,
                     routeName = if (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) "direct_wss" else "direct",
-                    prepareSocket = { socket -> selected.bindSocket(socket) },
-                    verifyConnected = { socket -> selected.verifySocketSource(socket) },
+                    prepareSocket = { socket ->
+                        val bound = selected.bindSocket(socket)
+                        KszEventLog.record(this,
+                            if (bound) "mtproto_direct_socket_bound" else "mtproto_direct_socket_bind_failed",
+                            if (bound) "INFO" else "WARN",
+                            selected.diagnosticDetails())
+                        bound
+                    },
+                    verifyConnected = { socket ->
+                        val verified = runCatching { selected.verifySocketSource(socket) }.getOrDefault(false)
+                        KszEventLog.record(this,
+                            if (verified) "mtproto_direct_source_verified" else "mtproto_direct_source_rejected",
+                            if (verified) "INFO" else "WARN",
+                            selected.diagnosticDetails() + mapOf(
+                                "address_family" to if (socket.inetAddress is java.net.Inet6Address) "ipv6" else "ipv4",
+                            ))
+                        verified
+                    },
                     resolveHost = { host -> selected.resolveHost(host) },
                     awaitUpstreamReady = { selected.isReady() },
                     allowDirectTcpFallback = directTcpAllowed,
