@@ -88,7 +88,7 @@ internal object MtProtoWsFailureCache {
         if (address.isBlank() || !(hostnameFailure || classifiedTimeout)) return
 
         val now = android.os.SystemClock.elapsedRealtime()
-        val cacheKey = key(context, dcId, host, address)
+        val cacheKey = key(context, dcId, host, address, stage)
         synchronized(lock) {
             pruneExpired(now)
             val current = failures[cacheKey]
