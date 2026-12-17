@@ -393,11 +393,8 @@ proxy = once(proxy,
 				device.kszDNSCache.Put(dns, response, time.Now())
 			}
 """,
-"""			if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
-			if device.kszDNSCache != nil {
-				device.kszDNSCache.Put(dns, response, time.Now())
-			}
-""", "prevent stale DNS cache repopulation after handover")
+"""			device.kszDoHCachePutIfCurrent(generation, dns, response)
+""", "serialize DNS cache insertion with underlay generation changes")
 proxy = once(proxy,
 """			return response, nil
 """,
@@ -492,6 +489,15 @@ func (device *Device) kszDoHUnderlaySnapshot() (context.Context, uint64) {
 	defer device.kszUnderlayMu.Unlock()
 	return device.kszUnderlayCtx, device.kszDoHUnderlayGeneration.Load()
 }
+
+ // Serialize cache insertion with underlay generation changes. NotifyUnderlayChanged
+ // holds the same mutex while incrementing the generation and clearing the cache.
+ func (device *Device) kszDoHCachePutIfCurrent(generation uint64, query, response []byte) {
+	device.kszUnderlayMu.Lock()
+	defer device.kszUnderlayMu.Unlock()
+	if generation != device.kszDoHUnderlayGeneration.Load() || device.kszDNSCache == nil { return }
+	device.kszDNSCache.Put(query, response, time.Now())
+ }
 
 func (device *Device) kszDoHStopUnderlay() {
 	device.kszUnderlayMu.Lock()
