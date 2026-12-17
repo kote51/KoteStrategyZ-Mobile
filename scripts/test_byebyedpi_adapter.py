@@ -16,6 +16,8 @@ assert "proxy.startProxy(commandArgs)" in test_service
 assert "io.github.dovecoteescapee.byedpi" not in test_service
 assert "suspend fun startProxy(args: Array<String>): Int" in adapter
 assert "suspend fun stopProxy(): Int" in adapter
+assert "override suspend fun startProxy(args: Array<String>): Int" in adapter
+assert "override suspend fun stopProxy(): Int" in adapter
 assert "BYEBYEDPI_UPSTREAM_REF" in prepare
 assert "verify-byebyedpi-upstream.py" in prepare
 assert "ByeDpiVpnService" not in adapter

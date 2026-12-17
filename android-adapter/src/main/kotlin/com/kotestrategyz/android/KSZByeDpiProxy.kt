@@ -20,8 +20,8 @@ internal object KSZByeDpiProxyFactory {
 private class LegacyByeDpiProxyAdapter : KSZByeDpiProxy {
     private val delegate = ByeDpiProxy()
 
-    override fun startProxy(args: Array<String>): Int =
+    override suspend fun startProxy(args: Array<String>): Int =
         delegate.startProxy(ByeDpiProxyCmdPreferences(args))
 
-    override fun stopProxy(): Int = delegate.stopProxy()
+    override suspend fun stopProxy(): Int = delegate.stopProxy()
 }
