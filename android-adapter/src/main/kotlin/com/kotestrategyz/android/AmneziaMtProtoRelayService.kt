@@ -520,77 +520,64 @@ class AmneziaMtProtoRelayService : Service() {
      * Fail closed when the AWG network is missing or ambiguous.
      */
     private fun resolveAwgHost(host: String): Array<java.net.InetAddress> {
-        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: throw java.net.UnknownHostException("AWG_CONNECTIVITY_MANAGER_UNAVAILABLE")
-        @Suppress("DEPRECATION")
-        val vpnNetworks = manager.allNetworks.mapNotNull { network ->
-            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) network to caps else null
+        val network = findAwgVpnNetwork()
+            ?: throw java.net.UnknownHostException("AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS")
+        if (!AmneziaWgController.isTunnelUp()) {
+            throw java.net.UnknownHostException("AWG_TUNNEL_NOT_UP_FOR_DNS")
         }
-        val exactMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            vpnNetworks.filter { (_, caps) -> vpnSessionId(caps) == "kszawg" }
-        } else emptyList()
-        val network = when {
-            exactMatches.size == 1 -> exactMatches.single().first
-            exactMatches.size > 1 -> null
-            vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp() -> vpnNetworks.single().first
-            else -> null
-        } ?: throw java.net.UnknownHostException("AWG_VPN_NETWORK_UNAVAILABLE_FOR_DNS")
-        val addresses = network.getAllByName(host)
-        if (addresses.isEmpty()) throw java.net.UnknownHostException("AWG_DNS_EMPTY_RESPONSE")
-        KszEventLog.record(this, "mtproto_awg_dns_resolved", details = mapOf(
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                val addresses = network.getAllByName(host)
+                if (addresses.isEmpty()) throw java.net.UnknownHostException("AWG_DNS_EMPTY_RESPONSE")
+                if (!AmneziaWgController.isTunnelUp() || findAwgVpnNetwork() != network) {
+                    throw java.net.UnknownHostException("AWG_NETWORK_CHANGED_DURING_DNS")
+                }
+                KszEventLog.record(this, "mtproto_awg_dns_resolved", details = mapOf(
+                    "endpoint" to host,
+                    "address_count" to addresses.size.toString(),
+                    "network" to "kszawg",
+                    "attempt" to attempt.toString(),
+                ))
+                return addresses
+            } catch (error: Exception) {
+                lastError = error
+                if (attempt < 3 && AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == network) {
+                    try { Thread.sleep(250L * attempt) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw java.net.UnknownHostException("AWG_DNS_RETRY_INTERRUPTED")
+                    }
+                } else break
+            }
+        }
+        KszEventLog.record(this, "mtproto_awg_dns_failed", "WARN", mapOf(
             "endpoint" to host,
-            "address_count" to addresses.size.toString(),
-            "network" to "kszawg",
+            "reason" to (lastError?.javaClass?.simpleName ?: "UnknownHostException"),
+            "attempts" to "3",
         ))
-        return addresses
+        throw java.net.UnknownHostException("AWG_DNS_FAILED")
     }
 
     private fun prepareAwgSocket(socket: java.net.Socket): Boolean {
-        if (!AmneziaWgController.isTunnelUp()) {
-            recordRouteFailure("awg_tunnel_not_up", "pre_bind")
+        // Re-check readiness immediately before binding; the tunnel can disappear
+        // after candidate admission but before this new socket is created.
+        if (!awaitAwgReadyForCandidateProbe()) {
+            recordRouteFailure("awg_route_not_ready", "pre_bind")
             return false
         }
-        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: run {
-                recordRouteFailure("connectivity_manager_unavailable", "lookup")
-                return false
-            }
-        @Suppress("DEPRECATION")
-        val vpnNetworks = manager.allNetworks.mapNotNull { network ->
-            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) network to caps else null
-        }
-        val exactMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            vpnNetworks.filter { (_, caps) -> vpnSessionId(caps) == "kszawg" }
-        } else emptyList()
-        // This callback-backed state is lock-free; isRunning() can wait on connect()'s lock.
-        val awgNetwork = when {
-            exactMatches.size == 1 -> exactMatches.single().first
-            exactMatches.size > 1 -> null
-            vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp() -> vpnNetworks.single().first
-            else -> null
-        }
-        if (awgNetwork == null) {
-            val reason = if (vpnNetworks.isEmpty()) "awg_vpn_network_not_found"
-                else if (vpnNetworks.size > 1) "ambiguous_vpn_networks"
-                else "awg_session_id_mismatch"
-            val sessions = vpnNetworks.map { (_, caps) -> vpnSessionId(caps) ?: "<null>" }.joinToString(",")
-            recordRouteFailure(reason, "lookup", mapOf(
-                "vpn_candidates" to vpnNetworks.size.toString(),
-                "session_ids" to sessions.take(120),
-                "exact_matches" to exactMatches.size.toString(),
-            ))
-            // Do not open even a SYN on the physical underlay when AWG binding
-            // cannot be proven. A post-connect check is too late to prevent leakage.
+        val awgNetwork = findAwgVpnNetwork()
+        if (!AmneziaWgController.isTunnelUp() || awgNetwork == null) {
+            recordRouteFailure("awg_tunnel_or_vpn_network_lost", "pre_bind")
             return false
         }
         val bindingStage = if (exactMatches.size == 1) "exact_awg_network" else "single_vpn_fallback"
         for (attempt in 1..3) {
             try {
                 awgNetwork.bindSocket(socket)
+                if (!AmneziaWgController.isTunnelUp() || findAwgVpnNetwork() != awgNetwork) {
+                    recordRouteFailure("awg_network_changed_during_bind", "post_bind")
+                    return false
+                }
                 KszEventLog.record(this, "mtproto_awg_socket_bound", details = mapOf(
                     "stage" to bindingStage,
                     "session" to (if (bindingStage == "exact_awg_network") "kszawg" else "single_vpn_candidate"),
@@ -976,29 +963,58 @@ class AmneziaMtProtoRelayService : Service() {
 
     /** Wait at most 10 seconds for both the AWG Network and a peer handshake. */
     private fun awaitAwgReadyForCandidateProbe(): Boolean {
-        val deadline = SystemClock.elapsedRealtime() + 10_000L
+        val deadline = SystemClock.elapsedRealtime() + 12_000L
+        var stableNetwork: Network? = null
+        var stableSamples = 0
+        var lastFailure = "awg_tunnel_not_up"
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (hasUsableAwgNetwork()) {
-                val age = handshakeAge()
-                if (age != "never" && age != "unavailable") return true
+            val tunnelUp = AmneziaWgController.isTunnelUp()
+            val network = if (tunnelUp) findAwgVpnNetwork() else null
+            val age = handshakeAge().toLongOrNull()
+            val handshakeFresh = age != null && age <= AWG_HANDSHAKE_MAX_AGE_SECONDS
+            val dnsReady = if (network != null && handshakeFresh) {
+                runCatching { network.getAllByName(AWG_DNS_READINESS_HOST).isNotEmpty() }.getOrDefault(false)
+            } else false
+            if (tunnelUp && network != null && handshakeFresh && dnsReady) {
+                if (stableNetwork == network) stableSamples++ else {
+                    stableNetwork = network
+                    stableSamples = 1
+                }
+                if (stableSamples >= 2 && AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == network) {
+                    KszEventLog.record(applicationContext, "mtproto_awg_upstream_ready", details = mapOf(
+                        "handshake_age_s" to age.toString(),
+                        "dns_probe" to "ok",
+                        "stable_samples" to stableSamples.toString(),
+                    ))
+                    return true
+                }
+                lastFailure = "awg_readiness_not_stable"
+            } else {
+                stableNetwork = null
+                stableSamples = 0
+                lastFailure = when {
+                    !tunnelUp -> "awg_tunnel_not_up"
+                    network == null -> "awg_vpn_network_not_ready"
+                    !handshakeFresh -> "awg_handshake_not_fresh"
+                    else -> "awg_dns_not_ready"
+                }
             }
-            try { Thread.sleep(250L) } catch (_: InterruptedException) {
+            try { Thread.sleep(300L) } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 return false
             }
         }
-        KszEventLog.record(applicationContext, "mtproto_dc_diagnostic_summary", "WARN", mapOf(
-            "result" to "tunnel_down",
-            "stage" to "L1",
+        KszEventLog.record(applicationContext, "mtproto_awg_upstream_not_ready", "WARN", mapOf(
+            "reason" to lastFailure,
+            "stage" to "readiness_gate",
             "handshake_age_s" to handshakeAge(),
         ))
         return false
     }
 
-    /** The physical network can appear before Android has rebuilt the AWG VPN Network. */
-    private fun hasUsableAwgNetwork(): Boolean {
-        if (!AmneziaWgController.isTunnelUp()) return false
-        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    /** Select only the uniquely identifiable KSZ VPN Network; ambiguity fails closed. */
+    private fun findAwgVpnNetwork(): Network? {
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
         @Suppress("DEPRECATION")
         val vpnNetworks = manager.allNetworks.mapNotNull { network ->
             val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
@@ -1008,8 +1024,16 @@ class AmneziaMtProtoRelayService : Service() {
         val exactMatches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             vpnNetworks.filter { (_, caps) -> vpnSessionId(caps) == "kszawg" }
         } else emptyList()
-        return exactMatches.size == 1 || (exactMatches.isEmpty() && vpnNetworks.size == 1)
+        return when {
+            exactMatches.size == 1 -> exactMatches.single().first
+            exactMatches.size > 1 -> null
+            vpnNetworks.size == 1 && AmneziaWgController.isTunnelUp() -> vpnNetworks.single().first
+            else -> null
+        }
     }
+
+    private fun hasUsableAwgNetwork(): Boolean =
+        AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() != null
 
     private fun onUnderlayNetworkChanged(
         event: String,
@@ -1269,6 +1293,8 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     companion object {
+        private const val AWG_HANDSHAKE_MAX_AGE_SECONDS = 180L
+        private const val AWG_DNS_READINESS_HOST = "kws2.web.telegram.org"
         const val ACTION_START = "com.kotestrategyz.mobile.action.START_AWG_MTPROTO_RELAY"
         private const val CHANNEL_ID = "ksz-awg-mtproto"
         private const val NOTIFICATION_ID = 51443
