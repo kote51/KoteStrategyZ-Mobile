@@ -74,6 +74,7 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 - 2026-12-17 — Initial migration decision and API compatibility audit.
 - 2026-12-17 — Added immutable upstream source staging/verifier, worker API seam for live and test services, upstream strategy asset staging, and a bounded v1.8.3 strategy parser (not yet active in runtime).
 - 2026-12-17 — Android CI run `50011142143` passed source/JNI pin and asset staging checks; generated Android compile/device acceptance remain open.
+- 2026-12-17 — Added the first native v17.3 IP-family forward-port and a static contract test; CI validation pending.
 
 
 ## Migration progress (2026-12-17)
@@ -83,6 +84,7 @@ The first migration seam has been implemented on the KSZ working branch:
 - `scripts/prepare-engine.sh` now stages the immutable v1.8.3 checkout separately from the legacy generated engine, initializes its submodules, and invokes `scripts/verify-byebyedpi-upstream.py` to enforce both source pins and the Kotlin/JNI/CMake API contract.
 - `KSZServiceEngineHost` and `KSZStrategyTestService` now depend on the upstream-neutral `KSZByeDpiProxy` interface. The temporary adapter still delegates to the legacy wrapper; this isolates both live and candidate worker lifecycles from package and constructor changes before the engine switch.
 - `StrategyCatalog.parseUpstreamV17Catalog` and unit tests now parse the upstream v1.8.3 command catalog with bounded line/token counts while preserving argument order and `{sni}` placeholders. It is deliberately not selected by the current runtime catalog yet: the generated app still uses ByeDPI v0.13, and sending v1.8.3 options to that older parser would make workers exit.
+- A first native forward-port now changes the v1.8.3 `params` API from the old boolean IPv6 switch to an explicit `ip_family` mode, adds `--ipv6-only`, and applies the family restriction to DNS resolution and SOCKS IPv4/IPv6 literals. This is isolated in `scripts/patch-byebyedpi-native.py`; it does not yet port KSZ's DNS/TCP dispatcher or activate the staged native core.
 - The generated strategy asset is sourced from upstream `proxytest_strategies.list`. It was compared with the current KSZ parser fixture and is byte-for-byte identical after newline normalization (60 lines). Upstream `proxytest_*.sites` lists are staged into the generated assets.
 - Static tests and Android workflow steps were added for the adapter boundary, upstream source pin, and imported assets. Android workflow run `50011142143` passed ADR documentation checks, portable core tests, the upstream-neutral worker adapter check, source/JNI pin verification, and upstream asset staging; the full generated Android compile remains in progress.
 
