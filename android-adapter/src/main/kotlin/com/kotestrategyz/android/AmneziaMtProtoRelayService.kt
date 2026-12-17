@@ -1104,8 +1104,8 @@ class AmneziaMtProtoRelayService : Service() {
     ): com.kotestrategyz.core.MtProtoUpstreamRoute? {
         val started = SystemClock.elapsedRealtime()
         val awg = autoRouteProbeExecutor.submit<Boolean> {
-            probeAutoCandidate(awgNetwork, handshakeFresh) {
-                AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == awgNetwork &&
+            probeAutoCandidate(awgNetwork) {
+                handshakeFresh && AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == awgNetwork &&
                     handshakeAge().toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
             }
         }
