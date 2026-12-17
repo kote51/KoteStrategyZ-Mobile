@@ -9,7 +9,12 @@ enum class MtProtoRouteMode {
     /** Never use the AmneziaWG tunnel; bind every upstream socket to a physical Network. */
     DIRECT_ONLY,
     /** Physical-network WSS only. Never fall back to native TCP or the AWG tunnel. */
-    DIRECT_WSS,
+    DIRECT_WSS;
+
+    companion object {
+        /** Fresh installs use verified AUTO routing; saved explicit modes always win. */
+        val DEFAULT: MtProtoRouteMode = AUTO
+    }
 }
 
 enum class MtProtoUpstreamRoute {
