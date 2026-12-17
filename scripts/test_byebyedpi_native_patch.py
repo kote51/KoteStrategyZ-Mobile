@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate KSZ IP-family changes on the staged ByeDPI v17.3 native source."""
+"""Validate KSZ IP-family policy and restart-safe lifecycle on ByeByeDPI v1.8.3."""
 from pathlib import Path
 import sys
 
@@ -8,6 +8,7 @@ if len(sys.argv) != 2:
 root = Path(sys.argv[1]) / "app/src/main/cpp/byedpi"
 params = (root / "params.h").read_text(encoding="utf-8")
 main = (root / "main.c").read_text(encoding="utf-8")
+main_h = (root / "main.h").read_text(encoding="utf-8")
 proxy = (root / "proxy.c").read_text(encoding="utf-8")
 assert "int ip_family; /* 0=auto, 4=IPv4 only, 6=IPv6 only */" in params
 assert ".ip_family = 0" in main
@@ -19,4 +20,12 @@ assert "if (params.ip_family == 6) return -1;" in proxy
 assert "if (params.ip_family == 6) return -S_ER_ATP;" in proxy
 assert "if (params.ip_family == 4)" in proxy
 assert "params.ipv6" not in main + proxy + params
-print("ByeDPI v17.3 IPv4/IPv6 patch contract passed")
+assert "void ksz_reset_native_state(void)" in main
+assert "void ksz_reset_native_state(void);" in main_h
+assert "free(params.need_free);" in main
+assert "params.await_int = 10;" in main
+assert "params.max_open = 512;" in main
+assert "ksz_set_server_fd(srvfd);" in proxy
+assert proxy.count("ksz_set_server_fd(-1);") >= 3
+assert "server_fd = -1;" in proxy
+print("ByeByeDPI v1.8.3 IP-family and restart-safe lifecycle patch contract passed")
