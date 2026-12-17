@@ -36,6 +36,8 @@ for token in ("ByeByeDpiV183Adapter", "KSZByeByeDpiNative.startProxy(args)",
               "KSZByeByeDpiNative.stopProxy()", "Dispatchers.IO"):
     if token not in adapter:
         raise SystemExit("Kotlin v1.8.3 worker lifecycle adapter incomplete: " + token)
+if "fun create(): KSZByeDpiProxy = ByeByeDpiV183Adapter()" not in adapter:
+    raise SystemExit("KSZ live and candidate workers have not switched to the v1.8.3 adapter")
 if "integrate-byebyedpi-native.py" not in prepare:
     raise SystemExit("Generated Android preparation does not stage the v1.8.3 native library")
 # Native process-global state is safe only while each engine component has its
