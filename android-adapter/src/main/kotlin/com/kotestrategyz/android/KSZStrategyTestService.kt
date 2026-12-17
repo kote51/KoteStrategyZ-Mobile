@@ -8,8 +8,6 @@ import android.os.IBinder
 import android.os.ResultReceiver
 import android.util.Log
 import com.kotestrategyz.core.ServiceId
-import io.github.dovecoteescapee.byedpi.core.ByeDpiProxy
-import io.github.dovecoteescapee.byedpi.core.ByeDpiProxyCmdPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,15 +91,14 @@ class KSZStrategyTestService : Service() {
     ): Map<ServiceId, Pair<Boolean, String>> {
         require(profileId.isNotBlank())
         require(strategyArgs.isNotEmpty())
-        val proxy = ByeDpiProxy()
+        val proxy = KSZByeDpiProxyFactory.create()
         // Match the live worker exactly: pass argv boundaries directly.
         // The string constructor reparses a shell-like command and can reject
         // otherwise valid tokens, producing false-negative candidate results.
         val commandArgs = (listOf("ciadpi", "-i", "127.0.0.1", "-p", TEST_PORT.toString()) + strategyArgs)
             .map { token -> token.replace("{sni}", serviceSni(targetService)) }
             .toTypedArray()
-        val proxyPreferences = ByeDpiProxyCmdPreferences(commandArgs)
-        val proxyJob = scope.launch { proxy.startProxy(proxyPreferences) }
+        val proxyJob = scope.launch { proxy.startProxy(commandArgs) }
 
         try {
             waitForSocksProxy(proxyJob)
