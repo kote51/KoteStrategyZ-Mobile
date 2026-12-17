@@ -923,8 +923,14 @@ class MtProtoProxyServer(
             }
             val error = attempt.exceptionOrNull()
             diagnostics += "wss@${target.address}:FAIL"
+            record("mtproto_ws_candidate_failed", "WARN", mapOf(
+                "dc" to route.dcId.toString(),
+                "candidate_host" to target.host,
+                "candidate_ip" to target.address,
+                "stage" to failureStage(error),
+                "reason" to (error?.javaClass?.simpleName ?: "unknown"),
+            ))
             if (isRouteBindingFailure(error)) throw IOException("MTPROTO_ROUTE_BIND_FAILED", error)
-            if (!settings.simpleUpstreamMode) MtProtoWsFailureCache.markFailed(eventContext, target.address)
         }
         return null
     }
@@ -982,10 +988,16 @@ class MtProtoProxyServer(
                     return outcome.target
                 }
                 diagnostics += "wss@${outcome.target.address}:FAIL"
+                record("mtproto_ws_candidate_failed", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "candidate_host" to outcome.target.host,
+                    "candidate_ip" to outcome.target.address,
+                    "stage" to failureStage(outcome.error),
+                    "reason" to (outcome.error?.javaClass?.simpleName ?: "unknown"),
+                ))
                 if (isRouteBindingFailure(outcome.error)) {
                     throw IOException("MTPROTO_ROUTE_BIND_FAILED", outcome.error)
                 }
-                MtProtoWsFailureCache.markFailed(eventContext, outcome.target.address)
             }
             return null
         } catch (interrupted: InterruptedException) {
