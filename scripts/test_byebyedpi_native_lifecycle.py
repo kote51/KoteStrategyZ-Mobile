@@ -33,6 +33,7 @@ harness = r"""
 #include <arpa/inet.h>
 
 void ksz_reset_native_state(void);
+void ksz_wake_event_loop(void);
 
 extern int server_fd;
 extern int optind;
@@ -42,11 +43,18 @@ static pthread_mutex_t lifecycle_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int stop_requested;
 static int worker_result = -999;
 
+int ksz_should_stop(void)
+{
+    pthread_mutex_lock(&lifecycle_mutex);
+    int stopping = stop_requested;
+    pthread_mutex_unlock(&lifecycle_mutex);
+    return stopping;
+}
+
 void ksz_set_server_fd(int fd)
 {
     pthread_mutex_lock(&lifecycle_mutex);
     server_fd = fd;
-    if (fd >= 0 && stop_requested) (void)shutdown(fd, SHUT_RDWR);
     pthread_mutex_unlock(&lifecycle_mutex);
 }
 
@@ -133,8 +141,8 @@ static int run_cycle(int cycle)
     int ready = wait_for_listener(port);
     pthread_mutex_lock(&lifecycle_mutex);
     stop_requested = 1;
-    if (server_fd >= 0) (void)shutdown(server_fd, SHUT_RDWR);
     pthread_mutex_unlock(&lifecycle_mutex);
+    ksz_wake_event_loop();
 
     pthread_join(worker, NULL);
     pthread_mutex_lock(&lifecycle_mutex);
