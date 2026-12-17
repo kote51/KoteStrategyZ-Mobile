@@ -22,25 +22,17 @@ func (device *Device) DialPhysicalNetworkContext(ctx context.Context, network, a
 		return nil, errors.New("KSZ_DIRECT_TCP_NETWORK_UNSUPPORTED")
 	}
 
-	dialer := net.Dialer{
-		Control: func(_, _ string, raw syscall.RawConn) error {
-			var bindErr error
-			if err := raw.Control(func(fd uintptr) {
-				bindErr = device.BindPhysicalNetworkSocket(int(fd))
-			}); err != nil {
-				return err
-			}
-			return bindErr
-		},
-	}
 	networkID, generation, err := device.physicalNetworkSelection()
 	if err != nil { return nil, err }
-	dialer.Control = func(_, _ string, raw syscall.RawConn) error {
+	// Keep this exact selection for the entire connect/verification sequence.
+	dialer := net.Dialer{
+		Control: func(_, _ string, raw syscall.RawConn) error {
 		var bindErr error
-		if err := raw.Control(func(fd uintptr) {
-			bindErr = device.BindPhysicalNetworkSocketForSelection(int(fd), networkID, generation)
-		}); err != nil { return err }
-		return bindErr
+			if err := raw.Control(func(fd uintptr) {
+				bindErr = device.BindPhysicalNetworkSocketForSelection(int(fd), networkID, generation)
+			}); err != nil { return err }
+			return bindErr
+		},
 	}
 	conn, err := dialer.DialContext(ctx, network, address)
 	if err != nil {
