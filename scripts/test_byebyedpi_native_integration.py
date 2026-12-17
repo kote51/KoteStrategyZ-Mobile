@@ -51,13 +51,15 @@ for source, label in ((host, "live worker"), (strategy_test, "candidate worker")
         raise SystemExit(label + " does not build the native argv program name/listener prefix")
 if "integrate-byebyedpi-native.py" not in prepare:
     raise SystemExit("Generated Android preparation does not stage the v1.8.3 native library")
-for token in ("KSZByeByeDpiNative.startProxy(args)", "KSZByeByeDpiNative.stopProxy()", "repeat(2)", "connectedDebugAndroidTest"):
+for token in ("KSZByeByeDpiNative.startProxy(args)", "KSZByeByeDpiNative.stopProxy()", "repeat(2)"):
+    if token not in android_test:
+        raise SystemExit("Android JNI lifecycle instrumentation is incomplete: " + token)
 for token in ("ServerSocket(0)", "InetSocketAddress(\"127.0.0.1\", port)", "started.get(8, TimeUnit.SECONDS)"):
     if token not in android_test:
         raise SystemExit("Android instrumentation does not verify native listener and clean worker exit: " + token)
-    source = android_test if token != "connectedDebugAndroidTest" else Path(".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
-    if token not in source:
-        raise SystemExit("Android JNI lifecycle instrumentation is incomplete: " + token)
+workflow = Path(".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
+if "connectedDebugAndroidTest" not in workflow:
+    raise SystemExit("Android workflow does not execute the JNI lifecycle instrumentation")
 # Native process-global state is safe only while each engine component has its
 # own Android process; verify that this architecture remains explicit.
 if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare or "KSZStrategyTestService" not in prepare or ":ksz_strategy_test" not in prepare:
