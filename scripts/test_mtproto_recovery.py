@@ -241,7 +241,7 @@ print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
 # AWG MTProto upstream admission must verify a stable VPN Network, a recent
 # WireGuard handshake, and DNS over that same Network before any socket is bound.
 service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
-ready_start = service.index("private fun awaitAwgReadyForCandidateProbe()")
+ready_start = service.index("private fun awaitAwgReadyForCandidateProbe(")
 ready_end = service.index("private fun onUnderlayNetworkChanged(", ready_start)
 ready = service[ready_start:ready_end]
 for item in [
@@ -280,7 +280,7 @@ for item in ["for (attempt in 1..3)", "AWG_NETWORK_CHANGED_DURING_DNS", '"mtprot
 prep_start = service.index("private fun prepareAwgSocket(")
 prep_end = service.index("private fun verifyAwgSocketSource(", prep_start)
 prep = service[prep_start:prep_end]
-if "awaitAwgReadyForCandidateProbe()" not in prep or prep.index("awaitAwgReadyForCandidateProbe()") > prep.index("awgNetwork.bindSocket(socket)"):
+if "awaitAwgReadyForCandidateProbe(PRE_BIND_READINESS_WINDOW_MS)" not in prep or prep.index("awaitAwgReadyForCandidateProbe(PRE_BIND_READINESS_WINDOW_MS)") > prep.index("awgNetwork.bindSocket(socket)"):
     raise SystemExit("AWG socket bind must repeat the stable readiness gate immediately before bind")
 if "awg_network_changed_during_bind" not in prep:
     raise SystemExit("AWG socket bind must reject a Network handover during bind")
