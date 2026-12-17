@@ -273,10 +273,10 @@ func TestKSZDoHProviderCatalogAndFailover(t *testing.T) {
 	manager := newKSZDoHProviderManager()
 	now := time.Unix(1_800_000_000, 0)
 	first := manager.selectProvider(now, nil)
-	if first == nil || first.id != "cloudflare" { t.Fatalf("initial provider=%v, want cloudflare", first) }
+	if first == nil || first.id != "cloudflare" { t.Fatalf("initial provider=%v, want cloudflare primary", first) }
 	manager.reportFailure(first.id, now)
 	second := manager.selectProvider(now, nil)
-	if second == nil || second.id == first.id { t.Fatalf("provider failover selected %v after %s failed", second, first.id) }
+	if second == nil || second.id != "google" { t.Fatalf("backup provider=%v, want google after cloudflare failure", second) }
 	manager.reportSuccess(second.id, 125*time.Millisecond)
 	active := manager.selectProvider(now, nil)
 	if active == nil || active.id != second.id { t.Fatalf("healthy active provider=%v, want %s", active, second.id) }
