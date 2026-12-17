@@ -1,4 +1,4 @@
-# ADR-0006: Adopt romanvht/ByeByeDPI as the DPI engine upstream
+# ADR-0007: Adopt romanvht/ByeByeDPI as the DPI engine upstream
 
 - **Status:** Accepted for migration; implementation is staged and not yet complete
 - **Date:** 2026-12-17
