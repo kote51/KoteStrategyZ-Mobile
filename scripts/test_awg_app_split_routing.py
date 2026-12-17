@@ -19,6 +19,9 @@ checks = {
     'filter updates adapter without rebuilding all rows': 'adapter.notifyDataSetChanged()' in activity and 'rows.removeAllViews()' not in activity,
     'selection survives filtering': 'app.packageName in selected' in activity and 'selected.addAll(visible.map { it.packageName })' in activity,
     'include and exclude modes': 'INCLUDE_ONLY' in helper and 'EXCLUDE_SELECTED' in helper,
+    'whole-app package scope disclosed': 'Выбор действует на весь пакет приложения' in activity,
+    'Android VPN visibility limitation disclosed': 'не скрывает и не подменяет системные API VPN' in activity and 'Системное состояние VPN Android не скрывается' in activity,
+    'no per-domain claim for package rules': 'не к отдельным доменам или соединениям' in activity and 'не маршрутизация по доменам' in activity,
     'policy applied before AWG connect': 'AwgAppSplitRouting.apply(config' in activity,
     'original imported config remains saved': 'SavedAmneziaConfigStore.save(applicationContext, config, displayName)' in activity,
 }
