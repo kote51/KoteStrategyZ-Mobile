@@ -72,6 +72,7 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 ## Change history
 
 - 2026-12-17 — Initial migration decision and API compatibility audit.
+- 2026-12-17 — Added immutable upstream source staging/verifier, worker API seam for live and test services, upstream strategy asset staging, and a bounded v1.8.3 strategy parser (not yet active in runtime).
 
 
 ## Migration progress (2026-12-17)
@@ -79,7 +80,8 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 The first migration seam has been implemented on the KSZ working branch:
 
 - `scripts/prepare-engine.sh` now stages the immutable v1.8.3 checkout separately from the legacy generated engine, initializes its submodules, and invokes `scripts/verify-byebyedpi-upstream.py` to enforce both source pins and the Kotlin/JNI/CMake API contract.
-- `KSZServiceEngineHost` now depends on the upstream-neutral `KSZByeDpiProxy` interface. The temporary adapter still delegates to the legacy wrapper; this isolates the worker lifecycle from package and constructor changes before the engine switch.
+- `KSZServiceEngineHost` and `KSZStrategyTestService` now depend on the upstream-neutral `KSZByeDpiProxy` interface. The temporary adapter still delegates to the legacy wrapper; this isolates both live and candidate worker lifecycles from package and constructor changes before the engine switch.
+- `StrategyCatalog.parseUpstreamV17Catalog` and unit tests now parse the upstream v1.8.3 command catalog with bounded line/token counts while preserving argument order and `{sni}` placeholders. It is deliberately not selected by the current runtime catalog yet: the generated app still uses ByeDPI v0.13, and sending v1.8.3 options to that older parser would make workers exit.
 - The generated strategy asset is sourced from upstream `proxytest_strategies.list`. It was compared with the current KSZ parser fixture and is byte-for-byte identical after newline normalization (60 lines). Upstream `proxytest_*.sites` lists are staged into the generated assets.
 - Static tests and Android workflow steps were added for the adapter boundary, upstream source pin, and imported assets. The Android workflow result is not yet accepted at the time of this update.
 
