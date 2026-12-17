@@ -4,6 +4,11 @@ set -euo pipefail
 ENGINE_DIR="${ENGINE_DIR:-engine/ByeDPIAndroid}"
 ENGINE_REPO="https://github.com/dovecoteescapee/ByeDPIAndroid.git"
 ENGINE_REF="${ENGINE_REF:-v1.2.0}"
+# Reviewed migration source. Kept in a separate staging checkout until the
+# JNI/native compatibility port is complete; it never owns KSZ's VPN/TUN.
+BYEBYEDPI_UPSTREAM_REF="0815998d9ed00b9a4e44fde3642a7110b166d8fe"
+BYEBYEDPI_NATIVE_REF="ba532298de7b28cfe854aea83d061369d13ca290"
+BYEBYEDPI_UPSTREAM_DIR="${BYEBYEDPI_UPSTREAM_DIR:-engine/ByeByeDPI}"
 CORE_SRC="core/src/main/kotlin/com/kotestrategyz/core"
 CATALOG_SRC="strategy-catalog/bye-bye-dpi-proxytest.list"
 APP_CORE="${ENGINE_DIR}/app/src/main/java/com/kotestrategyz/core"
@@ -16,6 +21,19 @@ else
   git -C "$ENGINE_DIR" checkout --detach "$ENGINE_REF"
   git -C "$ENGINE_DIR" submodule update --init --recursive
 fi
+
+# Fetch and verify the selected upstream independently of the current fallback.
+# Do not overlay it into the generated app until the JNI and KSZ native patches
+# have been ported and the new generated Android build passes.
+mkdir -p "$(dirname "$BYEBYEDPI_UPSTREAM_DIR")"
+if [[ ! -d "$BYEBYEDPI_UPSTREAM_DIR/.git" ]]; then
+  git clone --no-checkout https://github.com/romanvht/ByeByeDPI.git "$BYEBYEDPI_UPSTREAM_DIR"
+fi
+git -C "$BYEBYEDPI_UPSTREAM_DIR" fetch --depth 1 origin "$BYEBYEDPI_UPSTREAM_REF"
+git -C "$BYEBYEDPI_UPSTREAM_DIR" checkout --detach "$BYEBYEDPI_UPSTREAM_REF"
+git -C "$BYEBYEDPI_UPSTREAM_DIR" submodule update --init --recursive
+python3 scripts/verify-byebyedpi-upstream.py "$BYEBYEDPI_UPSTREAM_DIR" \
+  "$BYEBYEDPI_UPSTREAM_REF" "$BYEBYEDPI_NATIVE_REF"
 
 # Keep the native core at the exact submodule revision declared by the Android v1.2.0 wrapper.
 # Its JNI utils.c directly accesses desync_params fields (file_ptr/file_size/ip_options),
