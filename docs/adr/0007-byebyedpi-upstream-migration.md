@@ -47,7 +47,7 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 - The upstream CMake target builds `libbyedpi.so` from the pinned ByeDPI submodule and the upstream JNI wrappers. The v1.8.3 tree pins `hufrea/byedpi` at `ba532298de7b28cfe854aea83d061369d13ca290` and includes `hev-socks5-tunnel` as a separate submodule. The native core and JNI wrapper are a coupled unit.
 - Existing KSZ `prepare-native-routing.py` is coupled to the old package path and old VPN-service source. It currently patches the legacy `ByeDpiVpnService.kt`; it cannot be run unchanged against v1.8.3. The patch must be redesigned around the proxy-only engine and the existing KSZ/AWG TUN path, not redirected mechanically to the new service file.
 
-**Audit conclusion:** changing `ENGINE_REPO`/package names in isolation is unsafe and is not an implementation. The first source migration must replace the proxy wrapper + JNI wrapper + native core as one tested unit, then port the KSZ worker adapter. The legacy engine remains the build fallback until that unit compiles and its JNI start/stop contract is tested. No source engine switch or APK replacement is claimed by this audit.
+**Audit conclusion:** changing `ENGINE_REPO`/package names in isolation is unsafe and is not an implementation. The first source migration must replace the proxy wrapper + JNI wrapper + native core as one tested unit, then port the KSZ worker adapter. The initial audit preceded the completed port. The v1.8.3 proxy-only native core and KSZ-owned JNI wrapper are now staged as a separate CMake target, the active factory selects the v1.8.3 adapter, and Android CI has compiled the native target and Kotlin sources. Runtime-cycle and physical-device acceptance remain separate gates.
 
 ## Alternatives considered
 
@@ -67,7 +67,7 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 
 - The upstream v1.8.3 source, immutable repository commit, native submodule pin, Kotlin proxy wrapper, JNI symbol coupling, VPN service ownership, CMake targets, and legacy KSZ patch-script assumptions were inspected and recorded above.
 - This began as a source/API audit. The pinned v1.8.3 native source and KSZ-owned JNI wrapper are now staged as a separate generated Android CMake target; however, successful NDK compilation, runtime lifecycle acceptance, APK replacement, and device acceptance have not yet been demonstrated.
-- The current legacy engine remains the fallback until the proxy-only Kotlin/JNI/native unit and its start/stop lifecycle compile and pass Android, AWG, MTProto, and device regression tests.
+- The v1.8.3 engine is active by default with a legacy rollback adapter. The proxy-only Kotlin/JNI/native unit compiles and its host-native start/stop/restart harness passes CI; Android process/device lifecycle and AWG/MTProto regression tests remain required.
 
 ## Change history
 
@@ -82,8 +82,8 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 The first migration seam has been implemented on the KSZ working branch:
 
 - `scripts/prepare-engine.sh` now stages the immutable v1.8.3 checkout separately from the legacy generated engine, initializes its submodules, and invokes `scripts/verify-byebyedpi-upstream.py` to enforce both source pins and the Kotlin/JNI/CMake API contract.
-- `KSZServiceEngineHost` and `KSZStrategyTestService` now depend on the upstream-neutral `KSZByeDpiProxy` interface. The temporary adapter still delegates to the legacy wrapper; this isolates both live and candidate worker lifecycles from package and constructor changes before the engine switch.
-- `StrategyCatalog.parseUpstreamV17Catalog` and unit tests now parse the upstream v1.8.3 command catalog with bounded line/token counts while preserving argument order and `{sni}` placeholders. It is deliberately not selected by the current runtime catalog yet: the generated app still uses ByeDPI v0.13, and sending v1.8.3 options to that older parser would make workers exit.
+- `KSZServiceEngineHost` and `KSZStrategyTestService` now depend on the upstream-neutral `KSZByeDpiProxy` interface. Both live and candidate workers now use the v1.8.3 adapter through the neutral interface; the legacy wrapper is retained only for explicit rollback.
+- `StrategyCatalog.parseUpstreamV17Catalog` and unit tests now parse the upstream v1.8.3 command catalog with bounded line/token counts while preserving argument order and `{sni}` placeholders. It remains separate from the conservative default profile set; the live worker uses the v1.8.3 parser, but candidate adoption still requires per-host Strategy Lab validation and rollback.
 - A first native forward-port now changes the v1.8.3 `params` API from the old boolean IPv6 switch to an explicit `ip_family` mode, adds `--ipv6-only`, and applies the family restriction to DNS resolution and SOCKS IPv4/IPv6 literals. This is isolated in `scripts/patch-byebyedpi-native.py`; it does not yet port KSZ's DNS/TCP dispatcher or activate the staged native core.
 - The generated strategy asset is sourced from upstream `proxytest_strategies.list`. It was compared with the current KSZ parser fixture and is byte-for-byte identical after newline normalization (60 lines). Upstream `proxytest_*.sites` lists are staged into the generated assets.
 - Static tests and Android workflow steps were added for the adapter boundary, upstream source pin, and imported assets. Android workflow run `50011142143` passed ADR documentation checks, portable core tests, the upstream-neutral worker adapter check, source/JNI pin verification, and upstream asset staging; the full generated Android compile remains in progress.
@@ -97,7 +97,7 @@ The v1.8.3 proxy-only native core is now copied from the pinned submodule into t
 
 The JNI lifecycle is deliberately process-isolated rather than multi-handle: each KSZ service engine and the candidate tester have a dedicated Android process, as declared by the generated manifest. Within one such process, the JNI wrapper allows one active worker, protects listener publication with a mutex, remembers stop requests made before listener creation, shuts down the listener to wake the event loop, and resets native parameters/listener/running state only after native `main()` returns. The Kotlin adapter dispatches blocking start/stop calls to `Dispatchers.IO`; the service host signals stop and joins the start job.
 
-The native patch also releases the argument-allocation list during `clear_params()` and unpublishes the listener descriptor before native descriptor cleanup to avoid a stop/descriptor-reuse race. The legacy factory remains selected until the new CMake target compiles and lifecycle checks pass.
+The native patch also releases the argument-allocation list during `clear_params()` and unpublishes the listener descriptor before native descriptor cleanup to avoid a stop/descriptor-reuse race. The factory now selects v1.8.3. The native CMake target, Kotlin sources, and host-native restart harness have passed CI; Android process/device lifecycle acceptance remains pending.
 
 **Evidence boundary:** static source and adapter contracts are present. The Android workflow now explicitly runs the native target build via `:app:externalNativeBuildDebug`; that build is pending. No runtime start/stop cycle, new-engine APK, AWG/MTProto regression, or device acceptance is claimed yet.
 
@@ -109,3 +109,10 @@ The KSZByeDpiProxyFactory now selects ByeByeDpiV183Adapter for both live service
 Android CI run 50027148663 passed the v1.8.3 native JNI integration contract, the pinned native lifecycle/IP-family patch tests, NDK compilation of libkszbyedpi.so, and :app:compileDebugSources. The native library is built with 16 KiB ELF page alignment. The Android workflow did not assemble an APK.
 
 Still open: exercise repeated native start/stop/restart on an Android process/device; verify cancellation and worker restart/rollback; run YouTube/Discord/Telegram acceptance across Wi-Fi/mobile; verify AWG and MTProto regressions; complete native routing extension/strategy tester migration and GPL release bundle validation before removing the legacy rollback adapter.
+
+
+## Migration progress update — native lifecycle harness (2026-12-17)
+
+Android workflow run `50029752552` passed the JNI integration contract, the native start-stop-restart lifecycle test, NDK compilation of `libkszbyedpi.so`, and generated Android source compilation. The lifecycle harness starts the actual pinned v1.8.3 native event loop twice on separate ephemeral loopback ports, waits for each listener, requests stop, joins the worker, and verifies that listener state is reset before the next start. APK packaging was skipped by policy.
+
+This is host-native lifecycle evidence, not proof of Android runtime behavior. The remaining migration gates are Android process-level JNI start/stop on an emulator or device, Wi-Fi/mobile service acceptance, AWG/MTProto regression, remaining KSZ routing/DNS/TCP extension forward-ports, Strategy Lab integration, and GPL corresponding-source release validation. The explicit legacy rollback adapter remains until those gates pass.
