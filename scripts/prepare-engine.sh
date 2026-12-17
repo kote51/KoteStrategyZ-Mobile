@@ -211,10 +211,20 @@ cp "$AWG_BINDER_SRC" "$AWG_BINDER_DST"
 rm -f "$ANDROID_ADAPTER_DST/KszPhysicalNetworkSocketBinder.kt"
 
 python3 scripts/prepare-native-routing.py "$ENGINE_DIR"
+UPSTREAM_CATALOG_SRC="$BYEBYEDPI_UPSTREAM_DIR/app/src/main/assets/proxytest_strategies.list"
 CATALOG_DST="$ENGINE_DIR/app/src/main/assets/ksz-bye-bye-dpi-strategies.list"
-test -s "$CATALOG_SRC" || { echo "Strategy catalog missing: $CATALOG_SRC" >&2; exit 1; }
+test -s "$UPSTREAM_CATALOG_SRC" || { echo "Pinned upstream strategy catalog missing: $UPSTREAM_CATALOG_SRC" >&2; exit 1; }
+test -s "$CATALOG_SRC" || { echo "KSZ compatibility catalog missing: $CATALOG_SRC" >&2; exit 1; }
+cmp -s "$UPSTREAM_CATALOG_SRC" "$CATALOG_SRC" || {
+  echo "Pinned upstream strategy catalog differs from the KSZ parser-compatibility fixture" >&2
+  exit 1
+}
 mkdir -p "$(dirname "$CATALOG_DST")"
-cp "$CATALOG_SRC" "$CATALOG_DST"
+cp "$UPSTREAM_CATALOG_SRC" "$CATALOG_DST"
+# Keep the upstream tester's host lists beside the imported strategy catalog.
+UPSTREAM_TEST_ASSETS="$ENGINE_DIR/app/src/main/assets/ksz-upstream-proxytest"
+mkdir -p "$UPSTREAM_TEST_ASSETS"
+cp "$BYEBYEDPI_UPSTREAM_DIR"/app/src/main/assets/proxytest_*.sites "$UPSTREAM_TEST_ASSETS/"
 
 python3 - "$ENGINE_DIR" <<'PY'
 from pathlib import Path
