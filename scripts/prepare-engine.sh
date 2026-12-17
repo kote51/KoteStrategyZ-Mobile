@@ -225,6 +225,17 @@ cp "$UPSTREAM_CATALOG_SRC" "$CATALOG_DST"
 UPSTREAM_TEST_ASSETS="$ENGINE_DIR/app/src/main/assets/ksz-upstream-proxytest"
 mkdir -p "$UPSTREAM_TEST_ASSETS"
 cp "$BYEBYEDPI_UPSTREAM_DIR"/app/src/main/assets/proxytest_*.sites "$UPSTREAM_TEST_ASSETS/"
+# Preserve the license and provenance for the upstream assets copied into the APK.
+mkdir -p "$ENGINE_DIR/LICENSES"
+cp "$BYEBYEDPI_UPSTREAM_DIR/LICENSE" "$ENGINE_DIR/LICENSES/ROMANVHT-BYEBYEDPI-GPL-3.0.txt"
+cat > "$ENGINE_DIR/LICENSES/ROMANVHT-BYEBYEDPI-NOTICE.txt" <<'NOTICE'
+Component: romanvht/ByeByeDPI upstream strategy and domain-test assets
+Repository: https://github.com/romanvht/ByeByeDPI
+Source commit: 0815998d9ed00b9a4e44fde3642a7110b166d8fe
+Native submodule: hufrea/byedpi ba532298de7b28cfe854aea83d061369d13ca290
+Imported files: proxytest_strategies.list and proxytest_*.sites
+License: GPL-3.0; see ROMANVHT-BYEBYEDPI-GPL-3.0.txt
+NOTICE
 
 python3 - "$ENGINE_DIR" <<'PY'
 from pathlib import Path
