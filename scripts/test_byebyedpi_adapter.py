@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Static guard for the KSZ DPI engine adapter boundary."""
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+host = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineHost.kt").read_text()
+adapter = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZByeDpiProxy.kt").read_text()
+prepare = (root / "scripts/prepare-engine.sh").read_text()
+assert "KSZByeDpiProxyFactory.create()" in host
+assert "proxy.startProxy(commandArgs)" in host
+assert "io.github.dovecoteescapee.byedpi" not in host
+assert "ByeDpiProxyCmdPreferences" not in host
+assert "fun startProxy(args: Array<String>): Int" in adapter
+assert "fun stopProxy(): Int" in adapter
+assert "BYEBYEDPI_UPSTREAM_REF" in prepare
+assert "verify-byebyedpi-upstream.py" in prepare
+assert "ByeDpiVpnService" not in adapter
+print("KSZ ByeByeDPI adapter boundary checks passed")
