@@ -177,7 +177,7 @@ jobs:
           api-level: 35
           arch: x86_64
           profile: pixel_6
-          disable-linux-hw-accel: false
+          disable-linux-hw-accel: true
           disable-animations: true
           working-directory: engine/ByeDPIAndroid
           script: |
