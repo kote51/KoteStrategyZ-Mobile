@@ -105,10 +105,12 @@ if "func (c *kszDNSResponseCache) Reset()" not in dns_cache:
 if "device.kszDNSCache.Reset()" not in (root / "scripts/patch-awg-underlay-native.py").read_text(encoding="utf-8"):
     raise SystemExit("Physical underlay generation change does not invalidate DNS cache entries")
 native_patcher = (root / "scripts/patch-awg-underlay-native.py").read_text(encoding="utf-8")
-generation_guard = "if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }"
-cache_write_guard = "device.kszDNSCache.Put(dns, response, time.Now())"
-if generation_guard not in native_patcher or native_patcher.index(generation_guard) > native_patcher.index(cache_write_guard):
-    raise SystemExit("An in-flight response can repopulate the DNS cache after underlay invalidation")
+if "func (device *Device) kszDoHCachePutIfCurrent(generation uint64, query, response []byte)" not in native_patcher:
+    raise SystemExit("DNS cache insertion is not serialized with underlay generation changes")
+if "device.kszDoHCachePutIfCurrent(generation, dns, response)" not in native_patcher:
+    raise SystemExit("DoH responses do not use generation-serialized cache insertion")
+if "device.kszUnderlayMu.Lock()" not in native_patcher or "device.kszDNSCache.Reset()" not in native_patcher:
+    raise SystemExit("Underlay handover and DNS cache insertion do not share an invalidation lock")
 if "TestKSZDNSCacheResetInvalidatesAllUnderlayScopedAnswers" not in dns_cache_tests:
     raise SystemExit("DNS cache underlay handover invalidation regression test is missing")
 
