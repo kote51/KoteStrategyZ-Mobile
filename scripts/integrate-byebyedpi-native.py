@@ -203,7 +203,7 @@ class KSZByeByeDpiNativeLifecycleTest {
                         "native_worker_still_running_after_8s"
                     }
                     KSZByeByeDpiNative.stopProxy()
-                    assertTrue("native JNI listener did not start in cycle ${cycle + 1}: \$outcome", listening)
+                    assertTrue("native JNI listener did not start in cycle ${cycle + 1}: $outcome", listening)
                 }
                 assertEquals("native worker did not exit cleanly in cycle ${cycle + 1}",
                     0, started.get(8, TimeUnit.SECONDS))
