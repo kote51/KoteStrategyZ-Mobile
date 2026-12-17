@@ -56,6 +56,7 @@ if '.append(item.tcpAttempts).append(" попыток)")' not in activity:
 inspector = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoHandshakeInspector.kt").read_text(encoding="utf-8")
 secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoSecretStore.kt").read_text(encoding="utf-8")
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+awg_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 for token in (
     "fun diagnose(handshake: ByteArray, secret: ByteArray)",
@@ -78,7 +79,7 @@ for token in (
     "Старая ссылка в Telegram перестанет работать",
     "AmneziaMtProtoRelayService.reconfigure(applicationContext)",
 ):
-    if token not in activity:
+    if token not in awg_activity:
         raise SystemExit(f"Telegram secret rotation/relink UI missing: {token}")
 for token in (
     "ACTION_RECONFIGURE_MTPROTO && startJob?.isActive == true",
