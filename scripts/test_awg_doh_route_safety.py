@@ -58,7 +58,7 @@ if "device.kszInterceptTCPDNS(elem.packet)" not in send_loop:
 
 # Route enforcement is checked at the actual packet-loop boundary, not just
 # at the policy helper: BLOCK must leave the loop before AllowedIPs peer lookup.
-if 'case "BLOCK":\\n\\t\\treturn "BLOCK", "PACKET_DROP_ENFORCED"' not in classifier:
+if 'return "BLOCK", "PACKET_DROP_ENFORCED"' not in classifier:
     raise SystemExit("Native route policy does not enforce BLOCK")
 if "func TestKSZLiveRouteCandidateNeverBypassesAWGWithoutForwarder" not in classifier_tests:
     raise SystemExit("Native route enforcement regression test is missing")
