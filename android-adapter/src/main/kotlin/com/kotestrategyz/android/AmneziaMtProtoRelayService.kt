@@ -1195,7 +1195,7 @@ class AmneziaMtProtoRelayService : Service() {
         }
     }.getOrDefault(false)
 
-    /** Wait at most 10 seconds for both the AWG Network and a peer handshake. */
+    /** Wait for both the AWG Network and a fresh peer handshake; callers may bound the wait. */
     private fun awaitAwgReadyForCandidateProbe(timeoutMillis: Long = 12_000L): Boolean {
         val deadline = SystemClock.elapsedRealtime() + timeoutMillis.coerceIn(1L, 12_000L)
         var stableNetwork: Network? = null
@@ -1238,11 +1238,13 @@ class AmneziaMtProtoRelayService : Service() {
                 return false
             }
         }
-        KszEventLog.record(applicationContext, "mtproto_awg_upstream_not_ready", "WARN", mapOf(
-            "reason" to lastFailure,
-            "stage" to "readiness_gate",
-            "handshake_age_s" to handshakeAge(),
-        ))
+        if (timeoutMillis >= 1_000L) {
+            KszEventLog.record(applicationContext, "mtproto_awg_upstream_not_ready", "WARN", mapOf(
+                "reason" to lastFailure,
+                "stage" to "readiness_gate",
+                "handshake_age_s" to handshakeAge(),
+            ))
+        }
         return false
     }
 
