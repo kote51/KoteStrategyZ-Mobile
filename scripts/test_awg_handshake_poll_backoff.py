@@ -16,6 +16,7 @@ required_source = (
     "peerCheckGeneration.compareAndSet(generation, generation + 1)",
     "deadlineElapsedRealtime - SystemClock.elapsedRealtime()",
     "AwgHandshakePollPolicy.nextDelayMillis(",
+    "delayMillis = 0L",
     "delayMillis, TimeUnit.MILLISECONDS",
 )
 for token in required_source:
