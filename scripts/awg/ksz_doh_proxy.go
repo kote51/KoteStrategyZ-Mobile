@@ -37,8 +37,6 @@ type kszDoHProvider struct {
 var kszDoHProviders = []kszDoHProvider{
 	{id: "cloudflare", host: "cloudflare-dns.com", url: "https://cloudflare-dns.com/dns-query", bootstrap: []string{"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"}},
 	{id: "google", host: "dns.google", url: "https://dns.google/dns-query", bootstrap: []string{"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"}},
-	{id: "quad9", host: "dns.quad9.net", url: "https://dns.quad9.net/dns-query", bootstrap: []string{"9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"}},
-	{id: "adguard", host: "dns.adguard-dns.com", url: "https://dns.adguard-dns.com/dns-query", bootstrap: []string{"94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"}},
 }
 
 type kszDoHProviderHealth struct {
