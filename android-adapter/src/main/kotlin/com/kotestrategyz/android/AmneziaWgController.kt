@@ -289,32 +289,88 @@ object AmneziaWgController {
         val generation = peerCheckGeneration.incrementAndGet()
         peerCheckTask?.cancel(false)
         val deadline = SystemClock.elapsedRealtime() + 30_000L
+        scheduleUnderlayPeerHandshakeAttempt(
+            context = context,
+            generation = generation,
+            baseline = baseline,
+            deadlineElapsedRealtime = deadline,
+            attempt = 0,
+            delayMillis = 0L,
+        )
+    }
+
+    /**
+     * Observe immediately, then back off to 1s/2s/4s/8s while retaining the
+     * original 30-second deadline and generation fence. Network callbacks
+     * still trigger recovery immediately; this only reduces repeated polling.
+     */
+    private fun scheduleUnderlayPeerHandshakeAttempt(
+        context: Context,
+        generation: Long,
+        baseline: Long,
+        deadlineElapsedRealtime: Long,
+        attempt: Int,
+        delayMillis: Long,
+    ) {
         peerCheckTask = peerCheckExecutor.schedule({
-            val task = peerCheckExecutor.scheduleAtFixedRate({
-                if (peerCheckGeneration.get() != generation) return@scheduleAtFixedRate
-                if (!isRunning()) {
-                    if (peerCheckGeneration.compareAndSet(generation, generation + 1)) peerCheckTask?.cancel(false)
-                    return@scheduleAtFixedRate
+            if (peerCheckGeneration.get() != generation) return@schedule
+            if (!isRunning()) {
+                if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
+                    peerCheckTask = null
                 }
-                val current = lastHandshakeEpochSeconds()
-                if (baseline >= 0L && current > 0L && current > baseline) {
-                    if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
-                        persistAwgReason(context, "awg_peer_handshake_confirmed_after_underlay",
-                            "peer_handshake_recovered", "После смены физической сети получен новый handshake от AWG peer.")
-                        KszEventLog.record(context, "awg_peer_handshake_confirmed_after_underlay", details = mapOf(
-                            "baseline_epoch_seconds" to baseline.toString(), "handshake_epoch_seconds" to current.toString()))
-                        peerCheckTask?.cancel(false)
-                    }
-                } else if (SystemClock.elapsedRealtime() >= deadline && peerCheckGeneration.compareAndSet(generation, generation + 1)) {
-                    persistAwgReason(context, "awg_peer_handshake_not_confirmed_after_underlay",
-                        "peer_handshake_timeout", "После смены физической сети за 30 секунд новый handshake от AWG peer не получен.", "WARN")
+                return@schedule
+            }
+
+            val current = lastHandshakeEpochSeconds()
+            if (baseline >= 0L && current > 0L && current > baseline) {
+                if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
+                    persistAwgReason(
+                        context,
+                        "awg_peer_handshake_confirmed_after_underlay",
+                        "peer_handshake_recovered",
+                        "После смены физической сети получен новый handshake от AWG peer.",
+                    )
+                    KszEventLog.record(context, "awg_peer_handshake_confirmed_after_underlay", details = mapOf(
+                        "baseline_epoch_seconds" to baseline.toString(),
+                        "handshake_epoch_seconds" to current.toString(),
+                    ))
+                    peerCheckTask = null
+                }
+                return@schedule
+            }
+
+            val remainingMillis = deadlineElapsedRealtime - SystemClock.elapsedRealtime()
+            if (remainingMillis <= 0L) {
+                if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
+                    persistAwgReason(
+                        context,
+                        "awg_peer_handshake_not_confirmed_after_underlay",
+                        "peer_handshake_timeout",
+                        "После смены физической сети за 30 секунд новый handshake от AWG peer не получен.",
+                        "WARN",
+                    )
                     KszEventLog.record(context, "awg_peer_handshake_not_confirmed_after_underlay", "WARN", mapOf(
-                        "baseline_epoch_seconds" to baseline.toString(), "last_handshake_epoch_seconds" to current.toString()))
-                    peerCheckTask?.cancel(false)
+                        "baseline_epoch_seconds" to baseline.toString(),
+                        "last_handshake_epoch_seconds" to current.toString(),
+                    ))
+                    peerCheckTask = null
                 }
-            }, 1, 1, TimeUnit.SECONDS)
-            peerCheckTask = task
-        }, 0, TimeUnit.MILLISECONDS)
+                return@schedule
+            }
+
+            val nextDelay = com.kotestrategyz.core.AwgHandshakePollPolicy.nextDelayMillis(
+                attempt,
+                remainingMillis,
+            )
+            scheduleUnderlayPeerHandshakeAttempt(
+                context = context,
+                generation = generation,
+                baseline = baseline,
+                deadlineElapsedRealtime = deadlineElapsedRealtime,
+                attempt = attempt + 1,
+                delayMillis = nextDelay,
+            )
+        }, delayMillis, TimeUnit.MILLISECONDS)
     }
 
     /**
