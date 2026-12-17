@@ -9,6 +9,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.os.SystemClock
+import com.kotestrategyz.core.AwgHandshakePollPolicy
 import com.kotestrategyz.core.VpnConfigParser
 import io.github.dovecoteescapee.byedpi.services.ServiceManager
 import io.github.dovecoteescapee.byedpi.services.appStatus
@@ -358,7 +359,7 @@ object AmneziaWgController {
                 return@schedule
             }
 
-            val nextDelay = com.kotestrategyz.core.AwgHandshakePollPolicy.nextDelayMillis(
+            val nextDelay = AwgHandshakePollPolicy.nextDelayMillis(
                 attempt,
                 remainingMillis,
             )
