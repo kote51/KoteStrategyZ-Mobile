@@ -58,3 +58,31 @@ Target behavior: Russian destination lookups should use the DNS resolver belongi
 - [ ] Verify DNS transport and leak behavior on Wi-Fi and cellular, including IPv4/IPv6, resolver failure, handover, tunnel loss, and reboot. DNS selection alone is not proof of leak-free routing.
 
 Important: the default ISP resolver is network-specific and can change on every handover. The DNS policy must bind each query to the same route as its destination: DIRECT_RU -> physical Network; VPN_FOREIGN/VPN_RESTRICTED -> AWG. If a resolver fails, fallback must remain within that route class unless the user explicitly changes policy.
+
+
+## #26 acceptance work started — device matrix and Android VPN visibility
+
+These tracks are now active, but no real-device result is implied by this plan.
+
+### Real-network acceptance matrix
+
+Run each applicable case on both Wi-Fi and cellular, recording device/Android version, operator or access network, IPv4/IPv6 availability, active route generation, selected policy, expected route, observed route, DNS resolver, and packet-capture evidence. Redact subscriber identifiers, public client IPs, domains unrelated to the test, and all credentials.
+
+| Scenario | Expected behavior | Required evidence |
+|---|---|---|
+| Russian app → verified Russian destination | DIRECT only after the physical socket forwarder is integrated and source-bound | physical Network ID/generation, source address, socket bind/connect result, packet capture |
+| Russian app → foreign/restricted destination | AWG | TUN classification, AWG peer egress, no physical DNS/traffic leak |
+| Foreign app → Russian destination | Destination policy, not app nationality alone, determines route | app/package rule plus destination decision and observed egress |
+| Mixed-domain app | Each connection follows its destination policy; package-wide exclusions are not accepted as proof | multiple per-flow records and packet captures |
+| Unknown/unattributed destination | AWG fail-closed default | decision reason and absence of physical DIRECT egress |
+| IPv4-only, IPv6-only, and dual-stack | Same policy semantics per address family; no silent family bypass | separate A/AAAA and TCP/UDP captures |
+| Wi-Fi → cellular → Wi-Fi | Stale sockets and DNS associations are invalidated; new DIRECT sockets bind only to current validated Network generation | generation transitions, old-socket rejection, new source address and DNS resolver |
+| AWG loss/reconnect and app restart | VPN-class traffic remains fail-closed; DIRECT never falls back through stale or unvalidated network state | lifecycle logs, route observations, leak captures |
+
+Do not mark this matrix passed from unit tests or static checks. Every row needs repeatable device evidence; record failures and rerun after fixes.
+
+### Android system VPN visibility disclosure
+
+KSZ can select the physical Android `Network` for an individual DIRECT socket while the app's VPN service remains active. This does **not** make Android or the app invisible to other applications: Android may still report VPN transport/system state through platform APIs. KSZ must not spoof those APIs, falsify network capabilities, or promise VPN invisibility.
+
+The UI must explain this limitation beside split-routing controls and in the route inspector. A DIRECT label means the socket is bound to the selected physical network; it does not mean the Android device has no active VPN. Acceptance must verify the disclosure is visible and that platform APIs remain unmodified.
