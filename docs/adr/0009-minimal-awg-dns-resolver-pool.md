@@ -58,4 +58,4 @@ Expanding the provider catalog and exposing provider-specific controls adds dupl
 
 - 2026-12-17 — Accepted a two-provider DoH-only release scope: Cloudflare primary, Google backup. No runtime completion is claimed by this ADR alone.
 - 2026-12-17 — Implemented the reduced Go and Kotlin endpoint catalogs and updated failover/parity regression contracts in source commit `c7322ae44dc8abcf70c5bfd944269bea149d6adc`. CI and real-device validation remain pending.
-- 2026-12-17 — Added explicit primary/backup ordering and a regression guard preventing Quad9/AdGuard from re-entering the active catalog in test commit `7bd486e67881393e33facff24fba10d5a738aa35`.
+- 2026-12-17 — Added explicit primary/backup ordering and a regression guard preventing Quad9/AdGuard from re-entering the active catalog in test commit `7bd486e67881393e33facff24fba10d5a738aa35`. The implementation review register is synchronized in the same documentation commit.
