@@ -51,8 +51,12 @@ func TestKSZDNSCacheNegativeRequiresSOAAndUsesMinimumTTL(t *testing.T) {
 	q,r:=cacheDNSPair(45,3,true)
 	cache:=&kszDNSResponseCache{}
 	now:=time.Now()
+	binary.BigEndian.PutUint32(r[49:53],20) // SOA MINIMUM is lower than the SOA RR TTL.
 	if !cache.Put(q,r,now) { t.Fatal("SOA-backed NXDOMAIN not cached") }
-	if _,ok:=cache.Get(q,now.Add(46*time.Second)); ok { t.Fatal("expired negative entry served") }
+	if _,ok:=cache.Get(q,now.Add(19*time.Second)); !ok { t.Fatal("negative entry expired before SOA MINIMUM") }
+	if _,ok:=cache.Get(q,now.Add(21*time.Second)); ok { t.Fatal("negative entry outlived SOA MINIMUM") }
+	qNodata,rNodata:=cacheDNSPair(45,0,true)
+	if !cache.Put(qNodata,rNodata,now) { t.Fatal("SOA-backed NODATA not cached") }
 	q2,r2:=cacheDNSPair(45,3,false)
 	if cache.Put(q2,r2,now) { t.Fatal("negative response without SOA cached") }
 }
