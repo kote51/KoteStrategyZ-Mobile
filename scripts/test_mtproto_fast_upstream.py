@@ -8,6 +8,7 @@ server = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtPr
 connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoLastGoodRouteStore.kt").read_text(encoding="utf-8")
 service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+power_policy = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoRelayPowerPolicy.kt").read_text(encoding="utf-8")
 event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 health = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyHealthProbe.kt").read_text(encoding="utf-8")
 physical_route = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
@@ -128,8 +129,18 @@ for required in (
         raise SystemExit(f"Client hold-open / timing log missing: {required}")
 if '"waited_ms"' not in event_log or '"wait_ms"' not in event_log:
     raise SystemExit("Event log allow-list must include wait_ms and waited_ms")
-if ">= 30_000L" not in service:
-    raise SystemExit("Background health probe interval must be 30 seconds")
+if "MtProtoRelayPowerPolicy.healthProbeIntervalMs(clientCount)" not in service:
+    raise SystemExit("Background health probe must use the adaptive idle/active interval policy")
+for required in (
+    "ACTIVE_HEALTH_PROBE_INTERVAL_MS = 30_000L",
+    "IDLE_HEALTH_PROBE_INTERVAL_MS = 120_000L",
+    "ACTIVE_AUTO_ROUTE_CHECK_MS = 5_000L",
+    "IDLE_AUTO_ROUTE_CHECK_MS = 15_000L",
+    "ACTIVE_LOOP_DELAY_MS = 2_000L",
+    "IDLE_LOOP_DELAY_MS = 5_000L",
+):
+    if required not in power_policy:
+        raise SystemExit(f"Adaptive MTProto relay power policy missing: {required}")
 if "server.probeUpstream(2, perDcTimeout)" not in service or "server.probeUpstream(4, perDcTimeout)" not in service:
     raise SystemExit("Background MTProto resPQ health probes must cover DC2 and DC4")
 
