@@ -1,12 +1,11 @@
 package com.kotestrategyz.core
 
 /**
- * Supplies command-line profiles accepted by the bundled ByeDPI v0.13 parser.
- *
- * The upstream community catalog contains options from newer ByeDPI releases
- * and desktop-only flags. Passing those through unchanged makes ciadpi exit
- * before opening its SOCKS listener. Keep this conservative Android-safe set
- * explicit; expand it only with parser-level regression coverage.
+ * Supplies a conservative Android-safe profile subset for the pinned
+ * ByeByeDPI v1.8.3 native parser. The persisted bbdpi-v013 family IDs are
+ * retained for settings compatibility; the actual worker now uses v1.8.3.
+ * The larger upstream strategy catalog remains separate until the Strategy
+ * Lab has per-host testing and verified last-known-good adoption.
  */
 object StrategyCatalog {
     private val androidV013Presets = listOf(
@@ -42,9 +41,9 @@ object StrategyCatalog {
 
     /**
      * Parses the pinned romanvht/ByeByeDPI v1.8.3 strategy file without
-     * translating or filtering its command-line tokens. This parser is kept
-     * separate from the legacy v0.13 profile set until the matching native
-     * engine/JNI pair is active in the generated Android app.
+     * translating or filtering its command-line tokens. This larger catalog
+     * remains separate from the conservative default profile set; the
+     * Strategy Lab must validate candidates before adopting them.
      */
     fun parseUpstreamV17Catalog(
         lines: Iterable<String>,
@@ -88,8 +87,10 @@ object StrategyCatalog {
         maxProfilesPerService: Int = 24,
     ): List<StrategyProfile> {
         require(maxProfilesPerService > 0)
-        // Fail early if the bundled source catalog is missing or empty, but
-        // never pass its mixed-version flags directly to the v0.13 engine.
+        // Fail early if the bundled source catalog is missing or empty. The
+        // live worker uses the pinned v1.8.3 parser; only this known-safe
+        // Android subset is selected by default until the Strategy Lab adopts
+        // individually tested upstream candidates.
         require(lines.any { it.isNotBlank() && !it.trimStart().startsWith("#") }) {
             "ByeDPI strategy catalog is empty"
         }
