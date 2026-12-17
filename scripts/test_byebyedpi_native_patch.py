@@ -20,6 +20,8 @@ assert "if (params.ip_family == 6) return -1;" in proxy
 assert "if (params.ip_family == 6) return -S_ER_ATP;" in proxy
 assert "if (params.ip_family == 4)" in proxy
 assert "params.ipv6" not in main + proxy + params
+for option in ('{"split",         1, 0, \'s\'}', '{"disorder",      1, 0, \'d\'}', '{"oob",           1, 0, \'o\'}', '{"disoob",        1, 0, \'q\'}', '{"tlsrec",        1, 0, \'r\'}'):
+    assert option in main, "Android-safe preset option is not supported by the v1.8.3 native parser: " + option
 assert "void ksz_reset_native_state(void)" in main
 assert "void ksz_reset_native_state(void);" in main_h
 assert "free(params.need_free);" in main
