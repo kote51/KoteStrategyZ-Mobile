@@ -80,7 +80,7 @@ def main() -> None:
         ("        close(srvfd);\n        return -1;\n    }\n    if (!add_event(pool, &on_accept, srvfd, POLLIN)) {\n        destroy_pool(pool);\n        return -1;\n    }\n    loop_event(pool);\n    \n    LOG(LOG_S, \"exit\\n\");\n    destroy_pool(pool);\n    return 0;",
          "        close(srvfd);\n        ksz_set_server_fd(-1);\n        return -1;\n    }\n    if (!add_event(pool, &on_accept, srvfd, POLLIN)) {\n        destroy_pool(pool);\n        ksz_set_server_fd(-1);\n        return -1;\n    }\n    loop_event(pool);\n    \n    LOG(LOG_S, \"exit\\n\");\n    destroy_pool(pool);\n    ksz_set_server_fd(-1);\n    return 0;",
          "clear listener descriptor after event loop"),
-        ("        hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;",
+        ("    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;",
          "        hints.ai_family = params.ip_family == 4 ? AF_INET : (params.ip_family == 6 ? AF_INET6 : AF_UNSPEC);",
          "resolver address family"),
         ("        dst->in.sin_family = AF_INET;\n        dst->in.sin_addr = r->i4;",
