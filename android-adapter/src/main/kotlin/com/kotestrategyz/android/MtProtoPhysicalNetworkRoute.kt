@@ -39,7 +39,11 @@ internal class MtProtoPhysicalNetworkRoute(
         val source = socket.localAddress ?: return false
         if (source.isAnyLocalAddress || source.isLoopbackAddress) return false
         val linkProperties: LinkProperties = connectivity.getLinkProperties(network) ?: return false
-        return linkProperties.linkAddresses.any { it.address == source }
+        val sourceMatches = linkProperties.linkAddresses.any { it.address == source }
+        // Re-check after reading LinkProperties so a handover during verification
+        // cannot make an old Network look like the current route.
+        requireStillSelectedAndValidated()
+        return sourceMatches
     }
 
     fun isReady(): Boolean = runCatching { requireStillSelectedAndValidated(); true }.getOrDefault(false)
