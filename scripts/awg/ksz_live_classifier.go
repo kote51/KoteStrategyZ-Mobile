@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Native per-flow classifier invoked directly by the existing AWG TUN reader.
-// It is observational only: decisions never bypass AllowedIPs or change routing.
+// BLOCK is enforced at TUN egress; DIRECT remains fail-closed on AWG until a
+// physical-network forwarder can prove bind, source, loop and handover safety.
 package device
 
 import (

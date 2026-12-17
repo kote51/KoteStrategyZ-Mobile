@@ -133,5 +133,5 @@ if "device.kszObserveDoHBootstrapPacket(elem.packet)" not in source:
 
 send.write_text(source, encoding="utf-8")
 
-print("KSZ native flow classifier and DNS-to-IP attribution wired into the AWG TUN loop; route candidates remain fail-closed through AWG until DIRECT/BLOCK adapters are implemented")
+print("KSZ native flow classifier and DNS-to-IP attribution wired into the AWG TUN loop; BLOCK is enforced at TUN egress and DIRECT remains fail-closed through AWG")
 

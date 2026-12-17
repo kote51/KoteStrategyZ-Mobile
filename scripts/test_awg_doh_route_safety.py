@@ -16,6 +16,8 @@ proxy_tests = (root / "scripts/awg/ksz_doh_proxy_test.go").read_text(encoding="u
 catalog = (root / "core/src/main/kotlin/com/kotestrategyz/core/DnsProviderCatalog.kt").read_text(encoding="utf-8")
 awg_device = engine / "awg-tunnel/tools/libwg-go/amneziawg-go/device"
 send_loop = (awg_device / "send.go").read_text(encoding="utf-8")
+classifier = (awg_device / "ksz_live_classifier.go").read_text(encoding="utf-8")
+classifier_tests = (awg_device / "ksz_live_classifier_test.go").read_text(encoding="utf-8")
 device_source = (awg_device / "device.go").read_text(encoding="utf-8")
 tcp_proxy = (root / "scripts/awg/ksz_tcp_dns_proxy.go").read_text(encoding="utf-8")
 dns_cache = (root / "scripts/awg/ksz_dns_response_cache.go").read_text(encoding="utf-8")
@@ -53,6 +55,20 @@ if "device.kszInterceptDNS(elem.packet)" not in send_loop:
     raise SystemExit("UDP/53 interception is not wired into the AWG TUN reader")
 if "device.kszInterceptTCPDNS(elem.packet)" not in send_loop:
     raise SystemExit("TCP/53 interception is not wired into the AWG TUN reader")
+
+# Route enforcement is checked at the actual packet-loop boundary, not just
+# at the policy helper: BLOCK must leave the loop before AllowedIPs peer lookup.
+if 'case "BLOCK":\\n\\t\\treturn "BLOCK", "PACKET_DROP_ENFORCED"' not in classifier:
+    raise SystemExit("Native route policy does not enforce BLOCK")
+if "func TestKSZLiveRouteCandidateNeverBypassesAWGWithoutForwarder" not in classifier_tests:
+    raise SystemExit("Native route enforcement regression test is missing")
+block_at = send_loop.find('if appliedRoute == "BLOCK" {')
+drop_at = send_loop.find("continue // BLOCK is enforced before the packet enters the AWG peer path.", block_at)
+peer_at = send_loop.find("peer = device.allowedips.Lookup(dst)")
+if min(block_at, drop_at, peer_at) < 0 or not (block_at < drop_at < peer_at):
+    raise SystemExit("BLOCK packets must be dropped before AllowedIPs peer selection")
+if "DIRECT_FORWARDER_NOT_READY" not in classifier:
+    raise SystemExit("DIRECT must remain fail-closed until physical forwarding is implemented")
 
 # DNS interception must happen at the TUN boundary before AllowedIPs peer
 # selection. A future patch that moves either hook below the lookup could
