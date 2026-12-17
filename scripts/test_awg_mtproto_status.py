@@ -249,7 +249,7 @@ if startup.index("server.start()") > startup.index("synchronized(underlayRecover
     raise SystemExit("MTProto startup must verify the generation after opening and before publishing the relay")
 
 event_log_contract = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
-for key in ['"source"', '"vpn_address_count"', '"route"']:
+for key in ['"source"', '"vpn_address_count"', '"route"', '"network_handle"', '"address_family"']:
     if key not in event_log_contract:
         raise SystemExit(f"Event log must allow-list safe route metadata: {key}")
 for item in ['"vpn_ipv4_addresses_unavailable"', '"vpn_socket_source_mismatch"', '"vpn_address_count"', 'filterIsInstance<java.net.Inet4Address>()']:
