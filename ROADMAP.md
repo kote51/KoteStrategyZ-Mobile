@@ -588,6 +588,16 @@ Define consistent user-facing states across KSZ. Detailed behavior and acceptanc
 
 ## 30. Service-aware DPI Strategy Lab and automatic strategy testing
 
+**Upstream decision (ADR-0006):** adopt [romanvht/ByeByeDPI](https://github.com/romanvht/ByeByeDPI) as the authoritative DPI implementation. The reviewed v1.8.3 source is pinned at `0815998d9ed00b9a4e44fde3642a7110b166d8fe`; its native ByeDPI submodule points to `ba532298de7b28cfe854aea83d061369d13ca290`. Migration is in progress; the current generated v1.2.0 build recipe is not yet replaced. Port upstream native core, strategy tester/history, catalogs, and diagnostics while preserving KSZ's single AWG-owned TUN, MTProto, and route-policy boundaries. Do not import/run its independent VPN service alongside AWG. GPL-3.0 corresponding-source and attribution requirements apply.
+
+- [~] Replace the old dovecoteescapee/ByeDPIAndroid v1.2.0 source baseline with romanvht/ByeByeDPI v1.8.3 after the JNI/native compatibility port; source selection is accepted, generated build migration is pending.
+- [ ] Port current hufrea/byedpi native submodule revision and rebase KSZ IP-family, listener diagnostics, and JNI error extensions against its current structures.
+- [ ] Port upstream strategy tester, history, domain-list and profile/catalog behavior; keep KSZ per-service worker orchestration where compatible.
+- [ ] Adapt worker JNI/package/process/manifest integration and prove each isolated worker owns its native globals and lifecycle safely.
+- [ ] Keep upstream's standalone VpnService/hev TUN mode mutually exclusive; AWG remains the only TUN owner in combined mode.
+- [ ] Generate and inspect GPL-3.0 corresponding-source bundle, notices, provenance and release metadata for every distributable build.
+
+
 Build a controlled, per-service laboratory for defining, measuring, and safely selecting DPI/desynchronization strategies. The model is inspired by the documented Zapret2 profile system, but KSZ behavior must be implemented and verified against the actual engines and supported protocol versions. This work is separate from item 26: DPI strategy selection must never be treated as physical DIRECT routing, and a DPI `NO_ACTION` result must never imply a route change.
 
 - [ ] Define a versioned Service Profile model with explicit profile identity, service scope, protocol/port/hostname/IP-set/app filters, priority, enabled state, compatibility, and fallback behavior.
