@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Static integration contract for the staged ByeByeDPI v1.8.3 JNI engine."""
+from pathlib import Path
+import sys
+
+if len(sys.argv) != 2:
+    raise SystemExit("usage: test_byebyedpi_native_integration.py <generated-ByeDPIAndroid>")
+root = Path(sys.argv[1])
+cpp = root / "app/src/main/cpp"
+native = cpp / "ksz-byedpi"
+jni = (native / "ksz-byedpi-jni.c").read_text(encoding="utf-8")
+cmake = (cpp / "CMakeLists.txt").read_text(encoding="utf-8")
+kotlin = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZByeByeDpiNative.kt").read_text(encoding="utf-8")
+adapter = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZByeDpiProxy.kt").read_text(encoding="utf-8")
+prepare = Path("scripts/prepare-engine.sh").read_text(encoding="utf-8")
+manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
+
+for filename in ("main.c", "proxy.c", "params.h", "error.h", "packets.c"):
+    if not (native / "byedpi" / filename).is_file():
+        raise SystemExit("Missing staged v1.8.3 native source: " + filename)
+for token in ("add_library(kszbyedpi SHARED", "ksz-byedpi-jni.c", "target_link_libraries(kszbyedpi PRIVATE android log dl)"):
+    if token not in cmake:
+        raise SystemExit("Generated CMake does not compile the KSZ v1.8.3 JNI target: " + token)
+for token in ("Java_com_kotestrategyz_android_KSZByeByeDpiNative_startProxy",
+              "Java_com_kotestrategyz_android_KSZByeByeDpiNative_stopProxy",
+              "ksz_stop_requested", "ksz_reset_native_state()", "pthread_mutex_lock"):
+    if token not in jni:
+        raise SystemExit("KSZ v1.8.3 JNI lifecycle contract missing: " + token)
+for token in ("System.loadLibrary(\"kszbyedpi\")", "external fun startProxy(args: Array<String>): Int",
+              "external fun stopProxy(): Int"):
+    if token not in kotlin:
+        raise SystemExit("Kotlin v1.8.3 JNI bridge incomplete: " + token)
+for token in ("ByeByeDpiV183Adapter", "KSZByeByeDpiNative.startProxy(args)",
+              "KSZByeByeDpiNative.stopProxy()", "Dispatchers.IO"):
+    if token not in adapter:
+        raise SystemExit("Kotlin v1.8.3 worker lifecycle adapter incomplete: " + token)
+if "integrate-byebyedpi-native.py" not in prepare:
+    raise SystemExit("Generated Android preparation does not stage the v1.8.3 native library")
+if "KSZByeDpiProxyFactory.create()" not in manager:
+    raise SystemExit("Service workers no longer use the common KSZ proxy adapter boundary")
+# Native process-global state is safe only while each engine component has its
+# own Android process; verify that this architecture remains explicit.
+if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare:
+    raise SystemExit("Per-service Android process isolation contract missing")
+if "ksz_proxy_running = 0;" not in jni or "ksz_set_server_fd(-1);" not in (native / "byedpi" / "proxy.c").read_text(encoding="utf-8"):
+    raise SystemExit("Native worker does not reset listener/running state after exit")
+print("ByeByeDPI v1.8.3 native JNI integration contract passed (factory intentionally remains legacy pending build).")
