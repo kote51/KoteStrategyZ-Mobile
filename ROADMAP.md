@@ -631,3 +631,19 @@ The initial static audit is recorded in [docs/PERFORMANCE_AUDIT.md](docs/PERFORM
 - [ ] Prototype R8 and resource shrinking separately with explicit JNI/reflection/service keep rules; do not enable in production until release build, MTProto/AWG/DPI regression, and physical-device acceptance pass.
 - [ ] Refactor oversized classes by responsibility and remove dead/duplicate code only with call-graph evidence and focused regression tests; no behavior removal based only on text search.
 - [ ] Compare before/after APK size, CPU wakeups, network probes/bytes, allocations/GC, and battery use under identical conditions; record measured deltas and test evidence before marking complete.
+
+
+## 32. Adopt romanvht/ByeByeDPI as the KSZ DPI engine upstream
+
+Implementation decision and immutable pins are recorded in [ADR-0007](docs/adr/0007-byebyedpi-upstream-migration.md). This migration replaces the legacy dovecoteescapee v1.2.0 DPI implementation only after the new JNI/native pair and KSZ routing extensions pass generated Android compilation. It must not import or start the upstream VPN/TUN owner.
+
+- [~] Pin and stage romanvht/ByeByeDPI v1.8.3 (`0815998d9ed00b9a4e44fde3642a7110b166d8fe`) and its ByeDPI native submodule (`ba532298de7b28cfe854aea83d061369d13ca290`); add a source/JNI verifier. CI acceptance is pending.
+- [~] Decouple `KSZServiceEngineHost` from the legacy upstream API through `KSZByeDpiProxy`; the current adapter intentionally delegates to the legacy wrapper until the new JNI/native pair is ready. Static guard added; CI acceptance is pending.
+- [~] Use the pinned upstream `proxytest_strategies.list` as the generated engine catalog and stage the upstream `proxytest_*.sites` test lists. The strategy catalog matches the existing KSZ parser fixture exactly (60 lines); CI asset validation is pending.
+- [ ] Port romanvht's `ByeDpiProxy.kt` and matching `byedpi-jni.c` as one JNI contract; verify start/stop, process lifetime, cancellation, and native return behavior.
+- [ ] Forward-port KSZ native extensions (IP-family selection, route dispatcher, DNS/TCP worker routing, structured diagnostics) to `ba532298`; remove old-struct patch assumptions only after compile-time and native tests pass.
+- [ ] Integrate upstream strategy tester, per-host test lists, result ordering, and history into KSZ's service-isolated test workflow without replacing KSZ's service-health acceptance gates.
+- [ ] Adapt worker process, manifest, native library, and lifecycle declarations while keeping ADR-0001's single VPN/TUN owner; do not import the upstream `ByeDpiVpnService` or HEV TUN ownership into combined mode.
+- [ ] Generate the GPL-3.0 corresponding-source bundle, preserve upstream notices/provenance, and verify all distributed native dependencies and license texts.
+- [ ] Pass native tests, Kotlin tests, generated Android source compilation, and static routing/TUN ownership checks against the new engine.
+- [ ] Complete Android 9+ and Xiaomi Android 16 device acceptance for YouTube, Discord, Telegram, Wi-Fi/mobile handover, worker restart/rollback, AWG, and MTProto before removing the legacy fallback.
