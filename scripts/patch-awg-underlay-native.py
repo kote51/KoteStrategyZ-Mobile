@@ -614,7 +614,17 @@ JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgNotifyUnderlayChanged(J
 
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env, jclass c, jint handle)
 """, "physical network publication and underlay JNI callbacks")
-api = api.replace("// #include <android/log.h>\\n", "// #include <android/log.h>\\n// int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);\\n// int kszVerifyPhysicalSocketSource(int fd, int network_id, unsigned long long generation);\\n", 1)
+# cgo must see these declarations in the preamble immediately before import "C".
+# A // line inserted inside an existing /* ... */ block is only a C comment.
+api = once(api,
+"""import "C"
+""",
+"""/*
+extern int kszBindPhysicalSocket(int fd, int network_id, unsigned long long generation);
+extern int kszVerifyPhysicalSocketSource(int fd, int network_id, unsigned long long generation);
+*/
+import "C"
+""", "cgo physical socket JNI declarations")
 api = once(api,
 """//export awgGetSocketV4
 """,
