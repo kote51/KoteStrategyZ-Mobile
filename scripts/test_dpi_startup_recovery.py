@@ -49,11 +49,16 @@ if start_method.index(guard) > start_method.index("readyServicePorts = startServ
 manager = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZServiceEngineManager.kt").read_text(encoding="utf-8")
 probe = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/Socks5ServiceProbe.kt").read_text(encoding="utf-8")
 candidate_service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZStrategyTestService.kt").read_text(encoding="utf-8")
-if 'ByeDpiProxyCmdPreferences(commandArgs)' not in candidate_service:
-    raise SystemExit("DPI candidate probe must pass argv directly, matching the live engine")
-if 'joinToString(" ")' in candidate_service:
-    raise SystemExit("DPI candidate probe must not reparse arguments as a shell command")
-if 'listOf("ciadpi", "-i", "127.0.0.1", "-p", TEST_PORT.toString())' not in candidate_service:
+proxy_adapter = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KSZByeDpiProxy.kt").read_text(encoding="utf-8")
+if "KSZByeDpiProxyFactory.create()" not in candidate_service or "proxy.startProxy(commandArgs)" not in candidate_service:
+    raise SystemExit("DPI candidate worker must start through the shared proxy adapter with argv boundaries intact")
+if "ByeDpiProxyCmdPreferences(args)" not in proxy_adapter:
+    raise SystemExit("Legacy proxy adapter must convert the argv array directly to native command preferences")
+if 'joinToString(" ")' in candidate_service or 'joinToString(" ")' in proxy_adapter:
+    raise SystemExit("DPI worker arguments must not be flattened and reparsed as a shell command")
+if 'listOf("ciadpi", "-i", "127.0.0.1", "-p", "TEST_PORT.toString()")' in candidate_service:
+    raise SystemExit("DPI candidate worker must not quote the port expression as a literal")
+if 'listOf("ciadpi", "-i", "127.0.0.1", "-p", " + "TEST_PORT.toString()" + ")' not in candidate_service:
     raise SystemExit("DPI candidate probe argv must include the same executable/listener arguments as live workers")
 if "timeoutMillis = 2_500" not in manager or "maxAttempts = 1" not in manager:
     raise SystemExit("DPI click-to-connect must use a bounded single startup probe")
