@@ -57,3 +57,4 @@ Expanding the provider catalog and exposing provider-specific controls adds dupl
 ## Change history
 
 - 2026-12-17 — Accepted a two-provider DoH-only release scope: Cloudflare primary, Google backup. No runtime completion is claimed by this ADR alone.
+- 2026-12-17 — Implemented the reduced Go and Kotlin endpoint catalogs and updated failover/parity regression contracts in source commit `c7322ae44dc8abcf70c5bfd944269bea149d6adc`. CI and real-device validation remain pending.
