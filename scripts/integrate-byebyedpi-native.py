@@ -132,24 +132,24 @@ anchor = "target_link_libraries(byedpi PRIVATE android log)"
 block = r'''
 # Pinned romanvht/ByeByeDPI v1.8.3 engine. Kept in a separate shared library
 # while the KSZ adapter is validated; it never owns Android VPN/TUN.
-set(KSZ_BYEBYEDPI_DIR "\${CMAKE_CURRENT_SOURCE_DIR}/ksz-byedpi")
+set(KSZ_BYEBYEDPI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ksz-byedpi")
 file(GLOB KSZ_BYEBYEDPI_SRC CONFIGURE_DEPENDS
-    "\${KSZ_BYEBYEDPI_DIR}/byedpi/*.c")
+    "${KSZ_BYEBYEDPI_DIR}/byedpi/*.c")
 list(REMOVE_ITEM KSZ_BYEBYEDPI_SRC
-    "\${KSZ_BYEBYEDPI_DIR}/byedpi/win_service.c")
+    "${KSZ_BYEBYEDPI_DIR}/byedpi/win_service.c")
 add_library(kszbyedpi SHARED
-    \${KSZ_BYEBYEDPI_SRC}
-    "\${KSZ_BYEBYEDPI_DIR}/ksz-byedpi-jni.c")
+    ${KSZ_BYEBYEDPI_SRC}
+    "${KSZ_BYEBYEDPI_DIR}/ksz-byedpi-jni.c")
 target_include_directories(kszbyedpi PRIVATE
-    "\${KSZ_BYEBYEDPI_DIR}"
-    "\${KSZ_BYEBYEDPI_DIR}/byedpi")
+    "${KSZ_BYEBYEDPI_DIR}"
+    "${KSZ_BYEBYEDPI_DIR}/byedpi")
 target_compile_options(kszbyedpi PRIVATE
     -std=c99 -O2 -Wall -Wno-unused -Wextra -Wno-unused-parameter -pedantic)
 target_compile_definitions(kszbyedpi PRIVATE ANDROID_APP)
 target_link_libraries(kszbyedpi PRIVATE android log dl)
 target_link_options(kszbyedpi PRIVATE "-Wl,--wrap=daemon" "-Wl,-z,max-page-size=16384")
 '''
-block = block.replace(r"\${", "${")
+block = block.replace(r"${", "${")
 if block.strip() not in text:
     if text.count(anchor) != 1:
         raise SystemExit("Could not safely add v1.8.3 native target to generated CMakeLists.txt")
@@ -197,15 +197,15 @@ class KSZByeByeDpiNativeLifecycleTest {
                 }
                 if (!listening) {
                     val outcome = if (started.isDone) {
-                        runCatching { "native_return=\${started.get(1, TimeUnit.SECONDS)}" }
-                            .getOrElse { "native_exception=\${it.javaClass.simpleName}:\${it.message}" }
+                        runCatching { "native_return=${started.get(1, TimeUnit.SECONDS)}" }
+                            .getOrElse { "native_exception=${it.javaClass.simpleName}:${it.message}" }
                     } else {
                         "native_worker_still_running_after_8s"
                     }
                     KSZByeByeDpiNative.stopProxy()
-                    assertTrue("native JNI listener did not start in cycle \${cycle + 1}: \$outcome", listening)
+                    assertTrue("native JNI listener did not start in cycle ${cycle + 1}: \$outcome", listening)
                 }
-                assertEquals("native worker did not exit cleanly in cycle \${cycle + 1}",
+                assertEquals("native worker did not exit cleanly in cycle ${cycle + 1}",
                     0, started.get(8, TimeUnit.SECONDS))
             }
         } finally {
