@@ -144,7 +144,7 @@ target_include_directories(kszbyedpi PRIVATE
     "\${KSZ_BYEBYEDPI_DIR}"
     "\${KSZ_BYEBYEDPI_DIR}/byedpi")
 target_compile_options(kszbyedpi PRIVATE
-    -std=c99 -O2 -D_XOPEN_SOURCE=500 -Wall -Wno-unused -Wextra -Wno-unused-parameter -pedantic)
+    -std=c99 -O2 -Wall -Wno-unused -Wextra -Wno-unused-parameter -pedantic)
 target_compile_definitions(kszbyedpi PRIVATE ANDROID_APP)
 target_link_libraries(kszbyedpi PRIVATE android log dl)
 target_link_options(kszbyedpi PRIVATE "-Wl,--wrap=daemon")
