@@ -43,7 +43,8 @@ Progress (2026-12-16):
 ### Stage A — socket-binding bridge — remaining acceptance gates
 - Publish the selected physical Network identity and monotonically increasing generation from Android into the per-tunnel Go selection registry. (Implemented in the generated-engine patch; still requires generated-source CI and device verification.)
 - Add a narrowly scoped native request/response contract for binding a newly created socket to that exact Network. The Go-to-C-JNI-to-Kotlin callback and Go entry point now exist; wiring that entry point into a real DIRECT TCP/UDP socket creation path remains open.
-- Verify that a bound socket's local source address belongs to the selected Network's LinkProperties.
+- Verify that a bound socket's local source address belongs to the exact captured Network's LinkProperties and generation; do not read a newer selection for post-connect verification.
+- Snapshot the selected Network ID/generation before socket creation, pass that immutable pair through pre-connect bind and post-connect source verification, and reject/close if a handover occurs between those stages. A regression test now covers the stale-generation rejection.
 - Fail closed on missing, stale, ambiguous, or unvalidated Network; do not substitute the process default.
 - Test concurrent Wi-Fi/cellular availability, VPN-as-default, network loss during bind, and descriptor cleanup. Static coverage checks callback registration/thread attach/exception containment and Android duplicate-only ownership. Go caller close-once, JNI runtime failure injection, post-connect getsockname verification, and real-device acceptance remain required.
 
