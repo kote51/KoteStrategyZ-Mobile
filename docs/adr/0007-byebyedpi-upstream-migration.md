@@ -100,3 +100,12 @@ The JNI lifecycle is deliberately process-isolated rather than multi-handle: eac
 The native patch also releases the argument-allocation list during `clear_params()` and unpublishes the listener descriptor before native descriptor cleanup to avoid a stop/descriptor-reuse race. The legacy factory remains selected until the new CMake target compiles and lifecycle checks pass.
 
 **Evidence boundary:** static source and adapter contracts are present. The Android workflow now explicitly runs the native target build via `:app:externalNativeBuildDebug`; that build is pending. No runtime start/stop cycle, new-engine APK, AWG/MTProto regression, or device acceptance is claimed yet.
+
+
+## Migration progress update — v1.8.3 adapter activation (2026-12-17)
+
+The KSZByeDpiProxyFactory now selects ByeByeDpiV183Adapter for both live service workers and the isolated strategy tester. The legacy ByeDpiProxy adapter remains reachable only through the explicit createLegacy() rollback method. The native argument contract is checked: the service manager strips the persisted catalog's program-name token, then each worker constructs exactly one ciadpi argv[0] followed by loopback bind/port and strategy options.
+
+Android CI run 50027148663 passed the v1.8.3 native JNI integration contract, the pinned native lifecycle/IP-family patch tests, NDK compilation of libkszbyedpi.so, and :app:compileDebugSources. The native library is built with 16 KiB ELF page alignment. The Android workflow did not assemble an APK.
+
+Still open: exercise repeated native start/stop/restart on an Android process/device; verify cancellation and worker restart/rollback; run YouTube/Discord/Telegram acceptance across Wi-Fi/mobile; verify AWG and MTProto regressions; complete native routing extension/strategy tester migration and GPL release bundle validation before removing the legacy rollback adapter.
