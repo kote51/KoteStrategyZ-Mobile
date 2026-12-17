@@ -162,6 +162,12 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                     }
                 }.onFailure { error ->
+                    PreferenceManager.getDefaultSharedPreferences(applicationContext).edit()
+                        .putBoolean("ksz_mtproto_proxy_running", false)
+                        .putBoolean("ksz_mtproto_proxy_healthy", false)
+                        .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
+                        .putString("ksz_mtproto_proxy_error", "SECRET_ROTATION_RECONFIGURE_FAILED")
+                        .apply()
                     KszEventLog.record(applicationContext, "mtproto_secret_rotation_reconfigure_failed", "ERROR",
                         mapOf("reason" to error.javaClass.simpleName))
                 }
