@@ -36,6 +36,7 @@ python3 scripts/verify-byebyedpi-upstream.py "$BYEBYEDPI_UPSTREAM_DIR" \
   "$BYEBYEDPI_UPSTREAM_REF" "$BYEBYEDPI_NATIVE_REF"
 python3 scripts/patch-byebyedpi-native.py "$BYEBYEDPI_UPSTREAM_DIR"
 python3 scripts/test_byebyedpi_native_patch.py "$BYEBYEDPI_UPSTREAM_DIR"
+python3 scripts/integrate-byebyedpi-native.py "$BYEBYEDPI_UPSTREAM_DIR" "$ENGINE_DIR"
 
 # Keep the native core at the exact submodule revision declared by the Android v1.2.0 wrapper.
 # Its JNI utils.c directly accesses desync_params fields (file_ptr/file_size/ip_options),
