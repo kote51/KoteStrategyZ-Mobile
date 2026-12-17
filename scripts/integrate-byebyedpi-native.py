@@ -27,121 +27,17 @@ for item in native.iterdir():
         shutil.copy2(item, target_core / item.name)
 shutil.copy2(main_header, jni_target / "main.h")
 
-# Android epoll_wait() must be woken explicitly; closing/shutting down the
-# listening socket and pthread-directed signals are not reliable cancellation.
-# Add one eventfd sentinel to the upstream epoll set and publish it safely to JNI.
-conev = target_core / "conev.c"
+# The shared native preparation step owns the eventfd patch so both the
+# host lifecycle harness and generated Android JNI target compile identical code.
+conev = target_core / "byedpi" / "conev.c"
 conev_text = conev.read_text(encoding="utf-8")
-header_anchor = '#include "conev.h"\n'
-if conev_text.count(header_anchor) != 1:
-    raise SystemExit("Could not safely add Android eventfd includes to conev.c")
-wake_code = r"""
-#include <stdint.h>
-#include <pthread.h>
-#include <sys/eventfd.h>
-#include <unistd.h>
-extern int ksz_should_stop(void);
-
-static pthread_mutex_t ksz_wake_mutex = PTHREAD_MUTEX_INITIALIZER;
-static int ksz_active_wake_fd = -1;
-
-void ksz_publish_wake_fd(int fd)
-{
-    pthread_mutex_lock(&ksz_wake_mutex);
-    ksz_active_wake_fd = fd;
-    if (fd >= 0 && ksz_should_stop()) {
-        uint64_t one = 1;
-        (void)write(fd, &one, sizeof(one));
-    }
-    pthread_mutex_unlock(&ksz_wake_mutex);
-}
-
-void ksz_unpublish_wake_fd(int fd)
-{
-    pthread_mutex_lock(&ksz_wake_mutex);
-    if (ksz_active_wake_fd == fd) ksz_active_wake_fd = -1;
-    pthread_mutex_unlock(&ksz_wake_mutex);
-}
-
-void ksz_wake_event_loop(void)
-{
-    pthread_mutex_lock(&ksz_wake_mutex);
-    if (ksz_active_wake_fd >= 0) {
-        uint64_t one = 1;
-        (void)write(ksz_active_wake_fd, &one, sizeof(one));
-    }
-    pthread_mutex_unlock(&ksz_wake_mutex);
-}
-"""
-conev_text = conev_text.replace(header_anchor, header_anchor + wake_code, 1)
-pool_anchor = "    pool->efd = efd;\n"
-pool_patch = """    pool->efd = efd;
-    pool->wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (pool->wake_fd < 0) {
-        close(efd);
-        free(pool);
-        return 0;
-    }
-    struct epoll_event wake_ev = { .events = EPOLLIN, .data = { .ptr = 0 } };
-    if (epoll_ctl(pool->efd, EPOLL_CTL_ADD, pool->wake_fd, &wake_ev)) {
-        close(pool->wake_fd);
-        close(pool->efd);
-        free(pool);
-        return 0;
-    }
-    ksz_publish_wake_fd(pool->wake_fd);
-"""
-if conev_text.count(pool_anchor) != 1:
-    raise SystemExit("Could not safely register the Android eventfd in the upstream epoll pool")
-conev_text = conev_text.replace(pool_anchor, pool_patch, 1)
-pool_init_anchor = "    pool->max = count;\n"
-if conev_text.count(pool_init_anchor) != 1:
-    raise SystemExit("Could not initialize the eventfd descriptor sentinel")
-conev_text = conev_text.replace(pool_init_anchor, "    pool->wake_fd = -1;\n" + pool_init_anchor, 1)
-destroy_anchor = "    #ifndef NOEPOLL\n    if (pool->efd)\n        close(pool->efd);\n"
-destroy_patch = """    #ifndef NOEPOLL
-    if (pool->wake_fd >= 0) {
-        ksz_unpublish_wake_fd(pool->wake_fd);
-        close(pool->wake_fd);
-        pool->wake_fd = -1;
-    }
-    if (pool->efd)
-        close(pool->efd);
-"""
-if conev_text.count(destroy_anchor) != 1:
-    raise SystemExit("Could not safely add eventfd cleanup to destroy_pool")
-conev_text = conev_text.replace(destroy_anchor, destroy_patch, 1)
-event_anchor = "        struct eval *val = pool->pevents[i].data.ptr;\n        *offs = i - 1;\n"
-event_patch = """        struct eval *val = pool->pevents[i].data.ptr;
-        *offs = i - 1;
-        if (!val) {
-            uint64_t counter;
-            while (read(pool->wake_fd, &counter, sizeof(counter)) > 0) { }
-            pool->brk = true;
-            *offs = -1;
-            return 0;
-        }
-"""
-if conev_text.count(event_anchor) != 1:
-    raise SystemExit("Could not safely handle the eventfd wake event")
-conev_text = conev_text.replace(event_anchor, event_patch, 1)
-loop_anchor = "while (!pool->brk)"
-if conev_text.count(loop_anchor) != 1:
-    raise SystemExit("Could not safely patch the pinned ByeDPI event-loop stop condition")
-conev_text = conev_text.replace(loop_anchor, "while (!pool->brk && !ksz_should_stop())", 1)
-old_null = "        if (!val) {\n            if (get_e() == EINTR)"
-new_null = "        if (!val) {\n            if (pool->brk || ksz_should_stop()) break;\n            if (get_e() == EINTR)"
-if conev_text.count(old_null) != 1:
-    raise SystemExit("Could not safely add event-loop cancellation exit")
-conev_text = conev_text.replace(old_null, new_null, 1)
-conev.write_text(conev_text, encoding="utf-8")
-conev_h = target_core / "conev.h"
-conev_h_text = conev_h.read_text(encoding="utf-8")
-field_anchor = "    int efd;\n"
-if conev_h_text.count(field_anchor) != 1:
-    raise SystemExit("Could not add the wake descriptor to the upstream pool structure")
-conev_h_text = conev_h_text.replace(field_anchor, field_anchor + "    int wake_fd;\n", 1)
-conev_h.write_text(conev_h_text, encoding="utf-8")
+conev_h_text = (target_core / "byedpi" / "conev.h").read_text(encoding="utf-8")
+for token in ("eventfd(", "ksz_publish_wake_fd", "ksz_unpublish_wake_fd",
+              "ksz_wake_event_loop", "while (!pool->brk && !ksz_should_stop())"):
+    if token not in conev_text:
+        raise SystemExit("Pinned native source is missing the shared eventfd lifecycle patch: " + token)
+if "int wake_fd;" not in conev_h_text:
+    raise SystemExit("Pinned native event pool is missing its eventfd descriptor field")
 
 jni = r'''#include <errno.h>
 #include <jni.h>
