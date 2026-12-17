@@ -223,6 +223,8 @@ class KSZByeByeDpiNativeLifecycleTest {
                     KSZByeByeDpiNative.stopProxy()
                     assertTrue("native JNI listener did not start in cycle ${cycle + 1}: $outcome", listening)
                 }
+                // Explicitly request shutdown after confirming the listener accepts connections.
+                KSZByeByeDpiNative.stopProxy()
                 assertEquals("native worker did not exit cleanly in cycle ${cycle + 1}",
                     0, started.get(8, TimeUnit.SECONDS))
             }
