@@ -48,6 +48,8 @@ Progress (2026-12-16):
 - Test concurrent Wi-Fi/cellular availability, VPN-as-default, network loss during bind, and descriptor cleanup. Static coverage checks callback registration/thread attach/exception containment and Android duplicate-only ownership. Go caller close-once, JNI runtime failure injection, post-connect getsockname verification, and real-device acceptance remain required.
 
 ### Stage B — TCP flow forwarding
+- Before a TCP forwarder accepts a flow, exclude the AWG-owned DoH transport endpoints using `kszIsInternalDNSForwardingExempt(destination, port)`. The current conservative rule reserves only the exact configured bootstrap IPs on TCP/443; because resolver IPs may be shared, unrelated connections to those same endpoints also remain on AWG rather than being guessed as DIRECT.
+- Keep the exemption separate from ordinary user DNS classification: it protects KSZ's own resolver transport and must not bypass DNS interception or route-consistency checks for client DNS queries.
 - Extend the existing gVisor stack with transparent TCP forwarding for explicitly eligible DIRECT flows.
 - Bound active connections, pending handshakes, buffers, and idle lifetime.
 - Preserve destination ports and IPv4/IPv6 behavior; reject unsupported fragments/extensions safely.

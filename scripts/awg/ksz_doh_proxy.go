@@ -113,6 +113,16 @@ func kszIsDoHBootstrapIP(ip netip.Addr) bool {
 	return false
 }
 
+// kszIsInternalDNSForwardingExempt reserves the exact DoH bootstrap endpoints
+// for the AWG-owned resolver transport. The transparent DIRECT forwarder must
+// consult this before accepting a new TCP flow; otherwise its own DoH socket
+// could be captured and recursively dialed. Because bootstrap IPs can be
+// shared, this intentionally keeps every TCP/443 flow to those exact IPs on
+// AWG rather than guessing which process owns a packet.
+func kszIsInternalDNSForwardingExempt(destination netip.Addr, destinationPort uint16) bool {
+	return destinationPort == 443 && kszIsDoHBootstrapIP(destination)
+}
+
 type kszDNSPacket struct {
 	ipVersion int
 	ipHeaderLen int

@@ -177,6 +177,31 @@ func TestKSZDoHRejectsMalformedQueriesAndCompressionLoops(t *testing.T) {
 	if kszValidateDNSQuery(bad) { t.Fatal("reserved DNS Z bit accepted") }
 }
 
+func TestKSZInternalDNSForwardingExemptionIsExactAndConservative(t *testing.T) {
+	for _, literal := range []string{
+		"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001",
+		"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844",
+		"9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9",
+		"94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff",
+	} {
+		ip := netip.MustParseAddr(literal)
+		if !kszIsInternalDNSForwardingExempt(ip, 443) {
+			t.Errorf("DoH bootstrap endpoint %s:443 was not exempted", literal)
+		}
+		if kszIsInternalDNSForwardingExempt(ip, 53) {
+			t.Errorf("DoH bootstrap endpoint %s:53 was incorrectly exempted", literal)
+		}
+	}
+	for _, tc := range []struct{ ip string; port uint16 }{
+		{"1.1.1.1", 80}, {"1.1.1.2", 443}, {"8.8.8.8", 8443},
+		{"2001:4860:4860::8889", 443}, {"2001:db8::1", 443},
+	} {
+		if kszIsInternalDNSForwardingExempt(netip.MustParseAddr(tc.ip), tc.port) {
+			t.Errorf("unrelated endpoint %s:%d was exempted", tc.ip, tc.port)
+		}
+	}
+}
+
 func testKSZDoHBootstrapSYN(sourcePort uint16) []byte {
 	packet := make([]byte, 40)
 	packet[0], packet[8], packet[9] = 0x45, 64, 6
