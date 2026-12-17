@@ -185,7 +185,7 @@ for token in (
     "func SetPhysicalSocketVerifier(verifier func(fd int, networkID int32, generation uint64) int32)",
 
     "binder(fd, networkID, generation)",
-    "if !current { return errKSZPhysicalNetworkStale }",
+    "if !device.selectionIsCurrent(networkID, generation) { return errKSZPhysicalNetworkStale }",
     "the original exactly once",
 ):
     if token not in physical_bridge:
