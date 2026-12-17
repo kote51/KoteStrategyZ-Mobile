@@ -631,12 +631,12 @@ class AmneziaMtProtoRelayService : Service() {
         // The TUN can disappear between AUTO candidate admission and socket bind.
         // Treat that as transient: re-check readiness three times at 500 ms intervals
         // before reporting a route failure. No Telegram host/IP failure is cached.
-        var awgNetwork: Network? = null
+        var selectedAwgNetwork: Network? = null
         for (attempt in 1..PRE_BIND_RETRY_ATTEMPTS) {
             val ready = awaitAwgReadyForCandidateProbe(PRE_BIND_READINESS_WINDOW_MS)
             val candidate = if (ready && AmneziaWgController.isTunnelUp()) findAwgVpnNetwork() else null
             if (candidate != null && AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == candidate) {
-                awgNetwork = candidate
+                selectedAwgNetwork = candidate
                 break
             }
             if (attempt < PRE_BIND_RETRY_ATTEMPTS) {
@@ -652,8 +652,8 @@ class AmneziaMtProtoRelayService : Service() {
                 }
             }
         }
-        val selectedNetwork = awgNetwork
-        if (selectedNetwork == null) {
+        val awgNetwork = selectedAwgNetwork
+        if (awgNetwork == null) {
             recordRouteFailure(
                 if (!AmneziaWgController.isTunnelUp()) "awg_tunnel_not_up" else "awg_route_not_ready",
                 "pre_bind",
@@ -661,7 +661,6 @@ class AmneziaMtProtoRelayService : Service() {
             )
             return false
         }
-        val awgNetwork = selectedNetwork
         if (!AmneziaWgController.isTunnelUp() || findAwgVpnNetwork() != awgNetwork) {
             recordRouteFailure("awg_tunnel_or_vpn_network_lost", "pre_bind")
             return false
