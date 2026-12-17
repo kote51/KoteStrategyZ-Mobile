@@ -331,6 +331,7 @@ for item in [
     if item not in physical_route:
         raise SystemExit(f"DIRECT physical Network freshness guard is missing: {item}")
 for item in [
+    '"mtproto_direct_network_selection_failed"',
     '"mtproto_direct_network_selected"',
     '"mtproto_direct_socket_bound"',
     '"mtproto_direct_socket_bind_failed"',
