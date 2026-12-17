@@ -56,9 +56,8 @@ if "ByeDpiProxyCmdPreferences(args)" not in proxy_adapter:
     raise SystemExit("Legacy proxy adapter must convert the argv array directly to native command preferences")
 if 'joinToString(" ")' in candidate_service or 'joinToString(" ")' in proxy_adapter:
     raise SystemExit("DPI worker arguments must not be flattened and reparsed as a shell command")
-if 'listOf("ciadpi", "-i", "127.0.0.1", "-p", "TEST_PORT.toString()")' in candidate_service:
-    raise SystemExit("DPI candidate worker must not quote the port expression as a literal")
-if 'listOf("ciadpi", "-i", "127.0.0.1", "-p", " + "TEST_PORT.toString()" + ")' not in candidate_service:
+argv_prefix = 'listOf("ciadpi", "-i", "127.0.0.1", "-p", TEST_PORT.toString())'
+if argv_prefix not in candidate_service:
     raise SystemExit("DPI candidate probe argv must include the same executable/listener arguments as live workers")
 if "timeoutMillis = 2_500" not in manager or "maxAttempts = 1" not in manager:
     raise SystemExit("DPI click-to-connect must use a bounded single startup probe")
