@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Stage pinned ByeByeDPI v1.8.3 native sources as a separate KSZ JNI library."""
+from pathlib import Path
+import shutil
+import sys
+
+if len(sys.argv) != 3:
+    raise SystemExit("usage: integrate-byebyedpi-native.py <ByeByeDPI-checkout> <ByeDPIAndroid-checkout>")
+upstream = Path(sys.argv[1]).resolve()
+generated = Path(sys.argv[2]).resolve()
+source = upstream / "app/src/main/cpp"
+native = source / "byedpi"
+main_header = source / "main.h"
+jni_target = generated / "app/src/main/cpp/ksz-byedpi"
+cmake = generated / "app/src/main/cpp/CMakeLists.txt"
+if not native.is_dir() or not main_header.is_file() or not cmake.is_file():
+    raise SystemExit("Pinned v1.8.3 native source or generated CMake project is missing")
+
+jni_target.mkdir(parents=True, exist_ok=True)
+target_core = jni_target / "byedpi"
+target_core.mkdir(parents=True, exist_ok=True)
+for old in target_core.glob("*"):
+    if old.is_file():
+        old.unlink()
+for item in native.iterdir():
+    if item.is_file() and item.suffix in {".c", ".h"} and item.name != "win_service.c":
+        shutil.copy2(item, target_core / item.name)
+shutil.copy2(main_header, jni_target / "main.h")
+
+jni = r'''#include <errno.h>
+#include <jni.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+
+#include "byedpi/error.h"
+#include "main.h"
+
+extern int server_fd;
+static pthread_mutex_t ksz_proxy_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int ksz_proxy_running;
+static int ksz_stop_requested;
+
+void ksz_set_server_fd(int fd)
+{
+    pthread_mutex_lock(&ksz_proxy_mutex);
+    server_fd = fd;
+    if (fd >= 0 && ksz_stop_requested) {
+        (void)shutdown(fd, SHUT_RDWR);
+    }
+    pthread_mutex_unlock(&ksz_proxy_mutex);
+}
+
+int __wrap_daemon(__attribute__((unused)) int nochdir,
+                  __attribute__((unused)) int noclose)
+{
+    LOG(LOG_S, "daemon mode is not supported in the KSZ native worker");
+    errno = EPERM;
+    return -1;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_kotestrategyz_android_KSZByeByeDpiNative_startProxy(
+        JNIEnv *env, __attribute__((unused)) jobject thiz, jobjectArray args)
+{
+    pthread_mutex_lock(&ksz_proxy_mutex);
+    if (ksz_proxy_running) {
+        pthread_mutex_unlock(&ksz_proxy_mutex);
+        LOG(LOG_S, "KSZ ByeByeDPI worker already running");
+        return -1;
+    }
+    ksz_proxy_running = 1;
+    ksz_stop_requested = 0;
+    server_fd = -1;
+    pthread_mutex_unlock(&ksz_proxy_mutex);
+
+    int argc = (*env)->GetArrayLength(env, args);
+    char **argv = calloc((size_t)argc + 1U, sizeof(char *));
+    int result = -1;
+    if (!argv) goto cleanup;
+
+    for (int i = 0; i < argc; i++) {
+        jstring arg = (jstring)(*env)->GetObjectArrayElement(env, args, i);
+        if (!arg) goto cleanup;
+        const char *value = (*env)->GetStringUTFChars(env, arg, NULL);
+        if (value) {
+            argv[i] = strdup(value);
+            (*env)->ReleaseStringUTFChars(env, arg, value);
+        }
+        (*env)->DeleteLocalRef(env, arg);
+        if (!argv[i]) goto cleanup;
+    }
+
+    ksz_reset_native_state();
+    LOG(LOG_S, "starting KSZ ByeByeDPI v1.8.3 worker with %d args", argc);
+    result = main(argc, argv);
+
+cleanup:
+    if (argv) {
+        for (int i = 0; i < argc; i++) free(argv[i]);
+        free(argv);
+    }
+    /* main() calls clear_params() on every normal/error return path. */
+    ksz_reset_native_state();
+    pthread_mutex_lock(&ksz_proxy_mutex);
+    server_fd = -1;
+    ksz_stop_requested = 0;
+    ksz_proxy_running = 0;
+    pthread_mutex_unlock(&ksz_proxy_mutex);
+    LOG(LOG_S, "KSZ ByeByeDPI worker returned %d", result);
+    return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_kotestrategyz_android_KSZByeByeDpiNative_stopProxy(
+        __attribute__((unused)) JNIEnv *env,
+        __attribute__((unused)) jobject thiz)
+{
+    pthread_mutex_lock(&ksz_proxy_mutex);
+    ksz_stop_requested = 1;
+    int result = ksz_proxy_running && server_fd >= 0
+            ? shutdown(server_fd, SHUT_RDWR) : 0;
+    pthread_mutex_unlock(&ksz_proxy_mutex);
+    return result;
+}
+'''
+(jni_target / "ksz-byedpi-jni.c").write_text(jni, encoding="utf-8")
+
+text = cmake.read_text(encoding="utf-8")
+anchor = "target_link_libraries(byedpi PRIVATE android log)"
+block = r'''
+# Pinned romanvht/ByeByeDPI v1.8.3 engine. Kept in a separate shared library
+# while the KSZ adapter is validated; it never owns Android VPN/TUN.
+set(KSZ_BYEBYEDPI_DIR "\${CMAKE_CURRENT_SOURCE_DIR}/ksz-byedpi")
+file(GLOB KSZ_BYEBYEDPI_SRC CONFIGURE_DEPENDS
+    "\${KSZ_BYEBYEDPI_DIR}/byedpi/*.c")
+list(REMOVE_ITEM KSZ_BYEBYEDPI_SRC
+    "\${KSZ_BYEBYEDPI_DIR}/byedpi/win_service.c")
+add_library(kszbyedpi SHARED
+    \${KSZ_BYEBYEDPI_SRC}
+    "\${KSZ_BYEBYEDPI_DIR}/ksz-byedpi-jni.c")
+target_include_directories(kszbyedpi PRIVATE
+    "\${KSZ_BYEBYEDPI_DIR}"
+    "\${KSZ_BYEBYEDPI_DIR}/byedpi")
+target_compile_options(kszbyedpi PRIVATE
+    -std=c99 -O2 -Wall -Wno-unused -Wextra -Wno-unused-parameter -pedantic)
+target_compile_definitions(kszbyedpi PRIVATE ANDROID_APP)
+target_link_libraries(kszbyedpi PRIVATE android log dl)
+target_link_options(kszbyedpi PRIVATE "-Wl,--wrap=daemon")
+'''
+if block.strip() not in text:
+    if text.count(anchor) != 1:
+        raise SystemExit("Could not safely add v1.8.3 native target to generated CMakeLists.txt")
+    text = text.replace(anchor, anchor + "\n" + block, 1)
+cmake.write_text(text, encoding="utf-8")
+print("Staged pinned ByeByeDPI v1.8.3 native sources and isolated libkszbyedpi target.")
