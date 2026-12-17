@@ -77,7 +77,7 @@ class StrategyCatalogTest {
     @Test
     fun boundsUpstreamCatalogAndRejectsMalformedEntries() {
         val profiles = StrategyCatalog.parseUpstreamV17Catalog(
-            listOf("-s1", "-d1", "-q1"),
+            listOf("-s1", "-d1"),
             services = listOf(ServiceId.DISCORD),
             maxProfilesPerService = 2,
         )
