@@ -3,7 +3,7 @@
 This register records a source-and-test review snapshot. It does **not** convert an accepted decision into a claim of completed runtime behavior.
 
 - **Review date:** 2026-12-17
-- **Reviewed source baseline:** 328324d74b6f25c6cacf4f8d191505dcb7005d9c
+- **Reviewed source baseline:** 0f733575de73f72fbe9cf30d0f973c9004ca082d
 - **Review scope:** repository source paths, existing automated tests, milestone/audit documents, and the current roadmap.
 - **Review limitation:** this is a repository-level evidence review, not Android device acceptance or a packet-capture certification. Every entry remains PARTIAL until its listed gaps are closed.
 
@@ -26,4 +26,4 @@ This register records a source-and-test review snapshot. It does **not** convert
 4. If implementation materially changes or contradicts an accepted decision, create a new ADR that explicitly supersedes the old one. Preserve the old ADR and its history; do not silently rewrite the decision.
 5. If implementation changes but the architecture decision remains valid, retain the ADR and update its evidence/change history and this register.
 6. CI validates that all ADRs have a review entry, the reviewed commit is a full SHA, evidence links resolve, and each entry includes both code and test evidence. Human review remains responsible for whether the evidence actually proves the decision.
-
+| ADR-0008 | PARTIAL | 0f733575de73f72fbe9cf30d0f973c9004ca082d | [Local MTProto relay service and route selector](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt); [shared AUTO route default](../../core/src/main/kotlin/com/kotestrategyz/core/MtProtoRouteModePolicy.kt); [physical Network binding](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt); [local MTProto/WSS relay](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt) | [AUTO route policy tests](../../core/src/test/kotlin/com/kotestrategyz/core/MtProtoRouteModePolicyTest.kt); [default-route static contract](../../scripts/test_awg_mtproto_status.py); [Android Engine workflow](../../.github/workflows/android-engine-apk.yml) | Fresh-install preference now defaults to AUTO: a verified AWG route remains preferred, otherwise the relay selects only a validated physical Network and binds DNS/upstream sockets to it. Explicit saved modes remain unchanged; DIRECT TCP remains opt-in and DIRECT_WSS remains WSS-only. Source and contract tests were added, but CI completion, no-AWG Telegram acceptance on Wi-Fi/cellular, and handover/device packet evidence are still required. |
