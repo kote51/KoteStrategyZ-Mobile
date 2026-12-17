@@ -738,6 +738,15 @@ object AmneziaWgController {
         state = Tunnel.State.DOWN
         configuredEndpoint = null
         activeConfigFingerprint = null
-        context?.let { KszEventLog.record(it, "awg_disconnected") }
+        context?.let {
+            KszEventLog.record(it, "awg_disconnected")
+            val routeMode = androidx.preference.PreferenceManager.getDefaultSharedPreferences(it.applicationContext)
+                .getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
+            if (routeMode == "AUTO") {
+                // Re-select immediately after the TUN is truly down; the service
+                // will bind to a validated physical Network or fail closed.
+                AmneziaMtProtoRelayService.reconfigure(it.applicationContext)
+            }
+        }
 }
 }
