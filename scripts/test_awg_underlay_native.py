@@ -149,6 +149,12 @@ for token in (
 ):
     if token not in api:
         raise SystemExit(f"Go physical socket bridge is missing selection/FD contract: {token}")
+publish_start = api.index("func awgPublishPhysicalNetwork(")
+publish_end = api.index("// Go data-plane entry point", publish_start)
+publish_api = api[publish_start:publish_end]
+for token in ("device.SetPhysicalSocketBinder(func(fd int, networkID int32, generation uint64) int32", "device.SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32"):
+    if token not in publish_api:
+        raise SystemExit(f"Physical socket callbacks must be initialized during underlay publication: {token}")
 if "AWG_BINDER_DST=\"$ENGINE_DIR/awg-tunnel/src/main/java/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine or "rm -f \"$ANDROID_ADAPTER_DST/KszPhysicalNetworkSocketBinder.kt\"" not in prepare_engine or 'id("org.jetbrains.kotlin.android")' not in prepare_engine or 'kotlinOptions { jvmTarget = "17" }' not in prepare_engine:
     raise SystemExit("Kotlin JNI binder must be compiled in :awg-tunnel to avoid an app/library dependency cycle")
 if "object KszPhysicalNetworkSocketBinder {" not in binder:
@@ -165,7 +171,7 @@ for token in (
     "func (device *Device) BindPhysicalNetworkSocket(fd int) error",
     "func (device *Device) VerifyPhysicalNetworkSocket(conn net.Conn) error",
     "verifyPhysicalSocketSource(int(fd), networkID, generation)",
-    "SetPhysicalSocketVerifier(func(fd int, networkID int32, generation uint64) int32",
+    "func SetPhysicalSocketVerifier(verifier func(fd int, networkID int32, generation uint64) int32)",
 
     "binder(fd, networkID, generation)",
     "if !current { return errKSZPhysicalNetworkStale }",
