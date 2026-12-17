@@ -1151,7 +1151,7 @@ class AmneziaMtProtoRelayService : Service() {
         java.net.Socket().use { socket ->
             network.bindSocket(socket)
             socket.connect(java.net.InetSocketAddress(address, AUTO_ROUTE_PROBE_PORT), AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS)
-            stillValid()
+            verifyAwgSocketSource(socket) && stillValid()
         }
     }.getOrDefault(false)
 
