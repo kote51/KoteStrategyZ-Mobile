@@ -3,7 +3,7 @@
 This register records a source-and-test review snapshot. It does **not** convert an accepted decision into a claim of completed runtime behavior.
 
 - **Review date:** 2026-12-17
-- **Reviewed source baseline:** 0744fe46314240f9127464e4740960718373fa7d
+- **Reviewed source baseline:** 6d974ff8a09a35ff335c0bcafa4f0788b0c363e6
 - **Review scope:** repository source paths, existing automated tests, milestone/audit documents, and the current roadmap.
 - **Review limitation:** this is a repository-level evidence review, not Android device acceptance or a packet-capture certification. Every entry remains PARTIAL until its listed gaps are closed.
 
