@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Port KSZ IPv4/IPv6 policy onto the pinned romanvht ByeDPI v17.3 API."""
+"""Port KSZ IP-family policy and restart-safe lifecycle to pinned ByeByeDPI v1.8.3."""
 from pathlib import Path
 import sys
 
 
 def replace_once(path: Path, source: str, old: str, new: str, label: str) -> str:
     if old not in source and new in source:
-        return source  # already patched; keep prepare-engine.sh repeatable
+        return source
     count = source.count(old)
     if count != 1:
         raise SystemExit(f"{path}: expected one {label} anchor, found {count}")
@@ -45,22 +45,55 @@ def main() -> None:
         ("    if (params.baddr.sa.sa_family != AF_INET6) {\n        params.ipv6 = 0;\n    }",
          "    if (params.ip_family == 0 && params.baddr.sa.sa_family != AF_INET6) {\n        params.ip_family = 4;\n    }\n    if (params.ip_family == 6 && params.baddr.sa.sa_family != AF_INET6) {\n        LOG(LOG_E, \"IPv6-only mode requires an IPv6 listener address\\n\");\n        return -1;\n    }",
          "bind-address and explicit family consistency"),
+        ("    params.need_free_n = 0;\n", "    params.need_free_n = 0;\n    free(params.need_free);\n    params.need_free = 0;\n", "release argument allocation list"),
+        ("\n\nint parse_args(int argc, char **argv) \n",
+         "\n\nextern void ksz_set_server_fd(int fd);\n\n"
+         "void ksz_reset_native_state(void)\n"
+         "{\n"
+         "    memset(&params, 0, sizeof(params));\n"
+         "    params.await_int = 10;\n"
+         "    params.ip_family = 0;\n"
+         "    params.resolve = 1;\n"
+         "    params.udp = 1;\n"
+         "    params.max_open = 512;\n"
+         "    params.bfsize = 16384;\n"
+         "    params.baddr.in6.sin6_family = AF_INET6;\n"
+         "    params.laddr.in.sin_family = AF_INET;\n"
+         "    fake_tls = (struct packet){ sizeof(tls_data), tls_data, 0 };\n"
+         "    fake_http = (struct packet){ sizeof(http_data), http_data, 0 };\n"
+         "    fake_udp = (struct packet){ sizeof(udp_data), udp_data, 0 };\n"
+         "    ksz_set_server_fd(-1);\n"
+         "}\n\n"
+         "int parse_args(int argc, char **argv) \n",
+         "restart-safe native default reset"),
+    ])
+    patch_file(native, "main.h", [
+        ("int main(int argc, char **argv);\n",
+         "int main(int argc, char **argv);\nvoid ksz_reset_native_state(void);\n",
+         "native reset declaration"),
     ])
     patch_file(native, "proxy.c", [
-        ("    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;",
-         "    hints.ai_family = params.ip_family == 4 ? AF_INET : (params.ip_family == 6 ? AF_INET6 : AF_UNSPEC);",
+        ("int server_fd;\n", "int server_fd = -1;\nextern void ksz_set_server_fd(int fd);\n", "initial listener descriptor"),
+        ("    server_fd = srvfd;\n    \n    struct poolhd *pool = init_pool(params.max_open * 2 + 1);\n",
+         "    ksz_set_server_fd(srvfd);\n    \n    struct poolhd *pool = init_pool(params.max_open * 2 + 1);\n",
+         "publish listener descriptor under lifecycle lock"),
+        ("        close(srvfd);\n        return -1;\n    }\n    if (!add_event(pool, &on_accept, srvfd, POLLIN)) {\n        destroy_pool(pool);\n        return -1;\n    }\n    loop_event(pool);\n    \n    LOG(LOG_S, \"exit\\n\");\n    destroy_pool(pool);\n    return 0;",
+         "        close(srvfd);\n        ksz_set_server_fd(-1);\n        return -1;\n    }\n    if (!add_event(pool, &on_accept, srvfd, POLLIN)) {\n        destroy_pool(pool);\n        ksz_set_server_fd(-1);\n        return -1;\n    }\n    loop_event(pool);\n    \n    LOG(LOG_S, \"exit\\n\");\n    destroy_pool(pool);\n    ksz_set_server_fd(-1);\n    return 0;",
+         "clear listener descriptor after event loop"),
+        ("        hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;",
+         "        hints.ai_family = params.ip_family == 4 ? AF_INET : (params.ip_family == 6 ? AF_INET6 : AF_UNSPEC);",
          "resolver address family"),
         ("        dst->in.sin_family = AF_INET;\n        dst->in.sin_addr = r->i4;",
          "        if (params.ip_family == 6) return -1;\n        dst->in.sin_family = AF_INET;\n        dst->in.sin_addr = r->i4;",
          "SOCKS4 IPv4 literal family enforcement"),
         ("        case S_ATP_I4:\n            addr->in.sin_family = AF_INET;",
          "        case S_ATP_I4:\n            if (params.ip_family == 6) return -S_ER_ATP;\n            addr->in.sin_family = AF_INET;",
-         "IPv4 literal family enforcement"),
+         "SOCKS5 IPv4 literal family enforcement"),
         ("            if (!params.ipv6)\n                return -S_ER_ATP;",
          "            if (params.ip_family == 4)\n                return -S_ER_ATP;",
          "IPv6 literal family enforcement"),
     ])
-    print("Ported KSZ IP-family policy onto ByeDPI v17.3 params and resolver API.")
+    print("Ported KSZ IP-family policy and restart-safe single-worker lifecycle to ByeByeDPI v1.8.3.")
 
 
 if __name__ == "__main__":
