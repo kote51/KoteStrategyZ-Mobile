@@ -10,6 +10,19 @@ class MtProtoRouteModePolicyTest {
         physicalNetworkBindingVerified = true,
     )
 
+
+    @Test
+    fun freshInstallDefaultUsesAutoAndFallsBackToVerifiedPhysicalNetwork() {
+        assertEquals(MtProtoRouteMode.AUTO, MtProtoRouteMode.DEFAULT)
+        assertEquals(
+            MtProtoUpstreamRoute.PHYSICAL_NETWORK,
+            MtProtoRouteModePolicy.select(
+                MtProtoRouteMode.DEFAULT,
+                ready.copy(awgNetworkReady = false),
+            ),
+        )
+    }
+
     @Test
     fun autoPrefersAwgWhenBothRoutesAreAvailable() {
         assertEquals(
