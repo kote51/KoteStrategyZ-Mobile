@@ -33,7 +33,7 @@ Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc0
 - [x] Inspect and identify the actual packet-processing loop and native `hev-socks5-tunnel` integration point before changing code. Audit recorded in `docs/TUN_AWG_PACKET_PATH_AUDIT.md`: the pinned AWG Go loop reads outbound packets in `device/send.go:RoutineReadFromTUN()` and writes decrypted inbound packets in `device/receive.go`; the Android TUN FD is passed through `awgTurnOn()`. ByeDPI/hev owns a separate, mutually exclusive `VpnService`; it is not the AWG packet loop.
 - [~] Integrate classification into real TUN packet processing. A native Go flow classifier is invoked in RoutineReadFromTUN() before AllowedIPs peer lookup; it parses IPv4/IPv6 TCP/UDP flows and consumes validated DoH A/AAAA answers into a bounded TTL cache. The versioned catalog decoder, atomic snapshot replacement, and generated Android GoBackend → JNI → active Device entry point are present. The Android controller still does not call the entry point: trusted publisher-signature verification, canonical Android serialization, catalog source/expiry/rollback handling, and device acceptance remain pending. The decision remains observational (no DIRECT forwarding or route enforcement).
 - [~] Add bounded asynchronous UDP DoH workers and a bounded gVisor TCP DNS stack inside the existing AWG packet path, with cancellation and AWG shutdown cleanup. General packet-classification integration, whole-path backpressure, and full restart-state acceptance remain pending.
-- [~] Intercept UDP/TCP port 53 at the AWG packet boundary and forward DNS messages through the bounded DoH proxies. The AWG Go runtime now uses a per-tunnel four-provider health selector with route-gated bootstrap, per-provider timeouts, failover, and bounded backoff; bridging Android manual pinning and persistent Kotlin health settings remains pending.
+- [~] Intercept UDP/TCP port 53 at the AWG packet boundary and forward DNS messages through the bounded DoH proxies. The AWG Go runtime now uses a per-tunnel two-provider primary/backup selector with route-gated bootstrap, per-provider timeouts, failover, and bounded backoff; bridging Android manual pinning and persistent Kotlin health settings remains pending.
 - [x] Preserve the existing VPN ownership and traffic path: DNS interception is patched into the existing AmneziaWG userspace TUN loop; no second independent Android `VpnService` or TUN interface is introduced.
 - [~] Require a matching DoH socket tuple whose opening SYN was observed at the AWG TUN reader, and fail closed when that TUN-entry proof is absent. Peer egress and physical-interface leak absence are not yet proven.
 - [ ] Explicitly exclude/mark internal resolver transport flows so they cannot be intercepted recursively.
@@ -41,32 +41,19 @@ Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc0
 - [~] Implement bounded IPv4/IPv6 UDP and TCP DNS parsing/forwarding, selected fragment tracking, malformed-frame rejection, and MTU-aware response handling. Unsupported IPv6 extension/fragment cases and complete device-level acceptance remain pending.
 - [ ] Add a clear TUN state machine and watchdog for a stalled packet loop, without creating competing restart loops.
 
-## 2. Expandable DNS provider manager
+## 2. Minimal DNS-over-HTTPS provider pool (ADR-0009)
 
-Build a provider registry that can be extended without redesigning the app. Initial providers to investigate and support where technically compatible:
+Release scope is deliberately limited to one primary resolver and one automatic backup. This is a reduction in provider choices, not a reduction in route or DNS safety requirements.
 
-- [~] Maintain matching Android and AWG Go endpoint catalogs for four public DoH providers (Cloudflare, Google Public DNS, Quad9, AdGuard). The AWG Go runtime performs active route-proof-gated queries, health-based automatic failover, 2-second per-provider attempt limits, and bounded exponential backoff. Kotlin manual pinning is not yet transmitted to the native runtime; live-device route verification remains pending.
-- [ ] Comss.one
-- [ ] Zapret DNS (as a distinct targeted/selective DNS profile where applicable; do not assume it is a generic interchangeable resolver)
-- [ ] Cloudflare
-- [ ] Google Public DNS
-- [ ] Quad9
-- [ ] AdGuard DNS
-- [ ] Mullvad DNS (public encrypted DNS service discontinued 2026-11-02; do not activate unless a replacement service is verified)
-- [ ] Control D
-- [ ] NextDNS
-- [ ] DNS4EU
+- [~] Keep Cloudflare DoH as primary and Google Public DNS DoH as the only automatic backup in the mirrored Android and AWG Go catalogs. Source catalogs and parity tests have been reduced; CI and target-network reachability acceptance remain pending.
+- [ ] Verify both endpoints on target Wi-Fi and cellular networks, including literal bootstrap reachability, TLS hostname verification, TUN-observed route proof, and deterministic primary-to-backup failover.
+- [x] Defer Quad9, AdGuard, Comss.one, Zapret DNS, Control D, NextDNS, DNS4EU, and other provider additions from the current release scope.
+- [x] Keep DoH as the only encrypted DNS transport in this release; DoT and DoQ are deferred.
+- [x] Do not expose manual resolver pinning, provider-specific profiles, or a provider catalog manager in the release UI; selection is automatic.
+- [ ] Preserve bounded request timeouts, fail-closed behavior, route-consistent bootstrap, DNS response validation, and no plaintext/cross-route fallback.
 
-Provider support must be based on verified endpoints, protocols, profile requirements, and terms—not guessed URLs or copied configurations.
 
-- [ ] Implement DoH first; add DoT and DoQ where compatible with the Android/AWG routing architecture and justified by tests.
-- [ ] Support DNS UDP and TCP semantics at the interception boundary, including TCP fallback for large/truncated responses.
-- [ ] Handle EDNS options and response codes correctly; preserve relevant query metadata.
-- [ ] Handle DNSSEC-related records and validation status accurately. Do not claim validation unless a trusted validation path is actually implemented and tested.
-- [ ] Implement secure bootstrap for resolver endpoints without creating a DNS recursion loop or leaking bootstrap queries outside the intended route.
-- [ ] Keep provider-specific filtering/profile behavior explicit and user-visible.
-
-## 3. Resolver health and automatic failover
+## 3. Resolver health and automatic failover (minimal two-provider scope)
 
 - [~] Maintain a configurable resolver pool and health state per provider/endpoint. Portable per-provider health state is implemented; Android endpoint probing is not wired yet.
 - [~] Accept measured latency, success/failure, and probe timestamps into the health controller; actual AWG-bound probe execution and timeout sampling remain pending.
@@ -74,7 +61,7 @@ Provider support must be based on verified endpoints, protocols, profile require
 - [~] Respect DNS TTL/cache semantics; distinguish positive and negative caching and invalidate stale state safely. The shared AWG UDP/TCP DoH query path now has a bounded positive/negative response cache: positive answers use answer TTL, NXDOMAIN/NODATA require SOA and use min(SOA TTL, SOA MINIMUM), transient errors/zero TTL/negative responses without SOA are not cached, cache hits restore transaction IDs and decrement RR TTLs, and expired entries use monotonic time. Tests cover NXDOMAIN, NODATA, SOA MINIMUM versus RR TTL, zero TTL, transient errors, expiry, and bounded capacity. Underlay-generation invalidation and full device/RFC edge-case acceptance remain open.
 - [~] Add failure/recovery sample thresholds and cooldowns to the portable policy; active-traffic hysteresis validation remains pending.
 - [ ] Record active resolver, transport, latency, failure reason, switch reason, and failover/recovery events without logging secrets.
-- [~] Add manual pinning without silent fallback and automatic selection; the safe fallback profile and UI controls remain pending.
+- [x] Defer manual provider pinning and provider-specific UI; release behavior is automatic primary/backup selection only (ADR-0009).
 - [ ] Test provider failover during active traffic, network handover, and resolver recovery.
 
 ## 4. DNS/IP leak protection and fail-safe behavior
