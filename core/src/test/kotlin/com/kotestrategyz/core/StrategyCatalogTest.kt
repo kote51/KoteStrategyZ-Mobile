@@ -88,6 +88,21 @@ class StrategyCatalogTest {
         kotlin.test.assertFailsWith<IllegalArgumentException> {
             StrategyCatalog.parseUpstreamV17Catalog(listOf("-s1"), maxProfilesPerService = 129)
         }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            StrategyCatalog.parseUpstreamV17Catalog(listOf("-s1", "-d1"), maxProfilesPerService = 1)
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            StrategyCatalog.parseUpstreamV17Catalog(listOf("-s1", "-d1"), maxCatalogLines = 1)
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            StrategyCatalog.parseUpstreamV17Catalog(listOf("-s1"), services = emptyList())
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            StrategyCatalog.parseUpstreamV17Catalog(listOf("-s1"), services = listOf(ServiceId.TELEGRAM, ServiceId.TELEGRAM))
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            StrategyCatalog.parseUpstreamV17Catalog(listOf("-s1 " + "x".repeat(257)))
+        }
     }
 
     @Test
