@@ -77,7 +77,7 @@ def main() -> None:
         ("    server_fd = srvfd;\n    \n    struct poolhd *pool = init_pool(params.max_open * 2 + 1);\n",
          "    ksz_set_server_fd(srvfd);\n    \n    struct poolhd *pool = init_pool(params.max_open * 2 + 1);\n",
          "publish listener descriptor under lifecycle lock"),
-        ("        close(srvfd);\n        return -1;\n    }\n    if (!add_event(pool, &on_accept, srvfd, POLLIN)) {\n        destroy_pool(pool);\n        return -1;\n    }\n    loop_event(pool);\n    \n    LOG(LOG_S, \"exit\\n\");\n    destroy_pool(pool);\n    return 0;",
+        ("        ksz_set_server_fd(-1);\n        close(srvfd);\n        return -1;\n    }\n    if (!add_event(pool, &on_accept, srvfd, POLLIN)) {\n        ksz_set_server_fd(-1);\n        destroy_pool(pool);\n        close(srvfd);\n        return -1;\n    }\n    loop_event(pool);\n    \n    LOG(LOG_S, \"exit\\n\");\n    ksz_set_server_fd(-1);\n    destroy_pool(pool);\n    return 0;",
          "        ksz_set_server_fd(-1);\n        close(srvfd);\n        return -1;\n    }\n    if (!add_event(pool, &on_accept, srvfd, POLLIN)) {\n        ksz_set_server_fd(-1);\n        destroy_pool(pool);\n        return -1;\n    }\n    loop_event(pool);\n    \n    LOG(LOG_S, \"exit\\n\");\n    ksz_set_server_fd(-1);\n    destroy_pool(pool);\n    return 0;",
          "clear listener descriptor after event loop"),
         ("    hints.ai_family = params.ipv6 ? AF_UNSPEC : AF_INET;",
