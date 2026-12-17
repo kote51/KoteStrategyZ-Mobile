@@ -195,9 +195,25 @@ object AmneziaWgController {
         if (result != KszPhysicalNetworkSocketBinder.OK) {
             physicalNetworkAppContext?.let { context ->
                 KszEventLog.record(context, "direct_underlay_selection_not_ready", "WARN",
-                    mapOf("reason" to result.toString(), "candidate_count" to physicalNetworks.size.toString()))
+                    mapOf(
+                        "reason" to physicalNetworkSelectionReason(result),
+                        "result_code" to result.toString(),
+                        "candidate_count" to physicalNetworks.size.toString(),
+                    ))
             }
         }
+    }
+
+    private fun physicalNetworkSelectionReason(result: Int): String = when (result) {
+        KszPhysicalNetworkSocketBinder.NETWORK_UNAVAILABLE -> "network_unavailable"
+        KszPhysicalNetworkSocketBinder.NETWORK_MISMATCH -> "network_mismatch"
+        KszPhysicalNetworkSocketBinder.STALE_GENERATION -> "stale_generation"
+        KszPhysicalNetworkSocketBinder.NETWORK_NOT_VALIDATED -> "network_not_validated"
+        KszPhysicalNetworkSocketBinder.BIND_FAILED -> "socket_bind_failed"
+        KszPhysicalNetworkSocketBinder.SOURCE_NOT_ON_NETWORK -> "source_not_on_network"
+        KszPhysicalNetworkSocketBinder.FD_DUPLICATION_FAILED -> "fd_duplication_failed"
+        KszPhysicalNetworkSocketBinder.OK -> "ready"
+        else -> "unknown_result"
     }
 
     private fun stopPhysicalNetworkPublication() {
