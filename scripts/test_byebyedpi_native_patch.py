@@ -15,6 +15,7 @@ assert '{"ipv6-only",     0, 0, \'6\'}' in main
 assert "case '6':\n            params.ip_family = 6;" in main
 assert "params.ip_family == 6 && params.baddr.sa.sa_family != AF_INET6" in main
 assert "params.ip_family == 4 ? AF_INET : (params.ip_family == 6 ? AF_INET6 : AF_UNSPEC)" in proxy
+assert "if (params.ip_family == 6) return -1;" in proxy
 assert "if (params.ip_family == 6) return -S_ER_ATP;" in proxy
 assert "if (params.ip_family == 4)" in proxy
 assert "params.ipv6" not in main + proxy + params
