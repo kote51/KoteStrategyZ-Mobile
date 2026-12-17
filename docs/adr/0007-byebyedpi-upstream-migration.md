@@ -34,6 +34,19 @@ The selected upstream contains a newer Android wrapper, native ByeDPI integratio
 - Run native tests, Kotlin tests, generated Android compilation, APK packaging, static routing checks, then device tests on Android 9+ and Xiaomi Android 16.
 - Verify AWG and MTProto still work, and that DPI workers cannot create a competing VPN/TUN.
 
+## Initial API compatibility audit (2026-12-17)
+
+The v1.8.3 source was inspected at the immutable commit above. The first adapter boundary is now documented:
+
+- The upstream proxy wrapper is `io.github.romanvht.byedpi.core.ByeDpiProxy`; its public start API is `startProxy(Array<String>)` and stop API is `stopProxy()`. It does not expose the old `ByeDpiProxyCmdPreferences` argument wrapper.
+- KSZ's `KSZServiceEngineHost` currently imports the old `io.github.dovecoteescapee.byedpi.core` package and calls `startProxy(ByeDpiProxyCmdPreferences(args))`. The migration therefore needs a narrow compatibility adapter or an explicit host refactor; a package rename alone is insufficient.
+- Upstream JNI symbols are statically named for the romanvht package/class. The matching JNI C wrapper and Kotlin declaration must be migrated together. Keeping the old JNI wrapper with the new Kotlin class would risk runtime `UnsatisfiedLinkError` even if Kotlin compilation succeeds.
+- The upstream VPN service is `io.github.romanvht.byedpi.services.ByeDpiVpnService` and owns its own `VpnService`/TUN. It must not be started in KSZ's combined AWG mode. The upstream proxy-only worker is the relevant integration surface; its process and lifecycle contract must be adapted without importing the upstream VPN owner.
+- The upstream CMake target builds `libbyedpi.so` from the pinned ByeDPI submodule and the upstream JNI wrappers. The v1.8.3 tree pins `hufrea/byedpi` at `ba532298de7b28cfe854aea83d061369d13ca290` and includes `hev-socks5-tunnel` as a separate submodule. The native core and JNI wrapper are a coupled unit.
+- Existing KSZ `prepare-native-routing.py` is coupled to the old package path and old VPN-service source. It currently patches the legacy `ByeDpiVpnService.kt`; it cannot be run unchanged against v1.8.3. The patch must be redesigned around the proxy-only engine and the existing KSZ/AWG TUN path, not redirected mechanically to the new service file.
+
+**Audit conclusion:** changing `ENGINE_REPO`/package names in isolation is unsafe and is not an implementation. The first source migration must replace the proxy wrapper + JNI wrapper + native core as one tested unit, then port the KSZ worker adapter. The legacy engine remains the build fallback until that unit compiles and its JNI start/stop contract is tested. No source engine switch or APK replacement is claimed by this audit.
+
 ## Consequences
 
 - KSZ stops treating the old dovecoteescapee v1.2.0 wrapper/native pin as its long-term DPI implementation.
