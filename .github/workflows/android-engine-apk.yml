@@ -157,7 +157,7 @@ jobs:
       - name: Verify pinned ByeByeDPI strategy and domain assets
         run: python3 scripts/test_byebyedpi_assets.py engine/ByeByeDPI engine/ByeDPIAndroid
 
-      - name: Verify KSZ native IP-family port on ByeDPI v17.3
+      - name: Verify KSZ IP-family and lifecycle patch on ByeByeDPI v1.8.3
         run: python3 scripts/test_byebyedpi_native_patch.py engine/ByeByeDPI
 
       - name: Apply KSZ Cyber Cat launcher icon
