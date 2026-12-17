@@ -1259,6 +1259,7 @@ class MtProtoProxyServer(
         override fun close() = socket.close()
     }
 
+    /** DNS, TCP connect, TLS, and later protocol failures are separate verdict classes (ADR-0003). */
     private fun failureStage(error: Throwable?): String {
         var current = error
         while (current != null) {
