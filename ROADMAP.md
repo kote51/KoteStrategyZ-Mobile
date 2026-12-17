@@ -116,6 +116,7 @@ Implementation note (2026-12-15): the pinned AWG TUN path now intercepts UDP/53 
 
 ### Current MTProto recovery correction — in progress
 
+- [~] AUTO now runs bounded parallel TCP/443 probes over the exact validated physical Network and exact KSZ AWG Network, verifies each socket's source route, and selects the first successful candidate. This removes the intentional DIRECT-first serial wait when AWG is already usable. Source-level regression coverage is added; Android compile/CI and real Wi-Fi/mobile acceptance are still pending.
 - [~] Replace permissive half-open retry admission with a monotonic-clock breaker: one half-open attempt after the full wait, exponential reopening capped at 30 seconds, and a five-second half-open guard.
 - [~] Make the default upstream path deterministic: sequential WSS endpoint probes followed by Native TCP, with negative address caching disabled in simple mode.
 - [~] Reset circuit state, sticky transport decisions, and negative address cache after AWG connection, underlay changes, and AWG route recovery.
