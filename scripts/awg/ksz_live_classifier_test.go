@@ -32,6 +32,68 @@ func liveIPv4UDP(dst string) []byte {
 	copy(p[12:16],src[:]); copy(p[16:20],d[:]); binary.BigEndian.PutUint16(p[20:22],53000); binary.BigEndian.PutUint16(p[22:24],443); binary.BigEndian.PutUint16(p[24:26],20)
 	return p
 }
+func liveIPv4TCP(dst string, dstPort uint16) []byte {
+	p := make([]byte, 40)
+	p[0] = 0x45
+	binary.BigEndian.PutUint16(p[2:4], uint16(len(p)))
+	p[9] = 6
+	src := netip.MustParseAddr("192.0.2.10").As4()
+	d := netip.MustParseAddr(dst).As4()
+	copy(p[12:16], src[:])
+	copy(p[16:20], d[:])
+	binary.BigEndian.PutUint16(p[20:22], 53000)
+	binary.BigEndian.PutUint16(p[22:24], dstPort)
+	p[32] = 0x50
+	return p
+}
+
+func liveIPv6TCP(dst string, dstPort uint16) []byte {
+	p := make([]byte, 60)
+	p[0] = 0x60
+	binary.BigEndian.PutUint16(p[4:6], 20)
+	p[6] = 6
+	src := netip.MustParseAddr("2001:db8::10").As16()
+	d := netip.MustParseAddr(dst).As16()
+	copy(p[8:24], src[:])
+	copy(p[24:40], d[:])
+	binary.BigEndian.PutUint16(p[40:42], 53000)
+	binary.BigEndian.PutUint16(p[42:44], dstPort)
+	p[52] = 0x50
+	return p
+}
+
+func TestKSZLiveClassifierExcludesInternalDoHTransportFromUserClassification(t *testing.T) {
+	classifier := &kszLiveClassifier{}
+	now := time.Now()
+	for _, tc := range []struct {
+		name string
+		packet []byte
+	}{
+		{name: "IPv4 DoH bootstrap", packet: liveIPv4TCP("1.1.1.1", 443)},
+		{name: "IPv6 DoH bootstrap", packet: liveIPv6TCP("2606:4700:4700::1111", 443)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if decision, ok := classifier.classify(tc.packet, now); ok {
+				t.Fatalf("internal resolver transport was classified as user traffic: %+v", decision)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		packet []byte
+	}{
+		{name: "same bootstrap on TCP/53", packet: liveIPv4TCP("1.1.1.1", 53)},
+		{name: "same bootstrap on UDP/443", packet: liveIPv4UDP("1.1.1.1")},
+		{name: "unrelated TCP/443", packet: liveIPv4TCP("203.0.113.9", 443)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, ok := classifier.classify(tc.packet, now); !ok {
+				t.Fatal("ordinary traffic was incorrectly exempted from classification")
+			}
+		})
+	}
+}
+
 func TestKSZLiveClassifierLearnsDNSAndClassifiesTUNFlow(t *testing.T) {
 	c:=&kszLiveClassifier{}
 	if err:=c.replaceCatalog([]kszLiveGeoIPRule{{prefix:netip.MustParsePrefix("203.0.113.0/24"),country:"RU"}}, []kszLiveGeoSiteRule{{tag:"video",domain:"youtube.com",matchType:"FULL"}}); err!=nil { t.Fatal(err) }

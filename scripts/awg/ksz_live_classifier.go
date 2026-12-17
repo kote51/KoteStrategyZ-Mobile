@@ -378,6 +378,11 @@ func kszServiceForHost(host string) string {
 func (c *kszLiveClassifier) classify(packet []byte, now time.Time) (kszLiveDecision, bool) {
 	flow, ok := kszParseLiveFlow(packet)
 	if !ok { return kszLiveDecision{}, false }
+	// KSZ's own DoH resolver transport must not be reclassified as user traffic.
+	// Keep the exact bootstrap TCP/443 exemption conservative because endpoints may be shared.
+	if flow.protocol == 6 && kszIsInternalDNSForwardingExempt(flow.destination, flow.destinationPort) {
+		return kszLiveDecision{}, false
+	}
 	d := kszLiveDecision{protocol: flow.protocol, sourcePort: flow.sourcePort, destinationPort: flow.destinationPort, route: "AMNEZIA_WG", reason: "UNKNOWN_SAFE_DEFAULT"}
 	if c == nil { return d, true }
 	c.mu.RLock()
