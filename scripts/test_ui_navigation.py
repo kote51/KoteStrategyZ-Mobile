@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard the agreed navigation: Telegram MTProto lives only inside AmneziaWG."""
+"""Guard the agreed navigation: Telegram starts the local MTProto relay on demand."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -15,14 +15,29 @@ if '@+id/awg_button' not in generator:
 if '@+id/diagnostics_button' not in generator:
     raise SystemExit("Main screen must retain Network Lab entry")
 
-# The AmneziaWG screen keeps MTProto status/configuration but removes the
-# duplicate "open Telegram" and TLS-diagnostics buttons; diagnostics live in Network Lab.
+# Telegram card starts the standalone relay and only then opens its deep link.
 if 'telegramCard' not in awg_screen or 'telegramState' not in awg_screen:
     raise SystemExit("AmneziaWG must retain the Telegram/MTProto status card")
-if 'setOnClickListener { openLocalMtProtoInTelegram() }' not in awg_screen:
-    raise SystemExit("Local MTProto card must open Telegram with a prefilled tg://proxy link")
-if 'MtProtoSecretStore(prefs).loadOrCreate()' not in awg_screen or 'settings.telegramDeepLink()' not in awg_screen:
+if 'setOnClickListener { startLocalMtProtoAndOpenTelegram() }' not in awg_screen:
+    raise SystemExit("Local MTProto card must start the relay before opening Telegram")
+start_flow = awg_screen.split("private fun startLocalMtProtoAndOpenTelegram()", 1)[1].split(
+    "private fun openLocalMtProtoInTelegram()", 1
+)[0]
+for required in (
+    "AmneziaMtProtoRelayService.start(applicationContext)",
+    "withTimeoutOrNull(15_000L)",
+    'prefs.getBoolean("ksz_mtproto_proxy_running", false)',
+    "openLocalMtProtoInTelegram()",
+):
+    if required not in start_flow:
+        raise SystemExit(f"Telegram card startup flow is missing: {required}")
+telegram_link = awg_screen.split("private fun openLocalMtProtoInTelegram()", 1)[1].split(
+    "private fun showMtProxyDialog()", 1
+)[0]
+if 'MtProtoSecretStore(prefs).loadOrCreate()' not in telegram_link or 'settings.telegramDeepLink()' not in telegram_link:
     raise SystemExit("Telegram proxy link must reuse the encrypted local relay secret")
+if 'check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING")' not in telegram_link:
+    raise SystemExit("Telegram link must only be opened while the local relay is in a usable state")
 if 'private fun showTelegramInfo()' not in awg_screen or '.setPositiveButton("ОК", null)' not in awg_screen:
     raise SystemExit("AmneziaWG information dialog must remain available with a single OK action")
 for obsolete in ('telegramAction = Button(this)', 'tlsMatrixAction', 'openTlsDiagnostics()'):
@@ -39,8 +54,10 @@ if "KszTypography.applyRecursively(scroll)" not in awg_screen or "KszTypography.
 
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 if "MtProtoProxyServer(" not in relay_service or "server.start()" not in relay_service:
-    raise SystemExit("MTProto relay must remain wired to the active AmneziaWG service")
+    raise SystemExit("MTProto relay must remain wired to its foreground service lifecycle")
+if "startForegroundService" not in relay_service:
+    raise SystemExit("MTProto relay must be independently startable as a foreground service")
 if "startJob?.isActive == true" not in relay_service:
     raise SystemExit("Amnezia MTProto service must ignore duplicate START intents")
 
-print("UI navigation contract OK: MTProto is only inside AmneziaWG.")
+print("UI navigation contract OK: Telegram card starts the local MTProto relay on demand.")
