@@ -5,6 +5,8 @@ import sys
 
 
 def replace_once(path: Path, source: str, old: str, new: str, label: str) -> str:
+    if old not in source and new in source:
+        return source  # already patched; keep prepare-engine.sh repeatable
     count = source.count(old)
     if count != 1:
         raise SystemExit(f"{path}: expected one {label} anchor, found {count}")
