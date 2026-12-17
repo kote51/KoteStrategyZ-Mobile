@@ -21,6 +21,14 @@ data class MtProtoInit(
     val encryptedKeyIvSeed: ByteArray,
 )
 
+data class MtProtoHandshakeDiagnosis(
+    val abridgedMarkerValid: Boolean,
+    val intermediateMarkerValid: Boolean,
+    val paddedIntermediateMarkerValid: Boolean,
+    val supportedDc: Boolean,
+    val reason: String,
+)
+
 /**
  * Bounded parser for the 64-byte obfuscated MTProto proxy init used by
  * Flowseal/tg-ws-proxy. This only inspects the initial handshake; it does not
@@ -33,53 +41,63 @@ object MtProtoHandshakeInspector {
     private const val PROTOCOL_OFFSET = 56
     private const val DC_OFFSET = 60
 
-    /** Returns a non-secret diagnostic category when an incoming init is rejected. */
-    fun failureReason(handshake: ByteArray, secret: ByteArray): String {
-        if (handshake.size != HANDSHAKE_SIZE) return "invalid_length"
-        if (secret.size != SECRET_SIZE) return "invalid_secret_length"
+    /**
+     * Classifies the decrypted protocol marker without exposing decrypted bytes,
+     * key material, IVs, or the configured secret. All three marker checks share
+     * the same Obfuscated2 decryption; transport framing is identified by the
+     * four-byte marker, not by guessing from ciphertext.
+     */
+    fun diagnose(handshake: ByteArray, secret: ByteArray): MtProtoHandshakeDiagnosis {
+        if (handshake.size != HANDSHAKE_SIZE) {
+            return MtProtoHandshakeDiagnosis(false, false, false, false, "invalid_length")
+        }
+        if (secret.size != SECRET_SIZE) {
+            return MtProtoHandshakeDiagnosis(false, false, false, false, "invalid_secret_length")
+        }
         return runCatching {
-            val seed = handshake.copyOfRange(SEED_OFFSET, PROTOCOL_OFFSET)
-            val preKey = seed.copyOfRange(0, 32)
-            val iv = seed.copyOfRange(32, 48)
-            val keyMaterial = ByteArray(preKey.size + secret.size)
-            preKey.copyInto(keyMaterial)
-            secret.copyInto(keyMaterial, preKey.size)
-            val key = MessageDigest.getInstance("SHA-256").digest(keyMaterial)
-            val cipher = Cipher.getInstance("AES/CTR/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
-            val decoded = cipher.doFinal(handshake)
-            val tag = decoded.copyOfRange(PROTOCOL_OFFSET, PROTOCOL_OFFSET + 4)
-            if (MtProtoTransport.values().none { it.tag.contentEquals(tag) }) {
-                return@runCatching "secret_or_header_mismatch"
-            }
+            val decoded = decryptHeader(handshake, secret)
+            val marker = decoded.copyOfRange(PROTOCOL_OFFSET, PROTOCOL_OFFSET + 4)
+            val abridged = marker.contentEquals(MtProtoTransport.ABRIDGED.tag)
+            val intermediate = marker.contentEquals(MtProtoTransport.INTERMEDIATE.tag)
+            val padded = marker.contentEquals(MtProtoTransport.PREFERRED_PADDED_INTERMEDIATE.tag)
             val signedDc = ByteBuffer.wrap(decoded, DC_OFFSET, 2)
                 .order(ByteOrder.LITTLE_ENDIAN).short.toInt()
             val dcId = kotlin.math.abs(signedDc)
-            if (dcId !in 1..5 && dcId != 203) return@runCatching "unsupported_dc"
-            "unknown"
-        }.getOrElse { "decrypt_or_header_error" }
+            val supportedDc = dcId in 1..5 || dcId == 203
+            val reason = when {
+                !abridged && !intermediate && !padded -> "secret_or_obfuscated_header_mismatch"
+                !supportedDc -> "unsupported_dc"
+                else -> "recognized"
+            }
+            MtProtoHandshakeDiagnosis(abridged, intermediate, padded, supportedDc, reason)
+        }.getOrElse {
+            MtProtoHandshakeDiagnosis(false, false, false, false, "decrypt_or_header_error")
+        }
+    }
+
+    /** Returns a non-secret diagnostic category when an incoming init is rejected. */
+    fun failureReason(handshake: ByteArray, secret: ByteArray): String =
+        diagnose(handshake, secret).reason
+
+    private fun decryptHeader(handshake: ByteArray, secret: ByteArray): ByteArray {
+        val seed = handshake.copyOfRange(SEED_OFFSET, PROTOCOL_OFFSET)
+        val preKey = seed.copyOfRange(0, 32)
+        val iv = seed.copyOfRange(32, 48)
+        val keyMaterial = ByteArray(preKey.size + secret.size)
+        preKey.copyInto(keyMaterial)
+        secret.copyInto(keyMaterial, preKey.size)
+        val key = MessageDigest.getInstance("SHA-256").digest(keyMaterial)
+        return Cipher.getInstance("AES/CTR/NoPadding").run {
+            init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+            doFinal(handshake)
+        }
     }
 
     fun inspect(handshake: ByteArray, secret: ByteArray): MtProtoInit? {
         if (handshake.size != HANDSHAKE_SIZE || secret.size != SECRET_SIZE) return null
 
         return runCatching {
-            val seed = handshake.copyOfRange(SEED_OFFSET, PROTOCOL_OFFSET)
-            val preKey = seed.copyOfRange(0, 32)
-            val iv = seed.copyOfRange(32, 48)
-            val keyMaterial = ByteArray(preKey.size + secret.size)
-            preKey.copyInto(keyMaterial)
-            secret.copyInto(keyMaterial, preKey.size)
-            val key = MessageDigest.getInstance("SHA-256").digest(keyMaterial)
-
-            val cipher = Cipher.getInstance("AES/CTR/NoPadding")
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                SecretKeySpec(key, "AES"),
-                IvParameterSpec(iv),
-            )
-            val decoded = cipher.doFinal(handshake)
-
+            val decoded = decryptHeader(handshake, secret)
             val tag = decoded.copyOfRange(PROTOCOL_OFFSET, PROTOCOL_OFFSET + 4)
             val transport = MtProtoTransport.values().firstOrNull { it.tag.contentEquals(tag) }
                 ?: return null
@@ -94,7 +112,7 @@ object MtProtoHandshakeInspector {
                 dcId = dcId,
                 isMedia = signedDc < 0,
                 transport = transport,
-                encryptedKeyIvSeed = seed,
+                encryptedKeyIvSeed = handshake.copyOfRange(SEED_OFFSET, PROTOCOL_OFFSET),
             )
         }.getOrNull()
     }
