@@ -389,6 +389,7 @@ for item in [
     "autoRouteProbeExecutor.submit<Boolean>",
     "AUTO_ROUTE_RACE_TIMEOUT_MS",
     "network.bindSocket(socket)",
+    "verifyAwgSocketSource(socket)",
     "physical.bindSocket(socket)",
     "physical.verifySocketSource(socket)",
     "mtproto_auto_route_race_completed",
