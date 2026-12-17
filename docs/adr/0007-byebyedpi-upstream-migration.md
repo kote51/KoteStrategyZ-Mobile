@@ -49,9 +49,26 @@ The v1.8.3 source was inspected at the immutable commit above. The first adapter
 
 **Audit conclusion:** changing `ENGINE_REPO`/package names in isolation is unsafe and is not an implementation. The first source migration must replace the proxy wrapper + JNI wrapper + native core as one tested unit, then port the KSZ worker adapter. The legacy engine remains the build fallback until that unit compiles and its JNI start/stop contract is tested. No source engine switch or APK replacement is claimed by this audit.
 
+## Alternatives considered
+
+1. **Keep the current dovecoteescapee wrapper/native pin.** This minimizes immediate migration risk and preserves the known build path, but leaves KSZ maintaining an older engine and misses the selected upstream's strategy catalog and testing/history capabilities. Retain only as the temporary build fallback.
+2. **Replace only the repository URL or Kotlin package names.** Rejected because JNI symbols, native struct layouts, VPN-service ownership, and worker lifecycle are coupled; a superficial switch can compile partially but fail at runtime or create a competing TUN owner.
+3. **Adopt romanvht/ByeByeDPI as a pinned source and port the proxy-only engine as a tested unit.** Selected because it preserves KSZ's own shell, AWG TUN ownership, MTProto, and per-service routing while using the selected maintained upstream. The migration remains staged until compatibility and runtime evidence exists.
+
 ## Consequences
 
 - KSZ stops treating the old dovecoteescapee v1.2.0 wrapper/native pin as its long-term DPI implementation.
 - The migration is not complete merely by changing a repository URL: JNI signatures, native struct layouts, Kotlin package names, worker lifecycle, manifest declarations, and strategy semantics must all be checked.
 - Until the new source is ported and CI/device acceptance passes, the current known build path remains the fallback; no successful replacement APK is claimed.
 - Distribution must satisfy GPL-3.0 obligations for the combined covered work, including access to the corresponding source and preservation of notices. This decision is not legal advice; release packaging must be reviewed before distribution.
+
+
+## Verification and evidence
+
+- The upstream v1.8.3 source, immutable repository commit, native submodule pin, Kotlin proxy wrapper, JNI symbol coupling, VPN service ownership, CMake targets, and legacy KSZ patch-script assumptions were inspected and recorded above.
+- This is a source/API audit only. No replacement native source has been integrated, no generated Android engine build against the new upstream is claimed, and no APK/device acceptance has occurred.
+- The current legacy engine remains the fallback until the proxy-only Kotlin/JNI/native unit and its start/stop lifecycle compile and pass Android, AWG, MTProto, and device regression tests.
+
+## Change history
+
+- 2026-12-17 — Initial migration decision and API compatibility audit.
