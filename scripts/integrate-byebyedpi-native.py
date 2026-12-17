@@ -149,6 +149,7 @@ target_compile_definitions(kszbyedpi PRIVATE ANDROID_APP)
 target_link_libraries(kszbyedpi PRIVATE android log dl)
 target_link_options(kszbyedpi PRIVATE "-Wl,--wrap=daemon")
 '''
+block = block.replace(r"\${", "${")
 if block.strip() not in text:
     if text.count(anchor) != 1:
         raise SystemExit("Could not safely add v1.8.3 native target to generated CMakeLists.txt")
