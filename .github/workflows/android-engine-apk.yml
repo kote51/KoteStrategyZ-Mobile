@@ -152,7 +152,7 @@ jobs:
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
       - name: Verify pinned ByeByeDPI strategy and domain assets
-        run: python3 scripts/test_byebyedpi_assets.py engine/ByeByeDPI
+        run: python3 scripts/test_byebyedpi_assets.py engine/ByeByeDPI engine/ByeDPIAndroid
 
       - name: Apply KSZ Cyber Cat launcher icon
         run: python3 scripts/apply-cyber-cat-icon.py engine/ByeDPIAndroid && python3 scripts/test_cyber_cat_icon.py engine/ByeDPIAndroid
