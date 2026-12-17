@@ -1,6 +1,6 @@
 # ADR-0007: Adopt romanvht/ByeByeDPI as the DPI engine upstream
 
-- **Status:** Accepted for migration; implementation is staged and not yet complete
+- **Status:** Accepted
 - **Date:** 2026-12-17
 - **Related roadmap items:** 26 (routing/TUN ownership), 30 (service-aware DPI Strategy Lab), 31 (generated engine audit)
 - **Supersedes:** The ByeDPI engine-source selection described in `docs/ENGINE_DECISION.md`; does not supersede ADR-0001's single-TUN-owner rule.
