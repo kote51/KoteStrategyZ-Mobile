@@ -20,9 +20,11 @@ internal class MtProtoPhysicalNetworkRoute(
     private val network: Network,
 ) {
     fun resolveHost(host: String): Array<InetAddress> {
-        requireStillValidated()
+        requireStillSelectedAndValidated()
         val addresses = network.getAllByName(host)
         if (addresses.isEmpty()) throw java.net.UnknownHostException("MTPROTO_DIRECT_DNS_EMPTY")
+        // DNS can complete after Android has switched its default physical route.
+        requireStillSelectedAndValidated()
         return addresses
     }
 
