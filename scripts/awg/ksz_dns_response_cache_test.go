@@ -71,8 +71,8 @@ func TestKSZDNSCacheBoundAndMonotonicExpiry(t *testing.T) {
 	now:=time.Now()
 	for i:=0;i<kszDNSCacheMaxEntries+1;i++ {
 		q,r:=cacheDNSPair(60,0,false)
-		binary.BigEndian.PutUint16(q[0:2],uint16(i+1))
-		binary.BigEndian.PutUint16(r[0:2],uint16(i+1))
+		binary.BigEndian.PutUint16(q[15:17],uint16(i+1))
+		binary.BigEndian.PutUint16(r[15:17],uint16(i+1))
 		if !cache.Put(q,r,now.Add(time.Duration(i)*time.Millisecond)) { t.Fatalf("entry %d rejected",i) }
 	}
 	if len(cache.entries)!=kszDNSCacheMaxEntries { t.Fatalf("cache size=%d",len(cache.entries)) }
