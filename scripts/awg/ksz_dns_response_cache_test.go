@@ -20,9 +20,15 @@ func cacheDNSPair(ttl uint32, rcode byte, withSOA bool) ([]byte,[]byte) {
 	}
 	if withSOA {
 		// Owner is the queried name; SOA MNAME and RNAME are root labels.
-		soa:=[]byte{0xc0,0x0c,0x00,0x06,0x00,0x01,0,0,0,0,0,22,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,ttl}
-		binary.BigEndian.PutUint16(response[8:10],1)
+		soa:=make([]byte,34) // compressed owner + fixed RR fields + 22-byte SOA RDATA
+		soa[0],soa[1]=0xc0,0x0c
+		binary.BigEndian.PutUint16(soa[2:4],6)
+		binary.BigEndian.PutUint16(soa[4:6],1)
 		binary.BigEndian.PutUint32(soa[6:10],ttl)
+		binary.BigEndian.PutUint16(soa[10:12],22)
+		soa[12],soa[13]=0,0 // MNAME and RNAME root labels
+		binary.BigEndian.PutUint32(soa[30:34],ttl) // SOA MINIMUM
+		binary.BigEndian.PutUint16(response[8:10],1)
 		response=append(response,soa...)
 	}
 	return query,response
