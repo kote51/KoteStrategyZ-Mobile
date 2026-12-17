@@ -1401,6 +1401,17 @@ class AmneziaMtProtoRelayService : Service() {
             else context.startService(intent)
         }
 
+        fun reconfigure(context: android.content.Context) {
+            if (appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN) {
+                context.startService(Intent(context, ByeDpiVpnService::class.java).setAction(ACTION_RECONFIGURE_MTPROTO))
+                return
+            }
+            val intent = Intent(context, AmneziaMtProtoRelayService::class.java)
+                .setAction(ACTION_RECONFIGURE_MTPROTO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+        }
+
         fun stop(context: android.content.Context) {
             if (appStatus.first == AppStatus.Running && appStatus.second == Mode.VPN) {
                 context.startService(Intent(context, ByeDpiVpnService::class.java).setAction(ACTION_STOP_MTPROTO))
