@@ -11,6 +11,22 @@ connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/M
 tls_matrix = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/TelegramTlsMatrixProbe.kt").read_text(encoding="utf-8")
 route_catalog = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoDcRouteCatalog.kt").read_text(encoding="utf-8")
 last_good_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoLastGoodRouteStore.kt").read_text(encoding="utf-8")
+
+route_policy = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoRouteModePolicy.kt").read_text(encoding="utf-8")
+
+# A fresh install must be able to start the loopback MTProto relay without AWG.
+# Explicitly saved AWG_ONLY remains a valid user choice; only the missing-key
+# default changes to AUTO, whose policy still prefers a verified AWG route.
+for source_name, source in (("service", service), ("activity", activity)):
+    if 'getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name)' not in source:
+        raise SystemExit(f"{source_name} must use the shared AUTO default for an unset route preference")
+if "val DEFAULT: MtProtoRouteMode = AUTO" not in route_policy:
+    raise SystemExit("Fresh-install MTProto route default must be AUTO")
+if "MtProtoRouteMode.DEFAULT" not in service:
+    raise SystemExit("MTProto service must parse missing route preferences as AUTO")
+if "DIRECT_WSS" not in activity or "без обязательного VPN" not in activity:
+    raise SystemExit("MTProto route selector must disclose the independent physical WSS option")
+
 candidate_probe = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoCandidateProbe.kt").read_text(encoding="utf-8")
 
 required_service = [
