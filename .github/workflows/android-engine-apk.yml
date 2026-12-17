@@ -19,7 +19,6 @@ on:
       - 'core/**'
       - 'android-adapter/**'
       - 'strategy-catalog/**'
-      - '.github/workflows/core-tests.yml'
       - '.github/workflows/android-engine-apk.yml'
 
 concurrency:
@@ -96,6 +95,8 @@ jobs:
 
       - name: Test MTProto listener and TUN route recovery wiring
         run: python3 scripts/test_mtproto_recovery.py
+      - name: Test MTProto session lifecycle and diagnostics
+        run: python3 scripts/test_mtproto_session_lifecycle.py
       - name: Test MTProto fast upstream cache and race
         run: python3 scripts/test_mtproto_fast_upstream.py
 
@@ -144,6 +145,8 @@ jobs:
 
       - name: Test settings backup and event-log privacy
         run: python3 scripts/test_backup_event_log_privacy.py
+      - name: Test event log privacy contract
+        run: python3 scripts/test_event_log_privacy.py
 
       - name: Test APK build trigger policy
         run: python3 scripts/test_apk_build_gate.py
