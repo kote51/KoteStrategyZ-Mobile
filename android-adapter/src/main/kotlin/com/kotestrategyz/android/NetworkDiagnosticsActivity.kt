@@ -36,6 +36,7 @@ import java.util.concurrent.Executors
 class NetworkDiagnosticsActivity : Activity() {
     private companion object {
         const val MAX_VISIBLE_REPORT_CHARS = 24_000
+        // Shared across Activity instances so monitor refreshes cannot duplicate timeline events.
         val lastProfileEvent = java.util.concurrent.atomic.AtomicReference<String?>(null)
     }
 
