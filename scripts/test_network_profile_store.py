@@ -35,6 +35,18 @@ missing = [token for token in required if token not in source]
 if missing:
     raise SystemExit("Network profile persistence contract missing: " + ", ".join(missing))
 
+activity = Path(
+    "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt"
+).read_text(encoding="utf-8")
+for token in (
+    "val lastProfileEvent = java.util.concurrent.atomic.AtomicReference<String?>(null)",
+    "active.networkId",
+    "lastProfileEvent.getAndSet(signature) != signature",
+    "lastProfileEvent.set(null)",
+):
+    if token not in activity:
+        raise SystemExit(f"Network profile event deduplication contract missing: {token}")
+
 for forbidden in ['.put("ssid"', '.put("bssid"', '.put("network_name"']:
     if forbidden in source.lower():
         raise SystemExit(f"Raw network identifier persistence is forbidden: {forbidden}")
