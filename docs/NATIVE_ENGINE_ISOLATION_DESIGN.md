@@ -106,3 +106,23 @@ Reviewed immutable source commit `0815998d9ed00b9a4e44fde3642a7110b166d8fe` and 
 5. Keep the factory on the legacy adapter until native context isolation, repeated lifecycle tests, generated Android compilation, and AWG/MTProto regression checks pass.
 
 **Audit status:** source/API behavior is confirmed; no v1.8.3 native context implementation or generated Android compilation is claimed by this section. The current legacy adapter remains active.
+
+
+## v1.8.3 integration checkpoint — 2026-12-17
+
+The selected KSZ runtime model is now explicit: **one native ByeByeDPI worker per dedicated Android service process**, not multiple native contexts inside one process. The generated manifest already assigns YouTube, Discord, Telegram, and each other isolated service engine its own `android:process`; the strategy tester has a separate process as well. This is the isolation boundary that permits v1.8.3's process-global C state to remain private to one worker. Do not remove these process declarations unless a true handle-based native context implementation replaces them.
+
+The v1.8.3 native source is staged as a separate `libkszbyedpi.so` target beside the existing legacy library. The generated Android app receives the pinned native submodule sources, a KSZ-owned JNI wrapper, and a Kotlin bridge. The JNI lifecycle contract:
+- permits only one active worker in a process;
+- publishes the listener descriptor under a mutex;
+- remembers a stop request that arrives before the listener is created and shuts the listener as soon as it is published;
+- signals stop with `shutdown()`, without freeing native state from the stopping thread;
+- waits for the synchronous native `main()` call to return before resetting process-global state;
+- resets the native parameter defaults, listener descriptor, and running flag so a later start in the same service process is possible;
+- frees the argument vector on every return path.
+
+The native core patch adds a locked listener-descriptor setter, resets the listener to `-1` after the event loop, and restores the default `params` and packet-template descriptors after `clear_params()`. The adapter's start call runs on `Dispatchers.IO`; the service host's existing stop path signals native stop and joins the start job before discarding the adapter.
+
+**Current rollout boundary:** the factory still selects the legacy adapter. The v1.8.3 library is being compiled and tested in parallel first. No claim is made yet that the new native target compiles, that device start/stop works, or that AWG/MTProto regression checks pass. The factory may switch only after Android native compilation, Kotlin integration tests, repeated start/stop cycles, and device acceptance.
+
+**Concurrency constraint:** this design supports one worker per Android process. It is not a general multi-handle JNI API and does not allow two v1.8.3 workers to share one process. Process isolation is required for every service worker and the candidate tester.
