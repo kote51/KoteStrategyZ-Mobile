@@ -18,6 +18,8 @@ awg_device = engine / "awg-tunnel/tools/libwg-go/amneziawg-go/device"
 send_loop = (awg_device / "send.go").read_text(encoding="utf-8")
 device_source = (awg_device / "device.go").read_text(encoding="utf-8")
 tcp_proxy = (root / "scripts/awg/ksz_tcp_dns_proxy.go").read_text(encoding="utf-8")
+dns_cache = (root / "scripts/awg/ksz_dns_response_cache.go").read_text(encoding="utf-8")
+dns_cache_tests = (root / "scripts/awg/ksz_dns_response_cache_test.go").read_text(encoding="utf-8")
 
 required_controller = [
     "appPackage !in excludedApps",
@@ -68,6 +70,37 @@ for marker in (
     start = send_loop.find(marker)
     if start < 0 or "continue" not in send_loop[start:send_loop.find("}", start) + 1]:
         raise SystemExit("Intercepted DNS packets must leave the ordinary AllowedIPs path without plaintext fallback")
+for item in (
+    "ksz_dns_response_cache.go",
+    "ksz_dns_response_cache_test.go",
+    "kszDNSCache *kszDNSResponseCache",
+    "device.kszDNSCache = &kszDNSResponseCache{}",
+):
+    if item not in patcher:
+        raise SystemExit("AWG DNS TTL cache is not copied/initialized by the engine patcher: " + item)
+for item in (
+    "kszDNSCacheMaxEntries = 512",
+    "kszDNSCacheMaxTTL = 24 * time.Hour",
+    "kszDNSResponseTTL",
+    "rcode != 0 && rcode != 3",
+    "negativeTTL",
+    "SOA MINIMUM",
+    "kszDNSCacheKey",
+    "out[0],out[1]=query[0],query[1]",
+):
+    if item not in dns_cache:
+        raise SystemExit("DNS TTL cache contract missing: " + item)
+for item in (
+    "TestKSZDNSCachePositiveTTLAndTransactionID",
+    "TestKSZDNSCacheNegativeRequiresSOAAndUsesMinimumTTL",
+    "TestKSZDNSCacheDoesNotCacheTransientOrZeroTTL",
+    "TestKSZDNSCacheBoundAndMonotonicExpiry",
+):
+    if item not in dns_cache_tests:
+        raise SystemExit("DNS TTL cache regression test missing: " + item)
+if "device.kszDNSCache.Get(dns, time.Now())" not in proxy or "device.kszDNSCache.Put(dns, response, time.Now())" not in proxy:
+    raise SystemExit("UDP/TCP DoH query path does not consult/populate the shared DNS TTL cache")
+
 if "kszDoHQueue = make(chan []byte, 64)" not in device_source:
     raise SystemExit("Bounded UDP DoH worker queue is not initialized with the AWG Device")
 
