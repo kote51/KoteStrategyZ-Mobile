@@ -1,0 +1,138 @@
+# KSZ performance, battery, APK-size, and code-quality audit
+
+**Status:** Initial static audit — PARTIAL. No runtime power profile, generated APK, dependency report, or device benchmark was available during this review.
+**Reviewed branch:** `work/ksz-45-mtproto-route-modes`
+**Reviewed baseline:** `5720a95f28bba060b527f8f32fad1b50a09a2630`
+**Scope:** Repository source, Android adapter, engine-generation/build scripts, and Android CI workflow.
+
+## Executive summary
+
+The most concrete battery candidate is the MTProto relay service's steady-state watchdog loop. While the relay is running it wakes every 2 seconds, reevaluates route-mode state, reevaluates AUTO routing every 5 seconds, and runs a two-datacenter upstream health probe every 30 seconds. Each health probe may wait for AWG readiness and then performs DC2 and DC4 upstream probes sequentially. This is useful recovery/health behavior, but the cadence should be justified by measurements and likely made event-driven/adaptive.
+
+There is also a bounded one-second AWG peer-handshake poll for up to 30 seconds after an underlay refresh. It is not a permanent loop, but can be replaced or relaxed if the backend exposes a reliable handshake-change event.
+
+APK size cannot yet be quantified from repository source alone. The Android app project is generated from a pinned upstream checkout by `scripts/prepare-engine.sh`; the repository itself does not contain the generated app module, Android manifest, resource tree, or binary dependencies. The build currently targets four ABIs and deliberately disables R8 and resource shrinking. These are measurable optimization opportunities, not safe changes to flip blindly.
+
+No source files were deleted or behavior changed as part of this initial audit.
+
+## Findings
+
+### P1 — MTProto relay steady-state polling and health probes
+
+**Evidence:** `AmneziaMtProtoRelayService.kt`, steady-state loop around lines 285–450; `runHealthProbe()` around lines 978–1000.
+
+- Main loop wakes every 2 seconds while relay service is active.
+- Route-mode preference evaluation is gated at 2 seconds.
+- AUTO route selection is reevaluated every 5 seconds.
+- A full health probe runs every 30 seconds.
+- Each full health probe calls DC2 and DC4 sequentially; each can consume up to half of the configured timeout (default total 25 seconds), and the probe first checks upstream readiness.
+- The loop also checks listener state and active client count.
+
+**Risk:** unnecessary wakeups and periodic network traffic while idle; potentially significant radio wakeups on mobile networks. The 30-second probe cadence is the higher-value battery target because it can generate network activity even when no Telegram client is using the relay.
+
+**Recommended change:** move route-mode and underlay changes to existing preference/network events where possible; use a slower adaptive watchdog while idle; probe immediately on startup/route change/recovery, then use a substantially longer idle interval and/or probe only when clients are active or a prior failure requires verification. Keep a low-frequency safety check and fail-closed recovery. Add fake-clock tests for cadence, cancellation, cooldown, and route-generation supersession.
+
+**Do not:** remove health checks, rely only on a connected socket, or weaken AWG readiness/source-route verification.
+
+### P2 — AWG post-handover handshake polling
+
+**Evidence:** `AmneziaWgController.kt`, `scheduleUnderlayPeerHandshakeCheck()` around lines 285–320.
+
+- After an underlay change, a scheduled task polls the latest handshake every second.
+- It stops after a fresh handshake is observed or after a 30-second deadline.
+- The task is generation-fenced and cancelled when superseded/disconnected.
+
+**Risk:** short-lived periodic wakeups during network handover, especially if several changes occur close together.
+
+**Recommended change:** prefer a backend handshake-change callback/event if available; otherwise use bounded backoff (for example 1s, 2s, 4s, then slower intervals) while preserving the 30-second deadline and generation fencing. Validate behavior under rapid Wi-Fi/mobile handovers.
+
+### P2 — Startup SOCKS readiness polling
+
+**Evidence:** `KSZServiceEngineHost.kt`, `waitForSocksReady()` around lines 330–355.
+
+- The startup readiness loop attempts a loopback SOCKS handshake at intervals up to 150ms, with 100ms delay between attempts, bounded by the readiness deadline.
+- It is startup-only and short-lived.
+
+**Risk:** small, bounded CPU activity during service startup; not a steady-state battery drain.
+
+**Recommended change:** retain the bounded readiness gate; consider a local socket accept/readiness signal if the native engine can expose one safely. Do not trade readiness verification for a fixed sleep.
+
+### P3 — Per-call network-family probe executor
+
+**Evidence:** `NetworkFamilyAutoProbe.kt`, lines 25–65.
+
+- Each invocation creates a bounded thread pool, probes IPv4 and IPv6 endpoints concurrently, then shuts the pool down.
+- Work is finite and appears to be an explicit probe operation, not a resident background loop.
+
+**Risk:** repeated invocations could cause thread churn and network activity. Trigger frequency must be checked at call sites before changing it.
+
+**Recommended change:** verify all call sites and ensure probes are user-triggered, handover-triggered, or cached with a network-generation/TTL key. Reuse a bounded executor only if profiling shows meaningful churn.
+
+### P3 — Build size and native ABI footprint
+
+**Evidence:** `scripts/prepare-engine.sh` generates the Android app and sets four ABI filters (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`). The workflow builds a universal APK and separate per-ABI APKs. Native AWG targets include `libwg-go.so`, `libwg.so`, and `libwg-quick.so`.
+
+**Risk:** a universal APK carries native libraries for all four ABIs. This is expected for a universal package, but can make it materially larger than an arm64-only build. Whether every native target is required must be confirmed from JNI loads, packaging, and runtime paths.
+
+**Recommended change:** produce a size report by ABI and by APK entry; compare universal vs arm64-only and other supported ABIs. Inspect each native library's consumers before excluding it. Keep universal APK if broad compatibility remains a product requirement; optionally publish smaller ABI-specific variants.
+
+### P1 — R8 and resource shrinking are explicitly disabled
+
+**Evidence:** `scripts/prepare-engine.sh` injects `isMinifyEnabled = false` and `isShrinkResources = false`, with comments describing this as a hard safety constraint.
+
+**Risk:** unused Java/Kotlin bytecode and resources may remain in release output. The size impact is unknown until measured.
+
+**Recommended change:** first generate a release APK and inspect DEX/resource contents, reflection, JNI symbol lookups, service declarations, and dynamically loaded classes. Then test a dedicated R8-enabled experimental build with explicit keep rules and full AWG/MTProto/DPI regression tests. Do not change the production build setting until runtime and device acceptance pass. Resource shrinking must be evaluated separately from code shrinking.
+
+### P2 — Large Android classes need responsibility-boundary review
+
+**Evidence:** repository source sizes at the reviewed baseline include:
+- `AmneziaWgActivity.kt`: about 112 KB
+- `AmneziaMtProtoRelayService.kt`: about 76 KB
+- `MtProtoProxyServer.kt`: about 63 KB
+- `NetworkDiagnosticsActivity.kt`: about 53 KB
+- `AmneziaWgController.kt`: about 38 KB
+
+**Risk:** large files can hide duplicated logic, lifecycle coupling, difficult-to-test branches, and accidental repeated work. File size alone does not establish runtime cost or dead code.
+
+**Recommended change:** map responsibilities and call graphs; extract cohesive pure/stateful units only where this reduces coupling and enables tests. Preserve lifecycle ownership and ordering. Do not split files mechanically or remove code solely because it is not referenced by a simple text search.
+
+### P3 — Logging and persistence overhead
+
+**Evidence:** `KszEventLog.kt` uses file locking and persistent writes; the relay loop updates client-count preferences when the count changes and health state after probes.
+
+**Risk:** repeated disk writes and lock contention may matter if high-frequency paths emit many events. The bounded log design is useful and should remain.
+
+**Recommended change:** measure write frequency and flush behavior under active traffic; coalesce noncritical state updates, avoid logging successful per-packet events, and retain errors, state transitions, and security-relevant route decisions. Never log secrets or raw local addresses.
+
+## Required measurement baseline
+
+Before claiming improvement, capture:
+
+1. Universal APK and per-ABI APK byte sizes, plus APK Analyzer breakdown for DEX, resources, assets, and each `.so`.
+2. Release dependency tree and duplicate-class/dependency report for generated app and AWG modules.
+3. Android Studio Profiler / Perfetto trace on a physical device for:
+   - app idle with relay stopped;
+   - MTProto relay running but no clients;
+   - MTProto relay with active clients;
+   - AWG connected and idle;
+   - active DPI/TUN traffic;
+   - Wi-Fi/mobile handover and recovery.
+4. Battery Historian or Android batterystats deltas over fixed-duration runs; record screen state, network, signal, and test duration.
+5. CPU wakeups, thread count, allocations/GC, network bytes/requests, wake locks, and service lifecycle.
+6. Functional regression evidence for AWG handshake/readiness, MTProto DC2/DC4, DNS/DoH, TUN, DPI, and handover.
+
+## Safe optimization order
+
+1. Measure baseline and add deterministic tests for current polling/recovery contracts.
+2. Reduce idle MTProto polling/probe cadence with adaptive, event-driven scheduling.
+3. Review transient AWG handshake polling and startup readiness loops.
+4. Inspect repeated probes, executors, and diagnostics triggers.
+5. Compare ABI/package variants and inspect native library usage.
+6. Prototype R8 and resource shrinking separately; retain production settings until all runtime checks pass.
+7. Refactor large classes and remove dead code only with call-graph/test evidence.
+8. Re-run the same measurements and functional acceptance matrix; report actual deltas, not estimates.
+
+## Audit limitations
+
+This is a static source review. It does not establish measured battery consumption, exact APK size, unused classes/resources in the generated upstream project, or device runtime behavior. The generated engine sources and final APK were not present in the repository tree at the reviewed commit. Those require a successful CI build artifact and device profiling.
