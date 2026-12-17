@@ -381,3 +381,20 @@ if 'relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "S
 
 if "next to generation" not in auto_block or "switchedGeneration" not in auto_block or "mtproto_auto_route_probe_superseded" not in auto_block:
     raise SystemExit("AUTO health probe must not publish readiness for a superseded underlay")
+
+# AUTO must race independently route-bound physical and AWG TCP probes, not
+# serialize DIRECT timeout before admitting an already-live AWG route.
+for item in [
+    "raceAutoRouteCandidates(awgVpnNetwork, physical, handshakeFresh)",
+    "autoRouteProbeExecutor.submit<Boolean>",
+    "AUTO_ROUTE_RACE_TIMEOUT_MS",
+    "network.bindSocket(socket)",
+    "physical.bindSocket(socket)",
+    "physical.verifySocketSource(socket)",
+    "mtproto_auto_route_race_completed",
+    "autoRouteProbeExecutor.shutdownNow()",
+]:
+    if item not in service:
+        raise SystemExit(f"AUTO parallel route race missing safety contract: {item}")
+if "AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS" not in service or "AUTO_ROUTE_PROBE_PORT = 443" not in service:
+    raise SystemExit("AUTO route race must use a bounded Telegram TLS endpoint TCP probe")
