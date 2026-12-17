@@ -2,7 +2,7 @@
 
 **Status:** Static audit and first scheduling optimizations — PARTIAL. No generated APK, release dependency report, or physical-device benchmark has been collected.
 **Reviewed branch:** `work/ksz-45-mtproto-route-modes`
-**Reviewed baseline:** `23867af58401222672f2b16e78577acc6bada95a`
+**Reviewed baseline:** `e009c9ee88e2009c8d33b671d23878ffb00d719c`
 **Scope:** Repository source, Android adapter, engine-generation/build scripts, and Android CI workflow.
 
 ## Executive summary
@@ -151,7 +151,7 @@ The first runtime optimization is now implemented in `core/MtProtoRelayPowerPoli
 
 Explicit network callbacks, startup checks, route-switch probes, AWG readiness gates, and generation-fenced recovery remain in place. Four portable unit tests cover idle/active cadence and monotonicity. This is a reduction in scheduled work by design; no measured battery percentage, radio-wakeup, or CPU improvement is claimed until physical-device profiling is completed. APK size, ABI contents, R8, and class/dependency cleanup are not changed by this patch.
 
-At the previous validated source point, portable Core tests, ADR policy, and Android source compilation all passed (Android Engine run `50002859042`; APK build steps were intentionally skipped). The AWG polling backoff was added after that run; its new CI validation is pending. No history rewrite is part of this optimization.
+At the previous source point, portable Core tests, ADR policy, and Android source compilation passed (Android Engine run `50002859042`; APK build steps were intentionally skipped). For the new AWG polling-backoff changes, ADR policy passed in run `50004560697`; Android Engine run `50004560610` and the portable Core run remain queued/pending at this review. Earlier per-commit ADR failures were caused by missing ADR references in the initial implementation/test commit messages; follow-up commits now carry `ADR: ADR-0005`. No history rewrite was performed.
 
 
 ## Additional call-site, import, and responsibility review
