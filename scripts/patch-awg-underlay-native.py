@@ -389,6 +389,16 @@ proxy = once(proxy,
 	ctx = queryCtx
 """, "generation-bound DoH query")
 proxy = once(proxy,
+"""			if device.kszDNSCache != nil {
+				device.kszDNSCache.Put(dns, response, time.Now())
+			}
+""",
+"""			if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
+			if device.kszDNSCache != nil {
+				device.kszDNSCache.Put(dns, response, time.Now())
+			}
+""", "prevent stale DNS cache repopulation after handover")
+proxy = once(proxy,
 """			return response, nil
 """,
 """			if generation != device.kszDoHUnderlayGeneration.Load() { return nil, errKSZDoHRouteUnavailable }
