@@ -853,7 +853,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                         withContext(Dispatchers.IO) {
                             MtProtoSecretStore(mainPreferences()).rotate()
                         }
-                        AmneziaMtProtoRelayService.start(applicationContext)
+                        AmneziaMtProtoRelayService.reconfigure(applicationContext)
                         delay(1_000L)
                         openLocalMtProtoInTelegram()
                         showStatus("Новый секрет создан. Импортируй обновлённую ссылку в Telegram; старую запись прокси удали.")
