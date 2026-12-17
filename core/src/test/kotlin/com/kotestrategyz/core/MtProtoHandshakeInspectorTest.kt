@@ -9,6 +9,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MtProtoHandshakeInspectorTest {
     private val secret = ByteArray(16) { (it * 7 + 3).toByte() }
@@ -49,11 +51,32 @@ class MtProtoHandshakeInspectorTest {
     }
 
     @Test
+    fun diagnosesAllThreeObfuscatedTransportMarkersWithoutExposingBytes() {
+        for (transport in MtProtoTransport.values()) {
+            val diagnosis = MtProtoHandshakeInspector.diagnose(
+                fixture(dc = 2, media = false, transport = transport), secret,
+            )
+            assertEquals(transport == MtProtoTransport.ABRIDGED, diagnosis.abridgedMarkerValid)
+            assertEquals(transport == MtProtoTransport.INTERMEDIATE, diagnosis.intermediateMarkerValid)
+            assertEquals(transport == MtProtoTransport.PREFERRED_PADDED_INTERMEDIATE, diagnosis.paddedIntermediateMarkerValid)
+            assertTrue(diagnosis.supportedDc)
+            assertEquals("recognized", diagnosis.reason)
+        }
+        val wrongSecret = MtProtoHandshakeInspector.diagnose(
+            fixture(dc = 2, media = false, transport = MtProtoTransport.ABRIDGED), ByteArray(16),
+        )
+        assertFalse(wrongSecret.abridgedMarkerValid)
+        assertFalse(wrongSecret.intermediateMarkerValid)
+        assertFalse(wrongSecret.paddedIntermediateMarkerValid)
+        assertEquals("secret_or_obfuscated_header_mismatch", wrongSecret.reason)
+    }
+
+    @Test
     fun reportsSafeFailureCategoriesWithoutExposingHandshakeOrSecret() {
         val valid = fixture(dc = 2, media = false, transport = MtProtoTransport.ABRIDGED)
         assertEquals("invalid_length", MtProtoHandshakeInspector.failureReason(valid.copyOf(63), secret))
         assertEquals("invalid_secret_length", MtProtoHandshakeInspector.failureReason(valid, ByteArray(15)))
-        assertEquals("secret_or_header_mismatch", MtProtoHandshakeInspector.failureReason(valid, ByteArray(16)))
+        assertEquals("secret_or_obfuscated_header_mismatch", MtProtoHandshakeInspector.failureReason(valid, ByteArray(16)))
         assertEquals("unsupported_dc", MtProtoHandshakeInspector.failureReason(
             fixture(dc = 6, media = false, transport = MtProtoTransport.ABRIDGED), secret,
         ))
