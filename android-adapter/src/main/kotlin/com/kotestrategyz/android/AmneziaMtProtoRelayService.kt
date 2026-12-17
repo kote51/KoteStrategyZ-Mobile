@@ -218,7 +218,14 @@ class AmneziaMtProtoRelayService : Service() {
                         prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
                         AmneziaWgController.isRunning() && hasUsableAwgNetwork()
                     ) {
-                        awaitAwgReadyForCandidateProbe()
+                        val awgReady = awaitAwgReadyForCandidateProbe()
+                        if (!awgReady) {
+                            KszEventLog.record(applicationContext, "mtproto_auto_awg_startup_not_ready", "WARN", mapOf(
+                                "reason" to "peer_handshake_or_awg_dns_not_ready",
+                                "fallback" to "validated_physical_network_only",
+                                "handshake_age_s" to handshakeAge(),
+                            ))
+                        }
                     }
                     val binding = buildSelectedRouteBinding(prefs)
                     val server = MtProtoProxyServer(
