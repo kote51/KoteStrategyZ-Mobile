@@ -37,10 +37,10 @@ for required in (
     if required not in physical_route:
         raise SystemExit(f"Physical MTProto route must remain pinned and fail-closed: {required}")
 for method, required in (
-    ("fun resolveHost(host: String)", "requireStillValidated()"),
-    ("fun bindSocket(socket: Socket)", "requireStillValidated()"),
-    ("fun verifySocketSource(socket: Socket)", "requireStillValidated()"),
-    ("fun isReady()", "requireStillValidated()"),
+    ("fun resolveHost(host: String)", "requireStillSelectedAndValidated()"),
+    ("fun bindSocket(socket: Socket)", "requireStillSelectedAndValidated()"),
+    ("fun verifySocketSource(socket: Socket)", "requireStillSelectedAndValidated()"),
+    ("fun isReady()", "requireStillSelectedAndValidated()"),
 ):
     method_start = physical_route.index(method)
     method_end = physical_route.find("\n    }", method_start)
