@@ -145,6 +145,9 @@ jobs:
       - name: Test APK build trigger policy
         run: python3 scripts/test_apk_build_gate.py
 
+      - name: Test upstream-neutral ByeByeDPI adapter boundary
+        run: python3 scripts/test_byebyedpi_adapter.py
+
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
