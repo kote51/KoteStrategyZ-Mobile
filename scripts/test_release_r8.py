@@ -11,10 +11,10 @@ release = re.search(r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}", 
 if not release:
     raise SystemExit("Generated Android release build type was not found")
 block = release.group(1)
-minify_values = re.findall(r"^\\s*isMinifyEnabled\\s*=\\s*(true|false)\\s*$", block, re.M)
+minify_values = re.findall(r"^\s*isMinifyEnabled\s*=\s*(true|false)\s*$", block, re.M)
 if minify_values != ["true"]:
     raise SystemExit(f"KSZ release must contain exactly one isMinifyEnabled = true assignment; found {minify_values}")
-shrink_values = re.findall(r"^\\s*isShrinkResources\\s*=\\s*(true|false)\\s*$", block, re.M)
+shrink_values = re.findall(r"^\s*isShrinkResources\s*=\s*(true|false)\s*$", block, re.M)
 if shrink_values != ["false"]:
     raise SystemExit(f"Resource shrinking must contain exactly one isShrinkResources = false assignment; found {shrink_values}")
 for token in (
