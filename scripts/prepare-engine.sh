@@ -1,6 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Hosted runners occasionally lose outbound GitHub connectivity for a few
+# seconds. Retry network operations with bounded exponential backoff; failed
+# clone attempts are removed so the next attempt starts from a clean directory.
+retry_git() {
+  local attempt=1
+  local max_attempts=4
+  local delay=5
+  local clone_target=""
+  if [[ "${1:-}" == "clone" ]]; then
+    clone_target="${@: -1}"
+  fi
+  while true; do
+    if git "$@"; then
+      return 0
+    fi
+    local status=$?
+    if (( attempt >= max_attempts )); then
+      echo "git $* failed after $attempt attempts (exit $status)" >&2
+      return "$status"
+    fi
+    echo "git $* failed (attempt $attempt/$max_attempts); retrying in ${delay}s..." >&2
+    if [[ -n "$clone_target" ]]; then
+      rm -rf "$clone_target"
+    fi
+    sleep "$delay"
+    attempt=$((attempt + 1))
+    delay=$((delay * 2))
+  done
+}
+
 ENGINE_DIR="${ENGINE_DIR:-engine/ByeDPIAndroid}"
 ENGINE_REPO="https://github.com/dovecoteescapee/ByeDPIAndroid.git"
 ENGINE_REF="${ENGINE_REF:-v1.2.0}"
@@ -15,11 +45,11 @@ APP_CORE="${ENGINE_DIR}/app/src/main/java/com/kotestrategyz/core"
 
 mkdir -p "$(dirname "$ENGINE_DIR")"
 if [[ ! -d "$ENGINE_DIR/.git" ]]; then
-  git clone --depth 1 --branch "$ENGINE_REF" --recurse-submodules "$ENGINE_REPO" "$ENGINE_DIR"
+  retry_git clone --depth 1 --branch "$ENGINE_REF" --recurse-submodules "$ENGINE_REPO" "$ENGINE_DIR"
 else
-  git -C "$ENGINE_DIR" fetch --tags --depth 1 origin "$ENGINE_REF"
+  retry_git -C "$ENGINE_DIR" fetch --tags --depth 1 origin "$ENGINE_REF"
   git -C "$ENGINE_DIR" checkout --detach "$ENGINE_REF"
-  git -C "$ENGINE_DIR" submodule update --init --recursive
+  retry_git -C "$ENGINE_DIR" submodule update --init --recursive
 fi
 
 # Fetch and verify the selected upstream independently of the current fallback.
@@ -27,11 +57,11 @@ fi
 # have been ported and the new generated Android build passes.
 mkdir -p "$(dirname "$BYEBYEDPI_UPSTREAM_DIR")"
 if [[ ! -d "$BYEBYEDPI_UPSTREAM_DIR/.git" ]]; then
-  git clone --no-checkout https://github.com/romanvht/ByeByeDPI.git "$BYEBYEDPI_UPSTREAM_DIR"
+  retry_git clone --no-checkout https://github.com/romanvht/ByeByeDPI.git "$BYEBYEDPI_UPSTREAM_DIR"
 fi
-git -C "$BYEBYEDPI_UPSTREAM_DIR" fetch --depth 1 origin "$BYEBYEDPI_UPSTREAM_REF"
+retry_git -C "$BYEBYEDPI_UPSTREAM_DIR" fetch --depth 1 origin "$BYEBYEDPI_UPSTREAM_REF"
 git -C "$BYEBYEDPI_UPSTREAM_DIR" checkout --detach "$BYEBYEDPI_UPSTREAM_REF"
-git -C "$BYEBYEDPI_UPSTREAM_DIR" submodule update --init --recursive
+retry_git -C "$BYEBYEDPI_UPSTREAM_DIR" submodule update --init --recursive
 python3 scripts/verify-byebyedpi-upstream.py "$BYEBYEDPI_UPSTREAM_DIR" \
   "$BYEBYEDPI_UPSTREAM_REF" "$BYEBYEDPI_NATIVE_REF"
 python3 scripts/patch-byebyedpi-native.py "$BYEBYEDPI_UPSTREAM_DIR"
@@ -48,7 +78,7 @@ if [[ ! -e "$BYEDPI_CORE_DIR/.git" ]]; then
   echo "ByeDPI native submodule missing: $BYEDPI_CORE_DIR" >&2
   exit 1
 fi
-git -C "$BYEDPI_CORE_DIR" fetch --depth 1 origin "$BYEDPI_CORE_REF"
+retry_git -C "$BYEDPI_CORE_DIR" fetch --depth 1 origin "$BYEDPI_CORE_REF"
 git -C "$BYEDPI_CORE_DIR" checkout --detach "$BYEDPI_CORE_REF"
 ACTUAL_BYEDPI_CORE_REF="$(git -C "$BYEDPI_CORE_DIR" rev-parse HEAD)"
 if [[ "$ACTUAL_BYEDPI_CORE_REF" != "$BYEDPI_CORE_REF" ]]; then
@@ -61,11 +91,11 @@ echo "KSZ ByeDPI native core pinned: $ACTUAL_BYEDPI_CORE_REF"
 AWG_REF="v3.1.20260814"
 AWG_SOURCE="${ENGINE_DIR}/awg-upstream"
 if [[ ! -d "$AWG_SOURCE/.git" ]]; then
-  git clone --depth 1 --branch "$AWG_REF" --recurse-submodules https://github.com/amnezia-vpn/amneziawg-android.git "$AWG_SOURCE"
+  retry_git clone --depth 1 --branch "$AWG_REF" --recurse-submodules https://github.com/amnezia-vpn/amneziawg-android.git "$AWG_SOURCE"
 else
-  git -C "$AWG_SOURCE" fetch --tags --depth 1 origin "$AWG_REF"
+  retry_git -C "$AWG_SOURCE" fetch --tags --depth 1 origin "$AWG_REF"
   git -C "$AWG_SOURCE" checkout --detach "$AWG_REF"
-  git -C "$AWG_SOURCE" submodule update --init --recursive
+  retry_git -C "$AWG_SOURCE" submodule update --init --recursive
 fi
 rm -rf "$ENGINE_DIR/awg-tunnel"
 cp -R "$AWG_SOURCE/tunnel" "$ENGINE_DIR/awg-tunnel"
@@ -110,9 +140,9 @@ PY_AWG_GO_VERSION
 # observer is compiled into the existing AWG TUN loop, not a second VPN.
 AWG_GO_SOURCE="$ENGINE_DIR/awg-tunnel/tools/libwg-go/amneziawg-go"
 if [[ ! -d "$AWG_GO_SOURCE/.git" ]]; then
-  git clone --depth 1 --branch "$AWG_REF" https://github.com/amnezia-vpn/amneziawg-go.git "$AWG_GO_SOURCE"
+  retry_git clone --depth 1 --branch "$AWG_REF" https://github.com/amnezia-vpn/amneziawg-go.git "$AWG_GO_SOURCE"
 else
-  git -C "$AWG_GO_SOURCE" fetch --tags --depth 1 origin "$AWG_REF"
+  retry_git -C "$AWG_GO_SOURCE" fetch --tags --depth 1 origin "$AWG_REF"
   git -C "$AWG_GO_SOURCE" checkout --detach "$AWG_REF"
 fi
 python3 scripts/patch-awg-tun-inspector.py "$AWG_GO_SOURCE"
