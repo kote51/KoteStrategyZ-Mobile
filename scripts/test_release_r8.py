@@ -28,7 +28,11 @@ for token in (
         raise SystemExit("Required KSZ R8 keep rule missing: " + token)
 if "python3 scripts/patch-r8-config.py engine/ByeDPIAndroid" not in workflow:
     raise SystemExit("CI does not apply the guarded R8 configuration")
-if "./gradlew --no-daemon :app:minifyReleaseWithR8" not in workflow:
+r8_invocation = re.search(
+    r"(?m)^\\s*\\./gradlew\\b[^\\n]*\\b:app:minifyReleaseWithR8\\b[^\\n]*$",
+    workflow,
+)
+if not r8_invocation:
     raise SystemExit("CI does not execute the release R8 minification task")
 if "Build APK" in workflow and "minifyReleaseWithR8" not in workflow:
     raise SystemExit("Release minification task is missing")
