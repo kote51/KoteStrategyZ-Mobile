@@ -597,7 +597,25 @@ class MtProtoProxyServer(
         // Serialize admission and route selection together. The circuit breaker
         // must gate even a persisted last-good route; otherwise a warm cache can
         // silently bypass OPEN cooldown and create unbounded upstream attempts.
-        relaySelectionLock.lock()
+        // A slow/unreachable DC must not leave other accepted Telegram
+        // sessions queued behind this single-flight transport selection for tens
+        // of seconds. Let one session own the probe; fail concurrent sessions
+        // quickly so Telegram can retry after the route result is cached.
+        val selectionLockWaitMs = 500L
+        val lockAcquired = try {
+            relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("MTPROTO_ROUTE_SELECTION_INTERRUPTED", interrupted)
+        }
+        if (!lockAcquired) {
+            record("mtproto_dc_skipped", "WARN", mapOf(
+                "dc" to route.dcId.toString(),
+                "reason" to "route_selection_busy",
+                "wait_ms" to selectionLockWaitMs.toString(),
+            ))
+            throw IOException("MTPROTO_ROUTE_SELECTION_BUSY")
+        }
         try {
             val admission = circuitBreaker.acquire()
             if (admission.halfOpen) {
