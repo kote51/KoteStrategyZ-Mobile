@@ -13,10 +13,12 @@ retry_git() {
     clone_target="${@: -1}"
   fi
   while true; do
+    local status=0
     if git "$@"; then
       return 0
+    else
+      status=$?
     fi
-    local status=$?
     if (( attempt >= max_attempts )); then
       echo "git $* failed after $attempt attempts (exit $status)" >&2
       return "$status"
