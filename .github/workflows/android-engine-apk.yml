@@ -268,15 +268,19 @@ jobs:
       - name: Execute release R8 minification without APK packaging
         working-directory: engine/ByeDPIAndroid
         run: |
+          set -euo pipefail
           chmod +x gradlew
           # Re-apply the guarded release configuration immediately before Gradle
           # configures the task graph. This prevents later generated-engine
           # preparation steps from silently restoring the upstream minify=false.
           python3 "$GITHUB_WORKSPACE/scripts/patch-r8-config.py" .
           python3 "$GITHUB_WORKSPACE/scripts/test_release_r8.py"
-          ./gradlew --no-daemon :app:tasks --all | tee /tmp/ksz-gradle-tasks.txt
-          grep -Eq '(^|[[:space:]])minifyReleaseWithR8([[:space:]]|$)' /tmp/ksz-gradle-tasks.txt
-          ./gradlew --no-daemon :app:minifyReleaseWithR8
+          echo "Effective generated release build type:"
+          sed -n '/buildTypes[[:space:]]*{/,/compileOptions[[:space:]]*{/p' app/build.gradle.kts
+          # Invoke the R8 task directly: the task-list text is not a reliable
+          # capability check across Gradle/AGP versions and previously stopped
+          # the job before Gradle could report or execute the requested task.
+          ./gradlew --no-daemon --no-configuration-cache --rerun-tasks :app:minifyReleaseWithR8 --info
           test ! -e app/build/outputs/apk/release/app-release.apk
 
       - name: Prepare release signing
