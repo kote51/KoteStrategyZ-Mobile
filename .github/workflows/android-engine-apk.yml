@@ -195,7 +195,11 @@ jobs:
             test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = "1"
             adb -s emulator-5554 shell getprop ro.build.version.sdk
             chmod +x gradlew
-            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+            ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+            adb -s emulator-5554 install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+            adb -s emulator-5554 install --no-streaming -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb -s emulator-5554 shell pm list instrumentation
+            adb -s emulator-5554 shell am instrument -w -r com.kotestrategyz.mobile.test/androidx.test.runner.AndroidJUnitRunner
 
       - name: Verify pinned ByeByeDPI strategy and domain assets
         run: python3 scripts/test_byebyedpi_assets.py engine/ByeByeDPI engine/ByeDPIAndroid
