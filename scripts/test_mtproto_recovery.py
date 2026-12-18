@@ -100,7 +100,8 @@ required_backoff = [
     "mtproto_dc_skipped",
     "remaining_ms",
     "mtproto_relay_circuit_half_open_probe",
-    "relaySelectionLock.lock()",
+    "val selectionLockWaitMs = 500L",
+    "relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     "relaySelectionLock.unlock()",
     "probeWebSocketTargetsSequential(",
     "settings.simpleUpstreamMode",
@@ -121,7 +122,7 @@ connect_end = server.index("private data class ConnectedWebSocketCandidate", con
 connect_body = server[connect_start:connect_end]
 admission_pos = connect_body.find("val admission = circuitBreaker.acquire()")
 cache_pos = connect_body.find("MtProtoLastGoodRouteStore.load(eventContext, route.dcId)")
-lock_pos = connect_body.find("relaySelectionLock.lock()")
+lock_pos = connect_body.find("relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)")
 if min(admission_pos, cache_pos, lock_pos) < 0 or not (lock_pos < admission_pos < cache_pos):
     raise SystemExit("MTProto circuit admission must occur under selection lock before last-good cache access")
 if "throw IOException(\"MTPROTO_CIRCUIT_OPEN\")" not in connect_body[admission_pos:cache_pos]:
