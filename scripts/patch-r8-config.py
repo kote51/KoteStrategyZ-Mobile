@@ -17,11 +17,24 @@ if not match:
 block = match.group(1)
 
 def set_boolean(block: str, name: str, value: bool) -> str:
-    pattern = rf"^([ \t]*){name}\s*=\s*(?:true|false)\s*$"
-    updated, count = re.subn(pattern, rf"\g<1>{name} = {str(value).lower()}", block, count=1, flags=re.M)
-    if count == 0:
-        updated = block.rstrip() + f"\n            {name} = {str(value).lower()}\n"
-    return updated
+    # Generated upstream Gradle files may already contain the property. Replace
+    # every occurrence and collapse duplicates: a later assignment otherwise
+    # overrides the guarded value (e.g. true followed by false).
+    pattern = re.compile(rf"^([ \t]*){re.escape(name)}\s*=\s*(?:true|false)\s*$")
+    lines = block.splitlines()
+    updated = []
+    found = False
+    for line in lines:
+        match = pattern.fullmatch(line)
+        if not match:
+            updated.append(line)
+            continue
+        if not found:
+            updated.append(f"{match.group(1)}{name} = {str(value).lower()}")
+            found = True
+    if not found:
+        updated.append(f"            {name} = {str(value).lower()}")
+    return "\n".join(updated) + ("\n" if block.endswith("\n") else "")
 
 block = set_boolean(block, "isMinifyEnabled", True)
 # Resource shrinking is deliberately separate: enable code shrinking first,
