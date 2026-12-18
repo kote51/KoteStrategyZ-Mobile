@@ -11,16 +11,16 @@ root = Path(sys.argv[1])
 gradle = root / "app/build.gradle.kts"
 rules = root / "app/proguard-rules.pro"
 source = gradle.read_text(encoding="utf-8")
-match = re.search(r"buildTypes\\s*\\{(?:(?!^\\s*\\}).)*?release\\s*\\{(.*?)^\\s*\\}", source, re.S | re.M)
+match = re.search(r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}", source, re.S | re.M)
 if not match:
     raise SystemExit("Generated Android release build type was not found")
 block = match.group(1)
 
 def set_boolean(block: str, name: str, value: bool) -> str:
-    pattern = rf"^([ \\t]*){name}\\s*=\\s*(?:true|false)\\s*$"
-    updated, count = re.subn(pattern, rf"\\g<1>{str(value).lower()}", block, count=1, flags=re.M)
+    pattern = rf"^([ \t]*){name}\s*=\s*(?:true|false)\s*$"
+    updated, count = re.subn(pattern, rf"\g<1>{str(value).lower()}", block, count=1, flags=re.M)
     if count == 0:
-        updated = block.rstrip() + f"\\n            {name} = {str(value).lower()}\\n"
+        updated = block.rstrip() + f"\n            {name} = {str(value).lower()}\n"
     return updated
 
 block = set_boolean(block, "isMinifyEnabled", True)
@@ -58,12 +58,12 @@ keep_rules = """
 existing = rules.read_text(encoding="utf-8") if rules.exists() else ""
 marker = "# KSZ R8 safety: preserve JNI entry points and names resolved from native code."
 if marker not in existing:
-    rules.write_text(existing.rstrip() + ("\\n\\n" if existing.strip() else "") + keep_rules, encoding="utf-8")
+    rules.write_text(existing.rstrip() + ("\n\n" if existing.strip() else "") + keep_rules, encoding="utf-8")
 
 # Fail closed if a future upstream Gradle template or rerun removes a required guard.
 final_gradle = gradle.read_text(encoding="utf-8")
 final_rules = rules.read_text(encoding="utf-8")
-final_match = re.search(r"buildTypes\\s*\\{(?:(?!^\\s*\\}).)*?release\\s*\\{(.*?)^\\s*\\}", final_gradle, re.S | re.M)
+final_match = re.search(r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}", final_gradle, re.S | re.M)
 if not final_match or "isMinifyEnabled = true" not in final_match.group(1):
     raise SystemExit("R8 is not enabled in the generated release build")
 if "isShrinkResources = false" not in final_match.group(1):
