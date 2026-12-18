@@ -338,6 +338,7 @@ jobs:
           PY_CHECK
           done
 
+# minSdk is Android 9 (API 28): V2 is the minimum required scheme.
       - name: Normalize APK signing schemes for Android compatibility
         if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true)) && steps.signing.outputs.ready == 'true' }}
         run: |
