@@ -21,6 +21,11 @@ class AdrChangePolicyTests(unittest.TestCase):
     def test_existing_adr_reference_passes(self):
         self.assertEqual(module.validate_commit("Fix route handover\n\nADR: ADR-0004", ["core/NetworkHandover.kt"], {"0004"}), [])
 
+    def test_mtproto_proxy_change_references_local_relay_adr(self):
+        message = "Bound MTProto proxy admission\n\nADR: ADR-0008"
+        changed = ["android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt"]
+        self.assertEqual(module.validate_commit(message, changed, {"0008"}), [])
+
     def test_unknown_adr_reference_fails(self):
         errors = module.validate_commit("Change TUN\n\nADR: ADR-9999", ["core/TunOwner.kt"], {"0001"})
         self.assertTrue(any("missing ADR" in e for e in errors))
