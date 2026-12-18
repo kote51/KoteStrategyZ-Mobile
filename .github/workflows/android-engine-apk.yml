@@ -188,13 +188,50 @@ jobs:
           working-directory: engine/ByeDPIAndroid
           script: |
             adb devices -l
-            adb wait-for-device
-            python3 -c 'import subprocess,time; deadline=time.monotonic()+120; booted=False
-            while time.monotonic()<deadline:
-                result=subprocess.run(["adb","shell","getprop","sys.boot_completed"],capture_output=True,text=True)
-                if result.stdout.strip()=="1": booted=True; break
+            # ADB can briefly report the emulator as "offline" while the guest
+            # finishes starting. Poll the transport and boot property without
+            # passing a multiline Python program through shell quotes.
+            python3 - <<'PY'
+            import subprocess
+            import time
+
+            deadline = time.monotonic() + 180
+            next_reconnect = 0.0
+            next_status = 0.0
+            booted = False
+
+            while time.monotonic() < deadline:
+                now = time.monotonic()
+                state = subprocess.run(
+                    ["adb", "-s", "emulator-5554", "get-state"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                if state.returncode == 0 and state.stdout.strip() == "device":
+                    result = subprocess.run(
+                        ["adb", "-s", "emulator-5554", "shell", "getprop", "sys.boot_completed"],
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    if result.returncode == 0 and result.stdout.strip() == "1":
+                        booted = True
+                        break
+                elif now >= next_reconnect:
+                    print(f"Emulator ADB state: {state.stdout.strip() or state.stderr.strip() or 'unavailable'}; reconnecting offline transports")
+                    subprocess.run(["adb", "reconnect", "offline"], capture_output=True, text=True, timeout=15)
+                    next_reconnect = now + 15
+
+                if now >= next_status:
+                    print("Waiting for Android emulator boot completion...")
+                    next_status = now + 15
                 time.sleep(2)
-            if not booted: raise SystemExit("Android emulator did not finish booting within 120 seconds")'
+
+            if not booted:
+                raise SystemExit("Android emulator did not become ready within 180 seconds")
+            print("Android emulator boot completed.")
+            PY
             adb shell getprop ro.build.version.sdk
             chmod +x gradlew
             ./gradlew --no-daemon :app:connectedDebugAndroidTest
