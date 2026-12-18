@@ -1524,6 +1524,31 @@ class AmneziaWgActivity : AppCompatActivity() {
             .setTitle("Белые списки KSZ")
             .setItems(labels) { _, index -> showWhitelistSourceActions(sources[index]) }
             .setPositiveButton("Добавить источник") { _, _ -> showAddWhitelistSourceDialog() }
+            .setNeutralButton("Добавить MTS community feed") { _, _ ->
+                val source = com.kotestrategyz.core.WhitelistSource(
+                    id = "ru-mts-community-cidr",
+                    name = "RU mobile allowlist research · MTS sample",
+                    manifestUrl = "https://raw.githubusercontent.com/escapingworm/russia-whitelist/refs/heads/main/ru-whitelist-cidr.txt",
+                    maintainer = "escapingworm",
+                    license = "MIT",
+                    tier = com.kotestrategyz.core.WhitelistSourceTier.COMMUNITY,
+                    format = com.kotestrategyz.core.WhitelistSourceFormat.CIDR_TEXT,
+                    purpose = com.kotestrategyz.core.WhitelistPurpose.UNCLASSIFIED,
+                )
+                lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            SavedWhitelistSourcesStore.upsertCommunity(applicationContext, source)
+                        }
+                    }
+                    result.onFailure {
+                        showStatus("Не удалось добавить MTS community feed: ${it.message ?: it.javaClass.simpleName}")
+                    }.onSuccess {
+                        refreshWhitelistSourcesLabel()
+                        showStatus("MTS community feed добавлен. Он остаётся COMMUNITY и UNCLASSIFIED; маршруты не меняются.")
+                    }
+                }
+            }
             .setNegativeButton("Закрыть", null)
         if (sources.isEmpty()) {
             builder.setMessage(
