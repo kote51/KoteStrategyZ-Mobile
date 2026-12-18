@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 gradle = (root / "engine/ByeDPIAndroid/app/build.gradle.kts").read_text(encoding="utf-8")
 rules = (root / "engine/ByeDPIAndroid/app/proguard-rules.pro").read_text(encoding="utf-8")
 workflow = (root / ".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
-release = re.search(r"buildTypes\\s*\\{(?:(?!^\\s*\\}).)*?release\\s*\\{(.*?)^\\s*\\}", gradle, re.S | re.M)
+release = re.search(r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}", gradle, re.S | re.M)
 if not release:
     raise SystemExit("Generated Android release build type was not found")
 block = release.group(1)
