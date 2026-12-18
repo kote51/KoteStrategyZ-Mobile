@@ -46,7 +46,13 @@ jobs:
             echo "base=$PR_BASE" >> "$GITHUB_OUTPUT"
             echo "head=$PR_HEAD" >> "$GITHUB_OUTPUT"
           else
-            echo "base=$PUSH_BEFORE" >> "$GITHUB_OUTPUT"
+            if git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+              BASE="$PUSH_BEFORE"
+            else
+              BASE="$(git merge-base "$PUSH_HEAD" origin/main)"
+              echo "::warning::Push base is unavailable (force-push); validating from origin/main merge base: $BASE"
+            fi
+            echo "base=$BASE" >> "$GITHUB_OUTPUT"
             echo "head=$PUSH_HEAD" >> "$GITHUB_OUTPUT"
           fi
       - name: Test ADR change policy rules
