@@ -19,7 +19,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
@@ -47,10 +48,18 @@ class MtProtoProxyServer(
     /** IPv6 is deliberately restricted to the verified physical DIRECT route. */
     private val allowIpv6DirectRoute: Boolean = false,
 ) : Closeable {
-    private val clientSlots = Semaphore(maxConcurrentClients.also { require(it in 1..256) })
+    private val maxSessionWorkers = maxConcurrentClients.also { require(it in 1..256) }
+    private val clientSlots = Semaphore(maxSessionWorkers * 3)
     private val running = AtomicBoolean(false)
-    @Volatile private var handlers: ExecutorService = Executors.newCachedThreadPool()
+    @Volatile private var handlers: ExecutorService = newHandlerPool(maxConcurrentClients)
     private val clients = ConcurrentHashMap<Socket, Boolean>()
+    private data class ClientRateWindow(var startedAtMs: Long, var count: Int)
+    private val clientRateWindows = ConcurrentHashMap<String, ClientRateWindow>()
+    private val acceptedSinceStats = AtomicLong(0L)
+    private val lastStatsAtMs = AtomicLong(0L)
+    private val directTcpTimeoutCycles = AtomicLong(0L)
+    private val directUnavailableUntilMs = AtomicLong(0L)
+    @Volatile private var lastWebSocketRaceAllTcpTimeouts = false
     private val sessionSequence = AtomicLong(0L)
     // Exactly one transport-selection chain may be in flight.
     private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
@@ -86,7 +95,7 @@ class MtProtoProxyServer(
             if (listener != null || acceptThread != null) {
                 closeInternal("stale_listener_before_restart")
             }
-            if (handlers.isShutdown) handlers = Executors.newCachedThreadPool()
+            if (handlers.isShutdown) handlers = newHandlerPool(maxSessionWorkers)
 
             check(running.compareAndSet(false, true)) { "MTProto proxy already started" }
             var server: ServerSocket? = null
@@ -104,16 +113,20 @@ class MtProtoProxyServer(
                         try {
                             val client = boundServer.accept()
                             if (!clientSlots.tryAcquire()) {
+                                // Keep excess connections in the kernel accept backlog briefly.
+                                runCatching { Thread.sleep(3_500L) }
                                 runCatching { client.close() }
                                 continue
                             }
                             clients[client] = true
                             val sessionId = "mt${sessionSequence.incrementAndGet()}"
-                            record("mtproto_client_socket_accepted", details = mapOf("session_id" to sessionId))
+                            acceptedSinceStats.incrementAndGet()
+                            val rateLimited = !allowClientSession(client.inetAddress?.hostAddress ?: "unknown")
+                            recordSessionRateIfDue()
                             try {
                                 workerPool.execute {
                                     try {
-                                        handleClient(client, sessionId)
+                                        handleClient(client, sessionId, rateLimited)
                                     } finally {
                                         clients.remove(client)
                                         clientSlots.release()
@@ -123,6 +136,7 @@ class MtProtoProxyServer(
                             } catch (rejected: RejectedExecutionException) {
                                 clients.remove(client)
                                 clientSlots.release()
+                                runCatching { Thread.sleep(3_500L) }
                                 runCatching { client.close() }
                             }
                         } catch (error: IOException) {
@@ -287,7 +301,11 @@ class MtProtoProxyServer(
         return bytes to timedOut
     }
 
-    private fun handleClient(client: Socket, sessionId: String) {
+    private fun handleClient(client: Socket, sessionId: String, rateLimited: Boolean = false) {
+        if (rateLimited) {
+            runCatching { Thread.sleep(3_500L) }
+            return
+        }
         var transport: RelayTransport? = null
         var closeSession: (() -> Unit)? = null
         var clientDcId: Int? = null
@@ -299,10 +317,6 @@ class MtProtoProxyServer(
             val handshakeRead = readClientHandshake(client.getInputStream())
             val handshake = handshakeRead.first
             val handshakeTimedOut = handshakeRead.second
-            record("mtproto_client_handshake_received", details = mapOf(
-                "session_id" to sessionId,
-                "bytes" to handshake.size.toString(),
-            ))
             val localSecret = settings.secretBytes()
             if (handshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
                 val failureReason = if (handshakeTimedOut) "timeout_partial" else "invalid_length"
@@ -312,6 +326,8 @@ class MtProtoProxyServer(
                     "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
                     "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
                     "client_port" to client.port.toString(),
+                    "first_bytes_class" to classifyFirstBytes(handshake),
+                    "transport_tag_guess" to "unknown",
                 ))
                 throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
             }
@@ -331,6 +347,8 @@ class MtProtoProxyServer(
                     "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
                     "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
                     "client_port" to client.port.toString(),
+                    "first_bytes_class" to classifyFirstBytes(handshake),
+                    "transport_tag_guess" to transportTagGuess(diagnosis),
                 ))
                 throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
             }
@@ -351,6 +369,19 @@ class MtProtoProxyServer(
             client.soTimeout = 0
             val route = MtProtoDcRouteCatalog.route(parsed.dcId, parsed.isMedia)
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
+            val breakerSnapshot = circuitBreakerFor(parsed.dcId).snapshot()
+            val breakerRemaining = (breakerSnapshot.openedAtMs + breakerSnapshot.waitMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            if ((breakerSnapshot.state == MtProtoCircuitBreaker.State.OPEN && breakerRemaining > 0L) ||
+                breakerSnapshot.state == MtProtoCircuitBreaker.State.HALF_OPEN ||
+                (awaitUpstreamReady != null && !awaitUpstreamReady.invoke())) {
+                record("mtproto_client_admission_deferred", "WARN", mapOf(
+                    "dc" to parsed.dcId.toString(),
+                    "reason" to if (breakerSnapshot.state == MtProtoCircuitBreaker.State.HALF_OPEN) "circuit_half_open" else if (breakerRemaining > 0L) "circuit_open" else "upstream_not_ready",
+                    "hold_ms" to "3500",
+                ))
+                Thread.sleep(3_500L)
+                throw IOException("MTPROTO_UPSTREAM_NOT_READY")
+            }
             val selected = connectRelay(route, handshake)
             upstreamReady = true
             sessionStartedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -520,6 +551,21 @@ class MtProtoProxyServer(
                 throw IOException("MTPROTO_UNDERLAY_CHANGED_DURING_CONNECT")
             }
         }
+        if (routeLabel.contains("direct", ignoreCase = true)) {
+            val unavailableUntil = directUnavailableUntilMs.get()
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (unavailableUntil > now) {
+                publishDirectUnavailable()
+                record("mtproto_direct_probe_suppressed", "WARN", mapOf(
+                    "dc" to route.dcId.toString(), "retry_in_ms" to (unavailableUntil - now).toString(),
+                ))
+                throw IOException("MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN")
+            } else if (unavailableUntil != 0L) {
+                directUnavailableUntilMs.set(0L)
+                directTcpTimeoutCycles.set(0L)
+                clearDirectUnavailable()
+            }
+        }
         val circuitBreaker = circuitBreakerFor(route.dcId)
 
         fun openLastGood(cached: MtProtoLastGoodRoute): SelectedRelayTransport {
@@ -636,6 +682,7 @@ class MtProtoProxyServer(
                     bypassNegativeCache = admission.halfOpen,
                 )
                 if (winner != null) {
+                    lastWebSocketRaceAllTcpTimeouts = false
                     try {
                         // Reuse the exact socket that won HTTP 101. Do not close it
                         // and reconnect, otherwise the race would not reduce latency.
@@ -671,6 +718,23 @@ class MtProtoProxyServer(
                     }
                 } else {
                     lastError = IOException("MTPROTO_WSS_CANDIDATES_FAILED")
+                    if (routeLabel.contains("direct", ignoreCase = true) && lastWebSocketRaceAllTcpTimeouts) {
+                        val cycles = directTcpTimeoutCycles.incrementAndGet()
+                        record("mtproto_direct_tcp_timeout_cycle", "WARN", mapOf(
+                            "dc" to route.dcId.toString(), "consecutive_cycles" to cycles.toString(),
+                            "all_addresses_timed_out" to "true",
+                        ))
+                        if (cycles >= 3L) {
+                            directUnavailableUntilMs.set(android.os.SystemClock.elapsedRealtime() + 60_000L)
+                            publishDirectUnavailable()
+                            record("mtproto_direct_unavailable", "ERROR", mapOf(
+                                "dc" to route.dcId.toString(), "retry_in_ms" to "60000",
+                                "recommendation" to "enable_amneziawg",
+                            ))
+                        }
+                    } else if (routeLabel.contains("direct", ignoreCase = true)) {
+                        directTcpTimeoutCycles.set(0L)
+                    }
                 }
             } else {
                 lastError = IOException("MTPROTO_WSS_NO_CANDIDATES")
@@ -737,6 +801,7 @@ class MtProtoProxyServer(
         // The single half-open attempt is allowed to re-check candidates that
         // were cached during the previous outage; otherwise a 10-minute
         // negative cache can outlive the 30-second circuit and prevent recovery.
+        lastWebSocketRaceAllTcpTimeouts = false
         val eligible = targets.filterNot { target ->
             val failed = !bypassNegativeCache &&
                 MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)
@@ -751,6 +816,8 @@ class MtProtoProxyServer(
         val pool = Executors.newFixedThreadPool(eligible.size)
         val completion = java.util.concurrent.ExecutorCompletionService<ConnectedWebSocketCandidate?>(pool)
         val claimed = AtomicBoolean(false)
+        val failedCandidates = java.util.concurrent.atomic.AtomicInteger(0)
+        val tcpTimeoutCandidates = java.util.concurrent.atomic.AtomicInteger(0)
         val futures = mutableListOf<java.util.concurrent.Future<ConnectedWebSocketCandidate?>>()
         try {
             eligible.forEachIndexed { index, target ->
@@ -776,6 +843,8 @@ class MtProtoProxyServer(
                             null
                         }
                     } catch (error: Exception) {
+                        failedCandidates.incrementAndGet()
+                        if (failureStage(error) == "tcp_connect" && hasSocketTimeoutCause(error)) tcpTimeoutCandidates.incrementAndGet()
                         record("mtproto_ws_candidate_failed", "WARN", mapOf(
                             "dc" to route.dcId.toString(), "candidate_host" to target.host,
                             "candidate_ip" to target.address, "stage" to failureStage(error),
@@ -793,6 +862,8 @@ class MtProtoProxyServer(
                 }
                 if (result != null) return result
             }
+            lastWebSocketRaceAllTcpTimeouts = eligible.size == 3 &&
+                failedCandidates.get() == eligible.size && tcpTimeoutCandidates.get() == eligible.size
             return null
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -1288,6 +1359,31 @@ class MtProtoProxyServer(
         return "unknown"
     }
 
+    private fun hasSocketTimeoutCause(error: Throwable?): Boolean {
+        var current = error
+        while (current != null) {
+            if (current is java.net.SocketTimeoutException) return true
+            current = current.cause
+        }
+        return false
+    }
+
+    private fun publishDirectUnavailable() {
+        val context = eventContext ?: return
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putBoolean("ksz_mtproto_direct_unavailable", true)
+            .putLong("ksz_mtproto_direct_unavailable_until_wall", System.currentTimeMillis() + 60_000L)
+            .apply()
+    }
+
+    private fun clearDirectUnavailable() {
+        val context = eventContext ?: return
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putBoolean("ksz_mtproto_direct_unavailable", false)
+            .remove("ksz_mtproto_direct_unavailable_until_wall")
+            .apply()
+    }
+
     private fun isRouteBindingFailure(error: Throwable?): Boolean {
         var current = error
         while (current != null) {
@@ -1300,11 +1396,59 @@ class MtProtoProxyServer(
         return false
     }
 
+    private fun allowClientSession(address: String): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        var allowed = true
+        clientRateWindows.compute(address) { _, previous ->
+            val window = previous ?: ClientRateWindow(now, 0)
+            synchronized(window) {
+                if (now - window.startedAtMs >= 1_000L) { window.startedAtMs = now; window.count = 0 }
+                window.count++
+                allowed = window.count <= 5
+            }
+            window
+        }
+        if (clientRateWindows.size > 2_048) clientRateWindows.entries.removeIf { now - it.value.startedAtMs > 60_000L }
+        return allowed
+    }
+
+    private fun recordSessionRateIfDue() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val previous = lastStatsAtMs.get()
+        if (now - previous < 5_000L || !lastStatsAtMs.compareAndSet(previous, now)) return
+        val count = acceptedSinceStats.getAndSet(0L)
+        val elapsed = if (previous == 0L) 5_000L else (now - previous).coerceAtLeast(1L)
+        record("mtproto_sessions_per_sec", details = mapOf(
+            "sessions_per_sec" to String.format(java.util.Locale.US, "%.2f", count * 1_000.0 / elapsed),
+            "window_ms" to elapsed.toString(), "active_sessions" to clients.size.toString(),
+        ))
+    }
+
+    private fun classifyFirstBytes(bytes: ByteArray): String {
+        if (bytes.size >= 2 && bytes[0] == 0x16.toByte() && bytes[1] == 0x03.toByte()) return "tls_clienthello"
+        val prefix = bytes.take(8).toByteArray().toString(Charsets.US_ASCII)
+        if (listOf("GET ", "POST ", "HEAD ", "PUT ", "OPTIONS", "CONNECT ").any { prefix.startsWith(it) }) return "http"
+        return "obfuscated_random"
+    }
+
+    private fun transportTagGuess(diagnosis: com.kotestrategyz.core.MtProtoHandshakeDiagnosis): String = when {
+        diagnosis.abridgedMarkerValid -> "abridged"
+        diagnosis.intermediateMarkerValid -> "intermediate"
+        diagnosis.paddedIntermediateMarkerValid -> "padded_intermediate"
+        else -> "unknown"
+    }
+
     private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {
         eventContext?.let { KszEventLog.record(it, event, level, mapOf("route" to routeLabel) + details) }
     }
 
     companion object {
+        private fun newHandlerPool(maxWorkers: Int): ExecutorService = ThreadPoolExecutor(
+            maxWorkers, maxWorkers, 0L, TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue<Runnable>((maxWorkers * 2).coerceAtLeast(16)),
+            { runnable -> Thread(runnable, "KSZ-MTProto-Session").apply { isDaemon = true } },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
         private const val TAG = "KSZ-MTProto"
         private const val TCP_FALLBACK_DELAY_MS = 2_000L
         private val listenerLifecycleLock = Any()

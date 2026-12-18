@@ -5,6 +5,9 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -80,6 +83,40 @@ class MtProtoHandshakeInspectorTest {
         assertEquals("unsupported_dc", MtProtoHandshakeInspector.failureReason(
             fixture(dc = 6, media = false, transport = MtProtoTransport.ABRIDGED), secret,
         ))
+    }
+
+
+    @Test
+    fun acceptsTwoHundredConcurrentObfuscated2HandshakesWithOneSharedSecret() {
+        val workers = 200
+        val pool = Executors.newFixedThreadPool(workers)
+        val ready = CountDownLatch(workers)
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val failures = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        repeat(workers) { index ->
+            pool.execute {
+                ready.countDown()
+                try {
+                    check(start.await(10, TimeUnit.SECONDS))
+                    val transport = MtProtoTransport.values()[index % MtProtoTransport.values().size]
+                    val packet = MtProtoProbeHandshake.create(secret, 2, transport)
+                    val parsed = MtProtoHandshakeInspector.inspect(packet, secret)
+                    if (parsed == null || parsed.dcId != 2 || parsed.transport != transport) {
+                        failures.add("handshake-$index")
+                    } else if (MtProtoCryptoSession.create(packet, secret) == null) {
+                        failures.add("crypto-$index")
+                    }
+                } catch (failure: Throwable) {
+                    failures.add("worker-$index:" + failure.javaClass.simpleName)
+                } finally { done.countDown() }
+            }
+        }
+        assertTrue(ready.await(10, TimeUnit.SECONDS), "All 200 workers must be ready")
+        start.countDown()
+        assertTrue(done.await(30, TimeUnit.SECONDS), "All 200 handshakes must complete")
+        pool.shutdownNow()
+        assertTrue(failures.isEmpty(), "Concurrent handshake failures: " + failures.joinToString())
     }
 
     private fun fixture(dc: Int, media: Boolean, transport: MtProtoTransport): ByteArray {

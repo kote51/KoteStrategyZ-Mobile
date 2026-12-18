@@ -874,6 +874,12 @@ class AmneziaWgActivity : AppCompatActivity() {
      */
     private fun startLocalMtProtoAndOpenTelegram() {
         val prefs = mainPreferences()
+        val directUnavailableUntil = prefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
+        if (mtProtoRouteMode().startsWith("DIRECT") && prefs.getBoolean("ksz_mtproto_direct_unavailable", false) && System.currentTimeMillis() < directUnavailableUntil) {
+            telegramState.text = "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG."
+            showStatus("Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG.")
+            return
+        }
         if (prefs.getBoolean("ksz_mtproto_proxy_running", false)) {
             openLocalMtProtoInTelegram()
             return
@@ -912,9 +918,11 @@ class AmneziaWgActivity : AppCompatActivity() {
             check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING") {
                 "Сначала выбери режим маршрута и дождись запуска локального MTProto-релея."
             }
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(settings.telegramDeepLink()))
+            val deepLink = settings.telegramDeepLink()
+            telegramState.text = "Локальный MTProto: 127.0.0.1:${settings.port}\\n$deepLink"
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink))
             startActivity(intent)
-            showStatus("Открываю Telegram: локальный MTProto 127.0.0.1:${settings.port}. Подтверди добавление прокси в Telegram.")
+            showStatus("Открываю Telegram: 127.0.0.1:${settings.port}. Ссылка: $deepLink")
         }.onFailure { error ->
             showStatus(
                 if (error is android.content.ActivityNotFoundException) {
