@@ -11,9 +11,8 @@ activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Ne
 required_server = (
     "private val sessionSequence = AtomicLong(0L)",
     'val sessionId = "mt${sessionSequence.incrementAndGet()}"',
-    "handleClient(client, sessionId)",
-    "private fun handleClient(client: Socket, sessionId: String)",
-    "mtproto_client_handshake_received",
+    "handleClient(client, sessionId, rateLimited)",
+    "private fun handleClient(client: Socket, sessionId: String, rateLimited: Boolean = false)",
     "mtproto_client_handshake_accepted",
     "mtproto_client_session_started",
     "mtproto_relay_started",
@@ -28,6 +27,44 @@ if missing:
     raise SystemExit("MTProto session correlation/cleanup regression: missing " + ", ".join(missing))
 if server.count("closeOnce()") < 2:
     raise SystemExit("Both relay directions must use the shared close-once callback")
+
+# Bounded admission: 5 new sessions per client/IP per second, bounded worker
+# pool plus queue, and delayed close instead of immediate reset under overload.
+for token in (
+    "ThreadPoolExecutor",
+    "ArrayBlockingQueue<Runnable>",
+    "Semaphore(maxSessionWorkers * 3)",
+    "window.count <= 5",
+    "Thread.sleep(3_500L)",
+    "sessions_per_sec",
+):
+    if token not in server:
+        raise SystemExit(f"Bounded MTProto admission contract missing: {token}")
+if 'record("mtproto_client_handshake_received"' in server:
+    raise SystemExit("Per-session handshake-received event would reintroduce journal storms")
+
+# Rejected input logs only safe first-byte and transport classifications.
+for token in ("first_bytes_class", "transport_tag_guess", "tls_clienthello", "obfuscated_random"):
+    if token not in server:
+        raise SystemExit(f"Safe handshake classification missing: {token}")
+
+# DIRECT-only TCP-connect failures are gated after three complete address races.
+for token in (
+    "directTcpTimeoutCycles.incrementAndGet()",
+    "eligible.size == 3",
+    "tcpTimeoutCandidates.get() == eligible.size",
+    "cycles >= 3L",
+    "directUnavailableUntilMs.set(android.os.SystemClock.elapsedRealtime() + 60_000L)",
+    "MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN",
+):
+    if token not in server:
+        raise SystemExit(f"DIRECT unavailable/cooldown contract missing: {token}")
+if "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG." not in awg_activity:
+    raise SystemExit("DIRECT-unavailable guidance must be visible in the Telegram UI")
+if "telegramState.text = \"Локальный MTProto: 127.0.0.1:" not in awg_activity:
+    raise SystemExit("Telegram UI must display the active local proxy port")
+if "settings.telegramDeepLink()" not in awg_activity:
+    raise SystemExit("Telegram UI must expose the current tg://proxy link")
 
 # Transport selection is single-flight, but callers must not queue behind a
 # dead DC for the duration of several TCP timeouts. Enforce a short bounded wait.
