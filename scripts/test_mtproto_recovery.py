@@ -87,6 +87,9 @@ for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed
         raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
 if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
     raise SystemExit("MTProto session failure logging is not rate-limited")
+for item in ("recordPreUpstreamClose(clientDcId ?: 0, waited)", "suppressedPreUpstreamCloses++", '"avg_wait_ms" to averageWait.toString()'):
+    if item not in server:
+        raise SystemExit(f"MTProto pre-upstream close logging is not aggregated: {item}")
 if 'record("mtproto_client_session_closed", details = mapOf(' not in server or '"duration_ms"' not in server:
     raise SystemExit("MTProto live sessions must log their duration")
 
