@@ -66,6 +66,8 @@ if "telegramState.text = \"Локальный MTProto: 127.0.0.1:" not in awg_ac
     raise SystemExit("Telegram UI must display the active local proxy port")
 if "settings.telegramDeepLink()" not in awg_activity:
     raise SystemExit("Telegram UI must expose the current tg://proxy link")
+if r"\\n$deepLink" in awg_activity:
+    raise SystemExit("Telegram proxy link must be displayed on a separate line, not as a literal escape")
 
 # Transport selection is single-flight, but callers must not queue behind a
 # dead DC for the duration of several TCP timeouts. Enforce a short bounded wait.

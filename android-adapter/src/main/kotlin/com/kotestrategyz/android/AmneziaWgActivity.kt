@@ -919,7 +919,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 "Сначала выбери режим маршрута и дождись запуска локального MTProto-релея."
             }
             val deepLink = settings.telegramDeepLink()
-            telegramState.text = "Локальный MTProto: 127.0.0.1:${settings.port}\\n$deepLink"
+            telegramState.text = "Локальный MTProto: 127.0.0.1:${settings.port}\n$deepLink"
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink))
             startActivity(intent)
             showStatus("Открываю Telegram: 127.0.0.1:${settings.port}. Ссылка: $deepLink")
