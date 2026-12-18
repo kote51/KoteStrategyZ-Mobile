@@ -29,7 +29,7 @@ for token in (
 if "python3 scripts/patch-r8-config.py engine/ByeDPIAndroid" not in workflow:
     raise SystemExit("CI does not apply the guarded R8 configuration")
 r8_invocation = re.search(
-    r"(?m)^\\s*\\./gradlew\\b[^\\n]*\\b:app:minifyReleaseWithR8\\b[^\\n]*$",
+    r"(?m)^\s*\./gradlew\b[^\n]*\b:app:minifyReleaseWithR8\b[^\n]*$",
     workflow,
 )
 if not r8_invocation:
