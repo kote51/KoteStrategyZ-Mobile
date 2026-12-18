@@ -85,6 +85,9 @@ if "relaySelectionLock.lock()" in connect_body:
 allowed = event_log.split("private val allowedKeys = setOf(", 1)[1].split(")", 1)[0]
 if '"session_id"' not in allowed:
     raise SystemExit("Event journal must preserve the safe MTProto session identifier")
+for key in ("sessions_per_sec", "window_ms", "active_sessions", "first_bytes_class", "transport_tag_guess", "hold_ms", "consecutive_cycles", "all_addresses_timed_out", "recommendation", "avg_wait_ms"):
+    if f'"{key}"' not in allowed:
+        raise SystemExit(f"Safe MTProto aggregate/handshake field is not allow-listed: {key}")
 for forbidden in ('"private_key"', '"preshared_key"', '"password"', '"token"', '"secret"', '"authorization"'):
     if forbidden in allowed:
         raise SystemExit(f"Sensitive event metadata key must not be allow-listed: {forbidden}")

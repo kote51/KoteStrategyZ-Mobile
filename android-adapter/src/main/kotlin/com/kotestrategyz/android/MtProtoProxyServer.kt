@@ -59,6 +59,9 @@ class MtProtoProxyServer(
     private val lastStatsAtMs = AtomicLong(0L)
     private val directTcpTimeoutCycles = AtomicLong(0L)
     private val directUnavailableUntilMs = AtomicLong(0L)
+    private var lastPreUpstreamCloseLogAtMs = 0L
+    private var suppressedPreUpstreamCloses = 0L
+    private var totalPreUpstreamWaitMs = 0L
     @Volatile private var lastWebSocketRaceAllTcpTimeouts = false
     private val sessionSequence = AtomicLong(0L)
     // Exactly one transport-selection chain may be in flight.
@@ -487,13 +490,17 @@ class MtProtoProxyServer(
             clientToRelay.join()
             relayToClient.join()
         } catch (error: Exception) {
+            val reason = error.message.orEmpty()
+            if (reason in setOf(
+                    "MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN",
+                    "MTPROTO_ROUTE_SELECTION_BUSY",
+                    "MTPROTO_CIRCUIT_OPEN",
+                    "MTPROTO_TUNNEL_DOWN",
+                )
+            ) runCatching { Thread.sleep(3_500L) }
+            // Session failures are emitted by the five-second aggregator below;
+            // never write one journal/logcat line for every rejected client.
             recordSessionFailure(error)
-            record("mtproto_client_session_failed", "WARN", mapOf(
-                "session_id" to sessionId,
-                "dc" to (clientDcId?.toString() ?: "unknown"),
-                "reason" to error.javaClass.simpleName,
-            ))
-            if (running.get()) android.util.Log.w(TAG, "MTProto session rejected", error)
         } finally {
             closeSession?.invoke() ?: run {
                 runCatching { transport?.close() }
@@ -503,11 +510,7 @@ class MtProtoProxyServer(
             // failure event. Emit "closed" only for a session that reached a relay.
             if (!upstreamReady && clientDcId != null) {
                 val waited = if (clientConnectedAtMs > 0L) android.os.SystemClock.elapsedRealtime() - clientConnectedAtMs else 0L
-                record("mtproto_client_closed_before_upstream", "WARN", mapOf(
-                    "session_id" to sessionId,
-                    "dc" to clientDcId.toString(),
-                    "waited_ms" to waited.toString(),
-                ))
+                recordPreUpstreamClose(clientDcId ?: 0, waited)
             }
             if (transport != null) record("mtproto_client_session_closed", details = mapOf(
                 "session_id" to sessionId,
@@ -515,6 +518,22 @@ class MtProtoProxyServer(
                 "duration_ms" to (android.os.SystemClock.elapsedRealtime() - sessionStartedAtMs).coerceAtLeast(0L).toString(),
             ))
         }
+    }
+
+    @Synchronized
+    private fun recordPreUpstreamClose(dcId: Int, waitedMs: Long) {
+        suppressedPreUpstreamCloses++
+        totalPreUpstreamWaitMs += waitedMs.coerceAtLeast(0L)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastPreUpstreamCloseLogAtMs < 5_000L) return
+        val count = suppressedPreUpstreamCloses
+        val averageWait = if (count == 0L) 0L else totalPreUpstreamWaitMs / count
+        suppressedPreUpstreamCloses = 0L
+        totalPreUpstreamWaitMs = 0L
+        lastPreUpstreamCloseLogAtMs = now
+        record("mtproto_client_closed_before_upstream", "WARN", mapOf(
+            "dc" to dcId.toString(), "suppressed" to count.toString(), "avg_wait_ms" to averageWait.toString(),
+        ))
     }
 
     @Synchronized
@@ -552,15 +571,14 @@ class MtProtoProxyServer(
             }
         }
         if (routeLabel.contains("direct", ignoreCase = true)) {
-            val unavailableUntil = directUnavailableUntilMs.get()
             val now = android.os.SystemClock.elapsedRealtime()
-            if (unavailableUntil > now) {
-                publishDirectUnavailable()
+            val remaining = directUnavailableRemainingMs(now)
+            if (remaining > 0L) {
                 record("mtproto_direct_probe_suppressed", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "retry_in_ms" to (unavailableUntil - now).toString(),
+                    "dc" to route.dcId.toString(), "retry_in_ms" to remaining.toString(),
                 ))
                 throw IOException("MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN")
-            } else if (unavailableUntil != 0L) {
+            } else if (directUnavailableUntilMs.get() != 0L) {
                 directUnavailableUntilMs.set(0L)
                 directTcpTimeoutCycles.set(0L)
                 clearDirectUnavailable()
@@ -1384,6 +1402,21 @@ class MtProtoProxyServer(
             current = current.cause
         }
         return false
+    }
+
+    private fun directUnavailableRemainingMs(nowElapsedMs: Long): Long {
+        val inMemoryUntil = directUnavailableUntilMs.get()
+        if (inMemoryUntil > nowElapsedMs) return inMemoryUntil - nowElapsedMs
+        val context = eventContext ?: return 0L
+        val wallUntil = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+            .getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
+        val remaining = (wallUntil - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (remaining > 0L) {
+            directUnavailableUntilMs.set(nowElapsedMs + remaining)
+            return remaining
+        }
+        if (wallUntil != 0L) clearDirectUnavailable()
+        return 0L
     }
 
     private fun publishDirectUnavailable() {
