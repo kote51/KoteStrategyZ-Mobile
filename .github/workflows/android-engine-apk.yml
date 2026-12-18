@@ -187,17 +187,14 @@ jobs:
           disable-animations: true
           working-directory: engine/ByeDPIAndroid
           script: |
-            set -euo pipefail
             adb devices -l
             adb wait-for-device
-            for attempt in $(seq 1 60); do
-              booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-              if [ "$booted" = "1" ]; then
-                break
-              fi
-              sleep 2
-            done
-            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+            python3 -c 'import subprocess,time; deadline=time.monotonic()+120; booted=False
+            while time.monotonic()<deadline:
+                result=subprocess.run(["adb","shell","getprop","sys.boot_completed"],capture_output=True,text=True)
+                if result.stdout.strip()=="1": booted=True; break
+                time.sleep(2)
+            if not booted: raise SystemExit("Android emulator did not finish booting within 120 seconds")'
             adb shell getprop ro.build.version.sdk
             chmod +x gradlew
             ./gradlew --no-daemon :app:connectedDebugAndroidTest
