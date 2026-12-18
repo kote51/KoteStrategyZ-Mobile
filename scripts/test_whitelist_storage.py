@@ -62,4 +62,16 @@ for item in ("showWhitelistSourcesDialog", "refreshWhitelistSource", "showWhitel
     if item not in activity:
         raise SystemExit("Whitelist source-manager UI contract missing: " + item)
 
+activity_required = (
+    'Добавить MTS community feed',
+    'ru-mts-community-cidr',
+    'https://raw.githubusercontent.com/escapingworm/russia-whitelist/refs/heads/main/ru-whitelist-cidr.txt',
+    'WhitelistSourceFormat.CIDR_TEXT',
+    'WhitelistPurpose.UNCLASSIFIED',
+    'WhitelistSourceTier.COMMUNITY',
+)
+for item in activity_required:
+    if item not in activity:
+        raise SystemExit("Recommended MTS community feed contract missing: " + item)
+
 print("Encrypted whitelist storage and community source-manager contracts passed.")
