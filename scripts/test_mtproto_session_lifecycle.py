@@ -29,6 +29,22 @@ if missing:
 if server.count("closeOnce()") < 2:
     raise SystemExit("Both relay directions must use the shared close-once callback")
 
+# Transport selection is single-flight, but callers must not queue behind a
+# dead DC for the duration of several TCP timeouts. Enforce a short bounded wait.
+connect_start = server.index("private fun connectRelay(")
+connect_end = server.index("private data class ConnectedWebSocketCandidate", connect_start)
+connect_body = server[connect_start:connect_end]
+for token in (
+    "val selectionLockWaitMs = 500L",
+    "relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
+    '"reason" to "route_selection_busy"',
+    'throw IOException("MTPROTO_ROUTE_SELECTION_BUSY")',
+):
+    if token not in connect_body:
+        raise SystemExit(f"MTProto route-selection queue must be bounded: {token}")
+if "relaySelectionLock.lock()" in connect_body:
+    raise SystemExit("MTProto client path must not block indefinitely on route selection")
+
 allowed = event_log.split("private val allowedKeys = setOf(", 1)[1].split(")", 1)[0]
 if '"session_id"' not in allowed:
     raise SystemExit("Event journal must preserve the safe MTProto session identifier")
