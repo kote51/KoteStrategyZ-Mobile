@@ -158,13 +158,13 @@ jobs:
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
       - name: Verify ByeByeDPI v1.8.3 JNI lifecycle integration
-        run: python3 scripts/test_byebyedpi_native_integration.py engine/ByeByeDPIAndroid
+        run: python3 scripts/test_byebyedpi_native_integration.py engine/ByeDPIAndroid
 
       - name: Exercise ByeByeDPI v1.8.3 native start-stop-restart lifecycle
         run: python3 scripts/test_byebyedpi_native_lifecycle.py engine/ByeByeDPI
 
       - name: Compile ByeByeDPI v1.8.3 native JNI target
-        working-directory: engine/ByeByeDPIAndroid
+        working-directory: engine/ByeDPIAndroid
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:externalNativeBuildDebug
@@ -185,7 +185,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-linux-hw-accel: true
           disable-animations: true
-          working-directory: engine/ByeByeDPIAndroid
+          working-directory: engine/ByeDPIAndroid
           script: |
             set -euo pipefail
             adb devices -l
@@ -203,15 +203,15 @@ jobs:
             ./gradlew --no-daemon :app:connectedDebugAndroidTest
 
       - name: Verify pinned ByeByeDPI strategy and domain assets
-        run: python3 scripts/test_byebyedpi_assets.py engine/ByeByeDPI engine/ByeByeDPIAndroid
+        run: python3 scripts/test_byebyedpi_assets.py engine/ByeByeDPI engine/ByeDPIAndroid
 
       - name: Verify KSZ IP-family and lifecycle patch on ByeByeDPI v1.8.3
         run: python3 scripts/test_byebyedpi_native_patch.py engine/ByeByeDPI
 
       - name: Apply KSZ Cyber Cat launcher icon
-        run: python3 scripts/apply-cyber-cat-icon.py engine/ByeByeDPIAndroid && python3 scripts/test_cyber_cat_icon.py engine/ByeByeDPIAndroid
+        run: python3 scripts/apply-cyber-cat-icon.py engine/ByeDPIAndroid && python3 scripts/test_cyber_cat_icon.py engine/ByeDPIAndroid
       - name: Verify DPI startup readiness and cleanup
-        run: python3 scripts/test_dpi_startup_recovery.py engine/ByeByeDPIAndroid
+        run: python3 scripts/test_dpi_startup_recovery.py engine/ByeDPIAndroid
 
       - name: Test APK footprint report categories and ABI accounting
         run: python3 scripts/test_report_apk_size.py
@@ -220,28 +220,28 @@ jobs:
         run: python3 scripts/test_release_no_r8.py
 
       - name: Apply KSZ premium dashboard and motion
-        run: python3 scripts/apply-premium-ui.py engine/ByeByeDPIAndroid
+        run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid
 
       - name: Verify premium dashboard contract
         run: python3 scripts/test_premium_ui.py
 
       - name: Apply KSZ DPI visual system
-        run: python3 scripts/apply-ksz-dpi-visuals.py engine/ByeByeDPIAndroid
+        run: python3 scripts/apply-ksz-dpi-visuals.py engine/ByeDPIAndroid
 
       - name: Apply shared KSZ semantic color tokens
-        run: python3 scripts/apply-ksz-theme-tokens.py engine/ByeByeDPIAndroid
+        run: python3 scripts/apply-ksz-theme-tokens.py engine/ByeDPIAndroid
 
       - name: Verify KSZ semantic theme tokens
-        run: python3 scripts/test_ksz_theme_tokens.py engine/ByeByeDPIAndroid
+        run: python3 scripts/test_ksz_theme_tokens.py engine/ByeDPIAndroid
 
       - name: Verify KSZ DPI visual system
-        run: python3 scripts/test_ksz_dpi_visuals.py engine/ByeByeDPIAndroid
+        run: python3 scripts/test_ksz_dpi_visuals.py engine/ByeDPIAndroid
 
       - name: Apply performance-aware motion settings
-        run: python3 scripts/apply-ksz-motion-settings.py engine/ByeByeDPIAndroid
+        run: python3 scripts/apply-ksz-motion-settings.py engine/ByeDPIAndroid
 
       - name: Verify motion settings contract
-        run: python3 scripts/test_ksz_motion_settings.py engine/ByeByeDPIAndroid
+        run: python3 scripts/test_ksz_motion_settings.py engine/ByeDPIAndroid
 
       - name: Set up Go for AmneziaWG userspace engine
         uses: actions/setup-go@v5
@@ -249,16 +249,16 @@ jobs:
           go-version: '1.25.0'
 
       - name: Test AmneziaWG TUN DNS observer and DoH proxy
-        working-directory: engine/ByeByeDPIAndroid/awg-tunnel/tools/libwg-go/amneziawg-go
+        working-directory: engine/ByeDPIAndroid/awg-tunnel/tools/libwg-go/amneziawg-go
         # The upstream TestAWGDevicePing sends ICMP to public 1.0.0.2; hosted runners
         # do not guarantee external ICMP transit. Keep all deterministic device tests.
         run: |
           go test ./device -skip '^TestAWGDevicePing'
-          python3 "$GITHUB_WORKSPACE/scripts/test_awg_doh_route_safety.py" "$GITHUB_WORKSPACE/engine/ByeByeDPIAndroid"
-          python3 "$GITHUB_WORKSPACE/scripts/test_awg_tcp_dns.py" "$GITHUB_WORKSPACE/engine/ByeByeDPIAndroid"
+          python3 "$GITHUB_WORKSPACE/scripts/test_awg_doh_route_safety.py" "$GITHUB_WORKSPACE/engine/ByeDPIAndroid"
+          python3 "$GITHUB_WORKSPACE/scripts/test_awg_tcp_dns.py" "$GITHUB_WORKSPACE/engine/ByeDPIAndroid"
 
       - name: Compile Android sources without assembling APK
-        working-directory: engine/ByeByeDPIAndroid
+        working-directory: engine/ByeDPIAndroid
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:compileDebugSources
@@ -295,7 +295,7 @@ jobs:
 
       - name: Build APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
-        working-directory: engine/ByeByeDPIAndroid
+        working-directory: engine/ByeDPIAndroid
         run: |
           chmod +x gradlew
           mkdir -p ../../dist
@@ -309,7 +309,7 @@ jobs:
 
       - name: Build per-ABI APKs
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
-        working-directory: engine/ByeByeDPIAndroid
+        working-directory: engine/ByeDPIAndroid
         run: |
           set -euo pipefail
           if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
@@ -377,16 +377,16 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
         run: |
           mkdir -p dist
-          ./engine/ByeByeDPIAndroid/gradlew --no-daemon -p engine/ByeByeDPIAndroid :app:dependencies --configuration releaseRuntimeClasspath > dist/APP_RELEASE_DEPENDENCIES.txt
-          cp engine/ByeByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
-          cp engine/ByeByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
-          cp engine/ByeByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
-          cp -R engine/ByeByeDPIAndroid/LICENSES dist/
-          git -C engine/ByeByeDPIAndroid submodule status > dist/SUBMODULES.txt
+          ./engine/ByeDPIAndroid/gradlew --no-daemon -p engine/ByeDPIAndroid :app:dependencies --configuration releaseRuntimeClasspath > dist/APP_RELEASE_DEPENDENCIES.txt
+          cp engine/ByeDPIAndroid/LICENSE dist/LICENSE-GPL-3.0.txt
+          cp engine/ByeDPIAndroid/KOTESTRATEGYZ-ENGINE-NOTICE.txt dist/
+          cp engine/ByeDPIAndroid/THIRD_PARTY_NOTICES.md dist/
+          cp -R engine/ByeDPIAndroid/LICENSES dist/
+          git -C engine/ByeDPIAndroid submodule status > dist/SUBMODULES.txt
           python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/APK_SIZE_REPORT.txt
           for apk in dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do python3 scripts/report-apk-size.py "$apk" "$apk.size.txt"; done
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeByeDPIAndroid scripts/prepare-engine.sh scripts/verify-byebyedpi-upstream.py scripts/test_byebyedpi_assets.py scripts/patch-byebyedpi-native.py scripts/integrate-byebyedpi-native.py scripts/test_byebyedpi_native_patch.py scripts/test_byebyedpi_native_integration.py scripts/test_byebyedpi_native_lifecycle.py scripts/test_byebyedpi_adapter.py scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/patch-awg-ipv6-killswitch.py scripts/test_awg_ipv6_killswitch.py scripts/patch-awg-underlay-monitor.py scripts/test_awg_underlay_monitor.py scripts/patch-awg-underlay-native.py scripts/test_awg_underlay_native.py scripts/test_awg_doh_route_safety.py scripts/test_awg_tcp_dns.py scripts/awg scripts/report-apk-size.py scripts/test_report_apk_size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/verify-byebyedpi-upstream.py scripts/test_byebyedpi_assets.py scripts/patch-byebyedpi-native.py scripts/integrate-byebyedpi-native.py scripts/test_byebyedpi_native_patch.py scripts/test_byebyedpi_native_integration.py scripts/test_byebyedpi_native_lifecycle.py scripts/test_byebyedpi_adapter.py scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/patch-awg-ipv6-killswitch.py scripts/test_awg_ipv6_killswitch.py scripts/patch-awg-underlay-monitor.py scripts/test_awg_underlay_monitor.py scripts/patch-awg-underlay-native.py scripts/test_awg_underlay_native.py scripts/test_awg_doh_route_safety.py scripts/test_awg_tcp_dns.py scripts/awg scripts/report-apk-size.py scripts/test_report_apk_size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
