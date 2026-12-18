@@ -125,6 +125,14 @@ cache_pos = connect_body.find("MtProtoLastGoodRouteStore.load(eventContext, rout
 lock_pos = connect_body.find("relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)")
 if min(admission_pos, cache_pos, lock_pos) < 0 or not (lock_pos < admission_pos < cache_pos):
     raise SystemExit("MTProto circuit admission must occur under selection lock before last-good cache access")
+for token in (
+    "val selectionLockWaitMs = 500L",
+    'relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)',
+    '"reason" to "route_selection_busy"',
+    'throw IOException("MTPROTO_ROUTE_SELECTION_BUSY")',
+):
+    if token not in connect_body:
+        raise SystemExit(f"Bounded route-selection backpressure missing: {token}")
 if "throw IOException(\"MTPROTO_CIRCUIT_OPEN\")" not in connect_body[admission_pos:cache_pos]:
     raise SystemExit("OPEN circuit must reject before attempting a cached last-good upstream route")
 
