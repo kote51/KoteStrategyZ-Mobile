@@ -122,13 +122,22 @@ for required in (
     'record("mtproto_client_session_closed", details = mapOf(',
     '"duration_ms" to (android.os.SystemClock.elapsedRealtime() - sessionStartedAtMs)',
     '"wait_ms" to upstreamWaitMs.toString()',
-    '"waited_ms" to waited.toString()',
+    '"avg_wait_ms" to averageWait.toString()',
     "client.soTimeout = 0",
 ):
     if required not in server:
         raise SystemExit(f"Client hold-open / timing log missing: {required}")
-if '"waited_ms"' not in event_log or '"wait_ms"' not in event_log:
-    raise SystemExit("Event log allow-list must include wait_ms and waited_ms")
+if '"avg_wait_ms"' not in event_log or '"wait_ms"' not in event_log or '"suppressed"' not in event_log:
+    raise SystemExit("Event log allow-list must include aggregated wait and suppression fields")
+for required in (
+    "recordPreUpstreamClose(clientDcId ?: 0, waited)",
+    "suppressedPreUpstreamCloses++",
+    '"avg_wait_ms" to averageWait.toString()',
+    "directUnavailableRemainingMs(now)",
+    '"ksz_mtproto_direct_unavailable_until_wall"',
+):
+    if required not in server:
+        raise SystemExit(f"MTProto aggregated failure/cooldown contract missing: {required}")
 if "MtProtoRelayPowerPolicy.healthProbeIntervalMs(clientCount)" not in service:
     raise SystemExit("Background health probe must use the adaptive idle/active interval policy")
 for required in (
