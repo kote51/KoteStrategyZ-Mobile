@@ -67,8 +67,14 @@ for token in ("ServerSocket(0)", "InetSocketAddress(\"127.0.0.1\", port)", "star
     if token not in android_test:
         raise SystemExit("Android instrumentation does not verify native listener and clean worker exit: " + token)
 workflow = Path(".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
-if "connectedDebugAndroidTest" not in workflow:
-    raise SystemExit("Android workflow does not execute the JNI lifecycle instrumentation")
+for token in (
+    ":app:assembleDebugAndroidTest",
+    "install --no-streaming -r",
+    "shell am instrument -w -r",
+    "com.kotestrategyz.mobile.test/androidx.test.runner.AndroidJUnitRunner",
+):
+    if token not in workflow:
+        raise SystemExit("Android workflow does not execute the JNI lifecycle instrumentation through the explicit adb install path: " + token)
 # Native process-global state is safe only while each engine component has its
 # own Android process; verify that this architecture remains explicit.
 if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare or "KSZStrategyTestService" not in prepare or ":ksz_strategy_test" not in prepare:
