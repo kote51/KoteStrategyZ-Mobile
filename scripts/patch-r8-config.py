@@ -18,7 +18,7 @@ block = match.group(1)
 
 def set_boolean(block: str, name: str, value: bool) -> str:
     pattern = rf"^([ \t]*){name}\s*=\s*(?:true|false)\s*$"
-    updated, count = re.subn(pattern, rf"\g<1>{str(value).lower()}", block, count=1, flags=re.M)
+    updated, count = re.subn(pattern, rf"\g<1>{name} = {str(value).lower()}", block, count=1, flags=re.M)
     if count == 0:
         updated = block.rstrip() + f"\n            {name} = {str(value).lower()}\n"
     return updated
