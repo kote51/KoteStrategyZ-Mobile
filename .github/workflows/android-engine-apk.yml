@@ -152,16 +152,16 @@ jobs:
         run: python3 scripts/test_apk_build_gate.py
 
       - name: Test upstream-neutral ByeByeDPI adapter boundary
-        run: python3 scripts/test_byebyedpi_adapter.py
+        run: python3 scripts/test_byebydpi_adapter.py
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
       - name: Verify ByeByeDPI v1.8.3 JNI lifecycle integration
-        run: python3 scripts/test_byebyedpi_native_integration.py engine/ByeDPIAndroid
+        run: python3 scripts/test_byebydpi_native_integration.py engine/ByeDPIAndroid
 
       - name: Exercise ByeByeDPI v1.8.3 native start-stop-restart lifecycle
-        run: python3 scripts/test_byebyedpi_native_lifecycle.py engine/ByeByeDPI
+        run: python3 scripts/test_byebydpi_native_lifecycle.py engine/ByeDPI
 
       - name: Compile ByeByeDPI v1.8.3 native JNI target
         working-directory: engine/ByeDPIAndroid
@@ -169,24 +169,44 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:externalNativeBuildDebug
 
+      # API 35 / Pixel 6 was intermittently stuck offline on hosted runners.
+      # Use the lighter API 34 Pixel 2 image and explicit software-rendered,
+      # no-snapshot settings to make boot deterministic on CPU-only runners.
       - name: Exercise ByeByeDPI v1.8.3 JNI lifecycle on Android emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
+          target: default
+          emulator-boot-timeout: 360
+          ram-size: 2048M
+          cores: 2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-linux-hw-accel: true
           disable-animations: true
           working-directory: engine/ByeDPIAndroid
           script: |
+            set -euo pipefail
+            adb devices -l
+            adb wait-for-device
+            for attempt in $(seq 1 60); do
+              booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              if [ "$booted" = "1" ]; then
+                break
+              fi
+              sleep 2
+            done
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+            adb shell getprop ro.build.version.sdk
             chmod +x gradlew
             ./gradlew --no-daemon :app:connectedDebugAndroidTest
 
       - name: Verify pinned ByeByeDPI strategy and domain assets
-        run: python3 scripts/test_byebyedpi_assets.py engine/ByeByeDPI engine/ByeDPIAndroid
+        run: python3 scripts/test_byebydpi_assets.py engine/ByeByeDPI engine/ByeDPIAndroid
 
       - name: Verify KSZ IP-family and lifecycle patch on ByeByeDPI v1.8.3
-        run: python3 scripts/test_byebyedpi_native_patch.py engine/ByeByeDPI
+        run: python3 scripts/test_byebydpi_native_patch.py engine/ByeByeDPI
 
       - name: Apply KSZ Cyber Cat launcher icon
         run: python3 scripts/apply-cyber-cat-icon.py engine/ByeDPIAndroid && python3 scripts/test_cyber_cat_icon.py engine/ByeDPIAndroid
@@ -257,9 +277,7 @@ jobs:
             echo "Required release secrets are missing; building a debug APK."
             exit 0
           fi
-          # keytool uses the keystore password when the key password prompt was left empty.
           KSZ_EFFECTIVE_KEY_PASSWORD="${KSZ_KEY_PASSWORD:-$KSZ_KEYSTORE_PASSWORD}"
-          # Accept a raw PowerShell Base64 string or certutil-style wrapped output.
           KSZ_KEYSTORE_B64_CLEAN="$(printf '%s\n' "$KSZ_KEYSTORE_BASE64" | sed -E '/^-----BEGIN /d; /^-----END /d' | tr -d '[:space:]"')"
           if ! printf '%s' "$KSZ_KEYSTORE_B64_CLEAN" | grep -Eq '^[A-Za-z0-9+/]+={0,2}$'; then
             echo "::error::KSZ_KEYSTORE_BASE64 contains characters outside standard Base64. Re-copy the raw Base64 text from PowerShell."
@@ -288,7 +306,6 @@ jobs:
             ./gradlew --no-daemon clean assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk ../../dist/KSZ-Android-0.7.1-ksz-alpha.apk
           fi
-
 
       - name: Build per-ABI APKs
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
@@ -331,8 +348,8 @@ jobs:
             tmp="${apk%.apk}.aligned.apk"
             "$ZIPALIGN" -f -p 4 "$apk" "$tmp"
             mv "$tmp" "$apk"
-            "$APKSIGNER" sign --ks "$KSZ_STORE_FILE" --ks-key-alias "$KSZ_KEY_ALIAS" \
-              --ks-pass env:KSZ_STORE_PASSWORD --key-pass env:KSZ_KEY_PASSWORD \
+            "$APKSIGNER" sign --ks "$KSZ_STORE_FILE" --ks-key-alias "$KSZ_KEY_ALIAS" \\
+              --ks-pass env:KSZ_STORE_PASSWORD --key-pass env:KSZ_KEY_PASSWORD \\
               --min-sdk-version 28 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled false "$apk"
           done
 
@@ -350,7 +367,6 @@ jobs:
             VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$apk")"
             printf '%s\\n' "$VERIFY_OUTPUT"
             if [ "${{ steps.signing.outputs.ready }}" = "true" ]; then
-              # minSdk is Android 9 (API 28): V2 is the minimum required scheme.
               printf '%s\\n' "$VERIFY_OUTPUT" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true'
             fi
             "$ZIPALIGN" -c -v 4 "$apk"
@@ -369,7 +385,7 @@ jobs:
           python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/APK_SIZE_REPORT.txt
           for apk in dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do python3 scripts/report-apk-size.py "$apk" "$apk.size.txt"; done
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/verify-byebyedpi-upstream.py scripts/test_byebyedpi_assets.py scripts/patch-byebyedpi-native.py scripts/integrate-byebyedpi-native.py scripts/test_byebyedpi_native_patch.py scripts/test_byebyedpi_native_integration.py scripts/test_byebyedpi_native_lifecycle.py scripts/test_byebyedpi_adapter.py scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/patch-awg-ipv6-killswitch.py scripts/test_awg_ipv6_killswitch.py scripts/patch-awg-underlay-monitor.py scripts/test_awg_underlay_monitor.py scripts/patch-awg-underlay-native.py scripts/test_awg_underlay_native.py scripts/test_awg_doh_route_safety.py scripts/test_awg_tcp_dns.py scripts/awg scripts/report-apk-size.py scripts/test_report_apk_size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/verify-byebyedpi-upstream.py scripts/test_byebydpi_assets.py scripts/patch-byebyedpi-native.py scripts/integrate-byebyedpi-native.py scripts/test_byebyedpi_native_patch.py scripts/test_byebyedpi_native_integration.py scripts/test_byebyedpi_native_lifecycle.py scripts/test_byebyedpi_adapter.py scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/patch-awg-ipv6-killswitch.py scripts/test_awg_ipv6_killswitch.py scripts/patch-awg-underlay-monitor.py scripts/test_awg_underlay_monitor.py scripts/patch-awg-underlay-native.py scripts/test_awg_underlay_native.py scripts/test_awg_doh_route_safety.py scripts/test_awg_tcp_dns.py scripts/awg scripts/report-apk-size.py scripts/test_report_apk_size.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
