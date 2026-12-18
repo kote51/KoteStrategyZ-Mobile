@@ -119,8 +119,8 @@ if 'mapOf("route" to routeLabel) + details' not in server:
 
 if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
-if ("private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server and "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)" not in server) or "relaySelectionLock.lock()" not in server or "relaySelectionLock.unlock()" not in server:
-    raise SystemExit("MTProto transport candidate selection must be serialized with a dedicated lock")
+if ("private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server and "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)" not in server) or "val selectionLockWaitMs = 500L" not in server or "relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)" not in server or "relaySelectionLock.unlock()" not in server:
+    raise SystemExit("MTProto transport candidate selection must use a bounded single-flight lock")
 if "openedTransport.send(session.relayInit)" not in server:
     raise SystemExit("Direct relay must send the 64-byte Obfuscated2 init upstream")
 if "openedProxySession.proxyInit" not in server:
@@ -388,6 +388,13 @@ activity_route = [
 for item in activity_route:
     if item not in activity:
         raise SystemExit(f"MTProto route selector UI is missing: {item}")
+for item in (
+    'val deepLink = settings.telegramDeepLink()',
+    'telegramState.text = "Локальный MTProto: 127.0.0.1:${settings.port}',
+    "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG.",
+):
+    if item not in activity:
+        raise SystemExit(f"Telegram local proxy status/link UI is missing: {item}")
 
 controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 for item in [
