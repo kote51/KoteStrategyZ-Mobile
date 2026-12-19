@@ -10,7 +10,7 @@ rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else ""
 workflow = (root / ".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
 
 release = re.search(
-    r"buildTypes\\s*\\{(?:(?!^\\s*\\}).)*?release\\s*\\{(.*?)^\\s*\\}",
+    r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}",
     gradle,
     re.S | re.M,
 )
@@ -18,7 +18,7 @@ if not release:
     raise SystemExit("Generated Android release build type was not found")
 block = release.group(1)
 for name in ("isMinifyEnabled", "isShrinkResources"):
-    values = re.findall(rf"^\\s*{name}\\s*=\\s*(true|false)\\s*$", block, re.M)
+    values = re.findall(rf"^\s*{name}\s*=\s*(true|false)\s*$", block, re.M)
     if values != ["false"]:
         raise SystemExit(f"{name} must be exactly false; found {values}")
 
