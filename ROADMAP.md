@@ -653,3 +653,79 @@ Implementation decision and immutable pins are recorded in [ADR-0007](docs/adr/0
 - Existing explicitly saved route modes are preserved. Native direct TCP fallback remains opt-in; the physical fallback described here is WSS/TLS, not an unrestricted direct-TCP bypass.
 - Static navigation contract and portable core policy tests pass on the preceding baseline. Android Engine CI for commit `578fdcc564fef365b5b667bbaea5bedc68833e4a` is currently in progress (run `50146911444`). No APK build or physical-device acceptance is claimed.
 - Still required: CI completion; Xiaomi 15T Wi-Fi-only and MegaFon mobile-only tests without AWG; Telegram proxy import and end-to-end use; Wi-Fi/mobile handover; regression test with AWG available to confirm AUTO still prefers AWG.
+
+## 33. Network Combiner: AmneziaWG profiles, route catalogs, and WARP/MASQUE research
+
+This is a planned roadmap area, not an implementation claim. It must follow the existing TUN/DNS/route-enforcement safety gates in sections 1–4 and ADR-0001 through ADR-0003. The native classifier remains observational for DIRECT until its physical-network forwarding adapter and packet-level acceptance are complete. No imported catalog or generated profile may bypass that boundary. Architectural guardrails are proposed in [ADR-0010](docs/adr/0010-untrusted-awg-profiles-route-catalogs-and-warp.md).
+
+### 33.1 AmneziaWG configuration analyzer (read-only first)
+
+- [ ] Define a versioned, bounded AWG/WireGuard config parser for supported 1.5/2.0/3.0/3.1 dialects; distinguish protocol/client compatibility from a successful handshake.
+- [ ] Build a read-only analyzer for interface/peer structure, key presence (never key values), endpoint/port, AllowedIPs, DNS, MTU, keepalive, obfuscation parameters, duplicate/conflicting directives, and unsupported fields.
+- [ ] Add risk findings for default-route changes, overly broad or unexpected prefixes, LAN/loopback/link-local/multicast/CGNAT overlap, IPv6 mismatch, DNS route mismatch, duplicate peers, invalid numeric bounds, and suspicious endpoint/DNS combinations.
+- [ ] Add parser fuzzing, malformed/oversized input tests, round-trip fixtures with synthetic keys only, and compatibility fixtures for each supported AWG generation; never commit real user profiles or keys.
+- [ ] Add a redacted report/export and explicit unknown/not-verifiable state. Static analysis must not claim to prove endpoint reachability, obfuscation effectiveness, or DPI resistance.
+- [ ] Review [pumbax/awg-analyzer](https://pumbax.github.io/awg-analyzer/) again when reachable; on 2026-12-19 the site could not be fetched by the research browser, so its implementation, source provenance, and license are unverified. Do not copy its code or assert its feature set.
+
+### 33.2 AWG configuration generator and safe profile lifecycle
+
+- [ ] Specify a deterministic generator that creates a new draft from explicit user choices and a validated server/profile template; preserve the current known-good config and never overwrite it implicitly.
+- [ ] Validate key encoding/length, address families, endpoint syntax, MTU, keepalive, AllowedIPs, DNS, and version-specific obfuscation ranges before export; reject unknown directives unless the user explicitly chooses a non-runnable inspection-only export.
+- [ ] Separate generic AWG generation from WARP account/device registration. WARP registration credentials and private keys must remain local where technically possible and must never be logged or sent to analytics.
+- [ ] Add import preview, diff, duplicate detection, backup, rollback, profile labels, and explicit confirmation before switching the active tunnel.
+- [ ] Add deterministic generated-config tests and compatibility checks against the exact pinned Android/Go/Windows client implementations; verify with Android 9+ and Xiaomi 15T Android 16 before release.
+- [ ] Research [awgconfig.com](https://awgconfig.com/) as a reference only: its public page describes AWG 1.5/2.0/3.0/3.1 generation and an AGPL-3.0 open-source project, but the live generator/API and WARP registration/endpoint status were unavailable when checked on 2026-12-19. Its privacy text discloses server access logs containing client IP/request metadata retained for about 15 days, Cloudflare registration, Yandex Metrica, and external route-list sources. Do not send KSZ/user profiles to it; review exact source, dependencies, license obligations, and privacy before reuse.
+
+### 33.3 Split-tunneling catalog manager and safe list ingestion
+
+- [ ] Define a catalog schema with source URL/identity, source revision, retrieval timestamp, generated timestamp, schema version, license/attribution, content hash, optional publisher signature, expiry, route count, address-family counts, and per-service/rule provenance.
+- [ ] Add read-only preview and diff before activation; show additions/removals, service names, IPv4/IPv6 counts, broad-prefix warnings, source freshness, license status, and exact route policy (DIRECT vs AMNEZIA_WG).
+- [ ] Implement bounded download and strict JSON/domain/CIDR parsing; reject private, loopback, link-local, multicast, unspecified, reserved, local-zone, default-route, and unexpectedly broad prefixes unless an explicitly scoped and tested LAN policy requires them.
+- [ ] Validate overlap/containment, route-count limits, duplicate normalization, DNS-derived IP provenance, ASN/country consistency where available, foreign CDN/cloud contamination, and unexpected DNS/public-resolver endpoints. A claimed country or ASN is not cryptographic proof.
+- [ ] Stage snapshots separately, validate the entire candidate, then atomically activate; retain a last-known-good snapshot and roll back on parse, signature, freshness, route-count, or device-acceptance failure. Never partially apply a list.
+- [ ] Add signature/trust-anchor provisioning, expiry/rollback protection, and documented publisher-key rotation before any remote catalog can affect runtime policy. Until then, downloaded catalogs remain preview-only.
+- [ ] Keep source catalogs and generated output reproducible and pinned by revision/hash. Record source licenses and attribution; do not mirror or redistribute a source dataset until its own license is checked.
+- [ ] Add route-budget profiles (mobile compact / desktop expanded) and test Android route-table limits. Avoid importing thousands of prefixes onto phones; expose per-service app-based alternatives where Android supports them, without pretending package-wide exclusions are per-domain rules.
+- [ ] Ensure DNS answers and resolver sockets remain in the same route class as the destination under ADR-0003; catalog changes must invalidate affected DNS attribution/cache state safely and be generation-fenced across Wi-Fi/mobile handover.
+- [ ] Test rollback, corrupted/truncated downloads, stale snapshots, key rotation, overlapping/broad prefixes, malicious JSON, DNS poisoning, CDN contamination, IPv4-only and dual-stack behavior, and active-tunnel update deferral.
+- [ ] Do not enable catalog-driven DIRECT forwarding until ADR-0002's physical TCP/UDP forwarders, loop prevention, source verification, DNS consistency, handover cancellation, leak tests, and real-device packet captures pass.
+
+### 33.4 External split-routing source research (no blind adoption)
+
+Research snapshot checked 2026-12-19; upstream counts and update schedules are claims made by the respective projects and can change.
+
+- [ ] Evaluate [lib4u/amnezia-tunneling-ru](https://github.com/lib4u/amnezia-tunneling-ru): README describes daily extraction from v2fly/domain-list-community, ~1,900+ domains/80 categories, full RU IPv4 and a compact ~650-prefix list. Its latest observed commit updates lists on 2026-12-19. The repository root did not expose a LICENSE file in the inspected listing; treat the repository's own license as unverified, and separately review the upstream v2fly data license before redistribution. Its full-country IP list is not a mobile default.
+- [ ] Evaluate [w1zardz/amnezia-vpn-russia-split-tunneling](https://github.com/w1zardz/amnezia-vpn-russia-split-tunneling): README advertises daily builds, 71 services, 1,570+ domains, ~1,050 IPv4 routes, manifest/checksums, ASN/country checks, mobile JSON and Windows/macOS updater. README declares MIT and the repository contains LICENSE/NOTICE. Latest observed list commit was 2026-12-18. Review updater scripts and NOTICE before any reuse; do not adopt its desktop installer behavior (including application shutdown/SMB changes) into KSZ.
+- [ ] Evaluate [pincetgore/amnezia-app-ru-list](https://github.com/pincetgore/amnezia-app-ru-list): README declares MIT; it builds IPv4 routes from RIPE ASN prefixes, DNS/ECS, fallback sources and static ranges, with tests and daily publishing. Latest observed commit was 2026-11-28, so freshness is behind the two daily-updated alternatives at this snapshot. Inspect config.yaml and generator tests for local/private ranges and DNS/CDN exclusions before using output; the project explicitly warns that excessive route counts can overflow Android routing tables.
+- [ ] Compare candidate catalogs against a KSZ-owned validation corpus and live observations before selecting a default. Keep each source as an optional input, not a trusted authority; do not merge overlapping catalogs by union without provenance and conflict resolution.
+- [ ] Publish a source/attribution inventory with exact commit IDs, file hashes, license conclusions, refresh timestamps, and a rejection reason for every source not selected.
+
+### 33.5 Cloudflare WARP and MASQUE as isolated experimental transports
+
+- [ ] Create a transport capability matrix for official WireGuard/WARP, AWG-wrapped WARP, MASQUE/HTTP CONNECT-UDP, HTTP/2 vs HTTP/3, DNS behavior, IPv4/IPv6, Android socket binding, authentication/registration, and fallback semantics.
+- [ ] Prototype only behind an explicit experimental flag and a separate transport adapter; do not alter current AWG-first behavior, MTProto route policy, ByeDPI worker, or single-VpnService/TUN ownership.
+- [ ] Define transport lifecycle, cancellation, bounded retries, network-generation binding, MTU/fragmentation behavior, DNS route class, keepalive, endpoint validation, and clean fallback/rollback before implementation.
+- [ ] Test WARP registration and device limits, key/token secrecy, endpoint trust, server-side availability, Cloudflare terms, and failure behavior; no third-party generator or mirror may be a runtime dependency.
+- [ ] Benchmark on Rostelecom Wi-Fi and MegaFon mobile separately, including IPv4-only/dual-stack, DNS, TLS, Telegram, YouTube, Discord, packet loss, latency, throughput, battery, and Wi-Fi/mobile handover. Record results; do not infer carrier compatibility from a clean-IP label.
+- [ ] Research [warp-mirrors.vercel.app](https://warp-mirrors.vercel.app/) as a mirror directory only. The inspected page lists alternate hosting endpoints and a Telegram bot/channel; it is not evidence of a trusted WARP registration service, protocol implementation, or stable endpoint. No license or security guarantee was established.
+- [ ] Research [warp-gen.cyb-portal.org](https://warp-gen.cyb-portal.org/) as an unverified third-party generator. Its public page advertises WARP/WireGuard profile generation and MASQUE/HTTP2 plus hybrid AWG+H2 modes, but source code, license, privacy/data handling, endpoint ownership, and reproducible build provenance were not established. Do not submit KSZ secrets or import its output without local validation.
+- [ ] Research [warp-generation-config.github.io](https://warp-generation-config.github.io/) (additional link from the 2026-12-18 collection): page exposes AWG, Clash, WireSock, Xray, split-routing, DNS, IPv6, AWG 3.x, and MASQUE-related controls and attributes its base to llimonix and sageptr resources; some server choices require Telegram-bot registration. A clear license, source repository, key-handling/privacy statement, and endpoint trust model were not verified. Treat as a UI/feature reference only, not a trusted configuration source.
+- [ ] Keep [Cloudflare's official MASQUE/WARP documentation](https://developers.cloudflare.com/warp-client/) and official protocol/client source as the authority for protocol semantics; third-party generator labels such as MASQUE or hybrid are not proof of standards compliance.
+
+### 33.6 Network Combiner acceptance gates and priority
+
+- [ ] Gate A — documentation/source inventory complete: pinned revisions, licenses, attribution, privacy and limitations reviewed; no code imported.
+- [ ] Gate B — offline analyzer complete: bounded parser, fuzz/regression tests, secret redaction, and compatibility fixtures pass.
+- [ ] Gate C — catalog manager preview-only: schema, signature/hash policy, staged atomic update, diff, rollback, and malicious-input tests pass.
+- [ ] Gate D — profile generator isolated: deterministic output, import preview, backup/rollback, exact client compatibility, and no secret leakage pass.
+- [ ] Gate E — route enforcement: ADR-0002/0003 packet, DNS, loop, handover, IPv4/IPv6 and real-device acceptance pass before DIRECT catalogs can be activated.
+- [ ] Gate F — WARP/MASQUE remains experimental until independent security/privacy review, transport conformance, device/carrier measurements, and regression acceptance pass.
+- [ ] Preserve current delivery order: stabilize and validate APK/known-good AWG+MTProto first; complete TUN/DNS/DoH and route-enforcement foundations next; only then implement catalog activation and experimental transports. This section does not supersede sections 0–12 or authorize broad refactors of the working AWG/MTProto/DPI path.
+
+Research limitations (2026-12-19): [pumbax/awg-analyzer](https://pumbax.github.io/awg-analyzer/) was inaccessible to the research browser; its functionality and license remain unverified. The public [awgconfig.com](https://awgconfig.com/) page states AGPL-3.0 and disclosed privacy behavior, but its generator backend was unavailable during inspection. The lib4u repository listing did not show a repository LICENSE. The two WARP generator pages did not expose a verifiable license/source/privacy model during this review. These limitations are intentional roadmap constraints, not assumptions of maliciousness or proof that the projects are unsafe.
+
+## 2026-12-19 research update — Network Combiner / ADR-0010
+
+- Reviewed the current roadmap and ADR-0001 through ADR-0009 against the branch source state. The key existing boundaries remain: one Android VPN/TUN owner, classification separated from route enforcement, DNS kept within the selected route class, generation-aware handover, bounded recovery, privacy-safe diagnostics, and a deliberately minimal two-provider DoH pool.
+- Added ADR-0010 as Proposed and linked it from the ADR index and implementation-review register. It governs no runtime behavior yet; it records untrusted-input, secret-handling, provenance, staged-update, license, and WARP/MASQUE isolation requirements.
+- No imported config, route catalog, endpoint, or third-party generator was added to the app. No checklist item in this section is marked complete.
