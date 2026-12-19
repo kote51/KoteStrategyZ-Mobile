@@ -8,21 +8,30 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 
-# Exercise the production normalizer against duplicated upstream/KSZ flags.
-# Run it twice to prove normalization is idempotent and leaves exactly one
+# Exercise the production normalizer with realistic source offsets, a duplicated
+# upstream minify flag, and the resource-shrinking property absent (as upstream).
+# Run it twice to prove normalization is idempotent and inserts exactly one
 # explicit false assignment for each Release property.
 with tempfile.TemporaryDirectory(prefix="ksz-release-flags-") as temp:
     fixture = Path(temp)
     app = fixture / "app"
     app.mkdir()
     (app / "build.gradle.kts").write_text(
-        """android {
+        """plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "io.github.example"
+    compileSdk = 34
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isMinifyEnabled = false // upstream declaration
-            isShrinkResources = true
-            isShrinkResources = false
+        }
+        debug {
+            isDebuggable = true
         }
     }
 }
