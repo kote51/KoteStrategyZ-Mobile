@@ -140,9 +140,12 @@ start_replacement = r'''    private suspend fun start() {
                     registerKszEngineStateReceiver()
                     readyServicePorts = startServiceEngines()
 
-                    startupPhase = "proxy_and_tun"
+                    startupPhase = "proxy_listener"
                     KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
                     startProxy()
+
+                    startupPhase = "tun2socks"
+                    KszEventLog.record(this, "dpi_start_phase", details = mapOf("phase" to startupPhase))
                     startTun2Socks()
 
                     // Transfer the single MTProto listener from the standalone
@@ -161,6 +164,10 @@ start_replacement = r'''    private suspend fun start() {
                         Log.w(TAG, "Telegram MTProto proxy unavailable", failure)
                     }
                     startServiceProbes()
+                } catch (error: LinkageError) {
+                    startupCleanupPending = true
+                    KszEventLog.record(this, "dpi_start_linkage_failed", "ERROR", mapOf("phase" to startupPhase, "error_type" to error.javaClass.simpleName))
+                    throw IllegalStateException("DPI_LINKAGE_FAILURE:$startupPhase", error)
                 } catch (error: Exception) {
                     startupCleanupPending = true
                     KszEventLog.record(this, "dpi_start_failed", "ERROR", mapOf("phase" to startupPhase, "error_type" to error.javaClass.simpleName))

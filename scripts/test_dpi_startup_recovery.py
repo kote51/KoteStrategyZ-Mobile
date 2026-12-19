@@ -27,7 +27,9 @@ if "native_engine_runtime" in host_source:
 if "preserve native socket creation failure code" not in prepare_script:
     raise SystemExit("Build preparation does not preserve native ByeDPI creation error codes")
 
-for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed"):
+for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed",
+              "dpi_start_linkage_failed", 'startupPhase = "proxy_listener"',
+              'startupPhase = "tun2socks"', "DPI_LINKAGE_FAILURE"):
     if token not in vpn:
         raise SystemExit("DPI startup readiness contract missing: " + token)
 
