@@ -170,7 +170,7 @@ jobs:
         working-directory: engine/ByeDPIAndroid
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:externalNativeBuildDebug
+          ./gradlew --no-daemon :app:externalNativeBuildDebug :app:assembleDebug :app:assembleDebugAndroidTest
 
       # API 35 / Pixel 6 was intermittently stuck offline on hosted runners.
       # Use the lighter API 34 Pixel 2 image and explicit software-rendered,
@@ -197,8 +197,6 @@ jobs:
             adb -s emulator-5554 get-state
             test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = "1"
             adb -s emulator-5554 shell getprop ro.build.version.sdk
-            chmod +x gradlew
-            ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
             adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
             adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb -s emulator-5554 shell pm list instrumentation
