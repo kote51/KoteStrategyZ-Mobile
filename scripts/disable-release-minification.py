@@ -32,7 +32,7 @@ def set_false(block: str, name: str) -> str:
     """Replace direct Release assignments with one explicit false value."""
     lines = block.splitlines()
     pattern = re.compile(
-        rf"^([ \\t]*){re.escape(name)}[ \\t]*=[ \\t]*(?:true|false)[ \\t]*(?://.*)?$"
+        rf"^([ \t]*){re.escape(name)}[ \t]*=[ \t]*(?:true|false)[ \t]*(?://.*)?$"
     )
     output = []
     inserted = False
@@ -45,10 +45,8 @@ def set_false(block: str, name: str) -> str:
             output.append(f"{match.group(1)}{name} = false")
             inserted = True
     if not inserted:
-        # The upstream Release block does not declare resource shrinking.
-        # Insert the policy directly into the block body, before its closing brace.
         output.append(f"            {name} = false")
-    return "\\n".join(output) + "\\n"
+    return "\n".join(output) + "\n"
 
 block = set_false(release.group(1), "isMinifyEnabled")
 block = set_false(block, "isShrinkResources")
