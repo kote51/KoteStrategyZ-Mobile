@@ -33,10 +33,14 @@ The current KSZ route classifier and AWG TUN hook deliberately separate classifi
 - **Merge WARP/MASQUE into the existing AWG path immediately:** rejected; transport ownership, failure recovery, DNS routing, and Android VPN lifecycle are not yet proven.
 - **Copy catalogs into KSZ and maintain them manually:** deferred; it creates stale data and attribution obligations. Prefer reproducible ingestion with a pinned source snapshot and validation.
 
-## Consequences and acceptance gates
+## Consequences
 
-- The first deliverable is a read-only analyzer and source/license inventory, not a live configuration writer.
-- A list manager may display and stage candidate catalogs, but activation remains disabled until publisher trust, freshness, rollback, route-count, DNS consistency, and device acceptance pass.
-- A profile generator must validate AWG version/client compatibility and preserve the existing known-good profile unchanged.
-- WARP/MASQUE prototypes must be feature-flagged and must not change the default route or interfere with the existing AWG, MTProto, or ByeDPI lifecycle.
+The first deliverable is a read-only analyzer and source/license inventory, not a live configuration writer. A list manager may display and stage candidate catalogs, but activation remains disabled until publisher trust, freshness, rollback, route-count, DNS consistency, and device acceptance pass. A profile generator must validate AWG version/client compatibility and preserve the existing known-good profile unchanged. WARP/MASQUE prototypes must be feature-flagged and must not change the default route or interfere with the existing AWG, MTProto, or ByeDPI lifecycle.
+
+## Acceptance gates
+
 - This ADR remains Proposed until reviewed against implementation plans and tests. Acceptance of the ADR itself does not mean any feature is implemented.
+
+## Change history
+
+- 2026-12-19: Initial proposal based on review of the external profile, split-routing, WARP, and MASQUE references listed in ROADMAP section 33.
