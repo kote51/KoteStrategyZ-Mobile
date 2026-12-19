@@ -29,26 +29,26 @@ if not release:
     raise SystemExit("Generated Android release build type was not found")
 
 def set_false(block: str, name: str) -> str:
-    # Normalize every direct assignment in the Release block, including
-    # upstream assignments with trailing Kotlin comments. Keeping the first
-    # occurrence and dropping the rest prevents duplicate Gradle properties.
-    pattern = re.compile(
-        rf"^([ \t]*){re.escape(name)}[ \t]*=[ \t]*(?:true|false)[ \t]*(?://.*)?$"
-    )
+    """Replace direct Release assignments with one explicit false value."""
     lines = block.splitlines()
-    result = []
-    found = False
+    pattern = re.compile(
+        rf"^([ \\t]*){re.escape(name)}[ \\t]*=[ \\t]*(?:true|false)[ \\t]*(?://.*)?$"
+    )
+    output = []
+    inserted = False
     for line in lines:
         match = pattern.fullmatch(line)
         if not match:
-            result.append(line)
+            output.append(line)
             continue
-        if not found:
-            result.append(f"{match.group(1)}{name} = false")
-            found = True
-    if not found:
-        result.append(f"            {name} = false")
-    return "\n".join(result) + ("\n" if block.endswith("\n") else "")
+        if not inserted:
+            output.append(f"{match.group(1)}{name} = false")
+            inserted = True
+    if not inserted:
+        # The upstream Release block does not declare resource shrinking.
+        # Insert the policy directly into the block body, before its closing brace.
+        output.append(f"            {name} = false")
+    return "\\n".join(output) + "\\n"
 
 block = set_false(release.group(1), "isMinifyEnabled")
 block = set_false(block, "isShrinkResources")
