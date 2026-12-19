@@ -9,11 +9,20 @@ rules_path = root / "engine/ByeDPIAndroid/app/proguard-rules.pro"
 rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else ""
 workflow = (root / ".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
 
-release = re.search(
-    r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}",
-    gradle,
-    re.S | re.M,
-)
+def find_release_block(source: str):
+    """Find the generated Kotlin DSL Release block without a dot-all brace regex."""
+    build_types = re.search(
+        r"(?ms)^[ \t]*buildTypes[ \t]*\{(.*?)^[ \t]{4}\}",
+        source,
+    )
+    if not build_types:
+        return None
+    return re.search(
+        r"(?ms)^[ \t]{8}release[ \t]*\{(.*?)^[ \t]{8}\}",
+        build_types.group(1),
+    )
+
+release = find_release_block(gradle)
 if not release:
     raise SystemExit("Generated Android release build type was not found")
 block = release.group(1)
