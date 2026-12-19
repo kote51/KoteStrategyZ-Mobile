@@ -11,11 +11,20 @@ root = Path(sys.argv[1])
 gradle = root / "app/build.gradle.kts"
 rules = root / "app/proguard-rules.pro"
 source = gradle.read_text(encoding="utf-8")
-release = re.search(
-    r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}",
-    source,
-    re.S | re.M,
-)
+def find_release_block(source: str):
+    """Find the generated Kotlin DSL Release block without a dot-all brace regex."""
+    build_types = re.search(
+        r"(?ms)^[ \t]*buildTypes[ \t]*\{(.*?)^[ \t]{4}\}",
+        source,
+    )
+    if not build_types:
+        return None
+    return re.search(
+        r"(?ms)^[ \t]{8}release[ \t]*\{(.*?)^[ \t]{8}\}",
+        build_types.group(1),
+    )
+
+release = find_release_block(source)
 if not release:
     raise SystemExit("Generated Android release build type was not found")
 
@@ -51,11 +60,7 @@ if rules.exists():
         rules.write_text(prefix + ("\n" if prefix else ""), encoding="utf-8")
 
 final_source = gradle.read_text(encoding="utf-8")
-final_release = re.search(
-    r"buildTypes\s*\{(?:(?!^\s*\}).)*?release\s*\{(.*?)^\s*\}",
-    final_source,
-    re.S | re.M,
-)
+final_release = find_release_block(final_source)
 if not final_release:
     raise SystemExit("Generated Android release build type disappeared")
 for name in ("isMinifyEnabled", "isShrinkResources"):
