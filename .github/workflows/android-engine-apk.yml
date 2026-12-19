@@ -157,8 +157,8 @@ jobs:
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
-      - name: Configure guarded R8 release minification
-        run: python3 scripts/patch-r8-config.py engine/ByeDPIAndroid
+      - name: Disable release code and resource shrinking
+        run: python3 scripts/disable-release-minification.py engine/ByeDPIAndroid
 
       - name: Verify ByeByeDPI v1.8.3 JNI lifecycle integration
         run: python3 scripts/test_byebyedpi_native_integration.py engine/ByeDPIAndroid
@@ -218,8 +218,8 @@ jobs:
       - name: Test APK footprint report categories and ABI accounting
         run: python3 scripts/test_report_apk_size.py
 
-      - name: Verify R8 configuration and JNI/Gson keep rules
-        run: python3 scripts/test_release_r8.py
+      - name: Verify release minification is disabled
+        run: python3 scripts/test_release_minification.py
 
       - name: Apply KSZ premium dashboard and motion
         run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid
@@ -265,23 +265,14 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:compileDebugSources
 
-      - name: Execute release R8 minification without APK packaging
+      - name: Compile Android debug and release sources without assembling APK
         working-directory: engine/ByeDPIAndroid
         run: |
           set -euo pipefail
           chmod +x gradlew
-          # Re-apply the guarded release configuration immediately before Gradle
-          # configures the task graph. This prevents later generated-engine
-          # preparation steps from silently restoring the upstream minify=false.
-          python3 "$GITHUB_WORKSPACE/scripts/patch-r8-config.py" .
-          python3 "$GITHUB_WORKSPACE/scripts/test_release_r8.py"
-          echo "Effective generated release build type:"
-          sed -n '/buildTypes[[:space:]]*{/,/compileOptions[[:space:]]*{/p' app/build.gradle.kts
-          # Invoke the R8 task directly: the task-list text is not a reliable
-          # capability check across Gradle/AGP versions and previously stopped
-          # the job before Gradle could report or execute the requested task.
-          ./gradlew --no-daemon --no-configuration-cache --rerun-tasks :app:minifyReleaseWithR8 --info
-          test ! -e app/build/outputs/apk/release/app-release.apk
+          python3 "$GITHUB_WORKSPACE/scripts/disable-release-minification.py" .
+          python3 "$GITHUB_WORKSPACE/scripts/test_release_minification.py"
+          ./gradlew --no-daemon :app:compileDebugSources :app:compileReleaseSources
 
       - name: Prepare release signing
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
@@ -404,7 +395,7 @@ jobs:
           python3 scripts/report-apk-size.py dist/KSZ-Android-0.7.1-ksz-alpha.apk dist/APK_SIZE_REPORT.txt
           for apk in dist/KSZ-Android-0.7.1-ksz-alpha-*.apk; do python3 scripts/report-apk-size.py "$apk" "$apk.size.txt"; done
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/verify-byebyedpi-upstream.py scripts/test_byebyedpi_assets.py scripts/patch-byebyedpi-native.py scripts/integrate-byebyedpi-native.py scripts/test_byebyedpi_native_patch.py scripts/test_byebyedpi_native_integration.py scripts/test_byebyedpi_native_lifecycle.py scripts/test_byebyedpi_adapter.py scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/patch-awg-ipv6-killswitch.py scripts/test_awg_ipv6_killswitch.py scripts/patch-awg-underlay-monitor.py scripts/test_awg_underlay_monitor.py scripts/patch-awg-underlay-native.py scripts/test_awg_underlay_native.py scripts/test_awg_doh_route_safety.py scripts/test_awg_tcp_dns.py scripts/awg scripts/report-apk-size.py scripts/test_report_apk_size.py scripts/patch-r8-config.py scripts/test_release_r8.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
+          tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/verify-byebyedpi-upstream.py scripts/test_byebyedpi_assets.py scripts/patch-byebyedpi-native.py scripts/integrate-byebyedpi-native.py scripts/test_byebyedpi_native_patch.py scripts/test_byebyedpi_native_integration.py scripts/test_byebyedpi_native_lifecycle.py scripts/test_byebyedpi_adapter.py scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/patch-awg-ipv6-killswitch.py scripts/test_awg_ipv6_killswitch.py scripts/patch-awg-underlay-monitor.py scripts/test_awg_underlay_monitor.py scripts/patch-awg-underlay-native.py scripts/test_awg_underlay_native.py scripts/test_awg_doh_route_safety.py scripts/test_awg_tcp_dns.py scripts/awg scripts/report-apk-size.py scripts/test_report_apk_size.py scripts/disable-release-minification.py scripts/test_release_minification.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}

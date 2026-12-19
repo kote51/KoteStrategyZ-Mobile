@@ -11,7 +11,7 @@ The most concrete battery candidate is the MTProto relay service's steady-state 
 
 There is also a bounded one-second AWG peer-handshake poll for up to 30 seconds after an underlay refresh. It is not a permanent loop, but can be replaced or relaxed if the backend exposes a reliable handshake-change event.
 
-APK size cannot yet be quantified from repository source alone. The Android app project is generated from a pinned upstream checkout by `scripts/prepare-engine.sh`; the repository itself does not contain the generated app module, Android manifest, resource tree, or binary dependencies. The build currently targets four ABIs and deliberately disables R8 and resource shrinking. These are measurable optimization opportunities, not safe changes to flip blindly.
+APK size cannot yet be quantified from repository source alone. The Android app project is generated from a pinned upstream checkout by `scripts/prepare-engine.sh`; the repository itself does not contain the generated app module, Android manifest, resource tree, or binary dependencies. The build currently targets four ABIs and deliberately disables R8 and resource shrinking. Per the project decision, minification/shrinking are not production optimization targets; package size should be addressed through ABI packaging and dependency/native-library measurement instead.
 
 No source files were deleted or behavior changed as part of this initial audit.
 
@@ -76,13 +76,13 @@ No source files were deleted or behavior changed as part of this initial audit.
 
 **Recommended change:** produce a size report by ABI and by APK entry; compare universal vs arm64-only and other supported ABIs. Inspect each native library's consumers before excluding it. Keep universal APK if broad compatibility remains a product requirement; optionally publish smaller ABI-specific variants.
 
-### P1 — R8 and resource shrinking are explicitly disabled
+### P1 — R8 and resource shrinking are disabled by project decision
 
-**Evidence:** `scripts/prepare-engine.sh` injects `isMinifyEnabled = false` and `isShrinkResources = false`, with comments describing this as a hard safety constraint.
+**Evidence:** `scripts/prepare-engine.sh` and `scripts/disable-release-minification.py` enforce `isMinifyEnabled = false` and `isShrinkResources = false`; CI verifies both Debug and Release source compilation without invoking R8.
 
-**Risk:** unused Java/Kotlin bytecode and resources may remain in release output. The size impact is unknown until measured.
+**Decision:** keep all production Release builds unminified and do not run the R8 task in CI. The project prioritizes predictable JNI, reflection, Android service, and native-engine behavior over an unmeasured APK-size reduction. No R8 keep-rule rollout is planned.
 
-**Recommended change:** first generate a release APK and inspect DEX/resource contents, reflection, JNI symbol lookups, service declarations, and dynamically loaded classes. Then test a dedicated R8-enabled experimental build with explicit keep rules and full AWG/MTProto/DPI regression tests. Do not change the production build setting until runtime and device acceptance pass. Resource shrinking must be evaluated separately from code shrinking.
+**Remaining size work:** measure universal/per-ABI APK contents, dependency duplication, and native-library footprint. Prefer ABI-specific packaging and removal of proven-unused dependencies only after call-graph and runtime evidence.
 
 ### P2 — Large Android classes need responsibility-boundary review
 
@@ -129,7 +129,7 @@ Before claiming improvement, capture:
 3. Review transient AWG handshake polling and startup readiness loops.
 4. Inspect repeated probes, executors, and diagnostics triggers.
 5. Compare ABI/package variants and inspect native library usage.
-6. Prototype R8 and resource shrinking separately; retain production settings until all runtime checks pass.
+6. Keep R8 and resource shrinking disabled; focus size work on ABI packaging and proven-unused dependencies.
 7. Refactor large classes and remove dead code only with call-graph/test evidence.
 8. Re-run the same measurements and functional acceptance matrix; report actual deltas, not estimates.
 
@@ -149,7 +149,7 @@ The first runtime optimization is now implemented in `core/MtProtoRelayPowerPoli
 | AUTO route reevaluation | 15 s | 5 s |
 | DC2/DC4 health probe interval | 120 s | 30 s |
 
-Explicit network callbacks, startup checks, route-switch probes, AWG readiness gates, and generation-fenced recovery remain in place. Four portable unit tests cover idle/active cadence and monotonicity. This is a reduction in scheduled work by design; no measured battery percentage, radio-wakeup, or CPU improvement is claimed until physical-device profiling is completed. APK size, ABI contents, R8, and class/dependency cleanup are not changed by this patch.
+Explicit network callbacks, startup checks, route-switch probes, AWG readiness gates, and generation-fenced recovery remain in place. Four portable unit tests cover idle/active cadence and monotonicity. This is a reduction in scheduled work by design; no measured battery percentage, radio-wakeup, or CPU improvement is claimed until physical-device profiling is completed. APK size, ABI contents, minification, and class/dependency cleanup are not changed by this patch.
 
 At the previous source point, portable Core tests, ADR policy, and Android source compilation passed (Android Engine run `50002859042`; APK build steps were intentionally skipped). For the new AWG polling-backoff changes, ADR policy passed in run `50004560697`; Android Engine run `50004560610` and the portable Core run remain queued/pending at this review. Earlier per-commit ADR failures were caused by missing ADR references in the initial implementation/test commit messages; follow-up commits now carry `ADR: ADR-0005`. No history rewrite was performed.
 
