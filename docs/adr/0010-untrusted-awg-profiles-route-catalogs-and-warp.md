@@ -13,7 +13,9 @@ The project is evaluating external sources for AmneziaWG configuration analysis/
 
 The current KSZ route classifier and AWG TUN hook deliberately separate classification from enforcement (ADR-0002). DNS must remain within the selected route class (ADR-0003), and the existing AWG service remains the single Android VPN/TUN owner (ADR-0001). The current native classifier's DIRECT path is not a general transparent physical-network forwarder; this ADR must not be interpreted as permission to bypass those gates.
 
-## Decision (proposed; no runtime behavior authorized)
+## Decision
+
+This is a proposal only; it authorizes no runtime behavior.
 
 1. **Treat all imported profiles and catalogs as untrusted data.** Parse with strict size, count, nesting, token, numeric-range, address-family, and time limits. Reject malformed, duplicate, ambiguous, unsupported, or over-limit entries. Never execute scripts or shell commands supplied by a source.
 2. **Separate inspection from mutation.** The AWG analyzer is read-only by default and reports parsed values, compatibility, suspicious routes, DNS, MTU, endpoint, and obfuscation fields. A generator creates a new draft; it must not silently overwrite an existing profile or mutate a live tunnel.
