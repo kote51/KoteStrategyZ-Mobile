@@ -22,12 +22,10 @@ def find_release_block(source: str):
     # Search in the original source so Match offsets remain absolute.
     # Applying offsets from build_types.group(1) to the full file silently
     # edits the wrong region and drops flags that are absent upstream.
-    return re.search(
-        r"(?ms)^[ \t]{8}release[ \t]*\{(.*?)^[ \t]{8}\}",
-        source,
-        build_types.start(1),
-        build_types.end(1),
+    pattern = re.compile(
+        r"(?ms)^[ \t]{8}release[ \t]*\{(.*?)^[ \t]{8}\}"
     )
+    return pattern.search(source, build_types.start(1), build_types.end(1))
 
 release = find_release_block(source)
 if not release:
