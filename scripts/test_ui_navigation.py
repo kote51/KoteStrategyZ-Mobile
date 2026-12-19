@@ -52,6 +52,23 @@ for item in ['Typeface.create(family, style)', '"sans-serif-medium"', '"sans-ser
 if "KszTypography.applyRecursively(scroll)" not in awg_screen or "KszTypography.applyRecursively(scroll)" not in diagnostics_screen:
     raise SystemExit("Shared typography must be applied to both Amnezia and diagnostics screens")
 
+# Config management is a single entry point; existing workflows remain the actions behind it.
+for required in (
+    'private lateinit var managerAction: Button',
+    'setOnClickListener { showConfigManagerDialog() }',
+    '.setTitle("KSZ · Менеджер конфигураций")',
+    'importAction.performClick()',
+    'profilesAction.performClick()',
+    'whitelistAction.performClick()',
+    'generatorAction.performClick()',
+    'importAction.visibility = View.GONE',
+    'profilesAction.visibility = View.GONE',
+    'whitelistAction.visibility = View.GONE',
+    'generatorAction.visibility = View.GONE',
+):
+    if required not in awg_screen:
+        raise SystemExit(f"Config manager navigation is missing: {required}")
+
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 if "MtProtoProxyServer(" not in relay_service or "server.start()" not in relay_service:
     raise SystemExit("MTProto relay must remain wired to its foreground service lifecycle")

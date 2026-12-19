@@ -110,3 +110,29 @@ provider integration, not a generic free VPN server.
 - No generation of working access to a third-party VPN server without authorization
   and server-side provisioning.
 - No automatic execution of downloaded scripts or config hooks.
+
+
+## KSZ manager integration status
+
+The AmneziaWG screen now exposes one **KSZ · Менеджер конфигураций** entry point.
+It opens the existing, already implemented workflows:
+- import an AmneziaWG configuration;
+- manage encrypted saved profiles;
+- manage whitelist sources;
+- create a profile for a user-owned AWG server.
+
+This is a navigation consolidation only. It deliberately reuses the existing click
+handlers and does not change parsing, encrypted storage, VPN permission, connection,
+routing, whitelist activation, or tunnel lifecycle behavior.
+
+The VPN catalog repository and manifest contracts remain core-layer capabilities; a
+catalog browser and user-added source management UI are not yet wired into this screen.
+They must be integrated as a separate milestone with explicit source provenance,
+content-hash verification, preview/diff and user approval before saving. Public catalog
+entries must never auto-connect.
+
+The manager's next implementation milestones are:
+1. wire the validated VPN catalog into a read-only source browser;
+2. add user-managed HTTPS sources and a preview of profile metadata before download;
+3. connect the download path to encrypted profile storage only after explicit approval;
+4. expose whitelist snapshot preview, diff and rollback without silently changing routes.

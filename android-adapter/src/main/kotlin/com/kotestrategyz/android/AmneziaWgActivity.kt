@@ -45,6 +45,7 @@ class AmneziaWgActivity : AppCompatActivity() {
     private lateinit var profilesAction: Button
     private lateinit var whitelistAction: Button
     private lateinit var generatorAction: Button
+    private lateinit var managerAction: Button
     private lateinit var handshakeValue: TextView
     private lateinit var networkValue: TextView
     private lateinit var receivedValue: TextView
@@ -359,6 +360,28 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
         }
         content.addView(generatorAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        // Keep the existing, tested actions as the implementation behind one manager entry.
+        // They remain clickable programmatically from the manager dialog but are no longer
+        // duplicated as separate top-level controls.
+        importAction.visibility = View.GONE
+        profilesAction.visibility = View.GONE
+        whitelistAction.visibility = View.GONE
+        generatorAction.visibility = View.GONE
+
+        managerAction = Button(this).apply {
+            text = "Менеджер конфигураций · ${runCatching { SavedAmneziaProfilesStore.list(applicationContext).size }.getOrDefault(0)} профилей"
+            isAllCaps = false
+            textSize = 14f
+            minHeight = dp(50)
+            minimumHeight = dp(50)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setTextColor(KszTheme.ink)
+            backgroundTintList = null
+            background = roundedBackground(KszTheme.accentCyanBright, dp(14))
+            contentDescription = "Импорт, сохранённые конфигурации, белые списки и конструктор"
+            setOnClickListener { showConfigManagerDialog() }
+        }
+        content.addView(managerAction, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(8) })
 
         val updateHistoryAction = Button(this).apply {
             text = "Версия приложения · История обновлений"
@@ -380,6 +403,31 @@ class AmneziaWgActivity : AppCompatActivity() {
         refreshAppSplitLabel()
     }
 
+    /**
+     * Unified entry point for the existing config workflows. The underlying actions stay
+     * unchanged so this navigation refactor cannot alter import, storage or tunnel startup.
+     */
+    private fun showConfigManagerDialog() {
+        val actions = arrayOf(
+            "Импортировать конфигурацию (.conf)",
+            "Мои сохранённые конфигурации",
+            "Белые списки и источники",
+            "Создать конфигурацию своего AWG-сервера",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("KSZ · Менеджер конфигураций")
+            .setItems(actions) { dialog, which ->
+                when (which) {
+                    0 -> importAction.performClick()
+                    1 -> profilesAction.performClick()
+                    2 -> whitelistAction.performClick()
+                    3 -> generatorAction.performClick()
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
     private fun showUpdateHistoryDialog() {
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
         val versionName = packageInfo.versionName ?: "не указана"
