@@ -360,6 +360,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             }
         }
         content.addView(generatorAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        // UI-only navigation grouping: existing workflows and runtime architecture are unchanged.
         // Keep the existing, tested actions as the implementation behind one manager entry.
         // They remain clickable programmatically from the manager dialog but are no longer
         // duplicated as separate top-level controls.
