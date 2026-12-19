@@ -69,12 +69,15 @@ for token in ("ServerSocket(0)", "InetSocketAddress(\"127.0.0.1\", port)", "star
 workflow = Path(".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
 for token in (
     ":app:assembleDebugAndroidTest",
-    "install --no-streaming -r",
+    "adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk",
+    "adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
     "shell am instrument -w -r",
     "com.kotestrategyz.mobile.test/androidx.test.runner.AndroidJUnitRunner",
 ):
     if token not in workflow:
-        raise SystemExit("Android workflow does not execute the JNI lifecycle instrumentation through the explicit adb install path: " + token)
+        raise SystemExit("Android workflow does not execute the JNI lifecycle instrumentation through the explicit streaming adb install path: " + token)
+if "install --no-streaming" in workflow:
+    raise SystemExit("Android emulator installs must use streaming adb install to avoid Package Manager transport failures")
 # Native process-global state is safe only while each engine component has its
 # own Android process; verify that this architecture remains explicit.
 if "android:process=\"{process_name}\"" not in prepare or "KSZYoutubeEngineService" not in prepare or "KSZDiscordEngineService" not in prepare or "KSZTelegramEngineService" not in prepare or "KSZStrategyTestService" not in prepare or ":ksz_strategy_test" not in prepare:
