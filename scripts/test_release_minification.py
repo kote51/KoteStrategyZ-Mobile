@@ -2,8 +2,59 @@
 """Guard that every generated KSZ Release build remains unminified."""
 from pathlib import Path
 import re
+import subprocess
+import sys
+import tempfile
 
 root = Path(__file__).resolve().parents[1]
+
+# Exercise the production normalizer against duplicated upstream/KSZ flags.
+# Run it twice to prove normalization is idempotent and leaves exactly one
+# explicit false assignment for each Release property.
+with tempfile.TemporaryDirectory(prefix="ksz-release-flags-") as temp:
+    fixture = Path(temp)
+    app = fixture / "app"
+    app.mkdir()
+    (app / "build.gradle.kts").write_text(
+        """android {
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isMinifyEnabled = false // upstream declaration
+            isShrinkResources = true
+            isShrinkResources = false
+        }
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    script = root / "scripts/disable-release-minification.py"
+    for _ in range(2):
+        subprocess.run(
+            [sys.executable, str(script), str(fixture)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    fixture_gradle = (app / "build.gradle.kts").read_text(encoding="utf-8")
+    fixture_release = find_release_block(fixture_gradle) if "find_release_block" in globals() else None
+    if fixture_release is None:
+        fixture_release = re.search(
+            r"(?ms)^[ \t]{8}release[ \t]*\{(.*?)^[ \t]{8}\}",
+            fixture_gradle,
+        )
+    if not fixture_release:
+        raise SystemExit("Release flag normalization fixture lost its Release block")
+    for flag in ("isMinifyEnabled", "isShrinkResources"):
+        values = re.findall(
+            rf"^[ \t]*{flag}[ \t]*=[ \t]*(true|false)[ \t]*$",
+            fixture_release.group(1),
+            re.M,
+        )
+        if values != ["false"]:
+            raise SystemExit(f"Release flag normalizer is not idempotent for {flag}: {values}")
+
 gradle = (root / "engine/ByeDPIAndroid/app/build.gradle.kts").read_text(encoding="utf-8")
 rules_path = root / "engine/ByeDPIAndroid/app/proguard-rules.pro"
 rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else ""
