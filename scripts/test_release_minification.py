@@ -25,6 +25,8 @@ for name in ("isMinifyEnabled", "isShrinkResources"):
 
 if "isMinifyEnabled = false" not in prepare or "isShrinkResources = false" not in prepare:
     raise SystemExit("Source preparation must generate an unminified, unshrunk Release build")
+if "isMinifyEnabled = true" in prepare or "isShrinkResources = true" in prepare:
+    raise SystemExit("Source preparation must not enable code or resource shrinking")
 if "KSZ R8 safety:" in rules:
     raise SystemExit("Obsolete KSZ R8 keep rules remain in generated ProGuard file")
 for forbidden in ("minifyReleaseWithR8", "patch-r8-config.py", "test_release_r8.py"):
