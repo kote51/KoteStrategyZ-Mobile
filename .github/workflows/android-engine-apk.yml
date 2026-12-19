@@ -370,7 +370,7 @@ jobs:
             "$ZIPALIGN" -f -p 4 "$apk" "$tmp"
             mv "$tmp" "$apk"
             "$APKSIGNER" sign --ks "$KSZ_STORE_FILE" --ks-key-alias "$KSZ_KEY_ALIAS" \
-              --ks-pass env:KSZ_STORE_PASSWORD --key-pass env:KSZ_KEY_PASSWORD \\
+              --ks-pass env:KSZ_STORE_PASSWORD --key-pass env:KSZ_KEY_PASSWORD \
               --min-sdk-version 28 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled false "$apk"
           done
 
