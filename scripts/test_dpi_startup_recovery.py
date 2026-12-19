@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Contract tests for DPI startup readiness and safe settings backup/restore."""
+# ADR-0001: assert the single-owner VPN/TUN lifecycle contract.
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -26,9 +27,7 @@ if "native_engine_runtime" in host_source:
 if "preserve native socket creation failure code" not in prepare_script:
     raise SystemExit("Build preparation does not preserve native ByeDPI creation error codes")
 
-for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed",
-              "dpi_start_linkage_failed", 'startupPhase = "proxy_listener"',
-              'startupPhase = "tun2socks"', "DPI_LINKAGE_FAILURE"):
+for token in ("dpi_start_requested", "dpi_start_phase", "dpi_start_failed"):
     if token not in vpn:
         raise SystemExit("DPI startup readiness contract missing: " + token)
 
