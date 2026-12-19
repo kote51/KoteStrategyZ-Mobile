@@ -33,7 +33,7 @@ def set_false(block: str, name: str) -> str:
     # upstream assignments with trailing Kotlin comments. Keeping the first
     # occurrence and dropping the rest prevents duplicate Gradle properties.
     pattern = re.compile(
-        rf"^([ \\t]*){re.escape(name)}[ \\t]*=[ \\t]*(?:true|false)[ \\t]*(?://.*)?$"
+        rf"^([ \t]*){re.escape(name)}[ \t]*=[ \t]*(?:true|false)[ \t]*(?://.*)?$"
     )
     lines = block.splitlines()
     result = []
@@ -48,7 +48,7 @@ def set_false(block: str, name: str) -> str:
             found = True
     if not found:
         result.append(f"            {name} = false")
-    return "\\n".join(result) + ("\\n" if block.endswith("\\n") else "")
+    return "\n".join(result) + ("\n" if block.endswith("\n") else "")
 
 block = set_false(release.group(1), "isMinifyEnabled")
 block = set_false(block, "isShrinkResources")
