@@ -56,6 +56,18 @@ for token in ('"circuit_open"', '"circuit_half_open"', '"retry_in_ms"', 'MTPROTO
 if "Thread.sleep(" in admission_block or '"hold_ms"' in admission_block:
     raise SystemExit("Known-unavailable MTProto upstream must not hold loopback clients for 3.5 seconds")
 
+# FakeTLS ClientHello is a local Telegram proxy-configuration warning, not an
+# upstream failure. The detector must cover the normal complete 64-byte read
+# (the common case) as well as a truncated TLS preface.
+for token in (
+    'if (firstBytesClass == "tls_clienthello")',
+    "ksz_mtproto_client_config_error_active",
+    "Telegram настроен с секретом FakeTLS (ee...). Пересоздайте прокси по ссылке из KSZ.",
+    '"upstream_failure" to "false"',
+):
+    if token not in server:
+        raise SystemExit(f"FakeTLS client-configuration diagnosis missing: {token}")
+
 # Rejected input logs only safe first-byte and transport classifications.
 for token in ("first_bytes_class", "transport_tag_guess", "tls_clienthello", "obfuscated_random"):
     if token not in server:
@@ -69,11 +81,16 @@ for token in (
     "cycles >= 3L",
     "directUnavailableUntilMs.set(android.os.SystemClock.elapsedRealtime() + 60_000L)",
     "MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN",
+    "directUnavailableRemainingMs(now)",
+    '"ksz_mtproto_direct_unavailable_until_wall"',
+    'putLong("ksz_mtproto_direct_unavailable_until_wall", System.currentTimeMillis() + 60_000L)',
 ):
     if token not in server:
         raise SystemExit(f"DIRECT unavailable/cooldown contract missing: {token}")
-if "Прямое подключение к Telegram недоступно в этой сети. Добавь внешний MTProxy" not in awg_activity:
-    raise SystemExit("DIRECT-unavailable guidance must offer a standalone MTProxy path")
+if "Прямое подключение недоступно в этой сети. Включите AmneziaWG" not in awg_activity:
+    raise SystemExit("DIRECT_ONLY unavailable state must show the exact actionable UI line")
+if 'mtProtoRouteMode() == "DIRECT_ONLY"' not in awg_activity:
+    raise SystemExit("The exact DIRECT_ONLY mode must own the 60-second unavailable UI state")
 if '.setPositiveButton("Настроить MTProxy") { _, _ -> showMtProxyDialog() }' not in awg_activity:
     raise SystemExit("DIRECT-unavailable Telegram UI must open the MTProxy configuration dialog")
 if "telegramState.text = \"Локальный MTProto: 127.0.0.1:" not in awg_activity:

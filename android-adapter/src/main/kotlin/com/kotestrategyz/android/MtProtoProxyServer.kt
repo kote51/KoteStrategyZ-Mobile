@@ -396,13 +396,28 @@ class MtProtoProxyServer(
             val localSecret = settings.secretBytes()
             if (handshake.size != MtProtoHandshakeInspector.HANDSHAKE_SIZE) {
                 val failureReason = if (handshakeTimedOut) "timeout_partial" else "invalid_length"
+                val firstBytesClass = classifyFirstBytes(handshake)
+                if (firstBytesClass == "tls_clienthello") {
+                    val message = "Telegram настроен с секретом FakeTLS (ee...). Пересоздайте прокси по ссылке из KSZ."
+                    eventContext?.let { context ->
+                        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                            .putString("ksz_mtproto_client_config_error", message)
+                            .putBoolean("ksz_mtproto_client_config_error_active", true)
+                            .apply()
+                    }
+                    record("mtproto_client_config_warning", "WARN", mapOf(
+                        "reason" to "fake_tls_secret_on_obfuscated2_listener",
+                        "client_port" to client.port.toString(),
+                        "upstream_failure" to "false",
+                    ))
+                }
                 record("mtproto_client_handshake_rejected", "WARN", mapOf(
                     "reason" to failureReason,
                     "received_bytes" to handshake.size.toString(),
                     "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
                     "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
                     "client_port" to client.port.toString(),
-                    "first_bytes_class" to classifyFirstBytes(handshake),
+                    "first_bytes_class" to firstBytesClass,
                     "transport_tag_guess" to "unknown",
                 ))
                 throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
@@ -411,6 +426,21 @@ class MtProtoProxyServer(
             if (parsed == null) {
                 val diagnosis = MtProtoHandshakeInspector.diagnose(handshake, localSecret)
                 val failureReason = diagnosis.reason
+                val firstBytesClass = classifyFirstBytes(handshake)
+                if (firstBytesClass == "tls_clienthello") {
+                    val message = "Telegram настроен с секретом FakeTLS (ee...). Пересоздайте прокси по ссылке из KSZ."
+                    eventContext?.let { context ->
+                        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                            .putString("ksz_mtproto_client_config_error", message)
+                            .putBoolean("ksz_mtproto_client_config_error_active", true)
+                            .apply()
+                    }
+                    record("mtproto_client_config_warning", "WARN", mapOf(
+                        "reason" to "fake_tls_secret_on_obfuscated2_listener",
+                        "client_port" to client.port.toString(),
+                        "upstream_failure" to "false",
+                    ))
+                }
                 // Emit only boolean marker checks; never log decrypted bytes,
                 // the configured secret, derived AES material, or the raw header.
                 record("mtproto_client_handshake_rejected", "WARN", mapOf(
@@ -423,10 +453,16 @@ class MtProtoProxyServer(
                     "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
                     "secret_configured" to (localSecret.size == MtProtoHandshakeInspector.SECRET_SIZE).toString(),
                     "client_port" to client.port.toString(),
-                    "first_bytes_class" to classifyFirstBytes(handshake),
+                    "first_bytes_class" to firstBytesClass,
                     "transport_tag_guess" to transportTagGuess(diagnosis),
                 ))
                 throw IOException("INVALID_MTPROTO_HANDSHAKE:$failureReason")
+            }
+            eventContext?.let { context ->
+                androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                    .putBoolean("ksz_mtproto_client_config_error_active", false)
+                    .remove("ksz_mtproto_client_config_error")
+                    .apply()
             }
             clientDcId = parsed.dcId
             clientConnectedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -925,6 +961,9 @@ class MtProtoProxyServer(
                                 "dc" to route.dcId.toString(), "retry_in_ms" to "60000",
                                 "recommendation" to if (mtProxyEndpoint != null) "check_mtproxy_endpoint" else "configure_mtproxy_endpoint",
                             ))
+                            // Stop this attempt as well: the cooldown covers every
+                            // direct transport, including an optional native-TCP fallback.
+                            throw IOException("MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN")
                         }
                     } else if (routeLabel.contains("direct", ignoreCase = true)) {
                         directTcpTimeoutCycles.set(0L)

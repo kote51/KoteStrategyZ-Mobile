@@ -93,7 +93,10 @@ class AmneziaMtProtoRelayService : Service() {
                     val caps = connectivity.getNetworkCapabilities(network) ?: return
                     if (isPhysicalUnderlay(caps)) {
                         physicalNetworkDetails[network.toString()] = underlayDetails(caps)
-                        if (physicalNetworkIds.add(network.toString())) {
+                        if (physicalNetworkIds.add(network.toString()) && physicalNetworkDetails[network.toString()]?.second == true) {
+                            // onAvailable may arrive before Android validates the network.
+                            // Track it now, but defer route recovery until onCapabilitiesChanged
+                            // reports VALIDATED; that callback will trigger recovery exactly once.
                             onUnderlayNetworkChanged("available", network, physicalNetworkDetails[network.toString()])
                         }
                     }
@@ -1326,6 +1329,19 @@ class AmneziaMtProtoRelayService : Service() {
         val capabilities = connectivity?.getNetworkCapabilities(network)
         val details = knownDetails ?: capabilities?.let(::underlayDetails) ?: ("unknown" to false)
         val recoveryPrefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        val requestedMode = readRouteMode(recoveryPrefs)
+        if (requestedMode == com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY) {
+            // AWG owns the logical tunnel route; changing its physical underlay
+            // must not tear down the MTProto listener or its upstream sessions.
+            KszEventLog.record(this, "mtproto_underlay_change_ignored", "INFO", mapOf(
+                "event" to event,
+                "network" to id,
+                "kind" to details.first,
+                "mode" to requestedMode.name,
+                "reason" to "awg_tunnel_independent_of_physical_underlay",
+            ))
+            return
+        }
         val recoveryGeneration = synchronized(underlayRecoveryStateLock) {
             val generation = underlayChangeGeneration.incrementAndGet()
             // A handover invalidates the previous selection signature even if

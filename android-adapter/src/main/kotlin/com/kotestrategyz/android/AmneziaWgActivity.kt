@@ -930,9 +930,9 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun startLocalMtProtoAndOpenTelegram() {
         val prefs = mainPreferences()
         val directUnavailableUntil = prefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
-        if (mtProtoRouteMode().startsWith("DIRECT") && prefs.getBoolean("ksz_mtproto_direct_unavailable", false) && System.currentTimeMillis() < directUnavailableUntil) {
+        if (mtProtoRouteMode() == "DIRECT_ONLY" && prefs.getBoolean("ksz_mtproto_direct_unavailable", false) && System.currentTimeMillis() < directUnavailableUntil) {
             if (AmneziaWgController.isTunnelUp()) {
-                val message = "Прямой маршрут к Telegram недоступен. AmneziaWG уже включён — MTProto пока работает мимо туннеля."
+                val message = "Прямое подключение недоступно в этой сети. Включите AmneziaWG"
                 telegramState.text = message
                 AlertDialog.Builder(this)
                     .setTitle("Переключить MTProto на AmneziaWG?")
@@ -953,7 +953,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                     .setNegativeButton("Позже", null)
                     .show()
             } else {
-                val message = "Прямое подключение к Telegram недоступно в этой сети. Добавь внешний MTProxy (сервер, порт и secret) или выбери AUTO для автоматического выбора маршрута."
+                val message = "Прямое подключение недоступно в этой сети. Включите AmneziaWG"
                 telegramState.text = message
                 AlertDialog.Builder(this)
                     .setTitle("Прямой маршрут недоступен")
@@ -1297,6 +1297,13 @@ class AmneziaWgActivity : AppCompatActivity() {
             val mtState = mtPrefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
             val mtHealthy = mtPrefs.getBoolean("ksz_mtproto_proxy_healthy", false)
             val mtError = mtPrefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
+            val fakeTlsNotice = mtPrefs.getString("ksz_mtproto_client_config_error", "")
+                .takeIf { mtPrefs.getBoolean("ksz_mtproto_client_config_error_active", false) && it.isNotBlank() }
+            val directUnavailableNotice = if (
+                mtProtoRouteMode() == "DIRECT_ONLY" &&
+                mtPrefs.getBoolean("ksz_mtproto_direct_unavailable", false) &&
+                System.currentTimeMillis() < mtPrefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
+            ) "Прямое подключение недоступно в этой сети. Включите AmneziaWG" else null
             updateMtProtoIndicator(mtState, mtHealthy)
             renderSystemHealthSummary(
                 vpnRunning = false,
@@ -1305,14 +1312,14 @@ class AmneziaWgActivity : AppCompatActivity() {
                 mtState = mtState,
                 mtHealthy = mtHealthy,
             )
-            telegramState.text = when (mtState) {
+            telegramState.text = fakeTlsNotice ?: directUnavailableNotice ?: (when (mtState) {
                 "READY" -> if (mtHealthy) "MTProto · Проверка релея пройдена" else "MTProto · Проверка не завершена"
                 "DEGRADED" -> "MTProto · Есть сбой"
                 "RECOVERING" -> "MTProto · Восстановление"
                 "ROUTE_ERROR" -> "MTProto · Ошибка маршрута"
                 "FAILED" -> "MTProto · Ошибка запуска"
                 else -> "MTProto · Не запущен"
-            } + if (mtError.isNotBlank()) "\n${mtError}" else ""
+            } + if (mtError.isNotBlank()) "\n${mtError}" else "")
             savedAction.text = "Подключить последний успешный конфиг"
             savedAction.background = roundedBackground(KszTheme.accentCyanBright, dp(18))
             savedAction.isEnabled = SavedAmneziaConfigStore.hasSaved(applicationContext)
@@ -1345,6 +1352,13 @@ class AmneziaWgActivity : AppCompatActivity() {
         val mtHealthy = prefs.getBoolean("ksz_mtproto_proxy_healthy", false)
         val mtClients = prefs.getInt("ksz_mtproto_proxy_clients", 0)
         val mtError = prefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
+        val fakeTlsNotice = prefs.getString("ksz_mtproto_client_config_error", "")
+            .takeIf { prefs.getBoolean("ksz_mtproto_client_config_error_active", false) && it.isNotBlank() }
+        val directUnavailableNotice = if (
+            mtProtoRouteMode() == "DIRECT_ONLY" &&
+            prefs.getBoolean("ksz_mtproto_direct_unavailable", false) &&
+            System.currentTimeMillis() < prefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
+        ) "Прямое подключение недоступно в этой сети. Включите AmneziaWG" else null
         updateMtProtoIndicator(mtState, mtHealthy)
         renderSystemHealthSummary(
             vpnRunning = true,
@@ -1373,8 +1387,10 @@ class AmneziaWgActivity : AppCompatActivity() {
             "STOPPED" -> "Не запущен"
             else -> mtState
         }
-        telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}" +
-            if (mtError.isNotBlank()) "\n${mtError}" else ""
+        telegramState.text = fakeTlsNotice ?: directUnavailableNotice ?: (
+            "MTProto · ${mtLabel} · клиентов: ${mtClients}" +
+                if (mtError.isNotBlank()) "\n${mtError}" else ""
+        )
         status.text = "Туннель активен\n" +
             (if (snapshot.handshakeEpochSeconds > 0L) "Peer ранее отвечал; свежесть связи оценивается по времени последнего handshake." else diagnosis) +
             "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"

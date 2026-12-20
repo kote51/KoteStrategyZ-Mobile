@@ -47,6 +47,21 @@ if "context.startForegroundService(intent)" not in start_body or "context.startS
 
 candidate_probe = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoCandidateProbe.kt").read_text(encoding="utf-8")
 
+handover_start = service.index("private fun onUnderlayNetworkChanged(")
+handover_end = service.index("@Synchronized", handover_start)
+handover_body = service[handover_start:handover_end]
+awg_only_guard = handover_body.find("if (requestedMode == com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY)")
+generation_advance = handover_body.find("underlayChangeGeneration.incrementAndGet()")
+if awg_only_guard < 0 or generation_advance < 0 or awg_only_guard > generation_advance:
+    raise SystemExit("AWG_ONLY handover must return before invalidating relay generation or restarting listener")
+for token in (
+    '"mtproto_underlay_change_ignored"',
+    '"awg_tunnel_independent_of_physical_underlay"',
+    '"mode" to requestedMode.name',
+):
+    if token not in handover_body:
+        raise SystemExit(f"AWG_ONLY handover must be logged without relay restart: {token}")
+
 required_service = [
     "vpnSessionId",
     'vpnSessionId(caps) == "kszawg"',
@@ -408,7 +423,7 @@ for item in activity_route:
 for item in (
     'val deepLink = settings.telegramDeepLink()',
     'telegramState.text = "Локальный MTProto: 127.0.0.1:${settings.port}',
-    "Прямое подключение к Telegram недоступно в этой сети. Добавь внешний MTProxy",
+    "Прямое подключение недоступно в этой сети. Включите AmneziaWG",
     '.setPositiveButton("Настроить MTProxy") { _, _ -> showMtProxyDialog() }',
 ):
     if item not in activity:
