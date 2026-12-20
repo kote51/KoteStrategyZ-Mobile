@@ -104,6 +104,21 @@ object AmneziaWgController {
         if (confirmed) {
             persistAwgReason(context, "awg_peer_handshake_confirmed", "peer_handshake_confirmed",
                 "Peer ответил: получен свежий handshake после запуска туннеля.")
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+            val routeMode = prefs.getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name)
+                ?: com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name
+            val awgOwnsRoute = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false)
+            if (awgOwnsRoute && routeMode in setOf(
+                    com.kotestrategyz.core.MtProtoRouteMode.AUTO.name,
+                    com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY.name,
+                )
+            ) {
+                KszEventLog.record(context.applicationContext, "mtproto_awg_handshake_route_refresh_requested",
+                    details = mapOf("mode" to routeMode, "trigger" to "peer_handshake_confirmed"))
+                // A fresh peer handshake changes AUTO/AWG_ONLY route readiness immediately.
+                // Do not wait for the periodic route-mode polling interval.
+                AmneziaMtProtoRelayService.reconfigure(context.applicationContext)
+            }
         } else {
             persistAwgReason(context, "awg_peer_handshake_not_confirmed", "peer_handshake_timeout",
                 "Туннель запущен, но за 30 секунд свежий handshake от peer не получен.", "WARN")
