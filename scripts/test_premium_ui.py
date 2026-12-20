@@ -76,20 +76,31 @@ for view_id in ("network_underlay_status", "network_ip_status", "network_dns_sta
     if view_id not in layout_ids:
         raise SystemExit(f"Live network status view missing: {view_id}")
 
-# The live network panel uses distinct, readable metric surfaces and explains DNS scope.
-metric_drawable = layout.parent.parent / "drawable" / "ksz_network_metric.xml"
-if not metric_drawable.is_file():
-    raise SystemExit("Live network metric background drawable is missing")
-try:
-    metric_root = ET.parse(metric_drawable).getroot()
-except ET.ParseError as exc:
-    raise SystemExit(f"Live network metric drawable is invalid: {exc}")
-if metric_root.tag != "shape":
-    raise SystemExit("Live network metric background must be a shape drawable")
+# The live network panel is a four-tile grid with animated indicators and a collapsible body.
+tile_ids = (
+    "network_physical_tile", "network_dns_tile",
+    "network_awg_tile", "network_mtproto_tile",
+)
+for view_id in tile_ids:
+    if view_id not in layout_ids:
+        raise SystemExit(f"Live network tile missing: {view_id}")
+for view_id in (
+    "network_status_toggle", "network_status_content", "network_status_chevron",
+    "network_physical_dot", "network_dns_dot", "network_awg_dot", "network_mtproto_dot",
+):
+    if view_id not in layout_ids:
+        raise SystemExit(f"Network panel interaction/animation view missing: {view_id}")
 for view_id in ("network_underlay_status", "network_ip_status", "network_dns_status", "network_awg_status", "network_mtproto_status"):
-    node = next((n for n in root.iter() if n.attrib.get(android_id, "").endswith("/" + view_id)), None)
-    if node is None or node.attrib.get("{http://schemas.android.com/apk/res/android}background") != "@drawable/ksz_network_metric":
-        raise SystemExit(f"Live network metric styling missing for {view_id}")
+    if view_id not in layout_ids:
+        raise SystemExit(f"Live network status view missing: {view_id}")
+if "fun bindCollapse(root: View)" not in status_source or "content.animate()" not in status_source:
+    raise SystemExit("Network panel expand/collapse animation is missing")
+if "AlphaAnimation(0.35f, 1f)" not in status_source or "Animation.INFINITE" not in status_source:
+    raise SystemExit("Network status indicator pulse animation is missing")
+if "KszDashboardStatus.bindCollapse(binding.root)" not in source:
+    raise SystemExit("Network panel collapse interaction is not wired from MainActivity")
+if "KszDashboardStatus.stopAnimations(binding.root)" not in source:
+    raise SystemExit("Network indicator animations must stop when MainActivity pauses")
 if "а не подтверждение DoH или отсутствия утечек" not in layout.read_text(encoding="utf-8"):
     raise SystemExit("Dashboard must distinguish physical DNS settings from DoH/leak verification")
 for token in (
