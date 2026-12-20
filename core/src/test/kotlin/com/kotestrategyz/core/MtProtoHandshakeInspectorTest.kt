@@ -100,6 +100,7 @@ class MtProtoHandshakeInspectorTest {
         assertFalse(diagnosis.paddedIntermediateMarkerValid)
         assertEquals("tls_clienthello_on_obfuscated2_listener", diagnosis.reason)
         assertEquals(diagnosis.reason, MtProtoHandshakeInspector.failureReason(handshake, secret))
+        assertNull(MtProtoHandshakeInspector.inspect(handshake, secret))
     }
 
     @Test

@@ -113,6 +113,9 @@ object MtProtoHandshakeInspector {
 
     fun inspect(handshake: ByteArray, secret: ByteArray): MtProtoInit? {
         if (handshake.size != HANDSHAKE_SIZE || secret.size != SECRET_SIZE) return null
+        // TLS camouflage begins with a TLS record and is not an Obfuscated2
+        // 64-byte init. Reject it before attempting AES header decryption.
+        if (looksLikeTlsClientHello(handshake)) return null
 
         return runCatching {
             val decoded = decryptHeader(handshake, secret)
