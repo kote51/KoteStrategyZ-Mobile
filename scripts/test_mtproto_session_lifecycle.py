@@ -69,20 +69,22 @@ if "settings.telegramDeepLink()" not in awg_activity:
 if r"\\n$deepLink" in awg_activity:
     raise SystemExit("Telegram proxy link must be displayed on a separate line, not as a literal escape")
 
-# Transport selection is single-flight, but callers must not queue behind a
-# dead DC for the duration of several TCP timeouts. Enforce a short bounded wait.
+# Route discovery is single-flight per DC. A slow DC must not block other
+# DCs, while same-DC waiters use one bounded wait and never launch duplicate races.
 connect_start = server.index("private fun connectRelay(")
 connect_end = server.index("private data class ConnectedWebSocketCandidate", connect_start)
 connect_body = server[connect_start:connect_end]
 for token in (
-    "val selectionLockWaitMs = 500L",
-    "relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
-    '"reason" to "route_selection_busy"',
-    'throw IOException("MTPROTO_ROUTE_SELECTION_BUSY")',
+    "val selectionLock = selectionLockFor(route.dcId)",
+    "val selectionLockWaitMs = 3_500L",
+    "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
+    '"reason" to "dc_probe_in_flight_wait_timeout"',
+    'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
+    '"coalescing" to "per_dc_single_flight"',
 ):
     if token not in connect_body:
-        raise SystemExit(f"MTProto route-selection queue must be bounded: {token}")
-if "relaySelectionLock.lock()" in connect_body:
+        raise SystemExit(f"Per-DC MTProto route-selection contract missing: {token}")
+if "selectionLock.lock()" in connect_body or "relaySelectionLock.lock()" in connect_body:
     raise SystemExit("MTProto client path must not block indefinitely on route selection")
 
 allowed = event_log.split("private val allowedKeys = setOf(", 1)[1].split(")", 1)[0]
