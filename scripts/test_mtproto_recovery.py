@@ -136,10 +136,10 @@ lock_pos = connect_body.find("selectionLock.tryLock(selectionLockWaitMs, TimeUni
 if min(admission_pos, cache_pos, lock_pos) < 0 or not (lock_pos < admission_pos < cache_pos):
     raise SystemExit("MTProto circuit admission must occur under selection lock before last-good cache access")
 for token in (
-    "val selectionLockWaitMs = 500L",
+    "val selectionLockWaitMs = 3_500L",
     'selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)',
-    '"reason" to "route_selection_busy"',
-    'throw IOException("MTPROTO_ROUTE_SELECTION_BUSY")',
+    '"reason" to "dc_probe_in_flight_wait_timeout"',
+    'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
 ):
     if token not in connect_body:
         raise SystemExit(f"Bounded route-selection backpressure missing: {token}")
