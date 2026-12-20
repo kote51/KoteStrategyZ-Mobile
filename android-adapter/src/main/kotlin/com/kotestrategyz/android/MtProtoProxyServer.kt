@@ -680,11 +680,13 @@ class MtProtoProxyServer(
 
         // One caller owns route discovery for this DC. Same-DC callers wait for
         // that bounded attempt and then consume its last-good/circuit result;
-        // unrelated DCs proceed independently. The wait budget matches the local
-        // upstream hold window and never queues indefinitely.
+        // unrelated DCs proceed independently. The waiter budget must outlive
+        // the bounded WSS/TCP candidate race (observed up to ~6.8s), otherwise
+        // healthy single-flight work is discarded by a shorter 3.5s client wait.
+        // Keep the wait bounded and derive it from the configured socket timeout.
         val selectionLock = selectionLockFor(route.dcId)
         val selectionWaitStarted = android.os.SystemClock.elapsedRealtime()
-        val selectionLockWaitMs = 3_500L
+        val selectionLockWaitMs = maxOf(8_000L, connectTimeoutMillis.toLong() + 2_000L)
         val lockAcquired = try {
             selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)
         } catch (interrupted: InterruptedException) {
