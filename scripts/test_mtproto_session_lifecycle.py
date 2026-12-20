@@ -143,7 +143,7 @@ for token in (
         raise SystemExit(f"Telegram secret rotation/relink UI missing: {token}")
 for token in (
     "ACTION_RECONFIGURE_MTPROTO && startJob?.isActive == true",
-    '"mtproto_secret_rotated_relay_reconfigured"',
+    '"mtproto_relay_reconfigured"',
     '"SECRET_ROTATION_RECONFIGURE_FAILED"',
     "fun reconfigure(context: android.content.Context)",
     "awaitAwgReadyForCandidateProbe()",

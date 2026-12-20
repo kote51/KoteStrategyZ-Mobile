@@ -151,7 +151,7 @@ class AmneziaMtProtoRelayService : Service() {
                         val secret = MtProtoSecretStore(prefs).loadOrCreate()
                         val settings = MtProtoProxySettings(secretHex = secret)
                         val binding = buildSelectedRouteBinding(prefs)
-                        restartListener(settings, "SECRET_ROTATED", binding)
+                        restartListener(settings, "EXPLICIT_RECONFIGURE", binding)
                         activeSettings = settings
                         selectedRoute = binding
                         relay?.resetUpstreamCircuitBreaker("secret_rotated")
@@ -161,7 +161,7 @@ class AmneziaMtProtoRelayService : Service() {
                             .putString("ksz_mtproto_proxy_state", "STARTING")
                             .putString("ksz_mtproto_proxy_error", "")
                             .apply()
-                        KszEventLog.record(applicationContext, "mtproto_secret_rotated_relay_reconfigured", details = mapOf(
+                        KszEventLog.record(applicationContext, "mtproto_relay_reconfigured", details = mapOf(
                             "route" to binding.routeName,
                             "mode" to binding.mode.name,
                         ))
@@ -178,7 +178,7 @@ class AmneziaMtProtoRelayService : Service() {
                         .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
                         .putString("ksz_mtproto_proxy_error", "SECRET_ROTATION_RECONFIGURE_FAILED")
                         .apply()
-                    KszEventLog.record(applicationContext, "mtproto_secret_rotation_reconfigure_failed", "ERROR",
+                    KszEventLog.record(applicationContext, "mtproto_reconfigure_failed", "ERROR",
                         mapOf("reason" to error.javaClass.simpleName))
                 }
             }
