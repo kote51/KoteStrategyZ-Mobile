@@ -1387,10 +1387,14 @@ class AmneziaWgActivity : AppCompatActivity() {
             "STOPPED" -> "Не запущен"
             else -> mtState
         }
-        telegramState.text = fakeTlsNotice ?: directUnavailableNotice ?: (
-            "MTProto · ${mtLabel} · клиентов: ${mtClients}" +
+        if (!fakeTlsNotice.isNullOrBlank()) {
+            telegramState.text = fakeTlsNotice
+        } else if (!directUnavailableNotice.isNullOrBlank()) {
+            telegramState.text = directUnavailableNotice
+        } else {
+            telegramState.text = "MTProto · ${mtLabel} · клиентов: ${mtClients}" +
                 if (mtError.isNotBlank()) "\n${mtError}" else ""
-        )
+        }
         status.text = "Туннель активен\n" +
             (if (snapshot.handshakeEpochSeconds > 0L) "Peer ранее отвечал; свежесть связи оценивается по времени последнего handshake." else diagnosis) +
             "\nИнтернет: ${if (snapshot.validatedInternet) "подтверждён" else "не подтверждён"}"
