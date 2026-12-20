@@ -195,6 +195,22 @@ fallback_dialog = awg_activity.split("private fun showMtProtoDirectTcpFallbackDi
 if "AmneziaMtProtoRelayService.reconfigure(applicationContext)" not in fallback_dialog:
     raise SystemExit("Changing direct-TCP fallback policy must reconfigure the active relay")
 
+# AWG connect must compare against the pre-connect peer timestamp. A recent
+# pre-existing handshake must not be accepted via a loose negative time window.
+connect_flow = awg_activity.split("private fun connect(config: String, displayName: String)", 1)[1].split(
+    "private fun disconnect()", 1
+)[0]
+for token in (
+    "val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()",
+    "waitForPeerHandshake(connectStartedAt, baselineHandshake)",
+    "snapshot.handshakeEpochSeconds > baselineHandshake",
+    "snapshot.handshakeEpochSeconds >= connectStartedAt",
+):
+    if token not in connect_flow:
+        raise SystemExit(f"AWG connect must require a post-connect peer handshake: {token}")
+if "connectStartedAt - 5L" in connect_flow:
+    raise SystemExit("AWG connect must not accept a stale handshake from five seconds before startup")
+
 # A confirmed peer handshake cancels and generation-fences a pending underlay watchdog.
 confirmed_body = awg_controller.split("fun recordPeerHandshakeResult(context: Context, confirmed: Boolean)", 1)[1].split(
     "private fun startPhysicalNetworkPublication", 1

@@ -1171,9 +1171,10 @@ class AmneziaWgActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val connectStartedAt = System.currentTimeMillis() / 1000L
+                val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()
                 val splitConfig = AwgAppSplitRouting.apply(config, AwgAppSplitRouting.load(applicationContext))
                 AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
-                val peerConfirmed = waitForPeerHandshake(connectStartedAt)
+                val peerConfirmed = waitForPeerHandshake(connectStartedAt, baselineHandshake)
                 var saved = false
                 AmneziaWgController.recordPeerHandshakeResult(applicationContext, peerConfirmed)
                 if (peerConfirmed) {
@@ -1211,10 +1212,15 @@ class AmneziaWgActivity : AppCompatActivity() {
     }
 
     /** Require a fresh peer handshake, not merely the local VPN interface entering UP. */
-    private suspend fun waitForPeerHandshake(connectStartedAt: Long): Boolean {
+    private suspend fun waitForPeerHandshake(connectStartedAt: Long, baselineHandshake: Long): Boolean {
         repeat(30) {
             val snapshot = AmneziaWgController.diagnostics(applicationContext)
-            if (snapshot.running && snapshot.handshakeEpochSeconds >= connectStartedAt - 5L) return true
+            val freshHandshake = if (baselineHandshake > 0L) {
+                snapshot.handshakeEpochSeconds > baselineHandshake
+            } else {
+                snapshot.handshakeEpochSeconds >= connectStartedAt
+            }
+            if (snapshot.running && freshHandshake) return true
             delay(1_000)
         }
         return false
