@@ -268,7 +268,11 @@ class MtProtoProxyServer(
             MtProtoRelayProbeResult(true, elapsed, "MTPROTO_BACKGROUND_RESPQ_OK_DC$dcId")
         } catch (error: Exception) {
             val elapsed = android.os.SystemClock.elapsedRealtime() - started
-            if (selected != null) {
+            // A superseded probe must not repopulate route/circuit state after
+            // underlay invalidation has already cleared the previous generation.
+            val probeGenerationCurrent = !upstreamInvalidated.get() &&
+                upstreamGeneration.get() == expectedGeneration
+            if (selected != null && probeGenerationCurrent) {
                 MtProtoLastGoodRouteStore.remove(eventContext, dcId)
                 lastKnownGoodByDc.remove(dcId)
                 lastKnownGoodWebSocketByDc.remove(dcId)
