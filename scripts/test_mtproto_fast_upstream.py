@@ -72,6 +72,8 @@ if 'val ipv6Target = target.address.contains(":")' not in server or 'val ipv6Per
     raise SystemExit("The parallel WSS race must explicitly validate each IPv6 target against the selected route")
 if "return@Callable null" not in server or "allowIpv6 = ipv6Target && ipv6Permitted" not in server:
     raise SystemExit("An IPv6 candidate must be skipped or explicitly admitted before connector DNS")
+if '"mtproto_ws_candidate_skipped_ipv6_policy"' not in server:
+    raise SystemExit("A rejected IPv6 race candidate must have an explicit policy diagnostic")
 if "allowIpv6DirectRoute = false" not in service:
     raise SystemExit("AWG must remain IPv4-only until its source verifier supports IPv6")
 if "lastDirectNetworkSelectionSignature.getAndSet(selectionSignature)" not in service:
