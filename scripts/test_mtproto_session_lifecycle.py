@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Regression guards for MTProto client-session correlation and one-time cleanup."""
+# ADR-0005 evidence: keep per-DC lock/waiter semantics aligned with the route scheduler.
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]

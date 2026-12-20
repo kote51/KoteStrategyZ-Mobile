@@ -93,8 +93,10 @@ if missing:
 for item in [
     "val directTcpAllowed = mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&",
     "com.kotestrategyz.core.MtProtoFallbackPolicy.canAttempt(",
-    'allowDirectTcp = prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)',
+    "allowDirectTcp = directTcpFallbackEnabled(prefs, mode)",
     "allowDirectTcpFallback = directTcpAllowed",
+    "mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||",
+    'prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)',
 ]:
     if item not in service:
         raise SystemExit(f"MTProto TCP fallback policy wiring is missing: {item}")
@@ -103,7 +105,8 @@ if "allowDirectTcpFallback = true" in service or "allowDirectTcpFallback = false
 if "mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS" not in service:
     raise SystemExit("DIRECT_WSS must force native TCP fallback off regardless of global opt-in")
 
-# Native TCP is an explicit user opt-in for both route modes and remains off by default.
+# DIRECT_ONLY is explicit user intent and permits native TCP; AUTO keeps the
+# preference opt-in, while DIRECT_WSS never falls back to native TCP.
 required_fallback_ui = [
     "ksz_mtproto_direct_tcp_fallback_opt_in",
     "showMtProtoDirectTcpFallbackDialog()",
@@ -119,8 +122,20 @@ if 'mapOf("route" to routeLabel) + details' not in server:
 
 if "connectRelay(route, handshake)" not in server:
     raise SystemExit("MTProto transport selection must receive the original client handshake")
-if ("private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock()" not in server and "private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)" not in server) or "val selectionLockWaitMs = 500L" not in server or "relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)" not in server or "relaySelectionLock.unlock()" not in server:
-    raise SystemExit("MTProto transport candidate selection must use a bounded single-flight lock")
+selection_start = server.index("private fun connectRelay(")
+selection_end = server.index("private data class ConnectedWebSocketCandidate", selection_start)
+selection_body = server[selection_start:selection_end]
+for item in (
+    "val selectionLock = selectionLockFor(route.dcId)",
+    "val selectionLockWaitMs = 3_500L",
+    "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
+    '"reason" to "dc_probe_in_flight_wait_timeout"',
+    'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
+):
+    if item not in selection_body:
+        raise SystemExit(f"MTProto per-DC bounded candidate selection missing: {item}")
+if "relaySelectionLock" in selection_body or "selectionLock.lock()" in selection_body:
+    raise SystemExit("MTProto candidate selection must not use a global or unbounded lock")
 if "openedTransport.send(session.relayInit)" not in server:
     raise SystemExit("Direct relay must send the 64-byte Obfuscated2 init upstream")
 if "openedProxySession.proxyInit" not in server:
