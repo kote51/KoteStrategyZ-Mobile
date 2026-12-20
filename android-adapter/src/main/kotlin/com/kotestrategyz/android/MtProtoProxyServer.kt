@@ -65,8 +65,10 @@ class MtProtoProxyServer(
     private var totalPreUpstreamWaitMs = 0L
     @Volatile private var lastWebSocketRaceAllTcpTimeouts = false
     private val sessionSequence = AtomicLong(0L)
-    // Exactly one transport-selection chain may be in flight.
-    private val relaySelectionLock = java.util.concurrent.locks.ReentrantLock(true)
+    // Route selection is single-flight per Telegram DC. Different DCs must not
+    // block each other while one endpoint is slow or unreachable.
+    private val relaySelectionLocks = ConcurrentHashMap<Int, java.util.concurrent.locks.ReentrantLock>()
+    private val relaySelectionLocksMonitor = Any()
     // Incremented before handover waits for route selection; in-flight connects
     // must not publish routes selected on the previous underlay.
     private val upstreamGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -75,6 +77,11 @@ class MtProtoProxyServer(
     private fun circuitBreakerFor(dcId: Int): MtProtoCircuitBreaker =
         circuitBreakers.getOrPut(dcId) {
             MtProtoCircuitBreaker(nowMs = { android.os.SystemClock.elapsedRealtime() })
+        }
+    private fun selectionLockFor(dcId: Int): java.util.concurrent.locks.ReentrantLock =
+        synchronized(relaySelectionLocksMonitor) {
+            if (upstreamInvalidated.get()) throw IOException("MTPROTO_UNDERLAY_RECOVERY_IN_PROGRESS")
+            relaySelectionLocks.getOrPut(dcId) { java.util.concurrent.locks.ReentrantLock(true) }
         }
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
@@ -260,7 +267,12 @@ class MtProtoProxyServer(
         // to save last-good state when it eventually returns.
         upstreamInvalidated.set(true)
         upstreamGeneration.incrementAndGet()
-        relaySelectionLock.lock()
+        // Prevent new per-DC lock creation after the generation fence, then wait
+        // for every already-running DC selection before clearing shared route state.
+        val selectionLocks = synchronized(relaySelectionLocksMonitor) {
+            relaySelectionLocks.values.toList()
+        }
+        selectionLocks.forEach { it.lock() }
         try {
             val active = clients.keys.toList()
             active.forEach { client -> runCatching { client.close() } }
@@ -274,10 +286,11 @@ class MtProtoProxyServer(
                 "sessions" to active.size.toString(),
                 "listener_preserved" to "true",
                 "generation" to upstreamGeneration.get().toString(),
+                "dc_selection_locks" to selectionLocks.size.toString(),
             ))
             return active.size
         } finally {
-            relaySelectionLock.unlock()
+            selectionLocks.asReversed().forEach { it.unlock() }
         }
     }
 
@@ -613,16 +626,15 @@ class MtProtoProxyServer(
             return selected
         }
 
-        // Serialize admission and route selection together. The circuit breaker
-        // must gate even a persisted last-good route; otherwise a warm cache can
-        // silently bypass OPEN cooldown and create unbounded upstream attempts.
-        // A slow/unreachable DC must not leave other accepted Telegram
-        // sessions queued behind this single-flight transport selection for tens
-        // of seconds. Let one session own the probe; fail concurrent sessions
-        // quickly so Telegram can retry after the route result is cached.
-        val selectionLockWaitMs = 500L
+        // One caller owns route discovery for this DC. Same-DC callers wait for
+        // that bounded attempt and then consume its last-good/circuit result;
+        // unrelated DCs proceed independently. The wait budget matches the local
+        // upstream hold window and never queues indefinitely.
+        val selectionLock = selectionLockFor(route.dcId)
+        val selectionWaitStarted = android.os.SystemClock.elapsedRealtime()
+        val selectionLockWaitMs = 3_500L
         val lockAcquired = try {
-            relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)
+            selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
             throw IOException("MTPROTO_ROUTE_SELECTION_INTERRUPTED", interrupted)
@@ -630,12 +642,21 @@ class MtProtoProxyServer(
         if (!lockAcquired) {
             record("mtproto_dc_skipped", "WARN", mapOf(
                 "dc" to route.dcId.toString(),
-                "reason" to "route_selection_busy",
+                "reason" to "dc_probe_in_flight_wait_timeout",
                 "wait_ms" to selectionLockWaitMs.toString(),
             ))
-            throw IOException("MTPROTO_ROUTE_SELECTION_BUSY")
+            throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")
+        }
+        val selectionWaitedMs = android.os.SystemClock.elapsedRealtime() - selectionWaitStarted
+        if (selectionWaitedMs >= 100L) {
+            record("mtproto_dc_probe_waiter_resumed", details = mapOf(
+                "dc" to route.dcId.toString(),
+                "wait_ms" to selectionWaitedMs.toString(),
+                "coalescing" to "per_dc_single_flight",
+            ))
         }
         try {
+            ensureCurrentGeneration()
             val admission = circuitBreaker.acquire()
             if (admission.halfOpen) {
                 val snapshot = circuitBreaker.snapshot()
@@ -820,7 +841,7 @@ class MtProtoProxyServer(
             ))
             throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
         } finally {
-            relaySelectionLock.unlock()
+            selectionLock.unlock()
         }
     }
 

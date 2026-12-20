@@ -176,8 +176,8 @@ connect_end = server.index("private data class ConnectedWebSocketCandidate", con
 connect_body = server[connect_start:connect_end]
 if 'if (upstreamInvalidated.get()) throw IOException("MTPROTO_UNDERLAY_RECOVERY_IN_PROGRESS")' not in connect_body:
     raise SystemExit("Old relay must reject new clients until its listener is replaced for the new underlay")
-if "relaySelectionLock.lock()" not in invalidate_body or "MtProtoLastGoodRouteStore.clearAll(eventContext)" not in invalidate_body:
-    raise SystemExit("Handover must serialize cache invalidation with in-flight route selection")
+if "relaySelectionLocks.values.toList()" not in invalidate_body or "selectionLocks.forEach { it.lock() }" not in invalidate_body or "MtProtoLastGoodRouteStore.clearAll(eventContext)" not in invalidate_body:
+    raise SystemExit("Handover must fence and drain all per-DC selections before cache invalidation")
 if "expectedGeneration = upstreamGeneration.get()" not in connect_body or "ensureCurrentGeneration()" not in connect_body:
     raise SystemExit("In-flight upstream connects must reject stale underlay generations before publishing routes")
 if handover.index("relay?.invalidateUpstreamSessions()") > handover.index("MtProtoLastGoodRouteStore.clearAll(applicationContext)"):
