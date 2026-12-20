@@ -45,6 +45,17 @@ for token in (
 if 'record("mtproto_client_handshake_received"' in server:
     raise SystemExit("Per-session handshake-received event would reintroduce journal storms")
 
+# Known-open/half-open circuit admission must fail fast; it must not park a
+# loopback Telegram client for the old fixed 3.5-second delay.
+admission_start = server.index('val admissionReason = when {')
+admission_end = server.index('val selected = connectRelay(route, handshake)', admission_start)
+admission_block = server[admission_start:admission_end]
+for token in ('"circuit_open"', '"circuit_half_open"', '"retry_in_ms"', 'MTPROTO_CIRCUIT_OPEN'):
+    if token not in admission_block:
+        raise SystemExit(f"Fail-fast MTProto admission contract missing: {token}")
+if "Thread.sleep(" in admission_block or '"hold_ms"' in admission_block:
+    raise SystemExit("Known-unavailable MTProto upstream must not hold loopback clients for 3.5 seconds")
+
 # Rejected input logs only safe first-byte and transport classifications.
 for token in ("first_bytes_class", "transport_tag_guess", "tls_clienthello", "obfuscated_random"):
     if token not in server:
@@ -97,7 +108,7 @@ if "selectionLock.lock()" in connect_body or "relaySelectionLock.lock()" in conn
 allowed = event_log.split("private val allowedKeys = setOf(", 1)[1].split(")", 1)[0]
 if '"session_id"' not in allowed:
     raise SystemExit("Event journal must preserve the safe MTProto session identifier")
-for key in ("sessions_per_sec", "window_ms", "active_sessions", "first_bytes_class", "transport_tag_guess", "hold_ms", "consecutive_cycles", "all_addresses_timed_out", "recommendation", "avg_wait_ms"):
+for key in ("sessions_per_sec", "window_ms", "active_sessions", "first_bytes_class", "transport_tag_guess", "retry_in_ms", "consecutive_cycles", "all_addresses_timed_out", "recommendation", "avg_wait_ms"):
     if f'"{key}"' not in allowed:
         raise SystemExit(f"Safe MTProto aggregate/handshake field is not allow-listed: {key}")
 for forbidden in ('"private_key"', '"preshared_key"', '"password"', '"token"', '"secret"', '"authorization"'):

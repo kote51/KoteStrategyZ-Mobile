@@ -87,6 +87,22 @@ class MtProtoHandshakeInspectorTest {
 
 
     @Test
+    fun classifiesVisibleTlsClientHelloSeparatelyFromObfuscated2SecretMismatch() {
+        val tlsClientHelloPrefix = byteArrayOf(
+            0x16, 0x03, 0x01, 0x00, 0x80.toByte(), 0x01,
+        )
+        val handshake = ByteArray(MtProtoHandshakeInspector.HANDSHAKE_SIZE)
+        tlsClientHelloPrefix.copyInto(handshake)
+
+        val diagnosis = MtProtoHandshakeInspector.diagnose(handshake, secret)
+        assertFalse(diagnosis.abridgedMarkerValid)
+        assertFalse(diagnosis.intermediateMarkerValid)
+        assertFalse(diagnosis.paddedIntermediateMarkerValid)
+        assertEquals("tls_clienthello_on_obfuscated2_listener", diagnosis.reason)
+        assertEquals(diagnosis.reason, MtProtoHandshakeInspector.failureReason(handshake, secret))
+    }
+
+    @Test
     fun acceptsTwoHundredConcurrentObfuscated2HandshakesWithOneSharedSecret() {
         val workers = 200
         val pool = Executors.newFixedThreadPool(workers)

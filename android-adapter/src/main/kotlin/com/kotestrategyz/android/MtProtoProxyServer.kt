@@ -447,16 +447,30 @@ class MtProtoProxyServer(
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
             val breakerSnapshot = circuitBreakerFor(parsed.dcId).snapshot()
             val breakerRemaining = (breakerSnapshot.openedAtMs + breakerSnapshot.waitMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            if ((breakerSnapshot.state == MtProtoCircuitBreaker.State.OPEN && breakerRemaining > 0L) ||
-                breakerSnapshot.state == MtProtoCircuitBreaker.State.HALF_OPEN ||
-                (awaitUpstreamReady != null && !awaitUpstreamReady.invoke())) {
+            val admissionReason = when {
+                breakerSnapshot.state == MtProtoCircuitBreaker.State.HALF_OPEN -> "circuit_half_open"
+                breakerSnapshot.state == MtProtoCircuitBreaker.State.OPEN && breakerRemaining > 0L -> "circuit_open"
+                awaitUpstreamReady != null && !awaitUpstreamReady.invoke() -> "upstream_not_ready"
+                else -> null
+            }
+            if (admissionReason != null) {
+                val retryInMs = when (admissionReason) {
+                    "circuit_open" -> breakerRemaining
+                    "circuit_half_open" -> 1_000L
+                    else -> 1_000L
+                }
                 record("mtproto_client_admission_deferred", "WARN", mapOf(
                     "dc" to parsed.dcId.toString(),
-                    "reason" to if (breakerSnapshot.state == MtProtoCircuitBreaker.State.HALF_OPEN) "circuit_half_open" else if (breakerRemaining > 0L) "circuit_open" else "upstream_not_ready",
-                    "hold_ms" to "3500",
+                    "reason" to admissionReason,
+                    "retry_in_ms" to retryInMs.toString(),
                 ))
-                Thread.sleep(3_500L)
-                throw IOException("MTPROTO_UPSTREAM_NOT_READY")
+                // A known-open circuit is not a slow upstream attempt. Reject
+                // immediately instead of holding a loopback client for 3.5s.
+                throw IOException(if (admissionReason.startsWith("circuit_")) {
+                    "MTPROTO_CIRCUIT_OPEN"
+                } else {
+                    "MTPROTO_UPSTREAM_NOT_READY"
+                })
             }
             val selected = connectRelay(route, handshake)
             upstreamReady = true

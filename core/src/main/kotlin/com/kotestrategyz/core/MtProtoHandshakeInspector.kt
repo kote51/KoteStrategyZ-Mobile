@@ -54,6 +54,12 @@ object MtProtoHandshakeInspector {
         if (secret.size != SECRET_SIZE) {
             return MtProtoHandshakeDiagnosis(false, false, false, false, "invalid_secret_length")
         }
+        // TLS camouflage starts with a visible TLS record, not an encrypted
+        // Obfuscated2 header. Classify it separately; this listener currently
+        // accepts classic Obfuscated2 only and must not mislabel it as a bad key.
+        if (looksLikeTlsClientHello(handshake)) {
+            return MtProtoHandshakeDiagnosis(false, false, false, false, "tls_clienthello_on_obfuscated2_listener")
+        }
         return runCatching {
             val decoded = decryptHeader(handshake, secret)
             val marker = decoded.copyOfRange(PROTOCOL_OFFSET, PROTOCOL_OFFSET + 4)
@@ -78,6 +84,18 @@ object MtProtoHandshakeInspector {
     /** Returns a non-secret diagnostic category when an incoming init is rejected. */
     fun failureReason(handshake: ByteArray, secret: ByteArray): String =
         diagnose(handshake, secret).reason
+
+    private fun looksLikeTlsClientHello(bytes: ByteArray): Boolean {
+        if (bytes.size < 6) return false
+        val contentType = bytes[0].toInt() and 0xff
+        val majorVersion = bytes[1].toInt() and 0xff
+        val minorVersion = bytes[2].toInt() and 0xff
+        val handshakeType = bytes[5].toInt() and 0xff
+        return contentType == 0x16 &&
+            majorVersion == 0x03 &&
+            minorVersion in 0x00..0x04 &&
+            handshakeType == 0x01
+    }
 
     private fun decryptHeader(handshake: ByteArray, secret: ByteArray): ByteArray {
         val seed = handshake.copyOfRange(SEED_OFFSET, PROTOCOL_OFFSET)
