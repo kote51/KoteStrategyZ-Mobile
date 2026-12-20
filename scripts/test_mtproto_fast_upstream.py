@@ -58,6 +58,21 @@ if "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS" not in service:
 if "physicalNetworkBindingVerified = physical != null" not in service:
     raise SystemExit("Route policy must require a concrete physical Network binding")
 
+# IPv6 must be proven on the selected physical Network, not enabled globally.
+for required in (
+    "fun supportsIpv6(): Boolean",
+    "address is java.net.Inet6Address && !address.isLinkLocalAddress",
+    "route.destination.address is java.net.Inet6Address && route.destination.prefixLength == 0",
+):
+    if required not in physical_route:
+        raise SystemExit(f"IPv6 route admission must verify the selected Network: {required}")
+if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service or "selected.supportsIpv6()" not in service:
+    raise SystemExit("Relay IPv6 candidates must be gated by the selected physical Network LinkProperties")
+if "private fun directTcpFallbackEnabled(" not in service or "mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY" not in service:
+    raise SystemExit("DIRECT_ONLY must enable its explicitly selected native TCP fallback")
+if "mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS" not in service:
+    raise SystemExit("DIRECT_WSS must remain WSS-only")
+
 start = server.index("private fun connectRelay(")
 end = server.index("private fun openCandidateSession(", start)
 client_path = server[start:end]
