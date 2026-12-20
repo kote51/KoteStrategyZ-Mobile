@@ -955,6 +955,16 @@ class MtProtoProxyServer(
             eligible.forEachIndexed { index, target ->
                 futures += completion.submit(java.util.concurrent.Callable {
                     if (index > 0) Thread.sleep(index * 250L)
+                    val ipv6Target = target.address.contains(":")
+                    val ipv6Permitted = allowIpv6DirectRoute && routeLabel.startsWith("direct")
+                    if (ipv6Target && !ipv6Permitted) {
+                        record("mtproto_ws_candidate_skipped_ipv6_policy", "WARN", mapOf(
+                            "dc" to route.dcId.toString(),
+                            "candidate_host" to target.host,
+                            "reason" to "ipv6_not_permitted_for_route",
+                        ))
+                        return@Callable null
+                    }
                     val connector = MtProtoTlsWebSocketConnector(
                         prepareSocket = prepareSocket,
                         connectTimeoutMillis = 3_000,
@@ -967,8 +977,7 @@ class MtProtoProxyServer(
                         // The target was admitted by connectRelay's selected-physical-
                         // Network IPv6 policy. Re-apply that decision when the
                         // connector resolves the literal candidate address.
-                        allowIpv6 = allowIpv6DirectRoute &&
-                            routeLabel.startsWith("direct") && target.address.contains(":"),
+                        allowIpv6 = ipv6Target && ipv6Permitted,
                     )
                     try {
                         val connection = connector.connect(host = target.host, path = route.websocketPath, connectAddress = target.address)
