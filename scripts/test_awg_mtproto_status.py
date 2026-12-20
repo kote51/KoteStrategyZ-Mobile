@@ -406,7 +406,8 @@ for item in activity_route:
 for item in (
     'val deepLink = settings.telegramDeepLink()',
     'telegramState.text = "Локальный MTProto: 127.0.0.1:${settings.port}',
-    "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG.",
+    "Прямое подключение к Telegram недоступно в этой сети. Добавь внешний MTProxy",
+    '.setPositiveButton("Настроить MTProxy") { _, _ -> showMtProxyDialog() }',
 ):
     if item not in activity:
         raise SystemExit(f"Telegram local proxy status/link UI is missing: {item}")
