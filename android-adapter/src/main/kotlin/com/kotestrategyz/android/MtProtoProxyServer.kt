@@ -964,6 +964,11 @@ class MtProtoProxyServer(
                         useNegativeCache = !bypassNegativeCache,
                         tlsHandshakeTimeoutMillis = 2_000,
                         dcId = route.dcId,
+                        // The target was admitted by connectRelay's selected-physical-
+                        // Network IPv6 policy. Re-apply that decision when the
+                        // connector resolves the literal candidate address.
+                        allowIpv6 = allowIpv6DirectRoute &&
+                            routeLabel.startsWith("direct") && target.address.contains(":"),
                     )
                     try {
                         val connection = connector.connect(host = target.host, path = route.websocketPath, connectAddress = target.address)
