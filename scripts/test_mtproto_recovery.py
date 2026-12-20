@@ -174,7 +174,8 @@ for marker in [
     '"mtproto_upstream_route_selected"',
     '"mtproto_route_reselected_after_handover"',
     'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)',
-    "allowIpv6DirectRoute = binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK",
+    "allowIpv6DirectRoute = binding.allowIpv6DirectRoute",
+    "allowIpv6DirectRoute = selected.supportsIpv6()",
 
 ]:
     if marker not in service:
