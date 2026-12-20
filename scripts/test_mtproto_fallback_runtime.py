@@ -54,6 +54,13 @@ required_activity = [
     "Прямой TCP fallback: ",
     "По умолчанию выключено.",
 ]
+route_mode_handler = activity.split("private fun showMtProtoRouteModeDialog()", 1)[1].split(
+    "private fun showRotateMtProtoSecretDialog()", 1
+)[0]
+if "AmneziaMtProtoRelayService.reconfigure(applicationContext)" not in route_mode_handler:
+    raise SystemExit("Changing MTProto route mode must explicitly reconfigure the active relay")
+if "AmneziaMtProtoRelayService.start(applicationContext)" in route_mode_handler:
+    raise SystemExit("Route-mode changes must not use START, which is ignored by an already-running service")
 missing = [token for token in required_activity if token not in activity]
 if missing:
     raise SystemExit("MTProto explicit TCP opt-in UI missing: " + ", ".join(missing))
