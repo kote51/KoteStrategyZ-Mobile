@@ -437,12 +437,18 @@ if pause_header in src:
         "        kszDashboardNetworkCallback?.let { KszDashboardStatus.stop(this, it) }\n" +
         "        kszDashboardNetworkCallback = null\n"
     )
+    missing_cleanup = ""
+    if "KszDashboardStatus.stopAnimations(binding.root)" not in pause_block:
+        missing_cleanup += "        KszDashboardStatus.stopAnimations(binding.root)\n"
     if "KszDashboardStatus.stop(this, it)" not in pause_block:
+        missing_cleanup += "        kszDashboardNetworkCallback?.let { KszDashboardStatus.stop(this, it) }\n"
+        missing_cleanup += "        kszDashboardNetworkCallback = null\n"
+    if missing_cleanup:
         super_pause = "        super.onPause()"
         if super_pause in pause_block:
-            src = src.replace(super_pause, cleanup + super_pause, 1)
+            src = src.replace(super_pause, missing_cleanup + super_pause, 1)
         else:
-            src = src.replace(pause_header, pause_header + "\n" + cleanup.rstrip("\n"), 1)
+            src = src.replace(pause_header, pause_header + "\n" + missing_cleanup.rstrip("\n"), 1)
 else:
     on_resume_anchor = "    override fun onResume() {"
     if on_resume_anchor not in src:
