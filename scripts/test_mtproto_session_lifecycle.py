@@ -202,6 +202,7 @@ connect_flow = awg_activity.split("private fun connect(config: String, displayNa
 )[0]
 for token in (
     "val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()",
+    "val connectStartedAt = System.currentTimeMillis() / 1000L",
     "waitForPeerHandshake(connectStartedAt, baselineHandshake)",
     "snapshot.handshakeEpochSeconds > baselineHandshake",
     "snapshot.handshakeEpochSeconds >= connectStartedAt",
@@ -210,6 +211,12 @@ for token in (
         raise SystemExit(f"AWG connect must require a post-connect peer handshake: {token}")
 if "connectStartedAt - 5L" in connect_flow:
     raise SystemExit("AWG connect must not accept a stale handshake from five seconds before startup")
+if not (
+    connect_flow.index("val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()")
+    < connect_flow.index("val connectStartedAt = System.currentTimeMillis() / 1000L")
+    < connect_flow.index("AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)")
+):
+    raise SystemExit("AWG handshake baseline and connect timestamp must be captured immediately before connect")
 
 # A confirmed peer handshake cancels and generation-fences a pending underlay watchdog.
 confirmed_body = awg_controller.split("fun recordPeerHandshakeResult(context: Context, confirmed: Boolean)", 1)[1].split(

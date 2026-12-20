@@ -1170,9 +1170,9 @@ class AmneziaWgActivity : AppCompatActivity() {
         setBusy(true, "Запускаю AmneziaWG…")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val connectStartedAt = System.currentTimeMillis() / 1000L
-                val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()
                 val splitConfig = AwgAppSplitRouting.apply(config, AwgAppSplitRouting.load(applicationContext))
+                val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()
+                val connectStartedAt = System.currentTimeMillis() / 1000L
                 AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
                 val peerConfirmed = waitForPeerHandshake(connectStartedAt, baselineHandshake)
                 var saved = false
