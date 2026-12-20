@@ -80,7 +80,6 @@ connect_body = server[connect_start:connect_end]
 for token in (
     "val selectionLock = selectionLockFor(route.dcId)",
     "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
-    "private const val MIN_ROUTE_SELECTION_WAIT_MS = 8_000L",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     "the bounded WSS/TCP candidate race",
     "connectTimeoutMillis.toLong() + 2_000L",
@@ -90,6 +89,8 @@ for token in (
 ):
     if token not in connect_body:
         raise SystemExit(f"Per-DC MTProto route-selection contract missing: {token}")
+if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 8_000L" not in server:
+    raise SystemExit("MTProto route-selection minimum wait must remain at least 8 seconds")
 if "selectionLock.lock()" in connect_body or "relaySelectionLock.lock()" in connect_body:
     raise SystemExit("MTProto client path must not block indefinitely on route selection")
 
