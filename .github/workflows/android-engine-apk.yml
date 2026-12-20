@@ -274,7 +274,7 @@ jobs:
           ./gradlew --no-daemon :app:compileDebugSources :app:compileReleaseSources
 
       - name: Prepare release signing
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         id: signing
         env:
           KSZ_KEYSTORE_BASE64: ${{ secrets.KSZ_KEYSTORE_BASE64 }}
@@ -304,7 +304,7 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         working-directory: engine/ByeDPIAndroid
         run: |
           chmod +x gradlew
@@ -318,7 +318,7 @@ jobs:
           fi
 
       - name: Build per-ABI APKs
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         working-directory: engine/ByeDPIAndroid
         run: |
           set -euo pipefail
@@ -350,7 +350,7 @@ jobs:
 
 # minSdk is Android 9 (API 28): V2 is the minimum required scheme.
       - name: Normalize APK signing schemes for Android compatibility
-        if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true)) && steps.signing.outputs.ready == 'true' }}
+        if: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || ((github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true))) && steps.signing.outputs.ready == 'true' }}
         run: |
           set -euo pipefail
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
@@ -363,7 +363,7 @@ jobs:
           done
 
       - name: Verify every APK signature and alignment
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         run: |
           set -euo pipefail
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
@@ -382,7 +382,7 @@ jobs:
           done
 
       - name: Stage APK and source
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         run: |
           mkdir -p dist
           ./engine/ByeDPIAndroid/gradlew --no-daemon -p engine/ByeDPIAndroid :app:dependencies --configuration releaseRuntimeClasspath > dist/APP_RELEASE_DEPENDENCIES.txt
@@ -397,7 +397,7 @@ jobs:
           tar --exclude='.git' --exclude='*/.git/*' --exclude='*/build/*' --exclude='*/.idea/*' --exclude='*/.gradle/*' --exclude='*/.kotlin/*' --exclude='*/.DS_Store' -czf dist/KSZ-Android-0.7.1-ksz-alpha-corresponding-source.tar.gz engine/ByeDPIAndroid scripts/prepare-engine.sh scripts/verify-byebyedpi-upstream.py scripts/test_byebyedpi_assets.py scripts/patch-byebyedpi-native.py scripts/integrate-byebyedpi-native.py scripts/test_byebyedpi_native_patch.py scripts/test_byebyedpi_native_integration.py scripts/test_byebyedpi_native_lifecycle.py scripts/test_byebyedpi_adapter.py scripts/patch-dpi-startup-recovery.py scripts/test_dpi_startup_recovery.py scripts/apply-ksz-dpi-visuals.py scripts/apply-ksz-motion-settings.py scripts/test_ksz_dpi_visuals.py scripts/test_ksz_motion_settings.py scripts/prepare-native-routing.py scripts/patch-native-health-monitor.py scripts/patch-awg-tun-inspector.py scripts/patch-awg-ipv6-killswitch.py scripts/test_awg_ipv6_killswitch.py scripts/patch-awg-underlay-monitor.py scripts/test_awg_underlay_monitor.py scripts/patch-awg-underlay-native.py scripts/test_awg_underlay_native.py scripts/test_awg_doh_route_safety.py scripts/test_awg_tcp_dns.py scripts/awg scripts/report-apk-size.py scripts/test_report_apk_size.py scripts/disable-release-minification.py scripts/test_release_minification.py scripts/native-routing core android-adapter strategy-catalog docs LICENSE LICENSES THIRD_PARTY_NOTICES.md README.md .github/workflows
 
       - name: Upload APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk == true }}
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes') || (github.event_name == 'workflow_dispatch' && inputs.build_apk == true) }}
         uses: actions/upload-artifact@v4
         with:
           name: KSZ-Android-0.7.1-ksz-alpha
