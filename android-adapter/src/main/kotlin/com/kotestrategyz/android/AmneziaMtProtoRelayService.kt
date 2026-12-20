@@ -57,6 +57,9 @@ class AmneziaMtProtoRelayService : Service() {
     @Volatile private var lastAutoRouteEvaluationAtMs = 0L
     @Volatile private var lastModeEvaluationAtMs = 0L
     @Volatile private var awgRouteReadyAtMs = 0L
+    // Route binding may be rebuilt by periodic health checks. Emit selection
+    // diagnostics only when the effective physical underlay actually changes.
+    private val lastDirectNetworkSelectionSignature = java.util.concurrent.atomic.AtomicReference<String?>(null)
     @Volatile private var selectedRoute: SelectedRouteBinding? = null
 
     private data class SelectedRouteBinding(
@@ -877,7 +880,21 @@ class AmneziaMtProtoRelayService : Service() {
             )
             com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK -> {
                 val selected = physical ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
-                KszEventLog.record(this, "mtproto_direct_network_selected", details = selected.diagnosticDetails())
+                val selectionDetails = selected.diagnosticDetails()
+                val ipv6Supported = selected.supportsIpv6()
+                val selectionSignature = listOf(
+                    selectionDetails["network_handle"],
+                    selectionDetails["transport"],
+                    selectionDetails["validated"],
+                    ipv6Supported.toString(),
+                ).joinToString("|")
+                if (lastDirectNetworkSelectionSignature.getAndSet(selectionSignature) != selectionSignature) {
+                    KszEventLog.record(
+                        this,
+                        "mtproto_direct_network_selected",
+                        details = selectionDetails + mapOf("ipv6_supported" to ipv6Supported.toString()),
+                    )
+                }
                 SelectedRouteBinding(
                     mode = mode,
                     route = decision,
@@ -903,7 +920,7 @@ class AmneziaMtProtoRelayService : Service() {
                     resolveHost = { host -> selected.resolveHost(host) },
                     awaitUpstreamReady = { selected.isReady() },
                     allowDirectTcpFallback = directTcpAllowed,
-                    allowIpv6DirectRoute = selected.supportsIpv6(),
+                    allowIpv6DirectRoute = ipv6Supported,
                 )
             }
             com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
