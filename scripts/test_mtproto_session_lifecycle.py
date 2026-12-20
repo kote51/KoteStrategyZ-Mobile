@@ -77,7 +77,8 @@ connect_end = server.index("private data class ConnectedWebSocketCandidate", con
 connect_body = server[connect_start:connect_end]
 for token in (
     "val selectionLock = selectionLockFor(route.dcId)",
-    "val selectionLockWaitMs = maxOf(8_000L, connectTimeoutMillis.toLong() + 2_000L)",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
+    "private const val MIN_ROUTE_SELECTION_WAIT_MS = 8_000L",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     "the bounded WSS/TCP candidate race",
     "connectTimeoutMillis.toLong() + 2_000L",
