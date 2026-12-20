@@ -180,6 +180,8 @@ if "relaySelectionLocks.values.toList()" not in invalidate_body or "selectionLoc
     raise SystemExit("Handover must fence and drain all per-DC selections before cache invalidation")
 if "expectedGeneration = upstreamGeneration.get()" not in connect_body or "ensureCurrentGeneration()" not in connect_body:
     raise SystemExit("In-flight upstream connects must reject stale underlay generations before publishing routes")
+if "lastSelectionFailureAtMs[route.dcId]" not in connect_body or '"mtproto_dc_probe_coalesced_failure"' not in connect_body:
+    raise SystemExit("Same-DC waiters must reuse the failed single-flight result instead of starting another race")
 if handover.index("relay?.invalidateUpstreamSessions()") > handover.index("MtProtoLastGoodRouteStore.clearAll(applicationContext)"):
     raise SystemExit("Persistent last-good cache must be cleared after the relay generation fence")
 if "val recoveryGeneration = synchronized(underlayRecoveryStateLock)" not in handover or "underlayChangeGeneration.incrementAndGet()" not in handover:

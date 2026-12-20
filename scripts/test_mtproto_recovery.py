@@ -108,6 +108,9 @@ required_backoff = [
     "val selectionLockWaitMs = 3_500L",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     "selectionLock.unlock()",
+    "lastSelectionFailureAtMs = ConcurrentHashMap<Int, Long>()",
+    '"mtproto_dc_probe_coalesced_failure"',
+    '"MTPROTO_DC_PROBE_COALESCED_FAILURE"',
     '"reason" to "dc_probe_in_flight_wait_timeout"',
     '"coalescing" to "per_dc_single_flight"',
     "probeWebSocketTargetsSequential(",
@@ -129,12 +132,12 @@ connect_end = server.index("private data class ConnectedWebSocketCandidate", con
 connect_body = server[connect_start:connect_end]
 admission_pos = connect_body.find("val admission = circuitBreaker.acquire()")
 cache_pos = connect_body.find("MtProtoLastGoodRouteStore.load(eventContext, route.dcId)")
-lock_pos = connect_body.find("relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)")
+lock_pos = connect_body.find("selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)")
 if min(admission_pos, cache_pos, lock_pos) < 0 or not (lock_pos < admission_pos < cache_pos):
     raise SystemExit("MTProto circuit admission must occur under selection lock before last-good cache access")
 for token in (
     "val selectionLockWaitMs = 500L",
-    'relaySelectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)',
+    'selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)',
     '"reason" to "route_selection_busy"',
     'throw IOException("MTPROTO_ROUTE_SELECTION_BUSY")',
 ):
