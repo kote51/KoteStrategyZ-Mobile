@@ -1298,7 +1298,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             val mtHealthy = mtPrefs.getBoolean("ksz_mtproto_proxy_healthy", false)
             val mtError = mtPrefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
             val fakeTlsNotice = mtPrefs.getString("ksz_mtproto_client_config_error", "")
-                .takeIf { mtPrefs.getBoolean("ksz_mtproto_client_config_error_active", false) && it.isNotBlank() }
+                ?.takeIf { mtPrefs.getBoolean("ksz_mtproto_client_config_error_active", false) && it.isNotBlank() }
             val directUnavailableNotice = if (
                 mtProtoRouteMode() == "DIRECT_ONLY" &&
                 mtPrefs.getBoolean("ksz_mtproto_direct_unavailable", false) &&
@@ -1353,7 +1353,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val mtClients = prefs.getInt("ksz_mtproto_proxy_clients", 0)
         val mtError = prefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
         val fakeTlsNotice = prefs.getString("ksz_mtproto_client_config_error", "")
-            .takeIf { prefs.getBoolean("ksz_mtproto_client_config_error_active", false) && it.isNotBlank() }
+            ?.takeIf { prefs.getBoolean("ksz_mtproto_client_config_error_active", false) && it.isNotBlank() }
         val directUnavailableNotice = if (
             mtProtoRouteMode() == "DIRECT_ONLY" &&
             prefs.getBoolean("ksz_mtproto_direct_unavailable", false) &&
