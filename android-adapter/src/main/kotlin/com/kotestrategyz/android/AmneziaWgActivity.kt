@@ -879,11 +879,11 @@ class AmneziaWgActivity : AppCompatActivity() {
                 val mode = modes[which]
                 mainPreferences().edit().putString("ksz_mtproto_route_mode", mode).apply()
                 routeModeAction.text = mtProtoRouteModeLabel()
-                // Starting an already-running service is harmless: it notices the
-                // persisted mode change and rebuilds the relay with the new binding.
-                runCatching { AmneziaMtProtoRelayService.start(applicationContext) }
-                    .onFailure { showStatus("Не удалось запустить MTProto: ${it.message ?: it.javaClass.simpleName}") }
-                showStatus("Режим MTProto изменён: ${labels[which]}. Проверяю доступность маршрута.")
+                // A route change must explicitly rebind the active relay. START is
+                // intentionally ignored while the service is already running.
+                runCatching { AmneziaMtProtoRelayService.reconfigure(applicationContext) }
+                    .onFailure { showStatus("Не удалось применить маршрут MTProto: ${it.message ?: it.javaClass.simpleName}") }
+                showStatus("Режим MTProto изменён: ${labels[which]}. Перестраиваю маршрут.")
                 dialog.dismiss()
             }
             .setNegativeButton("Отмена", null)
