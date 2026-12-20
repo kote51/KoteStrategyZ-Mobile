@@ -936,7 +936,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 telegramState.text = message
                 AlertDialog.Builder(this)
                     .setTitle("Переключить MTProto на AmneziaWG?")
-                    .setMessage("$message Переключение закроет старые upstream-сессии и перепривяжет relay к AWG.")
+                    .setMessage("AmneziaWG уже включён. $message Переключение закроет старые upstream-сессии и перепривяжет relay к AWG.")
                     .setPositiveButton("Переключить на AWG_ONLY") { dialog, _ ->
                         val previousMode = mtProtoRouteMode()
                         prefs.edit().putString("ksz_mtproto_route_mode", "AWG_ONLY").apply()
