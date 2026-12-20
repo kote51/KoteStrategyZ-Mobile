@@ -165,6 +165,16 @@ for required in (
         raise SystemExit(f"Per-DC background probe scheduler missing: {required}")
 if "MTPROTO_DC_PROBE_SUPERSEDED_BY_UNDERLAY" not in server:
     raise SystemExit("Underlay handover must invalidate an in-flight DC probe result")
+probe_once_start = server.index("private fun probeUpstreamOnce(")
+probe_once_end = server.index("fun activeClientCount()", probe_once_start)
+probe_once = server[probe_once_start:probe_once_end]
+if probe_once.find("ensureProbeGeneration()") > probe_once.find("MtProtoPlainProbe.isResPq("):
+    raise SystemExit("A stale underlay probe must be fenced before publishing nonce-matched resPQ success")
+invalidate_start = server.index("fun invalidateUpstreamSessions()")
+invalidate_end = server.index("private fun readClientHandshake(", invalidate_start)
+invalidate_probe = server[invalidate_start:invalidate_end]
+if "backgroundProbeFlights.values.forEach" not in invalidate_probe:
+    raise SystemExit("Underlay invalidation must complete all per-DC probe waiters")
 
 handover_start = service.index("private fun onUnderlayNetworkChanged(")
 handover_end = service.index("@Synchronized", handover_start)
