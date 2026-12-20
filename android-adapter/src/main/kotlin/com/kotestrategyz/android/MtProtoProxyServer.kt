@@ -686,7 +686,7 @@ class MtProtoProxyServer(
         // Keep the wait bounded and derive it from the configured socket timeout.
         val selectionLock = selectionLockFor(route.dcId)
         val selectionWaitStarted = android.os.SystemClock.elapsedRealtime()
-        val selectionLockWaitMs = maxOf(8_000L, connectTimeoutMillis.toLong() + 2_000L)
+        val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)
         val lockAcquired = try {
             selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)
         } catch (interrupted: InterruptedException) {
@@ -1614,6 +1614,7 @@ class MtProtoProxyServer(
         )
         private const val TAG = "KSZ-MTProto"
         private const val TCP_FALLBACK_DELAY_MS = 2_000L
+        private const val MIN_ROUTE_SELECTION_WAIT_MS = 8_000L
         private val listenerLifecycleLock = Any()
         private val listenerOwners = mutableMapOf<Int, MtProtoProxyServer>()
     }
