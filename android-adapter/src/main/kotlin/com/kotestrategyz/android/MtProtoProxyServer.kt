@@ -909,7 +909,7 @@ class MtProtoProxyServer(
                             publishDirectUnavailable()
                             record("mtproto_direct_unavailable", "ERROR", mapOf(
                                 "dc" to route.dcId.toString(), "retry_in_ms" to "60000",
-                                "recommendation" to "enable_amneziawg",
+                                "recommendation" to if (mtProxyEndpoint != null) "check_mtproxy_endpoint" else "configure_mtproxy_endpoint",
                             ))
                         }
                     } else if (routeLabel.contains("direct", ignoreCase = true)) {
@@ -1344,7 +1344,10 @@ class MtProtoProxyServer(
 
     private fun connectMtProxy(endpoint: MtProxyEndpoint, route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
         val addresses = try {
-            resolveHost(endpoint.normalizedHost).filterIsInstance<java.net.Inet4Address>()
+            resolveHost(endpoint.normalizedHost).filter {
+                it is java.net.Inet4Address ||
+                    (allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address)
+            }
         } catch (error: Exception) {
             throw IOException("MTPROXY_DNS_FAILED", error)
         }

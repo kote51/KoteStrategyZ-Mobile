@@ -282,7 +282,12 @@ if "AmneziaMtProtoRelayService.reconfigure(applicationContext)" not in activity:
 if "в DIRECT_ONLY работает без AmneziaWG" not in activity:
     raise SystemExit("MTProxy settings must explain that DIRECT_ONLY does not require AmneziaWG")
 
-print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
+
+if '"recommendation" to if (mtProxyEndpoint != null) "check_mtproxy_endpoint" else "configure_mtproxy_endpoint"' not in server:
+    raise SystemExit("DIRECT-unavailable diagnostics must not imply AmneziaWG is mandatory")
+if 'allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address' not in server:
+    raise SystemExit("Configured MTProxy must use verified DIRECT IPv6 when the selected physical route permits it")
+\nprint("KSZ MTProto watchdog and TUN route recovery wiring: OK")
 
 # AWG MTProto upstream admission must verify a stable VPN Network, a recent
 # WireGuard handshake, and DNS over that same Network before any socket is bound.
