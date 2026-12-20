@@ -122,6 +122,7 @@ if '.append(item.tcpAttempts).append(" попыток)")' not in activity:
 inspector = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoHandshakeInspector.kt").read_text(encoding="utf-8")
 secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoSecretStore.kt").read_text(encoding="utf-8")
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+awg_controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 awg_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 for token in (
@@ -157,6 +158,23 @@ for token in (
 ):
     if token not in relay_service:
         raise SystemExit(f"MTProto readiness/secret reconfiguration contract missing: {token}")
+
+# AWG connect must reconfigure an existing relay, not send a duplicate START.
+connect_body = awg_controller.split("fun connect(context: Context, configText: String)", 1)[1].split(
+    "catch (error: Exception)", 1
+)[0]
+if "AmneziaMtProtoRelayService.reconfigure(context.applicationContext)" not in connect_body:
+    raise SystemExit("AWG connect must reconfigure an existing MTProto relay after TUN_UP")
+if "AmneziaMtProtoRelayService.start(context.applicationContext)" in connect_body:
+    raise SystemExit("AWG connect must not send a duplicate relay START")
+
+# A confirmed peer handshake cancels and generation-fences a pending underlay watchdog.
+confirmed_body = awg_controller.split("fun recordPeerHandshakeResult(context: Context, confirmed: Boolean)", 1)[1].split(
+    "private fun startPhysicalNetworkPublication", 1
+)[0]
+for token in ("peerCheckGeneration.incrementAndGet()", "peerCheckTask?.cancel(false)", "peerCheckTask = null"):
+    if token not in confirmed_body:
+        raise SystemExit(f"Confirmed AWG handshake must cancel stale peer watchdog: {token}")
 for token in (
     '"stage" to "dns"',
     '"negative_cache" to "false"',
