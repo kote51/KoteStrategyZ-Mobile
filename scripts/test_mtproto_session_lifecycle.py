@@ -159,6 +159,19 @@ for token in (
     if token not in relay_service:
         raise SystemExit(f"MTProto readiness/secret reconfiguration contract missing: {token}")
 
+# A live relay may ignore only a duplicate START for the same route mode.
+for token in (
+    "activeMode != requestedMode",
+    "intent?.action == ACTION_START",
+    "return onStartCommand(",
+    "ACTION_RECONFIGURE_MTPROTO",
+    '"duplicate_same_route_mode"',
+    '"active_route_mode"',
+    '"requested_route_mode"',
+):
+    if token not in relay_service:
+        raise SystemExit(f"Mode-aware MTProto START dedup contract missing: {token}")
+
 # AWG connect must reconfigure an existing relay, not send a duplicate START.
 connect_body = awg_controller.split("fun connect(context: Context, configText: String)", 1)[1].split(
     "catch (error: Exception)", 1
