@@ -68,6 +68,7 @@ class AmneziaMtProtoRelayService : Service() {
         val resolveHost: (String) -> Array<java.net.InetAddress>,
         val awaitUpstreamReady: () -> Boolean,
         val allowDirectTcpFallback: Boolean,
+        val allowIpv6DirectRoute: Boolean,
     )
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -251,7 +252,7 @@ class AmneziaMtProtoRelayService : Service() {
                         awaitUpstreamReady = binding.awaitUpstreamReady,
                         allowDirectTcpFallback = binding.allowDirectTcpFallback,
                         routeLabel = binding.routeName,
-                        allowIpv6DirectRoute = true,
+                        allowIpv6DirectRoute = binding.allowIpv6DirectRoute,
                     )
                     server.start()
                     val published = synchronized(underlayRecoveryStateLock) {
@@ -354,7 +355,7 @@ class AmneziaMtProtoRelayService : Service() {
                     if (now - lastModeEvaluationAtMs >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.routeModeCheckIntervalMs(relay?.activeClientCount() ?: 0) &&
                         (activeBinding == null ||
                             activeBinding.mode != desiredMode ||
-                            activeBinding.allowDirectTcpFallback != prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false))) {
+                            activeBinding.allowDirectTcpFallback != directTcpFallbackEnabled(prefs, desiredMode))) {
                         lastModeEvaluationAtMs = now
                         val candidate = runCatching {
                             relayRestartMutex.withLock {
@@ -376,12 +377,12 @@ class AmneziaMtProtoRelayService : Service() {
                                 .apply()
                         } else if (activeBinding != null &&
                             (activeBinding.mode != desiredMode ||
-                                activeBinding.allowDirectTcpFallback != prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false))) {
+                                activeBinding.allowDirectTcpFallback != directTcpFallbackEnabled(prefs, desiredMode))) {
                             relayRestartMutex.withLock {
                                 val current = selectedRoute
                                 if (current == null ||
                                     current.mode != desiredMode ||
-                                    current.allowDirectTcpFallback != prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)) {
+                                    current.allowDirectTcpFallback != directTcpFallbackEnabled(prefs, desiredMode)) {
                                     // Never keep a listener alive with stale transport permissions
                                     // when the user changes the explicit TCP fallback setting.
                                     runCatching { relay?.close() }
@@ -778,6 +779,13 @@ class AmneziaMtProtoRelayService : Service() {
     }
 
     /** Build one immutable routing binding so DNS and every socket use the same Android Network. */
+    private fun directTcpFallbackEnabled(
+        prefs: android.content.SharedPreferences,
+        mode: com.kotestrategyz.core.MtProtoRouteMode,
+    ): Boolean = mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
+        (mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&
+            prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false))
+
     private fun readRouteMode(prefs: android.content.SharedPreferences): com.kotestrategyz.core.MtProtoRouteMode =
         prefs.getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name)
             ?.let { raw -> runCatching { com.kotestrategyz.core.MtProtoRouteMode.valueOf(raw.trim().uppercase()) }.getOrNull() }
@@ -850,7 +858,7 @@ class AmneziaMtProtoRelayService : Service() {
                 mode = fallbackNetworkMode,
                 physicalNetworkValidated = physicalReady,
                 awgTunnelReady = awgReady,
-                allowDirectTcp = prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false),
+                allowDirectTcp = directTcpFallbackEnabled(prefs, mode),
                 physicalNetworkBindingVerified = physical != null,
             ),
             com.kotestrategyz.core.MtProtoFallbackRoute.DIRECT_TCP,
@@ -865,6 +873,7 @@ class AmneziaMtProtoRelayService : Service() {
                 resolveHost = { host -> resolveAwgHost(host) },
                 awaitUpstreamReady = { awaitAwgReadyForCandidateProbe() },
                 allowDirectTcpFallback = directTcpAllowed,
+                allowIpv6DirectRoute = false,
             )
             com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK -> {
                 val selected = physical ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
@@ -894,6 +903,7 @@ class AmneziaMtProtoRelayService : Service() {
                     resolveHost = { host -> selected.resolveHost(host) },
                     awaitUpstreamReady = { selected.isReady() },
                     allowDirectTcpFallback = directTcpAllowed,
+                    allowIpv6DirectRoute = selected.supportsIpv6(),
                 )
             }
             com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
@@ -1487,7 +1497,7 @@ class AmneziaMtProtoRelayService : Service() {
             awaitUpstreamReady = binding.awaitUpstreamReady,
             allowDirectTcpFallback = binding.allowDirectTcpFallback,
             routeLabel = binding.routeName,
-            allowIpv6DirectRoute = binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK,
+            allowIpv6DirectRoute = binding.allowIpv6DirectRoute,
         )
         replacement.start()
         relay = replacement
