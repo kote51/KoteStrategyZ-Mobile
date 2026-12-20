@@ -46,6 +46,21 @@ internal class MtProtoPhysicalNetworkRoute(
         return sourceMatches
     }
 
+    /** IPv6 is admitted only when this exact validated Network has a global address and default route. */
+    fun supportsIpv6(): Boolean = runCatching {
+        requireStillSelectedAndValidated()
+        val properties = connectivity.getLinkProperties(network)
+            ?: throw java.io.IOException("MTPROTO_DIRECT_LINK_PROPERTIES_UNAVAILABLE")
+        val hasGlobalAddress = properties.linkAddresses.any { linkAddress ->
+            val address = linkAddress.address
+            address is java.net.Inet6Address && !address.isLinkLocalAddress && !address.isLoopbackAddress
+        }
+        val hasDefaultRoute = properties.routes.any { route ->
+            route.destination.address is java.net.Inet6Address && route.destination.prefixLength == 0
+        }
+        hasGlobalAddress && hasDefaultRoute && runCatching { requireStillSelectedAndValidated() }.isSuccess
+    }.getOrDefault(false)
+
     fun isReady(): Boolean = runCatching { requireStillSelectedAndValidated(); true }.getOrDefault(false)
 
     /** Safe diagnostics: no local IP addresses or user data are emitted. */
