@@ -175,7 +175,8 @@ for marker in [
     '"mtproto_route_reselected_after_handover"',
     'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)',
     "allowIpv6DirectRoute = binding.allowIpv6DirectRoute",
-    "allowIpv6DirectRoute = selected.supportsIpv6()",
+    "val ipv6Supported = selected.supportsIpv6()",
+    "allowIpv6DirectRoute = ipv6Supported",
 
 ]:
     if marker not in service:
