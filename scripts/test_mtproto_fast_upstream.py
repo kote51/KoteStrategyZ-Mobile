@@ -185,6 +185,8 @@ probe_once_end = server.index("fun activeClientCount()", probe_once_start)
 probe_once = server[probe_once_start:probe_once_end]
 if probe_once.find("ensureProbeGeneration()") > probe_once.find("MtProtoPlainProbe.isResPq("):
     raise SystemExit("A stale underlay probe must be fenced before publishing nonce-matched resPQ success")
+if "probeGenerationCurrent = !upstreamInvalidated.get()" not in probe_once or "selected != null && probeGenerationCurrent" not in probe_once:
+    raise SystemExit("Superseded background probes must not mutate cleared route/circuit state")
 invalidate_start = server.index("fun invalidateUpstreamSessions()")
 invalidate_end = server.index("private fun readClientHandshake(", invalidate_start)
 invalidate_probe = server[invalidate_start:invalidate_end]
