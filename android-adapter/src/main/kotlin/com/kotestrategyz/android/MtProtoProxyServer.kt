@@ -4,6 +4,9 @@ import android.content.Context
 import com.kotestrategyz.core.MtProtoCircuitBreaker
 import com.kotestrategyz.core.MtProtoCryptoSession
 import com.kotestrategyz.core.MtProtoDcRouteCatalog
+import com.kotestrategyz.core.MtProtoEndpointFailureKind
+import com.kotestrategyz.core.MtProtoEndpointHealthPolicy
+import com.kotestrategyz.core.MtProtoEndpointKey
 import com.kotestrategyz.core.MtProtoHandshakeInspector
 import com.kotestrategyz.core.MtProtoPacketSplitter
 import com.kotestrategyz.core.MtProtoPlainProbe
@@ -15,6 +18,8 @@ import java.io.Closeable
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
@@ -59,6 +64,12 @@ class MtProtoProxyServer(
     private val acceptedSinceStats = AtomicLong(0L)
     private val lastStatsAtMs = AtomicLong(0L)
     private val directTcpTimeoutCycles = AtomicLong(0L)
+    private val tcpEndpointHealth = MtProtoEndpointHealthPolicy(
+        nowMs = { android.os.SystemClock.elapsedRealtime() },
+        defaultConnectTimeoutMs = connectTimeoutMillis.coerceIn(3_000, 8_000),
+        minConnectTimeoutMs = 3_000,
+        maxConnectTimeoutMs = 8_000,
+    )
     private val directUnavailableUntilMs = AtomicLong(0L)
     private var lastPreUpstreamCloseLogAtMs = 0L
     private var suppressedPreUpstreamCloses = 0L
@@ -1438,15 +1449,79 @@ class MtProtoProxyServer(
     }
 
     private fun connectTcpFallback(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
-        record("mtproto_tcp_fallback_started", "WARN", mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString()))
+        val endpointKey = MtProtoEndpointKey(
+            networkGeneration = "$routeLabel:${upstreamGeneration.get()}",
+            dcId = route.dcId,
+            transport = TelegramTransportId.NATIVE_TCP,
+            hostname = "telegram-dc${route.dcId}",
+            address = route.fallbackIpv4,
+            port = route.port,
+        )
+        val remainingCooldownMs = tcpEndpointHealth.remainingCooldownMs(endpointKey)
+        if (remainingCooldownMs > 0L) {
+            record("mtproto_tcp_endpoint_skipped_negative_cache", "WARN", mapOf(
+                "dc" to route.dcId.toString(),
+                "endpoint" to route.fallbackIpv4,
+                "retry_in_ms" to remainingCooldownMs.toString(),
+                "network_generation" to upstreamGeneration.get().toString(),
+            ))
+            throw IOException("MTPROTO_TCP_ENDPOINT_COOLDOWN")
+        }
+
+        val timeoutMs = if (settings.simpleUpstreamMode) {
+            3_000
+        } else {
+            tcpEndpointHealth.connectTimeoutMillis(endpointKey)
+        }
+        record("mtproto_tcp_fallback_started", "WARN", mapOf(
+            "endpoint" to route.fallbackIpv4,
+            "dc" to route.dcId.toString(),
+            "timeout_ms" to timeoutMs.toString(),
+            "network_generation" to upstreamGeneration.get().toString(),
+        ))
         val socket = Socket()
+        val connectStartedAtMs = android.os.SystemClock.elapsedRealtime()
         try {
+            // Binding/source-verification errors are local route failures and must
+            // never increment the remote endpoint's TCP failure threshold.
             if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
             socket.tcpNoDelay = true
-            socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), if (settings.simpleUpstreamMode) 3_000 else connectTimeoutMillis)
+            try {
+                socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), timeoutMs)
+            } catch (error: Exception) {
+                val failureKind = when (error) {
+                    is SocketTimeoutException -> MtProtoEndpointFailureKind.TCP_CONNECT_TIMEOUT
+                    is ConnectException -> if (error.message.orEmpty().contains("refused", ignoreCase = true)) {
+                        MtProtoEndpointFailureKind.TCP_CONNECTION_REFUSED
+                    } else null
+                    else -> null
+                }
+                if (failureKind != null) {
+                    val snapshot = tcpEndpointHealth.recordFailure(endpointKey, failureKind)
+                    record("mtproto_tcp_endpoint_failure", "WARN", mapOf(
+                        "dc" to route.dcId.toString(),
+                        "endpoint" to route.fallbackIpv4,
+                        "failure_kind" to failureKind.name.lowercase(),
+                        "consecutive_failures" to snapshot.consecutiveFailures.toString(),
+                        "retry_in_ms" to snapshot.remainingCooldownMs.toString(),
+                        "network_generation" to upstreamGeneration.get().toString(),
+                    ))
+                }
+                throw error
+            }
+            val connectElapsedMs = android.os.SystemClock.elapsedRealtime() - connectStartedAtMs
+            val endpointSnapshot = tcpEndpointHealth.recordConnectSuccess(endpointKey, connectElapsedMs)
             if (verifyConnected != null && !verifyConnected.invoke(socket)) throw IOException("VPN_SOCKET_LEAK_BLOCKED")
             socket.soTimeout = 0
-            record("mtproto_tcp_fallback_connected", details = mapOf("endpoint" to route.fallbackIpv4, "dc" to route.dcId.toString(), "stage" to "connect"))
+            record("mtproto_tcp_fallback_connected", details = mapOf(
+                "endpoint" to route.fallbackIpv4,
+                "dc" to route.dcId.toString(),
+                "stage" to "tcp_connect",
+                "connect_elapsed_ms" to connectElapsedMs.toString(),
+                "connect_timeout_ms" to timeoutMs.toString(),
+                "next_connect_timeout_ms" to endpointSnapshot.connectTimeoutMillis.toString(),
+                "connect_ewma_ms" to (endpointSnapshot.ewmaConnectLatencyMs?.toString() ?: "warming_up"),
+            ))
             return TcpRelayTransport(socket, { result ->
                 record("mtproto_tcp_fallback_data", details = mapOf(
                     "endpoint" to route.fallbackIpv4,

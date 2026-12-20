@@ -96,13 +96,16 @@ class MtProtoEndpointHealthPolicyTest {
         assertEquals(3_000, policy.connectTimeoutMillis(target))
 
         policy.recordConnectSuccess(target, latencyMs = 500L)
+        policy.recordConnectSuccess(target, latencyMs = 500L)
+        assertEquals(3_000, policy.connectTimeoutMillis(target))
+        policy.recordConnectSuccess(target, latencyMs = 500L)
         assertEquals(1_750, policy.connectTimeoutMillis(target))
 
-        policy.recordConnectSuccess(target, latencyMs = 10_000L)
+        repeat(3) { policy.recordConnectSuccess(target, latencyMs = 10_000L) }
         assertEquals(8_000, policy.connectTimeoutMillis(target))
 
         val fastTarget = key(ip = "149.154.167.99")
-        policy.recordConnectSuccess(fastTarget, latencyMs = 1L)
+        repeat(3) { policy.recordConnectSuccess(fastTarget, latencyMs = 1L) }
         assertEquals(1_500, policy.connectTimeoutMillis(fastTarget))
     }
 
@@ -122,7 +125,8 @@ class MtProtoEndpointHealthPolicyTest {
     fun successfulTcpConnectDoesNotClaimProtocolHealth() {
         val clock = VirtualClock()
         val policy = MtProtoEndpointHealthPolicy(nowMs = { clock.now })
-        val snapshot = policy.recordConnectSuccess(key(), latencyMs = 200L)
+        val target = key()
+        val snapshot = policy.recordConnectSuccess(target, latencyMs = 200L)
         assertEquals(200L, snapshot.ewmaConnectLatencyMs)
         assertFalse(
             TelegramTransportPolicy.isEndToEndHealthy(

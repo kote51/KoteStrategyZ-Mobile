@@ -264,3 +264,25 @@ for required in ("MtProtoProbeHandshake.create(", "MtProtoPlainProbe.buildReqPq(
         raise SystemExit(f"Background-only upstream protocol verification missing: {required}")
 
 print("MTProto fast upstream, lastGood cache, candidate race and background probe: OK")
+
+# Native TCP has an independent per-network-generation/IP failure budget and
+# an adaptive connect timeout. Local route failures must not poison an endpoint.
+tcp_policy_start = server.index("private fun connectTcpFallback(")
+tcp_policy_end = server.index("override fun close()", tcp_policy_start)
+tcp_policy = server[tcp_policy_start:tcp_policy_end]
+for required in (
+    "MtProtoEndpointHealthPolicy",
+    "MtProtoEndpointKey(",
+    "tcpEndpointHealth.remainingCooldownMs(endpointKey)",
+    "tcpEndpointHealth.connectTimeoutMillis(endpointKey)",
+    "tcpEndpointHealth.recordConnectSuccess(endpointKey, connectElapsedMs)",
+    "MtProtoEndpointFailureKind.TCP_CONNECT_TIMEOUT",
+    "MtProtoEndpointFailureKind.TCP_CONNECTION_REFUSED",
+    '"mtproto_tcp_endpoint_skipped_negative_cache"',
+    '"mtproto_tcp_endpoint_failure"',
+    '"networkGeneration = "$routeLabel:${upstreamGeneration.get()}"',
+):
+    if required not in tcp_policy and required not in server:
+        raise SystemExit(f"Native TCP endpoint health contract missing: {required}")
+if "VPN_SOCKET_ROUTE_BIND_FAILED" in tcp_policy and tcp_policy.index("VPN_SOCKET_ROUTE_BIND_FAILED") > tcp_policy.index("tcpEndpointHealth.recordFailure"):
+    raise SystemExit("Local socket bind failure must not be counted against the remote TCP endpoint")

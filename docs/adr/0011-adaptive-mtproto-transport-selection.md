@@ -70,4 +70,4 @@ A simultaneous WSS-versus-TCP race using one live client session is not assumed 
 
 ## Change history
 
-- 2026-12-21 — Accepted the sequential, endpoint-aware transport policy; implementation begins with a bounded per-IP TCP health policy and adaptive connect budget.
+- 2026-12-21 — Accepted the sequential, endpoint-aware transport policy; added the bounded core per-IP TCP health policy and adaptive connect budget. Android TCP integration remains subject to CI and device validation.

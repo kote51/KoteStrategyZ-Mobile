@@ -32,7 +32,7 @@ data class MtProtoEndpointKey(
 enum class MtProtoEndpointFailureKind(val countsAgainstEndpoint: Boolean) {
     TCP_CONNECT_TIMEOUT(true),
     TCP_CONNECTION_REFUSED(true),
-    TCP_NETWORK_UNREACHABLE(true),
+    TCP_NETWORK_UNREACHABLE(false),
 
     // Local routing/lifecycle failures are not evidence that the remote IP is bad.
     LOCAL_BIND_FAILURE(false),
@@ -74,6 +74,7 @@ class MtProtoEndpointHealthPolicy(
         var windowStartedAtMs: Long = Long.MIN_VALUE,
         var cooldownUntilMs: Long = 0L,
         var ewmaConnectLatencyMs: Double? = null,
+        var connectSamples: Int = 0,
         var lastUpdatedAtMs: Long = 0L,
     )
 
@@ -113,6 +114,7 @@ class MtProtoEndpointHealthPolicy(
         val record = records[key] ?: return defaultConnectTimeoutMs
         record.lastUpdatedAtMs = nowMs()
         val ewma = record.ewmaConnectLatencyMs ?: return defaultConnectTimeoutMs
+        if (record.connectSamples < MIN_ADAPTIVE_SAMPLES) return defaultConnectTimeoutMs
         val suggested = (ewma * 3.0 + 250.0).toLong()
         return suggested.coerceIn(minConnectTimeoutMs.toLong(), maxConnectTimeoutMs.toLong()).toInt()
     }
@@ -128,6 +130,7 @@ class MtProtoEndpointHealthPolicy(
         record.ewmaConnectLatencyMs = record.ewmaConnectLatencyMs?.let { previous ->
             previous + ewmaAlpha * (sample - previous)
         } ?: sample
+        record.connectSamples += 1
         record.failures = 0
         record.windowStartedAtMs = Long.MIN_VALUE
         record.cooldownUntilMs = 0L
@@ -187,7 +190,7 @@ class MtProtoEndpointHealthPolicy(
         now: Long,
     ): MtProtoEndpointHealthSnapshot {
         val ewma = record.ewmaConnectLatencyMs
-        val timeout = if (ewma == null) {
+        val timeout = if (ewma == null || record.connectSamples < MIN_ADAPTIVE_SAMPLES) {
             defaultConnectTimeoutMs
         } else {
             (ewma * 3.0 + 250.0).toLong()
@@ -217,5 +220,6 @@ class MtProtoEndpointHealthPolicy(
 
     private companion object {
         const val IDLE_RETENTION_MS = 10 * 60_000L
+        const val MIN_ADAPTIVE_SAMPLES = 3
     }
 }
