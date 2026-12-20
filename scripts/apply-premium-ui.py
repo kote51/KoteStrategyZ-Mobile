@@ -132,18 +132,24 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
    app:cardCornerRadius="20dp" app:cardElevation="0dp" app:strokeColor="#29465F" app:strokeWidth="1dp">
    <com.google.android.material.button.MaterialButton android:id="@+id/awg_button" android:layout_width="match_parent"
     android:layout_height="76dp" android:gravity="center_vertical" android:insetTop="0dp" android:insetBottom="0dp"
-    android:paddingStart="19dp" android:paddingEnd="19dp" android:text="◈    AmneziaWG\n       VPN-туннель и Telegram MTProto"
+    android:paddingStart="20dp" android:paddingEnd="20dp" android:gravity="center_vertical|start"
+    android:textAlignment="viewStart" android:text="AmneziaWG\nVPN-туннель и Telegram MTProto"
     android:textAllCaps="false" android:textColor="#F1F6FC" android:textSize="14sp" android:textStyle="bold"
-    android:lineSpacingExtra="4dp" app:backgroundTint="#11243A" app:cornerRadius="20dp" app:rippleColor="#334FD8F2"/>
+    android:lineSpacingExtra="4dp" app:icon="@drawable/ksz_awg_tool_icon" app:iconGravity="textStart"
+    app:iconPadding="16dp" app:iconSize="22dp" app:iconTint="#61DDF5"
+    app:backgroundTint="#11243A" app:cornerRadius="20dp" app:rippleColor="#334FD8F2"/>
   </com.google.android.material.card.MaterialCardView>
   <com.google.android.material.card.MaterialCardView android:id="@+id/diagnostics_card" android:layout_width="match_parent"
    android:layout_height="wrap_content" android:layout_marginTop="11dp" app:cardBackgroundColor="#11243A"
    app:cardCornerRadius="20dp" app:cardElevation="0dp" app:strokeColor="#29465F" app:strokeWidth="1dp">
    <com.google.android.material.button.MaterialButton android:id="@+id/diagnostics_button" android:layout_width="match_parent"
     android:layout_height="76dp" android:gravity="center_vertical" android:insetTop="0dp" android:insetBottom="0dp"
-    android:paddingStart="19dp" android:paddingEnd="19dp" android:text="⌁    Network Lab\n       Диагностика сети и маршрутов"
+    android:paddingStart="20dp" android:paddingEnd="20dp" android:gravity="center_vertical|start"
+    android:textAlignment="viewStart" android:text="Network Lab\nДиагностика сети и маршрутов"
     android:textAllCaps="false" android:textColor="#F1F6FC" android:textSize="14sp" android:textStyle="bold"
-    android:lineSpacingExtra="4dp" app:backgroundTint="#11243A" app:cornerRadius="20dp" app:rippleColor="#334FD8F2"/>
+    android:lineSpacingExtra="4dp" app:icon="@drawable/ksz_network_lab_tool_icon" app:iconGravity="textStart"
+    app:iconPadding="16dp" app:iconSize="22dp" app:iconTint="#61DDF5"
+    app:backgroundTint="#11243A" app:cornerRadius="20dp" app:rippleColor="#334FD8F2"/>
   </com.google.android.material.card.MaterialCardView>
   <com.google.android.material.button.MaterialButton android:id="@+id/support_author_button"
    android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="18dp"
@@ -159,6 +165,8 @@ d=res/"drawable"; d.mkdir(parents=True,exist_ok=True)
 (d/"ksz_screen_background.xml").write_text("""<shape xmlns:android="http://schemas.android.com/apk/res/android"><gradient android:angle="270" android:startColor="#081321" android:centerColor="#0A1727" android:endColor="#07101C"/></shape>""",encoding="utf-8")
 (d/"ksz_brand_orb.xml").write_text("""<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval"><gradient android:angle="135" android:startColor="#70E7F7" android:endColor="#2BAFCF"/><stroke android:width="1dp" android:color="#9AFFFFFF"/></shape>""",encoding="utf-8")
 (d/"ksz_status_dot.xml").write_text("""<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval"><solid android:color="#8295A8"/></shape>""",encoding="utf-8")
+(d/"ksz_awg_tool_icon.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#00000000" android:strokeColor="#61DDF5" android:strokeWidth="1.8" android:pathData="M12,2 L22,12 L12,22 L2,12 Z"/><path android:fillColor="#61DDF5" android:pathData="M12,7 L17,12 L12,17 L7,12 Z"/></vector>""",encoding="utf-8")
+(d/"ksz_network_lab_tool_icon.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#00000000" android:strokeColor="#61DDF5" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M3,12 L8,12 L10,6 L14,18 L16,12 L21,12"/></vector>""",encoding="utf-8")
 (d/"ksz_network_metric.xml").write_text("""<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#142940"/><corners android:radius="12dp"/><stroke android:width="1dp" android:color="#29445D"/></shape>""",encoding="utf-8")
 (d/"ksz_cyber_cat_mascot.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
  <path android:fillColor="#142B3B" android:strokeColor="#61DDF5" android:strokeWidth="1.5" android:pathData="M8,25 L8,7 L23,17 Q32,13 41,17 L56,7 L56,25 Q61,34 56,45 Q50,57 32,58 Q14,57 8,45 Q3,34 8,25 Z"/>
