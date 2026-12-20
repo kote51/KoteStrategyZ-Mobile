@@ -21,6 +21,7 @@ The current persisted preference fallback is `AWG_ONLY`. On a fresh install this
 4. Keep the loopback listener independent of VPN ownership. When ByeDPI's VpnService already owns the foreground lifecycle, reuse its existing MTProto listener rather than opening a second listener or second VPN.
 5. Keep native direct TCP fallback opt-in. The new default path is WSS/TLS and does not relax socket binding, source verification, TLS verification, or network-generation fencing.
 6. Do not import a second TG-WS proxy implementation wholesale: the current KSZ relay already implements the required local MTProto/WSS architecture. Upstream code may be used for targeted parity fixes with attribution and tests.
+7. When the user configures a classic upstream MTProxy (host, port, secret), try it before Telegram WSS/native-TCP candidates. Use the same selected Android Network binding as the active route mode; DIRECT_ONLY must work with AmneziaWG fully disabled. If the configured endpoint cannot be connected, retain the existing WSS/TCP fallback policy. Keep the endpoint secret encrypted with Android Keystore and never include it in diagnostics.
 
 ## Alternatives considered
 
@@ -33,6 +34,8 @@ The current persisted preference fallback is `AWG_ONLY`. On a fresh install this
 - Fresh installs can start Telegram's local MTProto relay without first connecting AmneziaWG, provided Android exposes one validated physical Network and its WSS path is reachable.
 - Existing installations with a saved route mode retain that mode.
 - AUTO continues to prefer a verified AWG route when available.
+- A configured classic MTProxy is an optional upstream transport, not a VPN. DIRECT_ONLY binds it to the validated physical Network; AWG_ONLY binds it to the AWG Network; AUTO follows its verified route choice. WSS and native TCP remain fallback candidates when the configured MTProxy endpoint cannot be connected.
+- The MTProxy endpoint secret remains encrypted at rest and is excluded from logs and event details.
 - This decision does not certify Telegram connectivity on any carrier/device; real-device tests on Wi-Fi and cellular remain required.
 - Ambiguous physical networks, unvalidated networks, failed binding, and source-address mismatch remain fail-closed.
 

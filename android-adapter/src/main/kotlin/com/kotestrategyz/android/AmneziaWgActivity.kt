@@ -1041,7 +1041,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         panel.addView(portInput, LinearLayout.LayoutParams(-1, dp(54)))
         panel.addView(secretInput, LinearLayout.LayoutParams(-1, dp(54)))
         panel.addView(TextView(this).apply {
-            text = "Используется только указанный тобой сервер. Secret хранится зашифрованно в Android Keystore и не попадает в логи. Владелец MTProxy видит IP и время соединений — добавляй только доверенный сервер. Fake-TLS secret с ee пока не поддерживается. После сохранения переподключи AmneziaWG."
+            text = "Используется только указанный тобой сервер как предпочтительный upstream. Secret хранится зашифрованно в Android Keystore и не попадает в логи. Владелец MTProxy видит IP и время соединений — добавляй только доверенный сервер. Fake-TLS secret с ee пока не поддерживается. DIRECT_ONLY работает без AmneziaWG."
             textSize = 11f
             setTextColor(KszTheme.textMuted)
             setPadding(0, dp(10), 0, 0)
@@ -1059,7 +1059,10 @@ class AmneziaWgActivity : AppCompatActivity() {
                         secretHex = secret,
                     )
                     store.save(endpoint)
-                    showStatus("MTProxy сохранён. Переподключи AmneziaWG, чтобы включить его в автоматический выбор.")
+                    if (mainPreferences().getBoolean("ksz_mtproto_proxy_running", false)) {
+                        AmneziaMtProtoRelayService.reconfigure(applicationContext)
+                    }
+                    showStatus("MTProxy сохранён. Он будет выбран первым upstream; в DIRECT_ONLY работает без AmneziaWG.")
                 }.onFailure {
                     showStatus("Не удалось сохранить MTProxy: ${it.message ?: it.javaClass.simpleName}")
                 }
@@ -1069,7 +1072,10 @@ class AmneziaWgActivity : AppCompatActivity() {
             builder.setNeutralButton("Отключить") { _, _ ->
                 runCatching { store.clear() }
                     .onSuccess {
-                        showStatus("MTProxy отключён. Переподключи AmneziaWG для применения.")
+                        if (mainPreferences().getBoolean("ksz_mtproto_proxy_running", false)) {
+                            AmneziaMtProtoRelayService.reconfigure(applicationContext)
+                        }
+                        showStatus("MTProxy отключён. Релей вернётся к Telegram WSS/TCP согласно выбранному режиму.")
                     }
                     .onFailure { showStatus("Не удалось удалить MTProxy: ${it.javaClass.simpleName}") }
             }

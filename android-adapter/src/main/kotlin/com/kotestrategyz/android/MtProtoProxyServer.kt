@@ -237,14 +237,20 @@ class MtProtoProxyServer(
         return try {
             val route = MtProtoDcRouteCatalog.route(dcId, false)
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
-            val transport = MtProtoTransport.INTERMEDIATE
+            val endpoint = mtProxyEndpoint
+            val transport = if (endpoint?.forcesPaddedIntermediate == true) {
+                MtProtoTransport.PREFERRED_PADDED_INTERMEDIATE
+            } else {
+                MtProtoTransport.INTERMEDIATE
+            }
             val init = MtProtoProbeHandshake.create(settings.secretBytes(), dcId, transport, false)
             val upstream = connectRelay(route, init)
             selected = upstream
             upstream.transport.setReadTimeout(timeoutMillis)
             val nonce = MtProtoPlainProbe.newNonce()
             val plainReqPq = MtProtoPlainProbe.buildReqPq(transport, nonce)
-            val encryptedReqPq = upstream.session.encryptToTelegram(plainReqPq)
+            val encryptedReqPq = upstream.mtProxySession?.encryptToProxy(plainReqPq)
+                ?: upstream.session.encryptToTelegram(plainReqPq)
             val packets = if (upstream.transport.isWebSocket) {
                 MtProtoPacketSplitter(transport).split(encryptedReqPq, plainReqPq)
             } else {
@@ -252,7 +258,8 @@ class MtProtoProxyServer(
             }
             packets.forEach(upstream.transport::send)
             val encryptedReply = upstream.transport.receiveExactly(MtProtoPlainProbe.minReplySize(transport))
-            val decoded = upstream.session.decryptFromTelegram(encryptedReply)
+            val decoded = upstream.mtProxySession?.decryptFromProxy(encryptedReply)
+                ?: upstream.session.decryptFromTelegram(encryptedReply)
             ensureProbeGeneration()
             if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
                 throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
@@ -755,6 +762,51 @@ class MtProtoProxyServer(
             // Reuse a known-good route only after circuit admission. A half-open
             // admission grants exactly one cached-route attempt or WSS candidate race.
             upstreamAttemptStarted = true
+            var lastError: Throwable? = null
+
+            // An explicitly configured classic MTProxy is the preferred upstream.
+            // Its socket still uses the selected route binding: physical Network in
+            // DIRECT_ONLY, AWG Network in AWG_ONLY, and AUTO's verified selection.
+            if (mtProxyEndpoint != null) {
+                try {
+                    val selected = openCandidateSession(
+                        TelegramTransportId.MTPROXY,
+                        route,
+                        clientHandshake,
+                    )
+                    ensureCurrentGeneration()
+                    val recovered = circuitBreaker.onSuccess()
+                    record("mtproto_relay_transport_selected", details = mapOf(
+                        "transport" to "mtproxy",
+                        "dc" to route.dcId.toString(),
+                        "endpoint" to mtProxyEndpoint.normalizedHost,
+                        "stage" to "mtproxy_tcp_connected",
+                    ))
+                    if (recovered > 0) record("mtproto_relay_circuit_recovered", details = mapOf(
+                        "transport" to "mtproxy",
+                        "dc" to route.dcId.toString(),
+                        "endpoint" to mtProxyEndpoint.normalizedHost,
+                        "failures" to recovered.toString(),
+                    ))
+                    selectionSucceeded = true
+                    lastSelectionFailureAtMs.remove(route.dcId)
+                    return selected
+                } catch (error: Exception) {
+                    ensureCurrentGeneration()
+                    if (isRouteBindingFailure(error)) {
+                        throw IOException("MTPROTO_ROUTE_BIND_FAILED", error)
+                    }
+                    lastError = error
+                    record("mtproto_mtproxy_endpoint_failed", "WARN", mapOf(
+                        "dc" to route.dcId.toString(),
+                        "endpoint" to mtProxyEndpoint.normalizedHost,
+                        "reason" to error.javaClass.simpleName,
+                        "detail" to (error.message ?: "no_message").take(100),
+                        "fallback" to "telegram_wss",
+                    ))
+                }
+            }
+
             val cached = MtProtoLastGoodRouteStore.load(eventContext, route.dcId)
             if (cached != null) {
                 try {
@@ -797,7 +849,6 @@ class MtProtoProxyServer(
                 }
             }.distinctBy { "${it.host}|${it.address}" }
 
-            var lastError: Throwable? = null
             if (targets.isNotEmpty()) {
                 record("mtproto_transport_attempt_started", details = mapOf(
                     "transport" to "wss", "dc" to route.dcId.toString(),

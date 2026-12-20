@@ -105,7 +105,7 @@ required_backoff = [
     "mtproto_relay_circuit_half_open_probe",
     "private val relaySelectionLocks = ConcurrentHashMap<Int, java.util.concurrent.locks.ReentrantLock>()",
     "private fun selectionLockFor(dcId: Int)",
-    "val selectionLockWaitMs = 3_500L",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     "selectionLock.unlock()",
     "lastSelectionFailureAtMs = ConcurrentHashMap<Int, Long>()",
@@ -136,7 +136,7 @@ lock_pos = connect_body.find("selectionLock.tryLock(selectionLockWaitMs, TimeUni
 if min(admission_pos, cache_pos, lock_pos) < 0 or not (lock_pos < admission_pos < cache_pos):
     raise SystemExit("MTProto circuit admission must occur under selection lock before last-good cache access")
 for token in (
-    "val selectionLockWaitMs = 3_500L",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
     'selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)',
     '"reason" to "dc_probe_in_flight_wait_timeout"',
     'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
@@ -256,6 +256,31 @@ for item in [
         raise SystemExit(f"MTProto listener lifecycle is missing: {item}")
 if "if (!running.compareAndSet(true, false)) return" in server:
     raise SystemExit("MTProto close must release the socket even after running was cleared")
+
+
+# A configured classic MTProxy is a real upstream transport, not just a stored UI setting.
+mtproxy_pos = connect_body.find("if (mtProxyEndpoint != null)")
+mtproxy_open_pos = connect_body.find("TelegramTransportId.MTPROXY", mtproxy_pos)
+if mtproxy_pos < 0 or mtproxy_open_pos < 0 or not (mtproxy_pos < mtproxy_open_pos < cache_pos):
+    raise SystemExit("Configured MTProxy must be attempted before cached Telegram WSS routes")
+for item in [
+    "upstream.mtProxySession?.encryptToProxy(plainReqPq)",
+    "upstream.mtProxySession?.decryptFromProxy(encryptedReply)",
+    "MtProxyEndpointStore(prefs).load()",
+    "mtProxyEndpoint = mtProxyEndpoint",
+]:
+    if item not in server and item not in service:
+        raise SystemExit(f"Classic MTProxy upstream integration is incomplete: {item}")
+if "endpoint?.forcesPaddedIntermediate == true" not in server:
+    raise SystemExit("dd-prefixed MTProxy health probe must use padded-intermediate framing")
+endpoint_model = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProxyEndpoint.kt").read_text(encoding="utf-8")
+if 'dd[0-9a-f]{32}' not in endpoint_model:
+    raise SystemExit("Classic MTProxy endpoint validation must retain dd-prefixed secrets")
+activity = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
+if "AmneziaMtProtoRelayService.reconfigure(applicationContext)" not in activity:
+    raise SystemExit("Saving/removing an MTProxy endpoint must reconfigure an already-running relay")
+if "в DIRECT_ONLY работает без AmneziaWG" not in activity:
+    raise SystemExit("MTProxy settings must explain that DIRECT_ONLY does not require AmneziaWG")
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
 
