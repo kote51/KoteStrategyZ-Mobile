@@ -69,6 +69,9 @@ class MtProtoProxyServer(
     // block each other while one endpoint is slow or unreachable.
     private val relaySelectionLocks = ConcurrentHashMap<Int, java.util.concurrent.locks.ReentrantLock>()
     private val relaySelectionLocksMonitor = Any()
+    // Failed single-flight outcomes are shared with callers that were already
+    // waiting; they must not immediately launch a second identical DC race.
+    private val lastSelectionFailureAtMs = ConcurrentHashMap<Int, Long>()
     // Incremented before handover waits for route selection; in-flight connects
     // must not publish routes selected on the previous underlay.
     private val upstreamGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -255,6 +258,7 @@ class MtProtoProxyServer(
     fun resetUpstreamCircuitBreaker(reason: String) {
         circuitBreakers.values.forEach { it.reset() }
         circuitBreakers.clear()
+        lastSelectionFailureAtMs.clear()
         lastKnownGoodByDc.clear()
         lastKnownGoodWebSocketByDc.clear()
         MtProtoWsFailureCache.clearAll()
@@ -281,6 +285,7 @@ class MtProtoProxyServer(
             MtProtoLastGoodRouteStore.clearAll(eventContext)
             circuitBreakers.values.forEach { it.reset() }
             circuitBreakers.clear()
+            lastSelectionFailureAtMs.clear()
             MtProtoWsFailureCache.clearAll()
             record("mtproto_upstream_sessions_invalidated", details = mapOf(
                 "sessions" to active.size.toString(),
@@ -655,8 +660,19 @@ class MtProtoProxyServer(
                 "coalescing" to "per_dc_single_flight",
             ))
         }
+        var upstreamAttemptStarted = false
+        var selectionSucceeded = false
         try {
             ensureCurrentGeneration()
+            val coalescedFailureAt = lastSelectionFailureAtMs[route.dcId] ?: 0L
+            if (selectionWaitedMs >= 100L && coalescedFailureAt >= selectionWaitStarted) {
+                record("mtproto_dc_probe_coalesced_failure", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "wait_ms" to selectionWaitedMs.toString(),
+                    "result_age_ms" to (android.os.SystemClock.elapsedRealtime() - coalescedFailureAt).coerceAtLeast(0L).toString(),
+                ))
+                throw IOException("MTPROTO_DC_PROBE_COALESCED_FAILURE")
+            }
             val admission = circuitBreaker.acquire()
             if (admission.halfOpen) {
                 val snapshot = circuitBreaker.snapshot()
@@ -689,10 +705,14 @@ class MtProtoProxyServer(
 
             // Reuse a known-good route only after circuit admission. A half-open
             // admission grants exactly one cached-route attempt or WSS candidate race.
+            upstreamAttemptStarted = true
             val cached = MtProtoLastGoodRouteStore.load(eventContext, route.dcId)
             if (cached != null) {
                 try {
-                    return openLastGood(cached)
+                    val selected = openLastGood(cached)
+                    selectionSucceeded = true
+                    lastSelectionFailureAtMs.remove(route.dcId)
+                    return selected
                 } catch (error: Exception) {
                     ensureCurrentGeneration()
                     MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
@@ -768,6 +788,8 @@ class MtProtoProxyServer(
                             "transport" to "wss", "dc" to route.dcId.toString(),
                             "candidate_host" to winner.target.host, "failures" to recovered.toString(),
                         ))
+                        selectionSucceeded = true
+                        lastSelectionFailureAtMs.remove(route.dcId)
                         return selected
                     } catch (error: Exception) {
                         runCatching { winner.transport.close() }
@@ -818,6 +840,8 @@ class MtProtoProxyServer(
                         "transport" to "native_tcp", "dc" to route.dcId.toString(),
                         "candidate_ip" to route.fallbackIpv4, "stage" to "tcp_connected",
                     ))
+                    selectionSucceeded = true
+                    lastSelectionFailureAtMs.remove(route.dcId)
                     return selected
                 } catch (error: Exception) {
                     lastError = error
@@ -841,6 +865,9 @@ class MtProtoProxyServer(
             ))
             throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
         } finally {
+            if (upstreamAttemptStarted && !selectionSucceeded) {
+                lastSelectionFailureAtMs[route.dcId] = android.os.SystemClock.elapsedRealtime()
+            }
             selectionLock.unlock()
         }
     }
