@@ -3,7 +3,6 @@ package com.kotestrategyz.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MtProtoEndpointHealthPolicyTest {
@@ -125,6 +124,15 @@ class MtProtoEndpointHealthPolicyTest {
         val policy = MtProtoEndpointHealthPolicy(nowMs = { clock.now })
         val snapshot = policy.recordConnectSuccess(key(), latencyMs = 200L)
         assertEquals(200L, snapshot.ewmaConnectLatencyMs)
-        assertNull(snapshot.let { null }) // Protocol-level health is intentionally not represented here.
+        assertFalse(
+            TelegramTransportPolicy.isEndToEndHealthy(
+                TelegramTransportAttempt(
+                    transport = TelegramTransportId.NATIVE_TCP,
+                    stage = TelegramTransportStage.TCP_CONNECTED,
+                    outcome = TelegramTransportOutcome.CONNECTED,
+                    durationMs = 200L,
+                ),
+            ),
+        )
     }
 }
