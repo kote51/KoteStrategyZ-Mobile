@@ -851,7 +851,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                     .putBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", !enabled)
                     .apply()
                 directTcpAction.text = mtProtoDirectTcpFallbackLabel()
-                runCatching { AmneziaMtProtoRelayService.start(applicationContext) }
+                runCatching { AmneziaMtProtoRelayService.reconfigure(applicationContext) }
                     .onFailure { showStatus("Не удалось применить MTProto fallback: ${it.message ?: it.javaClass.simpleName}") }
                 showStatus(if (enabled) {
                     "Прямой TCP fallback выключен. WSS остаётся основным транспортом."
@@ -877,8 +877,14 @@ class AmneziaWgActivity : AppCompatActivity() {
             .setTitle("Маршрут MTProto")
             .setSingleChoiceItems(labels, selected) { dialog, which ->
                 val mode = modes[which]
+                val previousMode = mtProtoRouteMode()
                 mainPreferences().edit().putString("ksz_mtproto_route_mode", mode).apply()
                 routeModeAction.text = mtProtoRouteModeLabel()
+                KszEventLog.record(applicationContext, "mtproto_route_mode_changed", details = mapOf(
+                    "from" to previousMode,
+                    "to" to mode,
+                    "reason" to "user_selection",
+                ))
                 // A route change must explicitly rebind the active relay. START is
                 // intentionally ignored while the service is already running.
                 runCatching { AmneziaMtProtoRelayService.reconfigure(applicationContext) }
@@ -925,8 +931,32 @@ class AmneziaWgActivity : AppCompatActivity() {
         val prefs = mainPreferences()
         val directUnavailableUntil = prefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
         if (mtProtoRouteMode().startsWith("DIRECT") && prefs.getBoolean("ksz_mtproto_direct_unavailable", false) && System.currentTimeMillis() < directUnavailableUntil) {
-            telegramState.text = "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG."
-            showStatus("Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG.")
+            if (AmneziaWgController.isTunnelUp()) {
+                val message = "Прямой маршрут к Telegram недоступен. AmneziaWG уже включён — MTProto пока работает мимо туннеля."
+                telegramState.text = message
+                AlertDialog.Builder(this)
+                    .setTitle("Переключить MTProto на AmneziaWG?")
+                    .setMessage("$message Переключение закроет старые upstream-сессии и перепривяжет relay к AWG.")
+                    .setPositiveButton("Переключить на AWG_ONLY") { dialog, _ ->
+                        val previousMode = mtProtoRouteMode()
+                        prefs.edit().putString("ksz_mtproto_route_mode", "AWG_ONLY").apply()
+                        routeModeAction.text = mtProtoRouteModeLabel()
+                        KszEventLog.record(applicationContext, "mtproto_route_mode_changed", details = mapOf(
+                            "from" to previousMode,
+                            "to" to "AWG_ONLY",
+                            "reason" to "direct_unavailable_awg_tunnel_up",
+                        ))
+                        AmneziaMtProtoRelayService.reconfigure(applicationContext)
+                        showStatus("Переключаю MTProto на AmneziaWG. Проверяю peer и маршрут.")
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("Позже", null)
+                    .show()
+            } else {
+                val message = "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG или выберите AUTO."
+                telegramState.text = message
+                showStatus(message)
+            }
             return
         }
         if (prefs.getBoolean("ksz_mtproto_proxy_running", false)) {
