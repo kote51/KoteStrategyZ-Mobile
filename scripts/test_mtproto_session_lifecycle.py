@@ -159,6 +159,16 @@ for token in (
     if token not in relay_service:
         raise SystemExit(f"MTProto readiness/secret reconfiguration contract missing: {token}")
 
+# A route-mode change must enqueue reconfiguration even while startup is still
+# in progress; the reconfigure handler waits for startupComplete itself.
+mode_guard = relay_service.split("if (startJob?.isActive == true)", 1)[1].split(
+    "startJob = scope.launch", 1
+)[0]
+if "intent?.action == ACTION_START && startupComplete" in mode_guard:
+    raise SystemExit("Changed route mode must not be dropped while relay startup is in progress")
+if "activeMode == null || activeMode != requestedMode" not in mode_guard:
+    raise SystemExit("Startup-time route-mode mismatch must dispatch reconfiguration")
+
 # A live relay may ignore only a duplicate START for the same route mode.
 for token in (
     "activeMode != requestedMode",
