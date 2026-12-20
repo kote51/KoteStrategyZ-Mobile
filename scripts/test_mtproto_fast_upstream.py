@@ -278,7 +278,7 @@ for required in (
     "MtProtoEndpointFailureKind.TCP_CONNECTION_REFUSED",
     '"mtproto_tcp_endpoint_skipped_negative_cache"',
     '"mtproto_tcp_endpoint_failure"',
-    '"networkGeneration = "$routeLabel:${upstreamGeneration.get()}"',
+    'networkGeneration = "$routeLabel:${upstreamGeneration.get()}"',
 ):
     if required not in tcp_policy and required not in server:
         raise SystemExit(f"Native TCP endpoint health contract missing: {required}")
