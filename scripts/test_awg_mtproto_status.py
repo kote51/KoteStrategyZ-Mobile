@@ -127,13 +127,15 @@ selection_end = server.index("private data class ConnectedWebSocketCandidate", s
 selection_body = server[selection_start:selection_end]
 for item in (
     "val selectionLock = selectionLockFor(route.dcId)",
-    "val selectionLockWaitMs = 3_500L",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     '"reason" to "dc_probe_in_flight_wait_timeout"',
     'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
 ):
     if item not in selection_body:
         raise SystemExit(f"MTProto per-DC bounded candidate selection missing: {item}")
+if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 8_000L" not in server:
+    raise SystemExit("MTProto per-DC route-selection wait must retain its 8-second minimum")
 if "relaySelectionLock" in selection_body or "selectionLock.lock()" in selection_body:
     raise SystemExit("MTProto candidate selection must not use a global or unbounded lock")
 if "openedTransport.send(session.relayInit)" not in server:
