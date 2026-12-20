@@ -68,7 +68,7 @@ for required in (
         raise SystemExit(f"IPv6 route admission must verify the selected Network: {required}")
 if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service or "selected.supportsIpv6()" not in service:
     raise SystemExit("Relay IPv6 candidates must be gated by the selected physical Network LinkProperties")
-if "val ipv6Target = target.address.contains(\"\":\")" not in server or "val ipv6Permitted = allowIpv6DirectRoute && routeLabel.startsWith(\"direct\")" not in server:
+if 'val ipv6Target = target.address.contains(":")' not in server or 'val ipv6Permitted = allowIpv6DirectRoute && routeLabel.startsWith("direct")' not in server:
     raise SystemExit("The parallel WSS race must explicitly validate each IPv6 target against the selected route")
 if "return@Callable null" not in server or "allowIpv6 = ipv6Target && ipv6Permitted" not in server:
     raise SystemExit("An IPv6 candidate must be skipped or explicitly admitted before connector DNS")
