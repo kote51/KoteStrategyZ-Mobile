@@ -263,8 +263,6 @@ for required in ("MtProtoProbeHandshake.create(", "MtProtoPlainProbe.buildReqPq(
     if required not in background_probe:
         raise SystemExit(f"Background-only upstream protocol verification missing: {required}")
 
-print("MTProto fast upstream, lastGood cache, candidate race and background probe: OK")
-
 # Native TCP has an independent per-network-generation/IP failure budget and
 # an adaptive connect timeout. Local route failures must not poison an endpoint.
 tcp_policy_start = server.index("private fun connectTcpFallback(")
@@ -286,3 +284,7 @@ for required in (
         raise SystemExit(f"Native TCP endpoint health contract missing: {required}")
 if "VPN_SOCKET_ROUTE_BIND_FAILED" in tcp_policy and tcp_policy.index("VPN_SOCKET_ROUTE_BIND_FAILED") > tcp_policy.index("tcpEndpointHealth.recordFailure"):
     raise SystemExit("Local socket bind failure must not be counted against the remote TCP endpoint")
+if tcp_policy.index("verifyConnected.invoke(socket)") > tcp_policy.index("tcpEndpointHealth.recordConnectSuccess"):
+    raise SystemExit("Adaptive latency samples must be recorded only after selected-route source verification")
+
+print("MTProto fast upstream, endpoint health, lastGood cache, candidate race and background probe: OK")

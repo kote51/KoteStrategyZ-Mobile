@@ -1510,8 +1510,9 @@ class MtProtoProxyServer(
                 throw error
             }
             val connectElapsedMs = android.os.SystemClock.elapsedRealtime() - connectStartedAtMs
-            val endpointSnapshot = tcpEndpointHealth.recordConnectSuccess(endpointKey, connectElapsedMs)
             if (verifyConnected != null && !verifyConnected.invoke(socket)) throw IOException("VPN_SOCKET_LEAK_BLOCKED")
+            // Learn latency only after the selected route's source address is verified.
+            val endpointSnapshot = tcpEndpointHealth.recordConnectSuccess(endpointKey, connectElapsedMs)
             socket.soTimeout = 0
             record("mtproto_tcp_fallback_connected", details = mapOf(
                 "endpoint" to route.fallbackIpv4,
