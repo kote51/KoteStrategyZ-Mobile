@@ -68,12 +68,16 @@ for required in (
         raise SystemExit(f"IPv6 route admission must verify the selected Network: {required}")
 if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service or "selected.supportsIpv6()" not in service:
     raise SystemExit("Relay IPv6 candidates must be gated by the selected physical Network LinkProperties")
-if "allowIpv6 = allowIpv6DirectRoute &&" not in server or 'routeLabel.startsWith("direct") && target.address.contains(":")' not in server:
-    raise SystemExit("The parallel WSS race must pass the selected DIRECT IPv6 admission to its connector")
+if "val ipv6Target = target.address.contains(\"\":\")" not in server or "val ipv6Permitted = allowIpv6DirectRoute && routeLabel.startsWith(\"direct\")" not in server:
+    raise SystemExit("The parallel WSS race must explicitly validate each IPv6 target against the selected route")
+if "return@Callable null" not in server or "allowIpv6 = ipv6Target && ipv6Permitted" not in server:
+    raise SystemExit("An IPv6 candidate must be skipped or explicitly admitted before connector DNS")
 if "allowIpv6DirectRoute = false" not in service:
     raise SystemExit("AWG must remain IPv4-only until its source verifier supports IPv6")
 if "lastDirectNetworkSelectionSignature.getAndSet(selectionSignature)" not in service:
     raise SystemExit("Repeated health checks must not log an unchanged DIRECT network as newly selected")
+if "lastDirectNetworkSelectionSignature.set(null)" not in service:
+    raise SystemExit("A real underlay handover must permit a fresh DIRECT network selection event")
 if "private fun directTcpFallbackEnabled(" not in service or "mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY" not in service:
     raise SystemExit("DIRECT_ONLY must enable its explicitly selected native TCP fallback")
 if "mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS" not in service:
