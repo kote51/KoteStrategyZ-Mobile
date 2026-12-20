@@ -203,7 +203,7 @@ class AmneziaMtProtoRelayService : Service() {
             val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
             val requestedMode = readRouteMode(prefs)
             val activeMode = selectedRoute?.mode
-            if (intent?.action == ACTION_START &&
+            if (intent?.action == ACTION_START && startupComplete &&
                 (activeMode == null || activeMode != requestedMode)
             ) {
                 KszEventLog.record(applicationContext, "mtproto_relay_start_mode_mismatch", "INFO", mapOf(
