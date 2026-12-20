@@ -39,6 +39,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_HEAD: ${{ github.sha }}
+          PUSH_COMMITS: ${{ toJSON(github.event.commits) }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -49,8 +50,16 @@ jobs:
             if git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
               BASE="$PUSH_BEFORE"
             else
-              BASE="$(git merge-base "$PUSH_HEAD" origin/main)"
-              echo "::warning::Push base is unavailable (force-push); validating from origin/main merge base: $BASE"
+              # A force-push can make the event's before-SHA unreachable. Do not
+              # fall back to origin/main: that scans unrelated branch history.
+              FIRST_PUSH_COMMIT="$(python3 -c 'import json, os; commits=json.loads(os.environ.get("PUSH_COMMITS", "[]") or "[]"); print(commits[0]["id"] if commits else "")')"
+              if [ -n "$FIRST_PUSH_COMMIT" ] && git cat-file -e "$FIRST_PUSH_COMMIT^{commit}" 2>/dev/null; then
+                BASE="$(git rev-parse "$FIRST_PUSH_COMMIT^")"
+                echo "::warning::Push base $PUSH_BEFORE is unavailable; validating the pushed commit range from the first pushed commit's parent: $BASE"
+              else
+                BASE="$(git rev-parse "$PUSH_HEAD^")"
+                echo "::warning::Push base $PUSH_BEFORE and event commit list are unavailable; validating the pushed tip against its parent: $BASE"
+              fi
             fi
             echo "base=$BASE" >> "$GITHUB_OUTPUT"
             echo "head=$PUSH_HEAD" >> "$GITHUB_OUTPUT"
