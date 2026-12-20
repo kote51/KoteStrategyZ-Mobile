@@ -102,6 +102,12 @@ object AmneziaWgController {
     /** Record observed lifecycle outcomes; never infer peer reachability from TUN state. */
     fun recordPeerHandshakeResult(context: Context, confirmed: Boolean) {
         if (confirmed) {
+            // A confirmed peer response supersedes any pending post-underlay timeout.
+            // Advance the generation as well as cancelling the Future so an already
+            // dequeued callback cannot publish a stale timeout warning.
+            peerCheckGeneration.incrementAndGet()
+            peerCheckTask?.cancel(false)
+            peerCheckTask = null
             persistAwgReason(context, "awg_peer_handshake_confirmed", "peer_handshake_confirmed",
                 "Peer ответил: получен свежий handshake после запуска туннеля.")
             val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -596,8 +602,11 @@ object AmneziaWgController {
             prefs.edit().putBoolean("ksz_mtproto_awg_routes_all_ipv4", awgCoversTelegram).apply()
             val routeMode = prefs.getString("ksz_mtproto_route_mode", "AWG_ONLY") ?: "AWG_ONLY"
             if (awgCoversTelegram || routeMode == "AUTO" || routeMode == "DIRECT_ONLY" || routeMode == "DIRECT_WSS") {
-                runCatching { AmneziaMtProtoRelayService.start(context.applicationContext) }
-                    .onFailure { KszEventLog.record(context, "mtproto_relay_start_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
+                // The relay may already be alive on a previous route. Reconfigure
+                // the existing listener so an AWG connect cannot be swallowed by
+                // the duplicate-START guard while DIRECT_ONLY remains active.
+                runCatching { AmneziaMtProtoRelayService.reconfigure(context.applicationContext) }
+                    .onFailure { KszEventLog.record(context, "mtproto_relay_reconfigure_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
             } else {
                 KszEventLog.record(context, "mtproto_relay_skipped", "WARN", mapOf(
                     "reason" to "AWG_PROFILE_DOES_NOT_ROUTE_ALL_IPV4", "mode" to routeMode,
