@@ -72,6 +72,8 @@ class MtProtoProxyServer(
     // Failed single-flight outcomes are shared with callers that were already
     // waiting; they must not immediately launch a second identical DC race.
     private val lastSelectionFailureAtMs = ConcurrentHashMap<Int, Long>()
+    // Coalesce the complete background init/req_pq/resPQ probe per DC.
+    private val backgroundProbeFlights = ConcurrentHashMap<Int, java.util.concurrent.CompletableFuture<MtProtoRelayProbeResult>>()
     // Incremented before handover waits for route selection; in-flight connects
     // must not publish routes selected on the previous underlay.
     private val upstreamGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -194,6 +196,43 @@ class MtProtoProxyServer(
     fun probeUpstream(dcId: Int, timeoutMillis: Int = 8_000): MtProtoRelayProbeResult {
         require(dcId > 0 && timeoutMillis > 0)
         val started = android.os.SystemClock.elapsedRealtime()
+        val owner = java.util.concurrent.CompletableFuture<MtProtoRelayProbeResult>()
+        val active = backgroundProbeFlights.putIfAbsent(dcId, owner)
+        if (active != null) {
+            record("mtproto_dc_probe_waiter_coalesced", details = mapOf("dc" to dcId.toString(), "owner" to "existing_probe"))
+            return try {
+                active.get(timeoutMillis.toLong() + 10_000L, TimeUnit.MILLISECONDS)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                MtProtoRelayProbeResult(false, android.os.SystemClock.elapsedRealtime() - started, "MTPROTO_DC_PROBE_WAIT_TIMEOUT")
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                MtProtoRelayProbeResult(false, android.os.SystemClock.elapsedRealtime() - started, "MTPROTO_DC_PROBE_WAIT_INTERRUPTED")
+            } catch (error: java.util.concurrent.ExecutionException) {
+                MtProtoRelayProbeResult(false, android.os.SystemClock.elapsedRealtime() - started, "MTPROTO_DC_PROBE_OWNER_FAILED:" + (error.cause?.javaClass?.simpleName ?: error.javaClass.simpleName))
+            }
+        }
+        try {
+            val result = probeUpstreamOnce(dcId, timeoutMillis)
+            owner.complete(result)
+            return result
+        } catch (error: Exception) {
+            val result = MtProtoRelayProbeResult(false, android.os.SystemClock.elapsedRealtime() - started, error.javaClass.simpleName)
+            owner.complete(result)
+            return result
+        } finally {
+            backgroundProbeFlights.remove(dcId, owner)
+        }
+    }
+
+    private fun probeUpstreamOnce(dcId: Int, timeoutMillis: Int): MtProtoRelayProbeResult {
+        val expectedGeneration = upstreamGeneration.get()
+        fun ensureProbeGeneration() {
+            if (upstreamInvalidated.get() || upstreamGeneration.get() != expectedGeneration) {
+                throw IOException("MTPROTO_DC_PROBE_SUPERSEDED_BY_UNDERLAY")
+            }
+        }
+        require(dcId > 0 && timeoutMillis > 0)
+        val started = android.os.SystemClock.elapsedRealtime()
         var selected: SelectedRelayTransport? = null
         return try {
             val route = MtProtoDcRouteCatalog.route(dcId, false)
@@ -214,6 +253,7 @@ class MtProtoProxyServer(
             packets.forEach(upstream.transport::send)
             val encryptedReply = upstream.transport.receiveExactly(MtProtoPlainProbe.minReplySize(transport))
             val decoded = upstream.session.decryptFromTelegram(encryptedReply)
+            ensureProbeGeneration()
             if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
                 throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
             }
@@ -271,6 +311,9 @@ class MtProtoProxyServer(
         // to save last-good state when it eventually returns.
         upstreamInvalidated.set(true)
         upstreamGeneration.incrementAndGet()
+        backgroundProbeFlights.values.forEach { flight ->
+            flight.complete(MtProtoRelayProbeResult(false, 0L, "MTPROTO_DC_PROBE_SUPERSEDED_BY_UNDERLAY"))
+        }
         // Prevent new per-DC lock creation after the generation fence, then wait
         // for every already-running DC selection before clearing shared route state.
         val selectionLocks = synchronized(relaySelectionLocksMonitor) {

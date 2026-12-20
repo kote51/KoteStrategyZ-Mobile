@@ -152,6 +152,19 @@ for required in (
         raise SystemExit(f"Adaptive MTProto relay power policy missing: {required}")
 if "server.probeUpstream(2, perDcTimeout)" not in service or "server.probeUpstream(4, perDcTimeout)" not in service:
     raise SystemExit("Background MTProto resPQ health probes must cover DC2 and DC4")
+probe_start = server.index("fun probeUpstream(dcId: Int")
+probe_end = server.index("private fun probeUpstreamOnce(", probe_start)
+probe_scheduler = server[probe_start:probe_end]
+for required in (
+    "backgroundProbeFlights.putIfAbsent(dcId, owner)",
+    "active.get(timeoutMillis.toLong() + 10_000L, TimeUnit.MILLISECONDS)",
+    '"mtproto_dc_probe_waiter_coalesced"',
+    "backgroundProbeFlights.remove(dcId, owner)",
+):
+    if required not in probe_scheduler:
+        raise SystemExit(f"Per-DC background probe scheduler missing: {required}")
+if "MTPROTO_DC_PROBE_SUPERSEDED_BY_UNDERLAY" not in server:
+    raise SystemExit("Underlay handover must invalidate an in-flight DC probe result")
 
 handover_start = service.index("private fun onUnderlayNetworkChanged(")
 handover_end = service.index("@Synchronized", handover_start)
