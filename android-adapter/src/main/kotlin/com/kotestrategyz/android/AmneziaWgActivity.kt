@@ -953,8 +953,14 @@ class AmneziaWgActivity : AppCompatActivity() {
                     .setNegativeButton("Позже", null)
                     .show()
             } else {
-                val message = "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG или выберите AUTO."
+                val message = "Прямое подключение к Telegram недоступно в этой сети. Добавь внешний MTProxy (сервер, порт и secret) или выбери AUTO для автоматического выбора маршрута."
                 telegramState.text = message
+                AlertDialog.Builder(this)
+                    .setTitle("Прямой маршрут недоступен")
+                    .setMessage(message)
+                    .setPositiveButton("Настроить MTProxy") { _, _ -> showMtProxyDialog() }
+                    .setNegativeButton("Позже", null)
+                    .show()
                 showStatus(message)
             }
             return

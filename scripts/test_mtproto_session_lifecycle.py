@@ -61,8 +61,10 @@ for token in (
 ):
     if token not in server:
         raise SystemExit(f"DIRECT unavailable/cooldown contract missing: {token}")
-if "Прямое подключение к Telegram недоступно в этой сети. Включите AmneziaWG." not in awg_activity:
-    raise SystemExit("DIRECT-unavailable guidance must be visible in the Telegram UI")
+if "Прямое подключение к Telegram недоступно в этой сети. Добавь внешний MTProxy" not in awg_activity:
+    raise SystemExit("DIRECT-unavailable guidance must offer a standalone MTProxy path")
+if '.setPositiveButton("Настроить MTProxy") { _, _ -> showMtProxyDialog() }' not in awg_activity:
+    raise SystemExit("DIRECT-unavailable Telegram UI must open the MTProxy configuration dialog")
 if "telegramState.text = \"Локальный MTProto: 127.0.0.1:" not in awg_activity:
     raise SystemExit("Telegram UI must display the active local proxy port")
 if "settings.telegramDeepLink()" not in awg_activity:
