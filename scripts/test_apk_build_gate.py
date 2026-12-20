@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ensure APK packaging stays opt-in until roadmap validation is complete."""
+"""Ensure APK packaging is opt-in for manual runs and enabled on the validated work branch."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -10,6 +10,8 @@ if "build_apk:" not in dispatch or "default: false" not in dispatch:
     raise SystemExit("Manual APK builds must default to disabled")
 
 manual = "github.event_name == 'workflow_dispatch' && inputs.build_apk == true"
+branch_push = "github.event_name == 'push' && github.ref == 'refs/heads/work/ksz-45-mtproto-route-modes'"
+requested = f"({branch_push}) || ({manual})"
 
 def step_block(name):
     marker = f"- name: {name}\n"
@@ -26,11 +28,11 @@ for name in (
     "Upload APK",
 ):
     block = step_block(name)
-    if manual not in block:
-        raise SystemExit(f"{name} must require an explicit manual build_apk=true dispatch")
+    if requested not in block:
+        raise SystemExit(f"{name} must build on the validated work-branch push or explicit manual dispatch")
 
 compile_only = step_block("Compile Android sources without assembling APK")
 if ":app:compileDebugSources" not in compile_only or "assemble" in compile_only:
-    raise SystemExit("Roadmap CI must compile Android sources without assembling APKs")
+    raise SystemExit("The compile-only validation step must remain compile-only")
 
-print("APK build policy OK: packaging is manual opt-in; regular CI remains compile/test only.")
+print("APK build policy OK: validated work-branch pushes publish APK artifacts; manual builds remain opt-in.")
