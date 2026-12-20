@@ -196,15 +196,33 @@ class AmneziaMtProtoRelayService : Service() {
             }
             return START_NOT_STICKY
         }
-        // Android may redeliver START intents while the relay is already
-        // starting/running. Never create a second listener or duplicate health loop.
+        // A duplicate START is a no-op only when it requests the active mode.
+        // If the caller changed route policy, delegate to the same serialized
+        // reconfiguration path used by the route selector and never retain a stale mode.
         if (startJob?.isActive == true) {
-            val currentMode = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-                .getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name) ?: com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name
+            val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+            val requestedMode = readRouteMode(prefs)
+            val activeMode = selectedRoute?.mode
+            if (intent?.action == ACTION_START && startupComplete &&
+                (activeMode == null || activeMode != requestedMode)
+            ) {
+                KszEventLog.record(applicationContext, "mtproto_relay_start_mode_mismatch", "INFO", mapOf(
+                    "active_route_mode" to (activeMode?.name ?: "unknown"),
+                    "requested_route_mode" to requestedMode.name,
+                    "action" to ACTION_START,
+                    "start_id" to startId.toString(),
+                ))
+                return onStartCommand(
+                    Intent(this, AmneziaMtProtoRelayService::class.java).setAction(ACTION_RECONFIGURE_MTPROTO),
+                    flags,
+                    startId,
+                )
+            }
             KszEventLog.record(applicationContext, "mtproto_relay_start_ignored", "INFO", mapOf(
-                "reason" to "already_starting_or_running",
+                "reason" to if (activeMode == requestedMode) "duplicate_same_route_mode" else "startup_in_progress",
                 "action" to (intent?.action ?: "null"),
-                "route_mode" to currentMode,
+                "active_route_mode" to (activeMode?.name ?: "unknown"),
+                "requested_route_mode" to requestedMode.name,
                 "service_owner" to "AmneziaMtProtoRelayService",
                 "startup_complete" to startupComplete.toString(),
                 "start_id" to startId.toString(),
