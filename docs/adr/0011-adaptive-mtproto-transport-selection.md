@@ -1,6 +1,6 @@
 # ADR-0011: Make MTProto transport selection adaptive, endpoint-aware, and sequential
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Owners:** KSZ maintainers
 - **Related roadmap items:** MTProto Native TCP, WSS reliability, endpoint health, adaptive timeouts, DC route catalog, automatic transport selection
@@ -70,4 +70,4 @@ A simultaneous WSS-versus-TCP race using one live client session is not assumed 
 
 ## Change history
 
-- 2026-12-21 — Initial proposal following a source audit of the existing relay and endpoint selection paths.
+- 2026-12-21 — Accepted the sequential, endpoint-aware transport policy; implementation begins with a bounded per-IP TCP health policy and adaptive connect budget.
