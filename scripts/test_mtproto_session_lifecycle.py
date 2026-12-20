@@ -77,8 +77,10 @@ connect_end = server.index("private data class ConnectedWebSocketCandidate", con
 connect_body = server[connect_start:connect_end]
 for token in (
     "val selectionLock = selectionLockFor(route.dcId)",
-    "val selectionLockWaitMs = 3_500L",
+    "val selectionLockWaitMs = maxOf(8_000L, connectTimeoutMillis.toLong() + 2_000L)",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
+    "the bounded WSS/TCP candidate race",
+    "connectTimeoutMillis.toLong() + 2_000L",
     '"reason" to "dc_probe_in_flight_wait_timeout"',
     'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
     '"coalescing" to "per_dc_single_flight"',
