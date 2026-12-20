@@ -168,6 +168,20 @@ if "AmneziaMtProtoRelayService.reconfigure(context.applicationContext)" not in c
 if "AmneziaMtProtoRelayService.start(context.applicationContext)" in connect_body:
     raise SystemExit("AWG connect must not send a duplicate relay START")
 
+# Direct-unavailable guidance must distinguish an already-running AWG tunnel and
+# offer an explicit, logged route switch instead of asking the user to enable it again.
+if "AmneziaWG уже включён" not in awg_activity or "Переключить на AWG_ONLY" not in awg_activity:
+    raise SystemExit("DIRECT-unavailable UI must offer AWG_ONLY when the AWG tunnel is already up")
+if '"reason" to "direct_unavailable_awg_tunnel_up"' not in awg_activity:
+    raise SystemExit("AWG route-switch recommendation must carry a stable reason")
+if '"mtproto_route_mode_changed"' not in awg_activity or '"from" to previousMode' not in awg_activity or '"to" to mode' not in awg_activity:
+    raise SystemExit("User route-mode changes must log from/to mode and reason")
+fallback_dialog = awg_activity.split("private fun showMtProtoDirectTcpFallbackDialog()", 1)[1].split(
+    "private fun showMtProtoRouteModeDialog()", 1
+)[0]
+if "AmneziaMtProtoRelayService.reconfigure(applicationContext)" not in fallback_dialog:
+    raise SystemExit("Changing direct-TCP fallback policy must reconfigure the active relay")
+
 # A confirmed peer handshake cancels and generation-fences a pending underlay watchdog.
 confirmed_body = awg_controller.split("fun recordPeerHandshakeResult(context: Context, confirmed: Boolean)", 1)[1].split(
     "private fun startPhysicalNetworkPublication", 1
