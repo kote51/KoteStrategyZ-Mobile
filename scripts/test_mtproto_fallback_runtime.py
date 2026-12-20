@@ -71,8 +71,8 @@ missing = [token for token in required_connector if token not in connector]
 if missing:
     raise SystemExit("MTProto dual-stack DIRECT connector contract missing: " + ", ".join(missing))
 
-if "allowIpv6DirectRoute = selected.supportsIpv6()" not in service:
-    raise SystemExit("Physical DIRECT route must derive IPv6 eligibility from the selected validated Network")
+if "val ipv6Supported = selected.supportsIpv6()" not in service or "allowIpv6DirectRoute = ipv6Supported" not in service:
+    raise SystemExit("Physical DIRECT route must derive and pass IPv6 eligibility from the selected validated Network")
 if "allowIpv6DirectRoute = false" not in service:
     raise SystemExit("AWG route must not inherit physical-network IPv6 eligibility")
 if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service:
