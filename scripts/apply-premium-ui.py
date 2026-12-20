@@ -131,8 +131,8 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
    android:layout_height="wrap_content" android:layout_marginTop="13dp" app:cardBackgroundColor="#11243A"
    app:cardCornerRadius="20dp" app:cardElevation="0dp" app:strokeColor="#29465F" app:strokeWidth="1dp">
    <com.google.android.material.button.MaterialButton android:id="@+id/awg_button" android:layout_width="match_parent"
-    android:layout_height="76dp" android:gravity="center_vertical" android:insetTop="0dp" android:insetBottom="0dp"
-    android:paddingStart="20dp" android:paddingEnd="20dp" android:gravity="center_vertical|start"
+    android:layout_height="76dp" android:gravity="center_vertical|start" android:insetTop="0dp" android:insetBottom="0dp"
+    android:paddingStart="20dp" android:paddingEnd="20dp"
     android:textAlignment="viewStart" android:text="AmneziaWG\nVPN-туннель и Telegram MTProto"
     android:textAllCaps="false" android:textColor="#F1F6FC" android:textSize="14sp" android:textStyle="bold"
     android:lineSpacingExtra="4dp" app:icon="@drawable/ksz_awg_tool_icon" app:iconGravity="textStart"
@@ -143,8 +143,8 @@ layout.write_text("""<?xml version="1.0" encoding="utf-8"?>
    android:layout_height="wrap_content" android:layout_marginTop="11dp" app:cardBackgroundColor="#11243A"
    app:cardCornerRadius="20dp" app:cardElevation="0dp" app:strokeColor="#29465F" app:strokeWidth="1dp">
    <com.google.android.material.button.MaterialButton android:id="@+id/diagnostics_button" android:layout_width="match_parent"
-    android:layout_height="76dp" android:gravity="center_vertical" android:insetTop="0dp" android:insetBottom="0dp"
-    android:paddingStart="20dp" android:paddingEnd="20dp" android:gravity="center_vertical|start"
+    android:layout_height="76dp" android:gravity="center_vertical|start" android:insetTop="0dp" android:insetBottom="0dp"
+    android:paddingStart="20dp" android:paddingEnd="20dp"
     android:textAlignment="viewStart" android:text="Network Lab\nДиагностика сети и маршрутов"
     android:textAllCaps="false" android:textColor="#F1F6FC" android:textSize="14sp" android:textStyle="bold"
     android:lineSpacingExtra="4dp" app:icon="@drawable/ksz_network_lab_tool_icon" app:iconGravity="textStart"
