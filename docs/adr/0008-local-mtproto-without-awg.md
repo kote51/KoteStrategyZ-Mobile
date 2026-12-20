@@ -43,8 +43,10 @@ The current persisted preference fallback is `AWG_ONLY`. On a fresh install this
 
 - Unit tests cover AUTO preferring AWG when ready and selecting the verified physical route when AWG is unavailable.
 - Static contract tests verify the shared default is AUTO and the UI/service use it consistently.
-- Android Engine CI and physical-device tests must separately verify service startup, Telegram WSS, and Wi-Fi/mobile handover without AmneziaWG.
+- The recovery contract verifies that a configured MTProxy is attempted before Telegram WSS, that the selected physical/AWG socket binding is retained, and that health probes use the MTProxy cipher state; core tests cover standard and `dd` padded-intermediate obfuscation.
+- Android Engine CI and physical-device tests must separately verify service startup, classic MTProxy interoperability, Telegram WSS fallback, and Wi-Fi/mobile handover without AmneziaWG.
 
 ## Change history
 
 - 2026-12-17 — Accepted AUTO as the fresh-install default and added independent tap-to-start for the loopback MTProto relay. Existing explicit route preferences remain unchanged.
+- 2026-12-20 — Activated the optional configured classic MTProxy as the preferred upstream, retained WSS/TCP fallback, applied saved endpoint changes to a running relay, and documented route-bound operation without requiring AmneziaWG in DIRECT_ONLY.

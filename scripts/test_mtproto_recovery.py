@@ -287,7 +287,8 @@ if '"recommendation" to if (mtProxyEndpoint != null) "check_mtproxy_endpoint" el
     raise SystemExit("DIRECT-unavailable diagnostics must not imply AmneziaWG is mandatory")
 if 'allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address' not in server:
     raise SystemExit("Configured MTProxy must use verified DIRECT IPv6 when the selected physical route permits it")
-\nprint("KSZ MTProto watchdog and TUN route recovery wiring: OK")
+
+print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
 
 # AWG MTProto upstream admission must verify a stable VPN Network, a recent
 # WireGuard handshake, and DNS over that same Network before any socket is bound.
