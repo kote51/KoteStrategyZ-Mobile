@@ -455,6 +455,7 @@ else:
         raise SystemExit("MainActivity lifecycle anchor missing")
     pause_method = (
         "    override fun onPause() {\n" +
+        "        KszDashboardStatus.stopAnimations(binding.root)\\n" +
         "        kszDashboardNetworkCallback?.let { KszDashboardStatus.stop(this, it) }\n" +
         "        kszDashboardNetworkCallback = null\n" +
         "        super.onPause()\n" +
