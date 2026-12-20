@@ -287,4 +287,13 @@ if "VPN_SOCKET_ROUTE_BIND_FAILED" in tcp_policy and tcp_policy.index("VPN_SOCKET
 if tcp_policy.index("verifyConnected.invoke(socket)") > tcp_policy.index("tcpEndpointHealth.recordConnectSuccess"):
     raise SystemExit("Adaptive latency samples must be recorded only after selected-route source verification")
 
+# Nullable SharedPreferences values must be safely handled before String predicates.
+activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
+for expression in (
+    'getString("ksz_mtproto_client_config_error", "")\\n                ?.takeIf',
+    'getString("ksz_mtproto_client_config_error", "")\\n            ?.takeIf',
+):
+    if expression not in activity:
+        raise SystemExit(f"Nullable MTProto UI notice must use a safe-call before takeIf: {expression}")
+
 print("MTProto fast upstream, endpoint health, lastGood cache, candidate race and background probe: OK")
