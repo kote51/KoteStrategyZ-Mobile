@@ -1310,6 +1310,9 @@ class AmneziaMtProtoRelayService : Service() {
         val recoveryPrefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         val recoveryGeneration = synchronized(underlayRecoveryStateLock) {
             val generation = underlayChangeGeneration.incrementAndGet()
+            // A handover invalidates the previous selection signature even if
+            // Android later reuses the same Network handle and capabilities.
+            lastDirectNetworkSelectionSignature.set(null)
             // Network callbacks can arrive while the foreground service is still
             // starting. Do not overwrite STARTING with RECOVERING before a relay exists.
             if (relay != null) {
