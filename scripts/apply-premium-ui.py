@@ -226,8 +226,7 @@ if "kszDashboardNetworkCallback" not in src:
     src = src.replace(field_anchor, field_decl + field_anchor, 1)
 
 if "KszPremiumMotion.apply(binding.root)" not in src:
-    src=src.replace(anchor,anchor+"\n        KszPremiumMotion.apply(binding.root)
-        KszDashboardStatus.bindCollapse(binding.root)",1)
+    src=src.replace(anchor,anchor+"\n        KszPremiumMotion.apply(binding.root)\n        KszDashboardStatus.bindCollapse(binding.root)",1)
 activity.write_text(src,encoding="utf-8")
 # Add a live, read-only network snapshot to the dashboard. It is refreshed on resume.
 status_helper = activity.parent / "KszDashboardStatus.kt"
