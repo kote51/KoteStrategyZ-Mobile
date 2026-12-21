@@ -852,6 +852,7 @@ class MtProtoProxyServer(
                     ))
                     selectionSucceeded = true
                     lastSelectionFailureAtMs.remove(route.dcId)
+                    recordDcDiagnosticSummary(route.dcId, "selected", "transport_connected", selected.transport.transportId.name.lowercase())
                     return selected
                 } catch (error: Exception) {
                     ensureCurrentGeneration()
@@ -875,6 +876,7 @@ class MtProtoProxyServer(
                     val selected = openLastGood(cached)
                     selectionSucceeded = true
                     lastSelectionFailureAtMs.remove(route.dcId)
+                    recordDcDiagnosticSummary(route.dcId, "selected", "transport_connected", selected.transport.transportId.name.lowercase())
                     return selected
                 } catch (error: Exception) {
                     ensureCurrentGeneration()
@@ -952,6 +954,7 @@ class MtProtoProxyServer(
                         ))
                         selectionSucceeded = true
                         lastSelectionFailureAtMs.remove(route.dcId)
+                        recordDcDiagnosticSummary(route.dcId, "selected", "websocket_upgrade", "wss", winner.target.host)
                         return selected
                     } catch (error: Exception) {
                         runCatching { winner.transport.close() }
@@ -1007,6 +1010,7 @@ class MtProtoProxyServer(
                     ))
                     selectionSucceeded = true
                     lastSelectionFailureAtMs.remove(route.dcId)
+                    recordDcDiagnosticSummary(route.dcId, "selected", "transport_connected", selected.transport.transportId.name.lowercase())
                     return selected
                 } catch (error: Exception) {
                     lastError = error
@@ -1028,6 +1032,10 @@ class MtProtoProxyServer(
                 "retry_in_ms" to backoff.waitMs.toString(),
                 "reason" to (lastError?.javaClass?.simpleName ?: "unknown"),
             ))
+            recordDcDiagnosticSummary(
+                route.dcId, "failed", "all_transports_exhausted",
+                lastError?.javaClass?.simpleName ?: "unknown",
+            )
             throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
         } finally {
             if (upstreamAttemptStarted && !selectionSucceeded) {
@@ -1783,6 +1791,24 @@ class MtProtoProxyServer(
         diagnosis.intermediateMarkerValid -> "intermediate"
         diagnosis.paddedIntermediateMarkerValid -> "padded_intermediate"
         else -> "unknown"
+    }
+
+    private fun recordDcDiagnosticSummary(
+        dcId: Int,
+        outcome: String,
+        stage: String,
+        transportOrReason: String,
+        candidateHost: String = "",
+    ) {
+        val details = mutableMapOf(
+            "dc" to dcId.toString(),
+            "outcome" to outcome,
+            "stage" to stage,
+        )
+        if (outcome == "selected") details["transport"] = transportOrReason
+        else details["reason"] = transportOrReason
+        if (candidateHost.isNotBlank()) details["candidate_host"] = candidateHost
+        record("mtproto_dc_diagnostic_summary", if (outcome == "selected") "INFO" else "WARN", details)
     }
 
     private fun record(event: String, level: String = "INFO", details: Map<String, String> = emptyMap()) {
