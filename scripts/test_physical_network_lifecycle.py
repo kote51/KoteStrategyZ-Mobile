@@ -68,6 +68,32 @@ refresh_body = controller.split("private fun refreshPhysicalNetwork", 1)[1].spli
 if "runCatching { connectivity.getNetworkCapabilities(network) }" in refresh_body or "runCatching { connectivity.getLinkProperties(network) }" in refresh_body:
     raise SystemExit("VM-fatal platform errors must not be swallowed inside the system callback")
 
+
+relay_service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+for callback in (
+    'safelyHandleUnderlayNetworkCallback("available", network)',
+    'safelyHandleUnderlayNetworkCallback("lost", network)',
+    'safelyHandleUnderlayNetworkCallback("capabilities_changed", network)',
+):
+    if callback not in relay_service:
+        raise SystemExit(f"MTProto system callback is not exception-contained: {callback}")
+for token in (
+    "private inline fun safelyHandleUnderlayNetworkCallback(",
+    "if (failure is VirtualMachineError || failure is ThreadDeath) throw failure",
+    '"mtproto_network_callback_failed"',
+    "private val underlayEventMutex = Mutex()",
+    "scope.launch(Dispatchers.IO)",
+    "underlayEventMutex.withLock",
+    "private fun processUnderlayNetworkChanged(",
+):
+    if token not in relay_service:
+        raise SystemExit(f"MTProto underlay callback lifecycle guard is incomplete: {token}")
+dispatch_start = relay_service.index("private fun onUnderlayNetworkChanged(")
+dispatch_end = relay_service.index("private fun processUnderlayNetworkChanged(", dispatch_start)
+dispatch_body = relay_service[dispatch_start:dispatch_end]
+if "MtProtoLastGoodRouteStore.clearAll" in dispatch_body or "invalidateUpstreamSessions()" in dispatch_body:
+    raise SystemExit("Blocking relay/session invalidation must not run on the Android system callback thread")
+
 print("AWG physical-network lifecycle publication contract passed.")
 
 if "private fun rethrowIfVmFatal(failure: Throwable)" not in controller:
