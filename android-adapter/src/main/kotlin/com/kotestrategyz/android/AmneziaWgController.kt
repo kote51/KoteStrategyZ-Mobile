@@ -144,17 +144,22 @@ object AmneziaWgController {
             physicalNetworkAppContext = context.applicationContext
             physicalNetworkConnectivity = connectivity
             val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) = refreshPhysicalNetwork(network)
+                override fun onAvailable(network: Network) =
+                    safelyHandlePhysicalNetworkCallback("available", network) { refreshPhysicalNetwork(network) }
+
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
-                    refreshPhysicalNetwork(network)
+                    safelyHandlePhysicalNetworkCallback("capabilities_changed", network) { refreshPhysicalNetwork(network) }
+
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
-                    refreshPhysicalNetwork(network)
-                override fun onLost(network: Network) {
-                    synchronized(physicalNetworkLock) {
-                        physicalNetworks.remove(network.hashCode())
-                        publishPhysicalNetworkLocked()
+                    safelyHandlePhysicalNetworkCallback("link_properties_changed", network) { refreshPhysicalNetwork(network) }
+
+                override fun onLost(network: Network) =
+                    safelyHandlePhysicalNetworkCallback("lost", network) {
+                        synchronized(physicalNetworkLock) {
+                            physicalNetworks.remove(network.hashCode())
+                            publishPhysicalNetworkLocked()
+                        }
                     }
-                }
             }
             physicalNetworkCallback = callback
             try {
@@ -175,6 +180,34 @@ object AmneziaWgController {
                 KszPhysicalNetworkSocketBinder.clearSelectedNetwork(physicalNetworkGeneration.incrementAndGet())
                 KszEventLog.record(context, "direct_underlay_publication_unavailable", "WARN",
                     mapOf("reason" to error.javaClass.simpleName))
+            }
+        }
+    }
+
+    /**
+     * ConnectivityManager invokes these callbacks on a system-managed thread.
+     * An exception escaping a callback can terminate the app process, so contain
+     * failures at this boundary and leave physical DIRECT admission fail-closed.
+     */
+    private inline fun safelyHandlePhysicalNetworkCallback(
+        callback: String,
+        network: Network,
+        action: () -> Unit,
+    ) {
+        try {
+            action()
+        } catch (failure: Throwable) {
+            val generation = physicalNetworkGeneration.incrementAndGet()
+            synchronized(physicalNetworkLock) {
+                physicalNetworks.remove(network.hashCode())
+                runCatching { KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation) }
+                runCatching { backend?.publishPhysicalNetworkSelection(-1, generation) }
+            }
+            physicalNetworkAppContext?.let { context ->
+                KszEventLog.record(context, "direct_underlay_callback_failed", "ERROR", mapOf(
+                    "callback" to callback,
+                    "exception" to failure.javaClass.simpleName,
+                ))
             }
         }
     }
@@ -209,10 +242,20 @@ object AmneziaWgController {
         )
         // Publish the exact same identity/generation to Go. A rejected or
         // ambiguous Android selection clears the native admission state.
-        backend?.publishPhysicalNetworkSelection(
-            if (result == KszPhysicalNetworkSocketBinder.OK) selected?.hashCode()?.and(Int.MAX_VALUE) ?: -1 else -1,
-            generation,
-        )
+        try {
+            backend?.publishPhysicalNetworkSelection(
+                if (result == KszPhysicalNetworkSocketBinder.OK) selected?.hashCode()?.and(Int.MAX_VALUE) ?: -1 else -1,
+                generation,
+            )
+        } catch (failure: Throwable) {
+            // JNI/backend publication is not allowed to escape a ConnectivityManager
+            // callback. Revoke the Java-side selection before returning.
+            val failedGeneration = physicalNetworkGeneration.incrementAndGet()
+            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(failedGeneration)
+            KszEventLog.record(physicalNetworkAppContext ?: return, "direct_underlay_native_publish_failed", "ERROR",
+                mapOf("exception" to failure.javaClass.simpleName))
+            return
+        }
         if (result != KszPhysicalNetworkSocketBinder.OK) {
             physicalNetworkAppContext?.let { context ->
                 KszEventLog.record(context, "direct_underlay_selection_not_ready", "WARN",
