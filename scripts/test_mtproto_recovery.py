@@ -514,6 +514,9 @@ if "MTPROTO_DIRECT_NETWORK_AMBIGUOUS" in service or "MTPROTO_DIRECT_ROUTE_UNAVAI
     raise SystemExit("DIRECT route must not expose an ambiguity failure for multiple validated physical Networks")
 if "additional validated Wi-Fi/cellular candidate is not a handover" not in service:
     raise SystemExit("DIRECT sticky Network callback policy is not documented at the callback boundary")
+process_body = service[service.index("private fun processUnderlayNetworkChanged("):service.index("private fun restartListener(", service.index("private fun processUnderlayNetworkChanged("))]
+if "(requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY" not in process_body:
+    raise SystemExit("process handover failure must use the requested route mode")
 
 # DIRECT route loss must preserve the loopback listener and bound client wait.
 for item in [

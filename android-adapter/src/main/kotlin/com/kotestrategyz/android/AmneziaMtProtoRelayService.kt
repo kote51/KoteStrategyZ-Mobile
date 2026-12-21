@@ -1606,8 +1606,8 @@ class AmneziaMtProtoRelayService : Service() {
                     // not a reason to tear down the loopback listener. Clients are held
                     // for at most three seconds by the listener's admission gate.
                     val directNetworkUnavailable =
-                        (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
-                            mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) &&
+                        (requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
+                            requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) &&
                             ((error.message ?: "").contains("DIRECT_ROUTE_UNAVAILABLE") ||
                                 (error.message ?: "").contains("DIRECT_NETWORK_UNAVAILABLE") ||
                                 (error.message ?: "").contains("DIRECT_NETWORK_NOT_VALIDATED") ||
