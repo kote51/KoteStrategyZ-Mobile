@@ -497,7 +497,6 @@ class MtProtoProxyServer(
             val admissionReason = when {
                 breakerSnapshot.state == MtProtoCircuitBreaker.State.HALF_OPEN -> "circuit_half_open"
                 breakerSnapshot.state == MtProtoCircuitBreaker.State.OPEN && breakerRemaining > 0L -> "circuit_open"
-                awaitUpstreamReady != null && !awaitUpstreamReady.invoke() -> "upstream_not_ready"
                 else -> null
             }
             if (admissionReason != null) {
@@ -523,6 +522,14 @@ class MtProtoProxyServer(
             upstreamReady = true
             sessionStartedAtMs = android.os.SystemClock.elapsedRealtime()
             val upstreamWaitMs = sessionStartedAtMs - clientConnectedAtMs
+            if (upstreamWaitMs > 3_000L) {
+                record("mtproto_client_wait_exceeded", "WARN", mapOf(
+                    "session_id" to sessionId,
+                    "dc" to parsed.dcId.toString(),
+                    "wait_ms" to upstreamWaitMs.toString(),
+                    "limit_ms" to "3000",
+                ))
+            }
             record("mtproto_client_upstream_ready", details = mapOf(
                 "session_id" to sessionId,
                 "dc" to parsed.dcId.toString(),
@@ -810,15 +817,9 @@ class MtProtoProxyServer(
                 throw IOException("MTPROTO_CIRCUIT_OPEN")
             }
 
-            // If the tunnel is temporarily rebuilding, keep this accepted
-            // Telegram socket open while the background underlay becomes usable.
-            if (awaitUpstreamReady != null && !awaitUpstreamReady.invoke()) {
-                circuitBreaker.onSkipped()
-                record("mtproto_dc_diagnostic_summary", "WARN", mapOf(
-                    "dc" to route.dcId.toString(), "result" to "tunnel_down", "stage" to "L1",
-                ))
-                throw IOException("MTPROTO_TUNNEL_DOWN")
-            }
+            // Route readiness is advisory only. The first real upstream socket
+            // attempt below is authoritative; synthetic DNS failure cannot reject
+            // an otherwise valid Obfuscated2 client session.
 
             // Reuse a known-good route only after circuit admission. A half-open
             // admission grants exactly one cached-route attempt or WSS candidate race.
