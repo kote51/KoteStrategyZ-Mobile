@@ -879,8 +879,7 @@ class AmneziaMtProtoRelayService : Service() {
         if (physical == null) {
             val failure = physicalSelection.exceptionOrNull()
             val reason = failure?.message?.takeIf {
-                it == "MTPROTO_DIRECT_NETWORK_UNAVAILABLE" ||
-                    it == "MTPROTO_DIRECT_NETWORK_AMBIGUOUS"
+                it == "MTPROTO_DIRECT_NETWORK_UNAVAILABLE"
             } ?: (failure?.javaClass?.simpleName ?: "unknown")
             KszEventLog.record(this, "mtproto_direct_network_selection_failed", "WARN", mapOf(
                 "reason" to reason,
@@ -977,7 +976,7 @@ class AmneziaMtProtoRelayService : Service() {
                 when (mode) {
                     com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY -> "MTPROTO_AWG_ROUTE_UNAVAILABLE"
                     com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY,
-                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS"
+                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE"
                     com.kotestrategyz.core.MtProtoRouteMode.AUTO -> "MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE"
                 }
             )
