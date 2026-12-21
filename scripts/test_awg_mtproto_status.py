@@ -325,7 +325,7 @@ if service.index("connectivity.allNetworks.forEach") > service.index("connectivi
     raise SystemExit("Physical networks must be seeded before callback registration")
 
 capability_callback_start = service.index("override fun onCapabilitiesChanged")
-capability_callback_end = service.index("\n                }\n            }", capability_callback_start)
+capability_callback_end = service.index("\n            }\n            // Seed existing physical networks", capability_callback_start)
 capability_callback = service[capability_callback_start:capability_callback_end]
 for item in ["previousDetails != details", '"capabilities_changed"', '"capabilities_lost"']:
     if item not in capability_callback:
