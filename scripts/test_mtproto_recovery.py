@@ -561,3 +561,11 @@ for item in [
         raise SystemExit(f"DIRECT virtual-clock/network selection regression missing: {item}")
 if "MtProtoDirectNetworkSelectionPolicy.select(" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8"):
     raise SystemExit("Android DIRECT selector is not using the tested core network policy")
+
+
+# The route recovery contract also verifies that native TCP is opt-in in DIRECT_ONLY.
+fallback_gate = service[service.index("private fun directTcpFallbackEnabled("):service.index("private fun readRouteMode(")]
+if "prefs.getBoolean(\"ksz_mtproto_direct_tcp_fallback_opt_in\", false)" not in fallback_gate:
+    raise SystemExit("DIRECT native TCP fallback must remain explicit opt-in")
+if "mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||" in fallback_gate:
+    raise SystemExit("DIRECT_ONLY must not implicitly enable native TCP fallback")
