@@ -1441,8 +1441,9 @@ class AmneziaMtProtoRelayService : Service() {
                     .putString("ksz_mtproto_proxy_error", "Смена сети: перепроверяем выбранный маршрут")
                     .apply()
                 runCatching {
-                    val previous = selectedRoute
-                        ?: throw java.io.IOException("MTPROTO_ROUTE_NOT_SELECTED")
+                    // A previous recovery may have failed closed and cleared selectedRoute.
+                    // A later physical-network event must still be able to establish a fresh route.
+                    val previousRouteName = selectedRoute?.routeName ?: "none"
                     // Re-select the route after handover. AUTO may move AWG <-> physical;
                     // DIRECT_ONLY never selects AWG, and AWG_ONLY never selects physical.
                     val next = buildSelectedRouteBinding(prefs)
@@ -1473,7 +1474,7 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                     KszEventLog.record(applicationContext, "mtproto_route_reselected_after_handover", details = mapOf(
                         "mode" to next.mode.name,
-                        "previous_route" to previous.routeName,
+                        "previous_route" to previousRouteName,
                         "route" to next.routeName,
                     ))
                     var probe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
