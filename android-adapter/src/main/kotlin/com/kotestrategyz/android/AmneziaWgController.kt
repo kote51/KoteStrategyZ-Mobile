@@ -311,8 +311,9 @@ object AmneziaWgController {
 
     private fun stopPhysicalNetworkPublication() {
         var cleanupFailure: Throwable? = null
+        var cleanupContext: Context? = null
         synchronized(physicalNetworkLock) {
-            val appContext = physicalNetworkAppContext
+            cleanupContext = physicalNetworkAppContext
             val connectivity = physicalNetworkConnectivity
             val callback = physicalNetworkCallback
             if (connectivity != null && callback != null) {
@@ -339,8 +340,7 @@ object AmneziaWgController {
             }
         }
         cleanupFailure?.let { failure ->
-            val context = synchronized(physicalNetworkLock) { physicalNetworkAppContext }
-            context?.let {
+            cleanupContext?.let {
                 KszEventLog.record(it, "direct_underlay_stop_cleanup_failed", "ERROR",
                     mapOf("exception" to failure.javaClass.simpleName))
             }
