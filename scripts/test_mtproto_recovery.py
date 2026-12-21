@@ -290,37 +290,36 @@ if 'allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.In
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
 
-# AWG MTProto upstream admission must verify a stable VPN Network, a recent
-# WireGuard handshake, and DNS over that same Network before any socket is bound.
+# AWG route admission requires a fresh peer handshake and the exact KSZ TUN.
+# DNS is only used for endpoint discovery after a last-good cache miss.
 service = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 ready_start = service.index("private fun awaitAwgReadyForCandidateProbe(")
-ready_end = service.index("private fun onUnderlayNetworkChanged(", ready_start)
+ready_end = service.index("private fun findAwgVpnNetwork()", ready_start)
 ready = service[ready_start:ready_end]
 for item in [
+    "AmneziaWgController.isTunnelUp()",
+    "findAwgVpnNetwork()",
     "AWG_HANDSHAKE_MAX_AGE_SECONDS",
-    "AWG_DNS_READINESS_HOST",
-    "network.getAllByName(AWG_DNS_READINESS_HOST)",
-    "stableSamples >= 2",
-    "findAwgVpnNetwork() == network",
-    '"mtproto_awg_upstream_ready"',
-    '"mtproto_awg_upstream_not_ready"',
+    '"dns_probe" to "deferred_until_cache_miss"',
 ]:
     if item not in ready:
-        raise SystemExit(f"AWG MTProto readiness gate missing: {item}")
-if "age <= AWG_HANDSHAKE_MAX_AGE_SECONDS" not in ready:
-    raise SystemExit("AWG readiness must reject an old WireGuard handshake")
+        raise SystemExit(f"AWG route identity readiness missing: {item}")
+if "network.getAllByName(AWG_DNS_READINESS_HOST)" in ready or "stableSamples >= 2" in ready:
+    raise SystemExit("Synthetic DNS/stability checks must not block AWG upstream attempts")
 route_start = service.index("private fun buildSelectedRouteBinding(")
 route_end = service.index("private suspend fun selfCheckAndRepair()", route_start)
 route_binding = service[route_start:route_end]
-for token in (
+for token in [
     "val awgVpnNetwork = if (awgNetworkReady) findAwgVpnNetwork() else null",
-    "awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST)",
-    '"mtproto_awg_route_not_ready"',
-    '"awg_dns_not_ready"',
-):
+    "handshakeFresh && awgVpnNetwork != null",
+    "AUTO is AWG-first",
+    "resolveHost = { host -> resolveAwgHost(host) }",
+]:
     if token not in route_binding:
-        raise SystemExit(f"AUTO route admission must require AWG-bound DNS readiness: {token}")
-network_selector = service[service.index("private fun findAwgVpnNetwork()"):ready_end]
+        raise SystemExit(f"AUTO AWG-first route contract missing: {token}")
+if "awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST)" in route_binding or "raceAutoRouteCandidates(awgVpnNetwork, physical, handshakeFresh)" in route_binding:
+    raise SystemExit("AUTO must not require DNS or race DIRECT while a verified AWG route is available")
+network_selector = service[service.index("private fun findAwgVpnNetwork()"):service.index("private fun hasUsableAwgNetwork()")]
 if 'vpnSessionId(caps) == "kszawg"' not in network_selector or "exactMatches.size > 1 -> null" not in network_selector:
     raise SystemExit("AWG readiness must select the unique KSZ VPN Network and fail closed on ambiguity")
 dns_start = service.index("private fun resolveAwgHost(")
@@ -333,11 +332,9 @@ prep_start = service.index("private fun prepareAwgSocket(")
 prep_end = service.index("private fun verifyAwgSocketSource(", prep_start)
 prep = service[prep_start:prep_end]
 if "awaitAwgReadyForCandidateProbe(PRE_BIND_READINESS_WINDOW_MS)" not in prep or prep.index("awaitAwgReadyForCandidateProbe(PRE_BIND_READINESS_WINDOW_MS)") > prep.index("awgNetwork.bindSocket(socket)"):
-    raise SystemExit("AWG socket bind must repeat the stable readiness gate immediately before bind")
+    raise SystemExit("AWG socket bind must verify tunnel/handshake/network identity immediately before bind")
 if "awg_network_changed_during_bind" not in prep:
     raise SystemExit("AWG socket bind must reject a Network handover during bind")
-
-
 
 # Both MTProto caches are bounded: volatile WSS failures use an LRU cap,
 # while persistent last-good routes are limited to Telegram DC 1..5 and TTL.
@@ -434,20 +431,6 @@ if 'relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "S
 if "next to generation" not in auto_block or "switchedGeneration" not in auto_block or "mtproto_auto_route_probe_superseded" not in auto_block:
     raise SystemExit("AUTO health probe must not publish readiness for a superseded underlay")
 
-# AUTO must race independently route-bound physical and AWG TCP probes, not
-# serialize DIRECT timeout before admitting an already-live AWG route.
-for item in [
-    "raceAutoRouteCandidates(awgVpnNetwork, physical, handshakeFresh)",
-    "autoRouteProbeExecutor.submit<Boolean>",
-    "AUTO_ROUTE_RACE_TIMEOUT_MS",
-    "network.bindSocket(socket)",
-    "verifyAwgSocketSource(socket)",
-    "physical.bindSocket(socket)",
-    "physical.verifySocketSource(socket)",
-    "mtproto_auto_route_race_completed",
-    "autoRouteProbeExecutor.shutdownNow()",
-]:
-    if item not in service:
-        raise SystemExit(f"AUTO parallel route race missing safety contract: {item}")
-if "AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS" not in service or "AUTO_ROUTE_PROBE_PORT = 443" not in service:
-    raise SystemExit("AUTO route race must use a bounded Telegram TLS endpoint TCP probe")
+# AUTO prefers a verified AWG tunnel and never races DIRECT against it.
+if "AUTO is AWG-first" not in route_binding:
+    raise SystemExit("AUTO must not race DIRECT while AWG is ready")
