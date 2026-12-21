@@ -52,6 +52,14 @@ if "direct_underlay_native_publish_failed" not in controller:
     raise SystemExit("JNI publication failures must be recorded and fail closed")
 
 
+
+if "direct_underlay_binder_publish_failed" not in controller:
+    raise SystemExit("Android binder publication exceptions must be diagnosed and fail closed")
+if "tryPublishNativePhysicalNetworkSelection(-1, failedGeneration)" not in controller:
+    raise SystemExit("Binder publication failure must revoke the native selection at a newer generation")
+if "} catch (error: Throwable) {\n                rethrowIfVmFatal(error)" not in controller:
+    raise SystemExit("Physical-network registration must contain non-fatal failures and rethrow VM-fatal errors")
+
 event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 for key in ('"component"', '"error_type"', '"code"', '"settings_count"'):
     if key not in event_log:
