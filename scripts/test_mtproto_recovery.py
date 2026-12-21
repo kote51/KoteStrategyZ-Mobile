@@ -509,3 +509,6 @@ for item in [
 ]:
     if item not in service:
         raise SystemExit(f"DIRECT sticky handover guard missing: {item}")
+
+if "MTPROTO_DIRECT_NETWORK_AMBIGUOUS" in service or "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS" in service:
+    raise SystemExit("DIRECT route must not expose an ambiguity failure for multiple validated physical Networks")
