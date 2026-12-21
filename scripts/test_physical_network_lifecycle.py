@@ -52,3 +52,23 @@ if "direct_underlay_native_publish_failed" not in controller:
     raise SystemExit("JNI publication failures must be recorded and fail closed")
 
 print("AWG physical-network lifecycle publication contract passed.")
+
+if "private fun rethrowIfVmFatal(failure: Throwable)" not in controller:
+    raise SystemExit("VM-fatal errors must not be swallowed by physical-network guards")
+if "private fun tryPublishNativePhysicalNetworkSelection(networkId: Int, generation: Long): Throwable?" not in controller:
+    raise SystemExit("Native selection publication must use one exception-contained boundary")
+if controller.count("backend?.publishPhysicalNetworkSelection(") != 1:
+    raise SystemExit("All native physical-network publication must use the guarded helper")
+if "rethrowIfVmFatal(failure)" not in controller:
+    raise SystemExit("Non-fatal backend errors may be contained, but VM-fatal errors must propagate")
+if "tryPublishNativePhysicalNetworkSelection(-1, failedGeneration)" not in controller:
+    raise SystemExit("Failed native publication must attempt a newer-generation native revoke")
+if "tryPublishNativePhysicalNetworkSelection(-1, generation)" not in controller:
+    raise SystemExit("Callback and stop cleanup must publish a native clear generation")
+if "private fun stopPhysicalNetworkPublication()" not in controller or "connectivity.unregisterNetworkCallback(callback)" not in controller:
+    raise SystemExit("Stop lifecycle must unregister the Android callback")
+stop_body = controller.split("private fun stopPhysicalNetworkPublication()", 1)[1].split("private fun connectFailureMessage", 1)[0]
+if "tryPublishNativePhysicalNetworkSelection(-1, generation)" not in stop_body:
+    raise SystemExit("Stop lifecycle must use guarded native clear publication")
+if "catch (failure: Throwable)" not in stop_body or "rethrowIfVmFatal(failure)" not in stop_body:
+    raise SystemExit("Stop lifecycle must contain non-fatal unregister/cleanup failures")
