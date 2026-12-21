@@ -390,7 +390,7 @@ for item in [
 
 # A failed current-generation underlay re-selection must fail closed. Keeping
 # the previous listener/binding would allow new clients to use stale Network state.
-handover_start = service.index("private fun onUnderlayNetworkChanged(")
+handover_start = service.index("private fun processUnderlayNetworkChanged(")
 handover_end = service.index("private fun restartListener(", handover_start)
 handover = service[handover_start:handover_end]
 for item in [
