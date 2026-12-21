@@ -166,6 +166,12 @@ repair_end = service.index("private suspend fun runHealthProbe(", repair_start)
 repair_body = service[repair_start:repair_end]
 if "val currentListenerMatches = relay?.isRunning() == true" not in repair_body:
     raise SystemExit("MTProto self-repair must distinguish a live local listener from upstream health")
+for identity_guard in (
+    "current.routeIdentity == binding.routeIdentity",
+    "current.allowIpv6DirectRoute == binding.allowIpv6DirectRoute",
+):
+    if identity_guard not in repair_body:
+        raise SystemExit(f"MTProto self-repair must rebind when the physical Network identity/policy changes: {identity_guard}")
 if '"listener_kept" to "true"' not in repair_body or '"mtproto_self_check_upstream_unavailable"' not in repair_body:
     raise SystemExit("MTProto upstream failure must be reported without restarting a healthy local listener")
 if repair_body.index("if (currentListenerMatches)") > repair_body.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)'):
@@ -431,6 +437,12 @@ for item in [
         raise SystemExit(f"AUTO route switch must be generation-fenced: {item}")
 if auto_block.index('restartListener(activeSettings ?: settings, "AUTO_ROUTE_SWITCH", next)') > auto_block.index("selectedRoute = next"):
     raise SystemExit("AUTO must publish selectedRoute only after listener restart succeeds")
+for identity_guard in (
+    "next.routeIdentity != latest.routeIdentity",
+    "next.allowIpv6DirectRoute != latest.allowIpv6DirectRoute",
+):
+    if identity_guard not in auto_block:
+        raise SystemExit(f"AUTO must detect a changed physical Network binding: {identity_guard}")
 
 
 if 'relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "STARTING"' not in handover:
