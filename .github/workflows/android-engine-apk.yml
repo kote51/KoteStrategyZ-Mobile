@@ -197,6 +197,8 @@ jobs:
             adb -s emulator-5554 get-state
             test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = "1"
             adb -s emulator-5554 shell getprop ro.build.version.sdk
+            for i in $(seq 1 60); do if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then break; fi; sleep 2; done
+            adb -s emulator-5554 shell cmd package list packages >/dev/null
             adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
             adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb -s emulator-5554 shell pm list instrumentation

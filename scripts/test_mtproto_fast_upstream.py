@@ -278,10 +278,14 @@ for required in (
     "MtProtoEndpointFailureKind.TCP_CONNECTION_REFUSED",
     '"mtproto_tcp_endpoint_skipped_negative_cache"',
     '"mtproto_tcp_endpoint_failure"',
-    'networkGeneration = "$routeLabel:${upstreamGeneration.get()}"',
+    "networkGeneration",
 ):
     if required not in tcp_policy and required not in server:
         raise SystemExit(f"Native TCP endpoint health contract missing: {required}")
+# Keep the route-generation key contract semantic rather than whitespace-sensitive.
+if not re.search(r'networkGeneration\s*=\s*"\$routeLabel:\$\{upstreamGeneration\.get\(\)\}"', server):
+    raise SystemExit("Native TCP endpoint health key must include the route label and current upstream generation")
+
 if "VPN_SOCKET_ROUTE_BIND_FAILED" in tcp_policy and tcp_policy.index("VPN_SOCKET_ROUTE_BIND_FAILED") > tcp_policy.index("tcpEndpointHealth.recordFailure"):
     raise SystemExit("Local socket bind failure must not be counted against the remote TCP endpoint")
 if tcp_policy.index("verifyConnected.invoke(socket)") > tcp_policy.index("tcpEndpointHealth.recordConnectSuccess"):
