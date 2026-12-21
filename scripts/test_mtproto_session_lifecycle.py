@@ -267,3 +267,12 @@ for token in (
         raise SystemExit(f"Stage-separated DNS/TCP/TLS verdict contract missing: {token}")
 
 print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, and layered diagnostics: OK")
+
+# The DIRECT no-network state preserves the listener and bounds client waiting.
+for token in (
+    "fun setWaitingForNetwork(waiting: Boolean)",
+    "MTPROTO_WAITING_FOR_NETWORK",
+    "client_wait_limit_ms",
+):
+    if token not in server:
+        raise SystemExit(f"DIRECT WAITING_FOR_NETWORK listener contract missing: {token}")
