@@ -443,3 +443,12 @@ if 'awaitUpstreamReady' in server_admission or 'upstream_not_ready' in server_ad
     raise SystemExit("Synthetic upstream readiness must not block client admission")
 if 'mtproto_client_wait_exceeded' not in server or 'upstreamWaitMs > 3_000L' not in server:
     raise SystemExit("MTProto clients must report upstream waits exceeding three seconds")
+
+# A warm WSS last-good IP must be attempted before any endpoint DNS lookup.
+connect_start = server.index("private fun connectRelay(")
+connect_end = server.index("private fun openCandidateSession(", connect_start)
+connect_body = server[connect_start:connect_end]
+cache_index = connect_body.index("MtProtoLastGoodRouteStore.load(eventContext, route.dcId)")
+dns_index = connect_body.index("resolveHost(host)")
+if cache_index > dns_index:
+    raise SystemExit("MTProto must try the persisted last-good IP before endpoint DNS discovery")
