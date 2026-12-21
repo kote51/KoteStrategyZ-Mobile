@@ -1023,6 +1023,7 @@ class AmneziaMtProtoRelayService : Service() {
             // place and keep accepting clients even when Telegram is unreachable.
             // Restart only when the listener is actually down or its route policy
             // no longer matches the selected binding.
+            // Reuse a live listener only when its captured Android Network and IP-family policy still match.
             val currentListenerMatches = relay?.isRunning() == true &&
                 current != null &&
                 current.mode == binding.mode &&
