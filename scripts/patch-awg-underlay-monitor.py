@@ -67,7 +67,7 @@ once(
     "                throw fatal;\n"
     "            } catch (final Throwable failure) {\n"
     "                Log.w(TAG, \"KSZ underlay observer callback failed: \" + failure.getClass().getSimpleName());\n"
-            }\n"
+    "            }\n"
     "        }\n"
     "    }\n",
     "listener API",
