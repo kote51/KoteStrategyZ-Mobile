@@ -307,3 +307,10 @@ if activity.count("?.takeIf") < 2:
     raise SystemExit("Both nullable MTProto UI notice values must use a safe-call before takeIf")
 
 print("MTProto fast upstream, endpoint health, lastGood cache, candidate race and background probe: OK")
+
+
+# Route identity is part of the selected binding and is checked before reusing a listener.
+if "val routeIdentity: String" not in service or "current.routeIdentity == binding.routeIdentity" not in service:
+    raise SystemExit("DIRECT route reuse must compare the exact Android Network identity")
+if "current.allowIpv6DirectRoute == binding.allowIpv6DirectRoute" not in service:
+    raise SystemExit("DIRECT route reuse must compare the selected Network IPv6 admission policy")
