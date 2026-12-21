@@ -315,7 +315,7 @@ object AmneziaWgController {
                 KszEventLog.record(context, "direct_underlay_selection_not_ready", "WARN",
                     mapOf(
                         "reason" to physicalNetworkSelectionReason(result),
-                        "code" to result.toString(),
+                        "result_code" to result.toString(),
                         "settings_count" to physicalNetworks.size.toString(),
                     ))
             }
