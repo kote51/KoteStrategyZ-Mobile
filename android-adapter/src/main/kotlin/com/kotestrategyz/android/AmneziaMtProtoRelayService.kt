@@ -834,9 +834,8 @@ class AmneziaMtProtoRelayService : Service() {
     private fun directTcpFallbackEnabled(
         prefs: android.content.SharedPreferences,
         mode: com.kotestrategyz.core.MtProtoRouteMode,
-    ): Boolean = mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
-        (mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&
-            prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false))
+    ): Boolean = mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS &&
+        prefs.getBoolean("ksz_mtproto_direct_tcp_fallback_opt_in", false)
 
     private fun readRouteMode(prefs: android.content.SharedPreferences): com.kotestrategyz.core.MtProtoRouteMode =
         prefs.getString("ksz_mtproto_route_mode", com.kotestrategyz.core.MtProtoRouteMode.DEFAULT.name)

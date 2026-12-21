@@ -86,3 +86,9 @@ if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service:
     raise SystemExit("Relay construction must consume the immutable selected-route IPv6 policy")
 
 print("KSZ MTProto direct-TCP opt-in and DIRECT-only IPv6 route contracts: OK")
+
+fallback_gate = service[service.index("private fun directTcpFallbackEnabled("):service.index("private fun readRouteMode(")]
+if "prefs.getBoolean(\"ksz_mtproto_direct_tcp_fallback_opt_in\", false)" not in fallback_gate:
+    raise SystemExit("DIRECT_ONLY native TCP fallback must remain explicit opt-in")
+if "mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||" in fallback_gate:
+    raise SystemExit("DIRECT_ONLY must not bypass the explicit native-TCP fallback opt-in")
