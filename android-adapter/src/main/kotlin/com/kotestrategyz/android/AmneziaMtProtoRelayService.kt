@@ -822,19 +822,15 @@ class AmneziaMtProtoRelayService : Service() {
         val awgNetworkReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
             AmneziaWgController.isRunning() && hasUsableAwgNetwork()
         val handshake = handshakeAge()
-        // AUTO may use AWG only when its peer handshake is recent and DNS works
-        // through that exact VPN Network. A physical-network callback or stale
-        // handshake must never masquerade as end-to-end AWG readiness.
+        // DNS is endpoint discovery, not admission. AUTO prefers the verified
+        // AWG tunnel and lets the actual Telegram socket attempt prove reachability.
         val handshakeFresh = handshake.toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
         val awgVpnNetwork = if (awgNetworkReady) findAwgVpnNetwork() else null
-        val awgDnsReady = mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO ||
-            (handshakeFresh && awgVpnNetwork != null &&
-                runCatching { awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST).isNotEmpty() }.getOrDefault(false))
         val awgReady = awgNetworkReady &&
-            (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshakeFresh && awgDnsReady))
+            (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshakeFresh && awgVpnNetwork != null))
         if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO && awgNetworkReady && !awgReady) {
             KszEventLog.record(this, "mtproto_awg_route_not_ready", "WARN", mapOf(
-                "reason" to if (!handshakeFresh) "peer_handshake_not_fresh" else "awg_dns_not_ready",
+                "reason" to if (!handshakeFresh) "peer_handshake_not_fresh" else "awg_vpn_network_not_ready",
                 "handshake_age_s" to handshake,
                 "fallback" to "validated_physical_network_only",
             ))
@@ -863,14 +859,8 @@ class AmneziaMtProtoRelayService : Service() {
                 physicalNetworkBindingVerified = physical != null,
             ),
         )
-        // AUTO races real, route-bound TCP probes instead of waiting for a long
-        // DIRECT failure before trying an already-live AWG (or vice versa).
-        if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
-            awgReady && physicalReady && awgVpnNetwork != null && physical != null
-        ) {
-            val winner = raceAutoRouteCandidates(awgVpnNetwork, physical, handshakeFresh)
-            if (winner != null) decision = winner
-        }
+        // AUTO is AWG-first: never race a physical DIRECT socket against a
+        // verified live tunnel. DIRECT is selected only when AWG is unavailable.
         val fallbackNetworkMode = if (decision == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
             com.kotestrategyz.core.MtProtoNetworkMode.AMNEZIAWG
         } else {
@@ -1245,55 +1235,34 @@ class AmneziaMtProtoRelayService : Service() {
 
     /** Wait for both the AWG Network and a fresh peer handshake; callers may bound the wait. */
     private fun awaitAwgReadyForCandidateProbe(timeoutMillis: Long = 12_000L): Boolean {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMillis.coerceIn(1L, 12_000L)
-        var stableNetwork: Network? = null
-        var stableSamples = 0
-        var lastFailure = "awg_tunnel_not_up"
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val tunnelUp = AmneziaWgController.isTunnelUp()
-            val network = if (tunnelUp) findAwgVpnNetwork() else null
-            val age = handshakeAge().toLongOrNull()
-            val handshakeFresh = age != null && age <= AWG_HANDSHAKE_MAX_AGE_SECONDS
-            val dnsReady = if (network != null && handshakeFresh) {
-                runCatching { network.getAllByName(AWG_DNS_READINESS_HOST).isNotEmpty() }.getOrDefault(false)
-            } else false
-            if (tunnelUp && network != null && handshakeFresh && dnsReady) {
-                if (stableNetwork == network) stableSamples++ else {
-                    stableNetwork = network
-                    stableSamples = 1
-                }
-                if (stableSamples >= 2 && AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == network) {
-                    KszEventLog.record(applicationContext, "mtproto_awg_upstream_ready", details = mapOf(
-                        "handshake_age_s" to age.toString(),
-                        "dns_probe" to "ok",
-                        "stable_samples" to stableSamples.toString(),
-                    ))
-                    return true
-                }
-                lastFailure = "awg_readiness_not_stable"
-            } else {
-                stableNetwork = null
-                stableSamples = 0
-                lastFailure = when {
-                    !tunnelUp -> "awg_tunnel_not_up"
-                    network == null -> "awg_vpn_network_not_ready"
-                    !handshakeFresh -> "awg_handshake_not_fresh"
-                    else -> "awg_dns_not_ready"
-                }
+        // DNS is not a readiness/admission gate. A fresh peer handshake and
+        // the uniquely identified TUN allow a real upstream attempt; DNS is
+        // consulted only by resolveAwgHost when the last-good cache misses.
+        val tunnelUp = AmneziaWgController.isTunnelUp()
+        val network = if (tunnelUp) findAwgVpnNetwork() else null
+        val age = handshakeAge().toLongOrNull()
+        val handshakeFresh = age != null && age <= AWG_HANDSHAKE_MAX_AGE_SECONDS
+        val ready = tunnelUp && network != null && handshakeFresh &&
+            AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == network
+        if (ready) {
+            KszEventLog.record(applicationContext, "mtproto_awg_upstream_ready", details = mapOf(
+                "handshake_age_s" to age.toString(),
+                "dns_probe" to "deferred_until_cache_miss",
+                "stable_samples" to "1",
+            ))
+        } else if (timeoutMillis >= 1_000L) {
+            val reason = when {
+                !tunnelUp -> "awg_tunnel_not_up"
+                network == null -> "awg_vpn_network_not_ready"
+                !handshakeFresh -> "awg_handshake_not_fresh"
+                else -> "awg_network_changed"
             }
-            try { Thread.sleep(300L) } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return false
-            }
-        }
-        if (timeoutMillis >= 1_000L) {
             KszEventLog.record(applicationContext, "mtproto_awg_upstream_not_ready", "WARN", mapOf(
-                "reason" to lastFailure,
-                "stage" to "readiness_gate",
+                "reason" to reason, "stage" to "route_identity_gate",
                 "handshake_age_s" to handshakeAge(),
             ))
         }
-        return false
+        return ready
     }
 
     /** Select only the uniquely identifiable KSZ VPN Network; ambiguity fails closed. */
