@@ -45,16 +45,16 @@ for token in (
 if 'record("mtproto_client_handshake_received"' in server:
     raise SystemExit("Per-session handshake-received event would reintroduce journal storms")
 
-# Known-open/half-open circuit admission must fail fast; it must not park a
-# loopback Telegram client for the old fixed 3.5-second delay.
-admission_start = server.index('val admissionReason = when {')
-admission_end = server.index('val selected = connectRelay(route, handshake)', admission_start)
-admission_block = server[admission_start:admission_end]
-for token in ('"circuit_open"', '"circuit_half_open"', '"retry_in_ms"', 'MTPROTO_CIRCUIT_OPEN'):
-    if token not in admission_block:
-        raise SystemExit(f"Fail-fast MTProto admission contract missing: {token}")
-if "Thread.sleep(" in admission_block or '"hold_ms"' in admission_block:
-    raise SystemExit("Known-unavailable MTProto upstream must not hold loopback clients for 3.5 seconds")
+# Per-DC admission and complete background probes share one fair coordinator.
+connect_body = server[server.index("private fun connectRelay("):server.index("private fun openCandidateSession(")]
+if "val admission = circuitBreaker.acquire()" not in connect_body:
+    raise SystemExit("Circuit breaker admission must run under the per-DC selection coordinator")
+if "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)" not in connect_body:
+    raise SystemExit("Client route selection must use the bounded per-DC coordinator")
+if "val coordinator = selectionLockFor(dcId)" not in server or "private fun probeUpstreamOnceUnderCoordinator(" not in server:
+    raise SystemExit("Full req_pq/resPQ probes must hold the same per-DC coordinator")
+if "val admissionReason = when {" in server:
+    raise SystemExit("A second client admission gate must not race the per-DC coordinator")
 
 # FakeTLS ClientHello is a local Telegram proxy-configuration warning, not an
 # upstream failure. The detector must cover the normal complete 64-byte read
@@ -87,7 +87,7 @@ for token in (
 ):
     if token not in server:
         raise SystemExit(f"DIRECT unavailable/cooldown contract missing: {token}")
-if "Прямое подключение недоступно в этой сети. Включите AmneziaWG" not in awg_activity:
+if "Прямое подключение недоступно в этой сети (TCP до Telegram не отвечает)" not in awg_activity:
     raise SystemExit("DIRECT_ONLY unavailable state must show the exact actionable UI line")
 if 'mtProtoRouteMode() == "DIRECT_ONLY"' not in awg_activity:
     raise SystemExit("The exact DIRECT_ONLY mode must own the 60-second unavailable UI state")
