@@ -19,6 +19,8 @@ internal class MtProtoPhysicalNetworkRoute(
     private val connectivity: ConnectivityManager,
     private val network: Network,
 ) {
+    /** Stable identity of the exact Android Network captured by this route binding. */
+    val networkIdentity: String get() = network.networkHandle.toString()
     fun resolveHost(host: String): Array<InetAddress> {
         requireStillSelectedAndValidated()
         val addresses = network.getAllByName(host)
