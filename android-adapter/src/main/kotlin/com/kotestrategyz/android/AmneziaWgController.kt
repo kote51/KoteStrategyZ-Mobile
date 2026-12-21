@@ -228,8 +228,8 @@ object AmneziaWgController {
             }
             physicalNetworkAppContext?.let { context ->
                 KszEventLog.record(context, "direct_underlay_callback_failed", "ERROR", mapOf(
-                    "callback" to callback,
-                    "exception" to failure.javaClass.simpleName,
+                    "component" to callback,
+                    "error_type" to failure.javaClass.simpleName,
                 ))
             }
         }
@@ -283,7 +283,7 @@ object AmneziaWgController {
             tryPublishNativePhysicalNetworkSelection(-1, failedGeneration)?.let(publishFailure::addSuppressed)
             physicalNetworkAppContext?.let { context ->
                 KszEventLog.record(context, "direct_underlay_native_publish_failed", "ERROR",
-                    mapOf("exception" to publishFailure.javaClass.simpleName))
+                    mapOf("error_type" to publishFailure.javaClass.simpleName))
             }
             return
         }
@@ -292,8 +292,8 @@ object AmneziaWgController {
                 KszEventLog.record(context, "direct_underlay_selection_not_ready", "WARN",
                     mapOf(
                         "reason" to physicalNetworkSelectionReason(result),
-                        "result_code" to result.toString(),
-                        "candidate_count" to physicalNetworks.size.toString(),
+                        "code" to result.toString(),
+                        "settings_count" to physicalNetworks.size.toString(),
                     ))
             }
         }
@@ -344,7 +344,7 @@ object AmneziaWgController {
         cleanupFailure?.let { failure ->
             cleanupContext?.let {
                 KszEventLog.record(it, "direct_underlay_stop_cleanup_failed", "ERROR",
-                    mapOf("exception" to failure.javaClass.simpleName))
+                    mapOf("error_type" to failure.javaClass.simpleName))
             }
         }
     }
