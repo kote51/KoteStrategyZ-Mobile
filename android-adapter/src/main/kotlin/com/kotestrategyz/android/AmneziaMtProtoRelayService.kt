@@ -1318,6 +1318,19 @@ class AmneziaMtProtoRelayService : Service() {
         network: Network,
         knownDetails: Pair<String, Boolean>? = null,
     ) {
+        val requestedMode = readRouteMode(PreferenceManager.getDefaultSharedPreferences(applicationContext))
+        if (requestedMode == com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY) {
+            scope.launch(Dispatchers.IO) {
+                KszEventLog.record(this@AmneziaMtProtoRelayService, "mtproto_underlay_change_ignored", "INFO", mapOf(
+                    "event" to event,
+                    "network" to network.toString(),
+                    "kind" to (knownDetails?.first ?: "unknown"),
+                    "mode" to requestedMode.name,
+                    "reason" to "awg_tunnel_independent_of_physical_underlay",
+                ))
+            }
+            return
+        }
         val generation = underlayChangeGeneration.incrementAndGet()
         scope.launch(Dispatchers.IO) {
             try {
