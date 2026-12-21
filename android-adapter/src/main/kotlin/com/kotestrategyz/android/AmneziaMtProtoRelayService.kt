@@ -67,6 +67,7 @@ class AmneziaMtProtoRelayService : Service() {
         val mode: com.kotestrategyz.core.MtProtoRouteMode,
         val route: com.kotestrategyz.core.MtProtoUpstreamRoute,
         val routeName: String,
+        val routeIdentity: String,
         val prepareSocket: (java.net.Socket) -> Boolean,
         val verifyConnected: (java.net.Socket) -> Boolean,
         val resolveHost: (String) -> Array<java.net.InetAddress>,
@@ -463,7 +464,9 @@ class AmneziaMtProtoRelayService : Service() {
                                 }
                                 if (latest?.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
                                     (next.route != latest.route ||
-                                        next.allowDirectTcpFallback != latest.allowDirectTcpFallback)
+                                        next.routeIdentity != latest.routeIdentity ||
+                                        next.allowDirectTcpFallback != latest.allowDirectTcpFallback ||
+                                        next.allowIpv6DirectRoute != latest.allowIpv6DirectRoute)
                                 ) {
                                     // Publish the new binding only after its listener starts.
                                     // A network callback may advance the generation while
@@ -907,6 +910,7 @@ class AmneziaMtProtoRelayService : Service() {
                 mode = mode,
                 route = decision,
                 routeName = "awg",
+                routeIdentity = "awg:${awgVpnNetwork?.networkHandle ?: "unavailable"}",
                 prepareSocket = { socket -> prepareAwgSocket(socket) },
                 verifyConnected = { socket -> verifyAwgSocketSource(socket) },
                 resolveHost = { host -> resolveAwgHost(host) },
@@ -935,6 +939,7 @@ class AmneziaMtProtoRelayService : Service() {
                     mode = mode,
                     route = decision,
                     routeName = if (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) "direct_wss" else "direct",
+                    routeIdentity = "physical:${selected.networkIdentity}",
                     prepareSocket = { socket ->
                         val bound = selected.bindSocket(socket)
                         KszEventLog.record(this,
@@ -1022,7 +1027,9 @@ class AmneziaMtProtoRelayService : Service() {
                 current != null &&
                 current.mode == binding.mode &&
                 current.routeName == binding.routeName &&
-                current.allowDirectTcpFallback == binding.allowDirectTcpFallback
+                current.routeIdentity == binding.routeIdentity &&
+                current.allowDirectTcpFallback == binding.allowDirectTcpFallback &&
+                current.allowIpv6DirectRoute == binding.allowIpv6DirectRoute
             if (currentListenerMatches) {
                 val currentProbe = runHealthProbe(settings, timeoutMillis = 10_000)
                 if (!isCurrentGeneration()) {
