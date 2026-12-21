@@ -46,6 +46,7 @@ class AmneziaMtProtoRelayService : Service() {
     private val physicalNetworkDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Boolean>>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
+    private val underlayEventMutex = Mutex()
     private val healthProbeMutex = Mutex()
     private val autoRouteProbeExecutor = java.util.concurrent.Executors.newFixedThreadPool(2) { task ->
         Thread(task, "KSZ-MTProto-AutoRouteProbe").apply { isDaemon = true }
@@ -89,45 +90,49 @@ class AmneziaMtProtoRelayService : Service() {
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (connectivity != null) {
             val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    val caps = connectivity.getNetworkCapabilities(network) ?: return
-                    if (isPhysicalUnderlay(caps)) {
-                        physicalNetworkDetails[network.toString()] = underlayDetails(caps)
-                        if (physicalNetworkIds.add(network.toString()) && physicalNetworkDetails[network.toString()]?.second == true) {
-                            // onAvailable may arrive before Android validates the network.
-                            // Track it now, but defer route recovery until onCapabilitiesChanged
-                            // reports VALIDATED; that callback will trigger recovery exactly once.
-                            onUnderlayNetworkChanged("available", network, physicalNetworkDetails[network.toString()])
+                override fun onAvailable(network: Network) =
+                    safelyHandleUnderlayNetworkCallback("available", network) {
+                        val caps = connectivity.getNetworkCapabilities(network)
+                            ?: return@safelyHandleUnderlayNetworkCallback
+                        if (isPhysicalUnderlay(caps)) {
+                            val details = underlayDetails(caps)
+                            physicalNetworkDetails[network.toString()] = details
+                            if (physicalNetworkIds.add(network.toString()) && details.second) {
+                                // Recovery is queued off the system callback thread.
+                                onUnderlayNetworkChanged("available", network, details)
+                            }
                         }
                     }
-                }
-                override fun onLost(network: Network) {
-                    val details = physicalNetworkDetails.remove(network.toString())
-                    if (physicalNetworkIds.remove(network.toString())) {
-                        onUnderlayNetworkChanged("lost", network, details)
-                    }
-                }
-                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    val networkId = network.toString()
-                    if (isPhysicalUnderlay(caps)) {
-                        val details = underlayDetails(caps)
-                        val previousDetails = physicalNetworkDetails.put(networkId, details)
-                        val newlyTracked = physicalNetworkIds.add(networkId)
-                        // A tracked network can become VALIDATED (or lose validation)
-                        // without receiving a second onAvailable callback. Re-run route
-                        // selection whenever its transport/validation snapshot changes.
-                        if (newlyTracked || previousDetails != details) {
-                            onUnderlayNetworkChanged(
-                                if (newlyTracked) "capabilities" else "capabilities_changed",
-                                network,
-                                details,
-                            )
+
+                override fun onLost(network: Network) =
+                    safelyHandleUnderlayNetworkCallback("lost", network) {
+                        val details = physicalNetworkDetails.remove(network.toString())
+                        if (physicalNetworkIds.remove(network.toString())) {
+                            onUnderlayNetworkChanged("lost", network, details)
                         }
-                    } else if (physicalNetworkIds.remove(networkId)) {
-                        val previousDetails = physicalNetworkDetails.remove(networkId)
-                        onUnderlayNetworkChanged("capabilities_lost", network, previousDetails)
                     }
-                }
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+                    safelyHandleUnderlayNetworkCallback("capabilities_changed", network) {
+                        val networkId = network.toString()
+                        if (isPhysicalUnderlay(caps)) {
+                            val details = underlayDetails(caps)
+                            val previousDetails = physicalNetworkDetails.put(networkId, details)
+                            val newlyTracked = physicalNetworkIds.add(networkId)
+                            // A tracked network can become VALIDATED (or lose validation)
+                            // without receiving a second onAvailable callback.
+                            if (newlyTracked || previousDetails != details) {
+                                onUnderlayNetworkChanged(
+                                    if (newlyTracked) "capabilities" else "capabilities_changed",
+                                    network,
+                                    details,
+                                )
+                            }
+                        } else if (physicalNetworkIds.remove(networkId)) {
+                            val previousDetails = physicalNetworkDetails.remove(networkId)
+                            onUnderlayNetworkChanged("capabilities_lost", network, previousDetails)
+                        }
+                    }
             }
             // Seed existing physical networks before callback registration.
             // Android may replay onAvailable for networks that are already present.
@@ -145,6 +150,26 @@ class AmneziaMtProtoRelayService : Service() {
                 .build()
             runCatching { connectivity.registerNetworkCallback(request, callback) }
                 .onFailure { KszEventLog.record(this, "mtproto_network_callback_failed", "WARN", mapOf("reason" to it.javaClass.simpleName)) }
+        }
+    }
+
+    private inline fun safelyHandleUnderlayNetworkCallback(
+        callback: String,
+        network: Network,
+        action: () -> Unit,
+    ) {
+        try {
+            action()
+        } catch (failure: Throwable) {
+            if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+            val id = network.toString()
+            physicalNetworkIds.remove(id)
+            physicalNetworkDetails.remove(id)
+            underlayChangeGeneration.incrementAndGet()
+            KszEventLog.record(applicationContext, "mtproto_network_callback_failed", "ERROR", mapOf(
+                "component" to callback,
+                "error_type" to failure.javaClass.simpleName,
+            ))
         }
     }
 
@@ -1293,6 +1318,30 @@ class AmneziaMtProtoRelayService : Service() {
         network: Network,
         knownDetails: Pair<String, Boolean>? = null,
     ) {
+        val generation = underlayChangeGeneration.incrementAndGet()
+        scope.launch(Dispatchers.IO) {
+            try {
+                underlayEventMutex.withLock {
+                    if (underlayChangeGeneration.get() != generation) return@withLock
+                    processUnderlayNetworkChanged(event, network, knownDetails, generation)
+                }
+            } catch (failure: Throwable) {
+                if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+                KszEventLog.record(applicationContext, "mtproto_underlay_processing_failed", "ERROR", mapOf(
+                    "component" to event,
+                    "error_type" to failure.javaClass.simpleName,
+                ))
+            }
+        }
+    }
+
+    private fun processUnderlayNetworkChanged(
+        event: String,
+        network: Network,
+        knownDetails: Pair<String, Boolean>?,
+        recoveryGeneration: Long,
+    ) {
+
         val id = network.toString()
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         val capabilities = connectivity?.getNetworkCapabilities(network)
@@ -1311,8 +1360,8 @@ class AmneziaMtProtoRelayService : Service() {
             ))
             return
         }
-        val recoveryGeneration = synchronized(underlayRecoveryStateLock) {
-            val generation = underlayChangeGeneration.incrementAndGet()
+        synchronized(underlayRecoveryStateLock) {
+            if (underlayChangeGeneration.get() != recoveryGeneration) return
             // A handover invalidates the previous selection signature even if
             // Android later reuses the same Network handle and capabilities.
             lastDirectNetworkSelectionSignature.set(null)
@@ -1320,6 +1369,13 @@ class AmneziaMtProtoRelayService : Service() {
             // starting. Do not overwrite STARTING with RECOVERING before a relay exists.
             if (relay != null) {
                 recoveryPrefs.edit()
+                    .putBoolean("ksz_mtproto_proxy_healthy", false)
+                    .putString("ksz_mtproto_proxy_state", "RECOVERING")
+                    .putString("ksz_mtproto_proxy_error", "Смена сети: ожидаем стабилизации маршрута")
+                    .apply()
+            }
+        }
+        recoveryPrefs.edit()
                     .putBoolean("ksz_mtproto_proxy_healthy", false)
                     .putString("ksz_mtproto_proxy_state", "RECOVERING")
                     .putString("ksz_mtproto_proxy_error", "Смена сети: ожидаем стабилизации маршрута")
