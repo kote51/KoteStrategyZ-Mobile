@@ -172,12 +172,20 @@ object AmneziaWgController {
                 )
                 @Suppress("DEPRECATION")
                 connectivity.allNetworks.forEach(::refreshPhysicalNetwork)
-            } catch (error: RuntimeException) {
+            } catch (error: Throwable) {
+                rethrowIfVmFatal(error)
                 physicalNetworkCallback = null
                 physicalNetworkConnectivity = null
                 physicalNetworkAppContext = null
                 physicalNetworks.clear()
-                KszPhysicalNetworkSocketBinder.clearSelectedNetwork(physicalNetworkGeneration.incrementAndGet())
+                val failedGeneration = physicalNetworkGeneration.incrementAndGet()
+                try {
+                    KszPhysicalNetworkSocketBinder.clearSelectedNetwork(failedGeneration)
+                } catch (clearFailure: Throwable) {
+                    rethrowIfVmFatal(clearFailure)
+                    error.addSuppressed(clearFailure)
+                }
+                tryPublishNativePhysicalNetworkSelection(-1, failedGeneration)?.let(error::addSuppressed)
                 KszEventLog.record(context, "direct_underlay_publication_unavailable", "WARN",
                     mapOf("reason" to error.javaClass.simpleName))
             }
@@ -262,9 +270,24 @@ object AmneziaWgController {
         // until the platform's actual underlay selection is explicitly known.
         val selected = physicalNetworks.values.singleOrNull()
         val generation = physicalNetworkGeneration.incrementAndGet()
-        val result = KszPhysicalNetworkSocketBinder.publishSelectedNetwork(
-            connectivity, selected, generation,
-        )
+        val result = try {
+            KszPhysicalNetworkSocketBinder.publishSelectedNetwork(connectivity, selected, generation)
+        } catch (failure: Throwable) {
+            rethrowIfVmFatal(failure)
+            val failedGeneration = physicalNetworkGeneration.incrementAndGet()
+            try {
+                KszPhysicalNetworkSocketBinder.clearSelectedNetwork(failedGeneration)
+            } catch (clearFailure: Throwable) {
+                rethrowIfVmFatal(clearFailure)
+                failure.addSuppressed(clearFailure)
+            }
+            tryPublishNativePhysicalNetworkSelection(-1, failedGeneration)?.let(failure::addSuppressed)
+            physicalNetworkAppContext?.let { context ->
+                KszEventLog.record(context, "direct_underlay_binder_publish_failed", "ERROR",
+                    mapOf("error_type" to failure.javaClass.simpleName))
+            }
+            return
+        }
         // Publish the exact same identity/generation to Go. A rejected or
         // ambiguous Android selection clears the native admission state.
         val nativeNetworkId =
