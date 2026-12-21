@@ -74,6 +74,9 @@ class MtProtoProxyServer(
     private var lastPreUpstreamCloseLogAtMs = 0L
     private var suppressedPreUpstreamCloses = 0L
     private var totalPreUpstreamWaitMs = 0L
+    private var lastHandshakeRejectAggregateAtMs = 0L
+    private var pendingHandshakeRejectCount = 0L
+    private val pendingHandshakeRejectReasons = linkedMapOf<String, Long>()
     @Volatile private var lastWebSocketRaceAllTcpTimeouts = false
     private val sessionSequence = AtomicLong(0L)
     // Route selection is single-flight per Telegram DC. Different DCs must not
@@ -422,7 +425,7 @@ class MtProtoProxyServer(
                         "upstream_failure" to "false",
                     ))
                 }
-                record("mtproto_client_handshake_rejected", "WARN", mapOf(
+                recordHandshakeRejected(mapOf(
                     "reason" to failureReason,
                     "received_bytes" to handshake.size.toString(),
                     "expected_bytes" to MtProtoHandshakeInspector.HANDSHAKE_SIZE.toString(),
@@ -454,7 +457,7 @@ class MtProtoProxyServer(
                 }
                 // Emit only boolean marker checks; never log decrypted bytes,
                 // the configured secret, derived AES material, or the raw header.
-                record("mtproto_client_handshake_rejected", "WARN", mapOf(
+                recordHandshakeRejected(mapOf(
                     "reason" to failureReason,
                     "abridged_marker_valid" to diagnosis.abridgedMarkerValid.toString(),
                     "intermediate_marker_valid" to diagnosis.intermediateMarkerValid.toString(),
@@ -659,6 +662,29 @@ class MtProtoProxyServer(
                 "duration_ms" to (android.os.SystemClock.elapsedRealtime() - sessionStartedAtMs).coerceAtLeast(0L).toString(),
             ))
         }
+    }
+
+    @Synchronized
+    private fun recordHandshakeRejected(details: Map<String, String>) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastHandshakeRejectAggregateAtMs == 0L) lastHandshakeRejectAggregateAtMs = now
+        pendingHandshakeRejectCount++
+        val reason = details["reason"] ?: "unknown"
+        pendingHandshakeRejectReasons[reason] = (pendingHandshakeRejectReasons[reason] ?: 0L) + 1L
+        val elapsed = now - lastHandshakeRejectAggregateAtMs
+        if (elapsed < 5_000L) return
+        val count = pendingHandshakeRejectCount
+        val reasonSummary = pendingHandshakeRejectReasons.entries
+            .sortedBy { it.key }
+            .joinToString(",") { "${it.key}:${it.value}" }
+        pendingHandshakeRejectCount = 0L
+        pendingHandshakeRejectReasons.clear()
+        lastHandshakeRejectAggregateAtMs = now
+        record("mtproto_client_handshake_rejected", "WARN", mapOf(
+            "rejected_count" to count.toString(),
+            "window_ms" to elapsed.toString(),
+            "reason_counts" to reasonSummary.take(240),
+        ))
     }
 
     @Synchronized
