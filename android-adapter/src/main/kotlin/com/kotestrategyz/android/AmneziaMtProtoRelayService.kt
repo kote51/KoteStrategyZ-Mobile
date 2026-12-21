@@ -1375,14 +1375,7 @@ class AmneziaMtProtoRelayService : Service() {
                     .apply()
             }
         }
-        recoveryPrefs.edit()
-                    .putBoolean("ksz_mtproto_proxy_healthy", false)
-                    .putString("ksz_mtproto_proxy_state", "RECOVERING")
-                    .putString("ksz_mtproto_proxy_error", "Смена сети: ожидаем стабилизации маршрута")
-                    .apply()
-            }
-            generation
-        }
+
         recoveryPrefs.edit()
             .putString("ksz_mtproto_last_transition_reason", when (event) {
                 "available" -> "Обнаружена новая сеть; проверяется доступность маршрута."
