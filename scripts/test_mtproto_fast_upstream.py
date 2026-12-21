@@ -205,7 +205,7 @@ invalidate_probe = server[invalidate_start:invalidate_end]
 if "backgroundProbeFlights.values.forEach" not in invalidate_probe:
     raise SystemExit("Underlay invalidation must complete all per-DC probe waiters")
 
-handover_start = service.index("private fun onUnderlayNetworkChanged(")
+handover_start = service.index("private fun processUnderlayNetworkChanged(")
 handover_end = service.index("@Synchronized", handover_start)
 handover = service[handover_start:handover_end]
 if "MtProtoLastGoodRouteStore.clearAll(applicationContext)" not in handover:
@@ -236,8 +236,13 @@ if "lastSelectionFailureAtMs[route.dcId]" not in connect_body or '"mtproto_dc_pr
     raise SystemExit("Same-DC waiters must reuse the failed single-flight result instead of starting another race")
 if handover.index("relay?.invalidateUpstreamSessions()") > handover.index("MtProtoLastGoodRouteStore.clearAll(applicationContext)"):
     raise SystemExit("Persistent last-good cache must be cleared after the relay generation fence")
-if "val recoveryGeneration = synchronized(underlayRecoveryStateLock)" not in handover or "underlayChangeGeneration.incrementAndGet()" not in handover:
-    raise SystemExit("Every underlay callback must advance the service recovery generation under the shared state lock")
+callback_start = service.index("private fun onUnderlayNetworkChanged(")
+callback_end = service.index("private fun processUnderlayNetworkChanged(", callback_start)
+callback_dispatch = service[callback_start:callback_end]
+if "val generation = underlayChangeGeneration.incrementAndGet()" not in callback_dispatch or "underlayEventMutex.withLock" not in callback_dispatch:
+    raise SystemExit("Underlay callbacks must advance the generation synchronously and serialize recovery work off the callback thread")
+if "if (underlayChangeGeneration.get() != recoveryGeneration) return" not in handover:
+    raise SystemExit("Queued underlay recovery must reject a superseded generation before mutating route state")
 if handover.count("underlayChangeGeneration.get() != recoveryGeneration") < 4:
     raise SystemExit("Stale handover recovery must be rejected before restart and health publication")
 if "mtproto_handover_recovery_superseded" not in handover or '"recovery_generation" to recoveryGeneration.toString()' not in handover:
