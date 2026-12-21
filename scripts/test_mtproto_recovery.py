@@ -454,3 +454,10 @@ cache_index = connect_body.index("MtProtoLastGoodRouteStore.load(eventContext, r
 dns_index = connect_body.index("resolveHost(host)")
 if cache_index > dns_index:
     raise SystemExit("MTProto must try the persisted last-good IP before endpoint DNS discovery")
+
+
+# Rejected client handshakes are summarized at a bounded five-second cadence.
+if server.count("recordHandshakeRejected(mapOf(") != 2 or "private fun recordHandshakeRejected(" not in server:
+    raise SystemExit("MTProto rejected handshakes must use the aggregate recorder")
+if '"rejected_count" to count.toString()' not in server or '"window_ms" to elapsed.toString()' not in server:
+    raise SystemExit("MTProto handshake rejection summaries must expose bounded aggregate counts")
