@@ -372,8 +372,8 @@ if 'val next = buildSelectedRouteBinding(prefs)' not in callback:
     raise SystemExit("Underlay changes must re-select the configured MTProto route")
 if 'selectedRoute = next' not in callback or 'restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)' not in callback:
     raise SystemExit("Underlay changes must rebuild the listener with the newly selected Network binding")
-if 'previous.routeName' not in callback or '"route" to next.routeName' not in callback:
-    raise SystemExit("Route handover must be visible in the event journal")
+if 'val previousRouteName = selectedRoute?.routeName ?: "none"' not in callback or '"previous_route" to previousRouteName' not in callback or '"route" to next.routeName' not in callback:
+    raise SystemExit("Route handover must record both the previous (or cleared) and newly selected route")
 
 if "verifyConnected.invoke(socket)" not in server or "VPN_SOCKET_LEAK_BLOCKED" not in server:
     raise SystemExit("TCP fallback must verify the connected VPN source before use")
