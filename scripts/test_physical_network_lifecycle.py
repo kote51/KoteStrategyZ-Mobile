@@ -51,6 +51,15 @@ if "direct_underlay_callback_failed" not in controller:
 if "direct_underlay_native_publish_failed" not in controller:
     raise SystemExit("JNI publication failures must be recorded and fail closed")
 
+
+event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
+for key in ('"component"', '"error_type"', '"code"', '"settings_count"'):
+    if key not in event_log:
+        raise SystemExit(f"Physical-network diagnostic field is not allowlisted: {key}")
+refresh_body = controller.split("private fun refreshPhysicalNetwork", 1)[1].split("private fun publishPhysicalNetworkLocked", 1)[0]
+if "runCatching { connectivity.getNetworkCapabilities(network) }" in refresh_body or "runCatching { connectivity.getLinkProperties(network) }" in refresh_body:
+    raise SystemExit("VM-fatal platform errors must not be swallowed inside the system callback")
+
 print("AWG physical-network lifecycle publication contract passed.")
 
 if "private fun rethrowIfVmFatal(failure: Throwable)" not in controller:
