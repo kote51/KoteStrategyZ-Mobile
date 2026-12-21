@@ -393,13 +393,16 @@ for item in [
     "sourceMatches",
     "Re-check after reading LinkProperties",
     "DNS can complete after Android has switched its default physical route.",
-    "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED",
-    "MTPROTO_DIRECT_NETWORK_AMBIGUOUS",
-    "candidates.size != 1 || candidates.singleOrNull() != network",
     "fun diagnosticDetails(): Map<String, String>",
+    "MtProtoDirectNetworkSelectionPolicy.select(",
+    "preferredNetworkHandle",
+    "if (!isValidatedPhysical(caps))",
+    "val networkIdentity: String get() = network.networkHandle.toString()",
 ]:
     if item not in physical_route:
-        raise SystemExit(f"DIRECT physical Network freshness guard is missing: {item}")
+        raise SystemExit(f"DIRECT sticky physical Network binding is missing: {item}")
+if "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED" in physical_route or "MTPROTO_DIRECT_NETWORK_AMBIGUOUS" in physical_route:
+    raise SystemExit("DIRECT binding must not invalidate a selected Network merely because another default/candidate appears")
 for item in [
     '"mtproto_direct_network_selection_failed"',
     '"mtproto_direct_network_selected"',
