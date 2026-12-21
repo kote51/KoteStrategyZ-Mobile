@@ -1135,9 +1135,26 @@ class AmneziaMtProtoRelayService : Service() {
                 recordSuperseded("failure")
                 return
             }
+            val directNetworkUnavailable =
+                (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
+                    mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) &&
+                    ((failure.message ?: "").contains("DIRECT_ROUTE_UNAVAILABLE") ||
+                        (failure.message ?: "").contains("DIRECT_NETWORK_UNAVAILABLE") ||
+                        (failure.message ?: "").contains("DIRECT_NETWORK_NOT_VALIDATED") ||
+                        (failure.message ?: "").contains("DIRECT_NETWORK_LOST"))
             val cleaned = relayRestartMutex.withLock {
                 if (!isCurrentGeneration()) {
                     false
+                } else if (directNetworkUnavailable && relay?.isRunning() == true) {
+                    relay?.setWaitingForNetwork(true)
+                    selectedRoute = null
+                    prefs.edit()
+                        .putBoolean("ksz_mtproto_proxy_running", true)
+                        .putBoolean("ksz_mtproto_proxy_healthy", false)
+                        .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                        .putString("ksz_mtproto_proxy_error", "Ожидаем доступную физическую сеть")
+                        .apply()
+                    true
                 } else {
                     runCatching { relay?.close() }
                     relay = null
@@ -1583,13 +1600,33 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                         return@onFailure
                     }
-                    // Route selection/rebind failed for the current underlay.
-                    // Do not leave a listener accepting clients through the previous
-                    // Network binding: close it and fail closed until a fresh route
-                    // is selected by a later network callback or explicit recovery.
+                    // A missing/invalid physical route is a recoverable waiting state,
+                    // not a reason to tear down the loopback listener. Clients are held
+                    // for at most three seconds by the listener's admission gate.
+                    val directNetworkUnavailable =
+                        (mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
+                            mode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS) &&
+                            ((error.message ?: "").contains("DIRECT_ROUTE_UNAVAILABLE") ||
+                                (error.message ?: "").contains("DIRECT_NETWORK_UNAVAILABLE") ||
+                                (error.message ?: "").contains("DIRECT_NETWORK_NOT_VALIDATED") ||
+                                (error.message ?: "").contains("DIRECT_NETWORK_LOST"))
                     val failurePublished = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != recoveryGeneration) {
                             false
+                        } else if (directNetworkUnavailable && relay?.isRunning() == true) {
+                            relay?.setWaitingForNetwork(true)
+                            selectedRoute = null
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_running", true)
+                                .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                                .putString("ksz_mtproto_proxy_error", "Ожидаем доступную физическую сеть")
+                                .putString(
+                                    "ksz_mtproto_last_transition_reason",
+                                    "Физическая сеть недоступна; локальный слушатель сохранён, ожидаем восстановления.",
+                                )
+                                .apply()
+                            true
                         } else {
                             runCatching { relay?.close() }
                             relay = null
@@ -1599,10 +1636,6 @@ class AmneziaMtProtoRelayService : Service() {
                                 .putBoolean("ksz_mtproto_proxy_healthy", false)
                                 .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
                                 .putString("ksz_mtproto_proxy_error", "UNDERLAY_ROUTE_RESELECT_FAILED")
-                                .putString(
-                                    "ksz_mtproto_last_transition_reason",
-                                    "Не удалось повторно выбрать маршрут после смены сети; релей остановлен до восстановления.",
-                                )
                                 .apply()
                             true
                         }

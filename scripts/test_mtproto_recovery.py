@@ -512,3 +512,16 @@ for item in [
 
 if "MTPROTO_DIRECT_NETWORK_AMBIGUOUS" in service or "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS" in service:
     raise SystemExit("DIRECT route must not expose an ambiguity failure for multiple validated physical Networks")
+
+# DIRECT route loss must preserve the loopback listener and bound client wait.
+for item in [
+    "fun setWaitingForNetwork(waiting: Boolean)",
+    "val waitDeadline = android.os.SystemClock.elapsedRealtime() + 3_000L",
+    "MTPROTO_WAITING_FOR_NETWORK",
+    '"ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK"',
+    "relay?.setWaitingForNetwork(true)",
+]:
+    if item not in server and item not in service:
+        raise SystemExit(f"DIRECT WAITING_FOR_NETWORK behavior missing: {item}")
+if "relay?.close()" in service[service.index("val directNetworkUnavailable"):service.index("KszEventLog.record(applicationContext, \"mtproto_network_recovery_failed\"")]:
+    raise SystemExit("DIRECT network-unavailable handover must not close the local listener")

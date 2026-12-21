@@ -57,6 +57,7 @@ class MtProtoProxyServer(
     private val maxSessionWorkers = maxConcurrentClients.also { require(it in 1..256) }
     private val clientSlots = Semaphore(maxSessionWorkers * 3)
     private val running = AtomicBoolean(false)
+    @Volatile private var waitingForNetwork = false
     @Volatile private var handlers: ExecutorService = newHandlerPool(maxConcurrentClients)
     private val clients = ConcurrentHashMap<Socket, Boolean>()
     private data class ClientRateWindow(var startedAtMs: Long, var count: Int)
@@ -193,6 +194,16 @@ class MtProtoProxyServer(
                 throw error
             }
         }
+    }
+
+    /** Keep the loopback listener bound while DIRECT has no suitable physical Network. */
+    fun setWaitingForNetwork(waiting: Boolean) {
+        waitingForNetwork = waiting
+        record(
+            "mtproto_listener_network_wait_state",
+            if (waiting) "WARN" else "INFO",
+            mapOf("waiting" to waiting.toString(), "client_wait_limit_ms" to "3000"),
+        )
     }
 
     /** True only while the loopback socket is bound and its accept loop is alive. */
@@ -493,6 +504,24 @@ class MtProtoProxyServer(
             // Once the 64-byte client init is read, keep the loopback socket open
             // while the upstream is prepared. A slow upstream must not evict Telegram.
             client.soTimeout = 0
+            if (waitingForNetwork) {
+                val waitDeadline = android.os.SystemClock.elapsedRealtime() + 3_000L
+                while (waitingForNetwork && android.os.SystemClock.elapsedRealtime() < waitDeadline) {
+                    try {
+                        Thread.sleep(25L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw IOException("MTPROTO_NETWORK_WAIT_INTERRUPTED")
+                    }
+                }
+                if (waitingForNetwork) {
+                    record("mtproto_client_waiting_for_network_expired", "WARN", mapOf(
+                        "dc" to parsed.dcId.toString(),
+                        "wait_ms" to "3000",
+                    ))
+                    throw IOException("MTPROTO_WAITING_FOR_NETWORK")
+                }
+            }
             val route = MtProtoDcRouteCatalog.route(parsed.dcId, parsed.isMedia)
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
             val breakerSnapshot = circuitBreakerFor(parsed.dcId).snapshot()
