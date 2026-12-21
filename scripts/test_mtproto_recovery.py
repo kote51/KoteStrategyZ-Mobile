@@ -512,6 +512,8 @@ for item in [
 
 if "MTPROTO_DIRECT_NETWORK_AMBIGUOUS" in service or "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS" in service:
     raise SystemExit("DIRECT route must not expose an ambiguity failure for multiple validated physical Networks")
+if "additional validated Wi-Fi/cellular candidate is not a handover" not in service:
+    raise SystemExit("DIRECT sticky Network callback policy is not documented at the callback boundary")
 
 # DIRECT route loss must preserve the loopback listener and bound client wait.
 for item in [

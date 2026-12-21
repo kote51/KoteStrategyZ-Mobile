@@ -1364,6 +1364,8 @@ class AmneziaMtProtoRelayService : Service() {
             }
             return
         }
+        // In DIRECT mode, only events for the exact bound Network may supersede
+        // recovery; an additional validated Wi-Fi/cellular candidate is not a handover.
         val currentBinding = selectedRoute
         val directMode = requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
             requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS
