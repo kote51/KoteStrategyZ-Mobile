@@ -1326,7 +1326,7 @@ class AmneziaMtProtoRelayService : Service() {
                     processUnderlayNetworkChanged(event, network, knownDetails, generation)
                 }
             } catch (failure: Throwable) {
-                if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+                if (failure is CancellationException || failure is VirtualMachineError || failure is ThreadDeath) throw failure
                 KszEventLog.record(applicationContext, "mtproto_underlay_processing_failed", "ERROR", mapOf(
                     "component" to event,
                     "error_type" to failure.javaClass.simpleName,
