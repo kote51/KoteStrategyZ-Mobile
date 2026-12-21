@@ -285,7 +285,8 @@ self_repair = service[self_repair_start:self_repair_end]
 for item in [
     "relayRestartMutex.withLock", 'restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)',
     "runHealthProbe(settings, timeoutMillis = 10_000)", "relay = null", "selectedRoute = null",
-    'putBoolean("ksz_mtproto_proxy_running", false)',
+    'putBoolean("ksz_mtproto_proxy_running", directNetworkUnavailable && relay?.isRunning() == true)',
+    'putString("ksz_mtproto_proxy_state", if (directNetworkUnavailable && relay?.isRunning() == true) "WAITING_FOR_NETWORK" else "ROUTE_ERROR")',
     "underlayChangeGeneration.get()", "underlayRecoveryStateLock",
     "mtproto_self_repair_superseded", 'recordSuperseded("health_publish")',
 ]:
