@@ -541,3 +541,20 @@ if "Прямое подключение недоступно в этой сет�
     raise SystemExit("DIRECT TCP timeout must be presented as one actionable user-facing message")
 if 'state == "WAITING_FOR_NETWORK"' not in activity:
     raise SystemExit("Telegram local relay UI must recognize WAITING_FOR_NETWORK while retaining the listener")
+
+
+# DIRECT selection policy has executable fake-ConnectivityManager and virtual-clock tests.
+direct_policy_test = Path("core/src/test/kotlin/com/kotestrategyz/core/MtProtoDirectNetworkSelectionPolicyTest.kt").read_text(encoding="utf-8")
+for item in [
+    "boundWifiSurvivesCellCapabilitiesChangeWithoutRestart",
+    "lostWifiHandsOverToValidatedCellWithoutAmbiguity",
+    "noNetworksKeepsBindingOnlyForThreeSecondGrace",
+    "simultaneousNetworksUseWifiBeforeCellularWhenNoPhysicalDefaultExists",
+    "activePhysicalNetworkOutranksTransportPreference",
+    "class VirtualClock",
+    "class FakeConnectivityManager",
+]:
+    if item not in direct_policy_test:
+        raise SystemExit(f"DIRECT virtual-clock/network selection regression missing: {item}")
+if "MtProtoDirectNetworkSelectionPolicy.select(" not in Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8"):
+    raise SystemExit("Android DIRECT selector is not using the tested core network policy")

@@ -98,36 +98,32 @@ internal class MtProtoPhysicalNetworkRoute(
             preferredNetworkHandle: Long? = null,
         ): MtProtoPhysicalNetworkRoute {
             @Suppress("DEPRECATION")
-            val candidates = connectivity.allNetworks.mapNotNull { candidate ->
-                val caps = connectivity.getNetworkCapabilities(candidate) ?: return@mapNotNull null
-                if (isValidatedPhysical(caps)) candidate else null
-            }
-
-            // Preserve the exact bound Network while it remains suitable. This
-            // deliberately precedes activeNetwork so a second live underlay cannot
-            // steal an established DIRECT route.
-            val sticky = preferredNetworkHandle?.let { handle ->
-                candidates.firstOrNull { it.networkHandle == handle }
-            }
-            if (sticky != null) return MtProtoPhysicalNetworkRoute(connectivity, sticky)
-
-            // New selection: prefer Android's active default when it is physical,
-            // then Wi-Fi, cellular, and finally Ethernet. Multiple networks are normal.
+            val androidNetworks = connectivity.allNetworks
             val active = connectivity.activeNetwork
-            val activeCaps = active?.let(connectivity::getNetworkCapabilities)
-            if (active != null && activeCaps != null && isValidatedPhysical(activeCaps)) {
-                return MtProtoPhysicalNetworkRoute(connectivity, active)
-            }
-            val selected = candidates.minByOrNull { candidate ->
-                val caps = connectivity.getNetworkCapabilities(candidate)
-                when {
-                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 0
-                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 1
-                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2
-                    else -> 3
+            val candidates = androidNetworks.mapNotNull { candidate ->
+                val caps = connectivity.getNetworkCapabilities(candidate) ?: return@mapNotNull null
+                val transport = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> com.kotestrategyz.core.MtProtoPhysicalTransport.WIFI
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> com.kotestrategyz.core.MtProtoPhysicalTransport.CELLULAR
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> com.kotestrategyz.core.MtProtoPhysicalTransport.ETHERNET
+                    else -> com.kotestrategyz.core.MtProtoPhysicalTransport.OTHER
                 }
-            } ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
-            return MtProtoPhysicalNetworkRoute(connectivity, selected)
+                com.kotestrategyz.core.MtProtoDirectNetworkCandidate(
+                    networkHandle = candidate.networkHandle,
+                    transport = transport,
+                    validated = isValidatedPhysical(caps),
+                    vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                    active = candidate == active,
+                )
+            }
+            val selected = com.kotestrategyz.core.MtProtoDirectNetworkSelectionPolicy.select(
+                candidates,
+                preferredNetworkHandle,
+            ) ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
+            val network = androidNetworks.firstOrNull { it.networkHandle == selected.networkHandle }
+                ?: active?.takeIf { it.networkHandle == selected.networkHandle }
+                ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
+            return MtProtoPhysicalNetworkRoute(connectivity, network)
         }
 
         private fun isValidatedPhysical(caps: NetworkCapabilities): Boolean =
