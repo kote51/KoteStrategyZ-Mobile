@@ -63,9 +63,7 @@ once(
     "            try {\n"
     "                listener.onUnderlayChanged(event, tunnelUp, validatedNetworkCount, wifiPresent,\n"
     "                        cellularPresent, ipv4NetworkCount, ipv6NetworkCount);\n"
-    "            } catch (final RuntimeException e) {\n"
-    "                Log.w(TAG, \"KSZ underlay observer callback failed\", e);\n"
-    "            }\n"
+    "            } catch (final VirtualMachineError | ThreadDeath fatal) {\n"\n    "                throw fatal;\n"\n    "            } catch (final Throwable failure) {\n"\n    "                Log.w(TAG, \\"KSZ underlay observer callback failed: \\" + failure.getClass().getSimpleName());\n"            }\n"
     "        }\n"
     "    }\n",
     "listener API",
@@ -75,7 +73,7 @@ once(
     "            currentConfig = config;\n",
     "            currentTunnel = tunnel;\n"
     "            currentConfig = config;\n"
-    "            service.publishUnderlaySnapshot(\"TUN_UP\");\n",
+    "            service.safePublishUnderlaySnapshot(\"TUN_UP\");\n",
     "TUN-up snapshot",
 )
 once(
@@ -86,7 +84,7 @@ once(
     "            awgTurnOff(handleToClose);\n"
     "            try {\n"
     "                final VpnService service = vpnService.get(0, TimeUnit.NANOSECONDS);\n"
-    "                service.publishUnderlaySnapshot(\"TUN_DOWN\");\n"
+    "                service.safePublishUnderlaySnapshot(\"TUN_DOWN\");\n"
     "                service.stopSelf();\n"
     "            } catch (final TimeoutException ignored) { }\n",
     "TUN-down snapshot",
@@ -104,23 +102,23 @@ once(
     "            connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);\n"
     "            if (connectivityManager == null || underlayCallback != null) return;\n"
     "            underlayCallback = new ConnectivityManager.NetworkCallback() {\n"
-    "                @Override public void onAvailable(final Network network) { synchronized (VpnService.this) { defaultUnderlayNetwork = network; publishUnderlaySnapshot(\"AVAILABLE\"); } }\n"
-    "                @Override public void onLost(final Network network) { synchronized (VpnService.this) { if (network.equals(defaultUnderlayNetwork)) defaultUnderlayNetwork = null; publishUnderlaySnapshot(\"LOST\"); } }\n"
-    "                @Override public void onCapabilitiesChanged(final Network network, final NetworkCapabilities caps) { publishUnderlaySnapshot(\"CAPABILITIES_CHANGED\"); }\n"
-    "                @Override public void onLinkPropertiesChanged(final Network network, final LinkProperties links) { publishUnderlaySnapshot(\"LINK_PROPERTIES_CHANGED\"); }\n"
+    "                @Override public void onAvailable(final Network network) { synchronized (VpnService.this) { defaultUnderlayNetwork = network; safePublishUnderlaySnapshot(\"AVAILABLE\"); } }\n"
+    "                @Override public void onLost(final Network network) { synchronized (VpnService.this) { if (network.equals(defaultUnderlayNetwork)) defaultUnderlayNetwork = null; safePublishUnderlaySnapshot(\"LOST\"); } }\n"
+    "                @Override public void onCapabilitiesChanged(final Network network, final NetworkCapabilities caps) { safePublishUnderlaySnapshot(\"CAPABILITIES_CHANGED\"); }\n"
+    "                @Override public void onLinkPropertiesChanged(final Network network, final LinkProperties links) { safePublishUnderlaySnapshot(\"LINK_PROPERTIES_CHANGED\"); }\n"
     "            };\n"
     "            physicalUnderlayCallback = new ConnectivityManager.NetworkCallback() {\n"
-    "                @Override public void onAvailable(final Network network) { publishUnderlaySnapshot(\"PHYSICAL_AVAILABLE\"); }\n"
-    "                @Override public void onLost(final Network network) { publishUnderlaySnapshot(\"PHYSICAL_LOST\"); }\n"
-    "                @Override public void onCapabilitiesChanged(final Network network, final NetworkCapabilities caps) { publishUnderlaySnapshot(\"PHYSICAL_CAPABILITIES_CHANGED\"); }\n"
-    "                @Override public void onLinkPropertiesChanged(final Network network, final LinkProperties links) { publishUnderlaySnapshot(\"PHYSICAL_LINK_PROPERTIES_CHANGED\"); }\n"
+    "                @Override public void onAvailable(final Network network) { safePublishUnderlaySnapshot(\"PHYSICAL_AVAILABLE\"); }\n"
+    "                @Override public void onLost(final Network network) { safePublishUnderlaySnapshot(\"PHYSICAL_LOST\"); }\n"
+    "                @Override public void onCapabilitiesChanged(final Network network, final NetworkCapabilities caps) { safePublishUnderlaySnapshot(\"PHYSICAL_CAPABILITIES_CHANGED\"); }\n"
+    "                @Override public void onLinkPropertiesChanged(final Network network, final LinkProperties links) { safePublishUnderlaySnapshot(\"PHYSICAL_LINK_PROPERTIES_CHANGED\"); }\n"
     "            };\n"
     "            try {\n"
     "                connectivityManager.registerDefaultNetworkCallback(underlayCallback);\n"
     "                connectivityManager.registerNetworkCallback(new NetworkRequest.Builder()\n"
     "                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)\n"
     "                        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), physicalUnderlayCallback);\n"
-    "                publishUnderlaySnapshot(\"CALLBACK_REGISTERED\");\n"
+    "                safePublishUnderlaySnapshot(\"CALLBACK_REGISTERED\");\n"
     "            } catch (final RuntimeException e) {\n"
     "                try { if (underlayCallback != null) connectivityManager.unregisterNetworkCallback(underlayCallback); } catch (final RuntimeException ignored) { }\n"
     "                try { if (physicalUnderlayCallback != null) connectivityManager.unregisterNetworkCallback(physicalUnderlayCallback); } catch (final RuntimeException ignored) { }\n"
@@ -141,7 +139,7 @@ once(
     "            defaultUnderlayNetwork = null;\n"
     "            connectivityManager = null;\n"
     "        }\n\n"
-    "        private synchronized void publishUnderlaySnapshot(final String event) {\n"
+    "        private void safePublishUnderlaySnapshot(final String event) {\n"    "            try { publishUnderlaySnapshot(event); }\n"    "            catch (final VirtualMachineError | ThreadDeath fatal) { throw fatal; }\n"    "            catch (final Throwable failure) { Log.w(TAG, \\"KSZ AWG underlay snapshot failed: \\" + failure.getClass().getSimpleName()); }\n"    "        }\n\n"    "        private synchronized void publishUnderlaySnapshot(final String event) {\n"
     "            final GoBackend backend = owner;\n"
     "            final ConnectivityManager manager = connectivityManager;\n"
     "            if (backend == null || manager == null) return;\n"
@@ -165,7 +163,7 @@ once(
     "            }\n"
     "            backend.dispatchUnderlayChanged(event, backend.currentTunnel != null, validated, wifi, cellular, ipv4, ipv6);\n"
     "        }\n\n"
-    "        public void notifyTunnelStateChanged(final String event) { publishUnderlaySnapshot(event); }\n",
+    "        public void notifyTunnelStateChanged(final String event) { safePublishUnderlaySnapshot(event); }\n",
     "VpnService observer",
 )
 once(
