@@ -57,4 +57,23 @@ for token in ['"tunnel_up"', '"ipv6_count"']:
 if "VERIFIED_AWG" in backend or "route verified" in backend.lower():
     raise SystemExit("Physical network observation must not be mislabeled as verified AWG DNS routing")
 
+
+# The Android NetworkCallback boundary must also contain failures in the AWG-owned
+# GoBackend observer, including the JNI underlay notification added by the next patch.
+for token in (
+    "private void safePublishUnderlaySnapshot(final String event)",
+    "safePublishUnderlaySnapshot(\\\"AVAILABLE\\\")",
+    "safePublishUnderlaySnapshot(\\\"LOST\\\")",
+    "safePublishUnderlaySnapshot(\\\"CAPABILITIES_CHANGED\\\")",
+    "safePublishUnderlaySnapshot(\\\"LINK_PROPERTIES_CHANGED\\\")",
+    "safePublishUnderlaySnapshot(\\\"PHYSICAL_AVAILABLE\\\")",
+    "safePublishUnderlaySnapshot(\\\"PHYSICAL_LOST\\\")",
+    "catch (final VirtualMachineError | ThreadDeath fatal)",
+    "catch (final Throwable failure)",
+):
+    if token not in backend:
+        raise SystemExit(f"AWG system callback is not protected against backend/JNI failures: {token}")
+if "publishUnderlaySnapshot(\\\"AVAILABLE\\\")" in backend or "publishUnderlaySnapshot(\\\"PHYSICAL_AVAILABLE\\\")" in backend:
+    raise SystemExit("Raw snapshot publication must not be called directly from system callbacks")
+
 print("AWG VpnService lifecycle-owned physical underlay observer contract passed.")
