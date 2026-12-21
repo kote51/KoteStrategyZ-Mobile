@@ -489,17 +489,20 @@ if '"rejected_count" to count.toString()' not in server or '"window_ms" to elaps
 
 # DIRECT physical network selection is sticky and deterministic across concurrent underlays.
 physical_route = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
+core_direct_policy = Path("core/src/main/kotlin/com/kotestrategyz/core/MtProtoDirectNetworkSelectionPolicy.kt").read_text(encoding="utf-8")
 for item in [
     "preferredNetworkHandle: Long? = null",
-    "val sticky = preferredNetworkHandle?.let",
-    "candidates.firstOrNull { it.networkHandle == handle }",
-    "NetworkCapabilities.TRANSPORT_WIFI) == true -> 0",
-    "NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 1",
-    "NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2",
-    "MTPROTO_DIRECT_NETWORK_UNAVAILABLE",
+    "preferredNetworkHandle?.let",
+    "suitable.firstOrNull { it.active }",
+    "MtProtoPhysicalTransport.WIFI -> 0",
+    "MtProtoPhysicalTransport.CELLULAR -> 1",
+    "MtProtoPhysicalTransport.ETHERNET -> 2",
+    "INVALID_NETWORK_GRACE_MS: Long = 3_000L",
 ]:
-    if item not in physical_route:
+    if item not in core_direct_policy:
         raise SystemExit(f"DIRECT physical selection policy missing: {item}")
+if "MtProtoDirectNetworkSelectionPolicy.select(" not in physical_route:
+    raise SystemExit("Android DIRECT selection must use the tested core policy")
 if "MTPROTO_DIRECT_NETWORK_AMBIGUOUS" in physical_route:
     raise SystemExit("DIRECT physical selection must never fail just because multiple validated networks exist")
 if "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED" in physical_route:
