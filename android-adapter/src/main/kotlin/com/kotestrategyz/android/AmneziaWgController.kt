@@ -189,6 +189,20 @@ object AmneziaWgController {
      * An exception escaping a callback can terminate the app process, so contain
      * failures at this boundary and leave physical DIRECT admission fail-closed.
      */
+    private fun rethrowIfVmFatal(failure: Throwable) {
+        if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+    }
+
+    /** Native publication is best-effort; callers must revoke the Java binder on failure. */
+    private fun tryPublishNativePhysicalNetworkSelection(networkId: Int, generation: Long): Throwable? =
+        try {
+            backend?.publishPhysicalNetworkSelection(networkId, generation)
+            null
+        } catch (failure: Throwable) {
+            rethrowIfVmFatal(failure)
+            failure
+        }
+
     private inline fun safelyHandlePhysicalNetworkCallback(
         callback: String,
         network: Network,
@@ -197,14 +211,20 @@ object AmneziaWgController {
         try {
             action()
         } catch (failure: Throwable) {
-            // Do not suppress VM-fatal conditions; contain application/backend
-            // exceptions and JNI linkage failures only.
-            if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
-            val generation = physicalNetworkGeneration.incrementAndGet()
+            rethrowIfVmFatal(failure)
             synchronized(physicalNetworkLock) {
+                // Allocate the generation while holding the same lock as normal
+                // publication. A racing callback cannot publish a newer selection
+                // between this invalidation and the Java-side clear.
+                val generation = physicalNetworkGeneration.incrementAndGet()
                 physicalNetworks.remove(network.hashCode())
-                runCatching { KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation) }
-                runCatching { backend?.publishPhysicalNetworkSelection(-1, generation) }
+                try {
+                    KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation)
+                } catch (clearFailure: Throwable) {
+                    rethrowIfVmFatal(clearFailure)
+                    failure.addSuppressed(clearFailure)
+                }
+                tryPublishNativePhysicalNetworkSelection(-1, generation)?.let(failure::addSuppressed)
             }
             physicalNetworkAppContext?.let { context ->
                 KszEventLog.record(context, "direct_underlay_callback_failed", "ERROR", mapOf(
@@ -245,18 +265,24 @@ object AmneziaWgController {
         )
         // Publish the exact same identity/generation to Go. A rejected or
         // ambiguous Android selection clears the native admission state.
-        try {
-            backend?.publishPhysicalNetworkSelection(
-                if (result == KszPhysicalNetworkSocketBinder.OK) selected?.hashCode()?.and(Int.MAX_VALUE) ?: -1 else -1,
-                generation,
-            )
-        } catch (failure: Throwable) {
-            // JNI/backend publication is not allowed to escape a ConnectivityManager
-            // callback. Revoke the Java-side selection before returning.
+        val nativeNetworkId =
+            if (result == KszPhysicalNetworkSocketBinder.OK) selected?.hashCode()?.and(Int.MAX_VALUE) ?: -1 else -1
+        val publishFailure = tryPublishNativePhysicalNetworkSelection(nativeNetworkId, generation)
+        if (publishFailure != null) {
+            // Revoke the Java binder first: even if Go/JNI cannot accept the clear,
+            // bindSocketFd() will reject every stale native request as unavailable.
             val failedGeneration = physicalNetworkGeneration.incrementAndGet()
-            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(failedGeneration)
-            KszEventLog.record(physicalNetworkAppContext ?: return, "direct_underlay_native_publish_failed", "ERROR",
-                mapOf("exception" to failure.javaClass.simpleName))
+            try {
+                KszPhysicalNetworkSocketBinder.clearSelectedNetwork(failedGeneration)
+            } catch (clearFailure: Throwable) {
+                rethrowIfVmFatal(clearFailure)
+                publishFailure.addSuppressed(clearFailure)
+            }
+            tryPublishNativePhysicalNetworkSelection(-1, failedGeneration)?.let(publishFailure::addSuppressed)
+            physicalNetworkAppContext?.let { context ->
+                KszEventLog.record(context, "direct_underlay_native_publish_failed", "ERROR",
+                    mapOf("exception" to publishFailure.javaClass.simpleName))
+            }
             return
         }
         if (result != KszPhysicalNetworkSocketBinder.OK) {
@@ -284,19 +310,38 @@ object AmneziaWgController {
     }
 
     private fun stopPhysicalNetworkPublication() {
+        var cleanupFailure: Throwable? = null
         synchronized(physicalNetworkLock) {
             val connectivity = physicalNetworkConnectivity
             val callback = physicalNetworkCallback
             if (connectivity != null && callback != null) {
-                runCatching { connectivity.unregisterNetworkCallback(callback) }
+                try {
+                    connectivity.unregisterNetworkCallback(callback)
+                } catch (failure: Throwable) {
+                    rethrowIfVmFatal(failure)
+                    cleanupFailure = failure
+                }
             }
             physicalNetworkCallback = null
             physicalNetworkConnectivity = null
             physicalNetworkAppContext = null
             physicalNetworks.clear()
             val generation = physicalNetworkGeneration.incrementAndGet()
-            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation)
-            backend?.publishPhysicalNetworkSelection(-1, generation)
+            try {
+                KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation)
+            } catch (failure: Throwable) {
+                rethrowIfVmFatal(failure)
+                if (cleanupFailure == null) cleanupFailure = failure else cleanupFailure?.addSuppressed(failure)
+            }
+            tryPublishNativePhysicalNetworkSelection(-1, generation)?.let { failure ->
+                if (cleanupFailure == null) cleanupFailure = failure else cleanupFailure?.addSuppressed(failure)
+            }
+        }
+        cleanupFailure?.let { failure ->
+            physicalNetworkAppContext?.let { context ->
+                KszEventLog.record(context, "direct_underlay_stop_cleanup_failed", "ERROR",
+                    mapOf("exception" to failure.javaClass.simpleName))
+            }
         }
     }
 
