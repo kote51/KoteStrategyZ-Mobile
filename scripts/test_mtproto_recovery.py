@@ -409,6 +409,12 @@ if failure_handler.find("relay = null") < 0 or failure_handler.find("selectedRou
     raise SystemExit("Current handover failure leaves a stale relay binding active")
 
 
+
+if 'selectedRoute?.routeName ?: "none"' not in handover:
+    raise SystemExit("A later underlay callback must recover even after an earlier failed handover cleared selectedRoute")
+if 'selectedRoute\n                        ?: throw java.io.IOException("MTPROTO_ROUTE_NOT_SELECTED")' in handover:
+    raise SystemExit("A missing previous route must not permanently block recovery after fail-closed reset")
+
 # AUTO route changes are fenced by the underlay generation and publish the
 # selected binding only after the replacement listener has started.
 auto_start = service.index("// AUTO continuously prefers AWG")
