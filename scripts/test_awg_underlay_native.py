@@ -256,4 +256,21 @@ for token in (
     if token not in relay_service:
         raise SystemExit(f"Transient AWG pre-bind retry contract is incomplete: {token}")
 
+
+# The JNI underlay refresh runs inside publishUnderlaySnapshot(), which is
+# invoked only through the guarded entry point from Android system callbacks.
+for token in (
+    "private void safePublishUnderlaySnapshot(final String event)",
+    "catch (final VirtualMachineError | ThreadDeath fatal)",
+    "catch (final Throwable failure)",
+    'safePublishUnderlaySnapshot("AVAILABLE")',
+    'safePublishUnderlaySnapshot("PHYSICAL_AVAILABLE")',
+):
+    if token not in backend:
+        raise SystemExit(f"Generated AWG callback guard is missing: {token}")
+snapshot_start = backend.index("private synchronized void publishUnderlaySnapshot(final String event)")
+snapshot_end = backend.index("public void notifyTunnelStateChanged", snapshot_start)
+if "awgNotifyUnderlayChanged(backend.currentTunnelHandle)" not in backend[snapshot_start:snapshot_end]:
+    raise SystemExit("JNI underlay refresh is no longer inside the guarded AWG snapshot path")
+
 print("Android-to-Go AWG underlay invalidation and physical TCP pre-connect bind contract passed.")
