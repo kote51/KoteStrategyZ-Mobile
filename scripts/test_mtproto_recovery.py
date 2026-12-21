@@ -434,3 +434,12 @@ if "next to generation" not in auto_block or "switchedGeneration" not in auto_bl
 # AUTO prefers a verified AWG tunnel and never races DIRECT against it.
 if "AUTO is AWG-first" not in route_binding:
     raise SystemExit("AUTO must not race DIRECT while AWG is ready")
+
+# A DNS/readiness status must never veto a valid local Obfuscated2 client.
+server_admission_start = server.index('val admissionReason = when {')
+server_admission_end = server.index('val selected = connectRelay(route, handshake)', server_admission_start)
+server_admission = server[server_admission_start:server_admission_end]
+if 'awaitUpstreamReady' in server_admission or 'upstream_not_ready' in server_admission:
+    raise SystemExit("Synthetic upstream readiness must not block client admission")
+if 'mtproto_client_wait_exceeded' not in server or 'upstreamWaitMs > 3_000L' not in server:
+    raise SystemExit("MTProto clients must report upstream waits exceeding three seconds")
