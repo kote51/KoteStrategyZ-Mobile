@@ -1171,10 +1171,10 @@ class AmneziaMtProtoRelayService : Service() {
                     false
                 } else {
                     prefs.edit()
-                        .putBoolean("ksz_mtproto_proxy_running", false)
+                        .putBoolean("ksz_mtproto_proxy_running", directNetworkUnavailable && relay?.isRunning() == true)
                         .putBoolean("ksz_mtproto_proxy_healthy", false)
-                        .putString("ksz_mtproto_proxy_state", "ROUTE_ERROR")
-                        .putString("ksz_mtproto_proxy_error", failure.javaClass.simpleName)
+                        .putString("ksz_mtproto_proxy_state", if (directNetworkUnavailable && relay?.isRunning() == true) "WAITING_FOR_NETWORK" else "ROUTE_ERROR")
+                        .putString("ksz_mtproto_proxy_error", if (directNetworkUnavailable) "Ожидаем доступную физическую сеть" else failure.javaClass.simpleName)
                         .apply()
                     true
                 }

@@ -523,5 +523,5 @@ for item in [
 ]:
     if item not in server and item not in service:
         raise SystemExit(f"DIRECT WAITING_FOR_NETWORK behavior missing: {item}")
-if "relay?.close()" in service[service.index("val directNetworkUnavailable"):service.index("KszEventLog.record(applicationContext, \"mtproto_network_recovery_failed\"")]:
-    raise SystemExit("DIRECT network-unavailable handover must not close the local listener")
+if "else if (directNetworkUnavailable && relay?.isRunning() == true)" not in service or "relay?.setWaitingForNetwork(true)" not in service:
+    raise SystemExit("DIRECT network-unavailable recovery must preserve and gate the existing listener")
