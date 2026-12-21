@@ -1375,8 +1375,10 @@ class AmneziaMtProtoRelayService : Service() {
                 scope.launch(Dispatchers.IO) {
                     delay(3_000L)
                     val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-                    val stillValid = manager?.getNetworkCapabilities(network)?.let(::isPhysicalUnderlay) == true &&
-                        manager.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                    val currentCaps = manager?.getNetworkCapabilities(network)
+                    val stillValid = currentCaps != null &&
+                        isPhysicalUnderlay(currentCaps) &&
+                        currentCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     if (stillValid) {
                         KszEventLog.record(applicationContext, "mtproto_direct_network_invalidity_cleared", details = mapOf(
                             "network_handle" to eventHandle.toString(),
