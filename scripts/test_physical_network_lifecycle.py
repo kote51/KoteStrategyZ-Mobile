@@ -33,4 +33,22 @@ if source.count("startPhysicalNetworkPublication(context.applicationContext)") !
 if source.count("stopPhysicalNetworkPublication()") < 3:
     raise SystemExit("Expected cleanup on connect failure and both disconnect paths")
 
+
+controller = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
+for callback in (
+    'safelyHandlePhysicalNetworkCallback("available", network)',
+    'safelyHandlePhysicalNetworkCallback("capabilities_changed", network)',
+    'safelyHandlePhysicalNetworkCallback("link_properties_changed", network)',
+    'safelyHandlePhysicalNetworkCallback("lost", network)',
+):
+    if callback not in controller:
+        raise SystemExit(f"Physical-network callback is not exception-contained: {callback}")
+
+if "private inline fun safelyHandlePhysicalNetworkCallback(" not in controller:
+    raise SystemExit("Missing exception boundary for system-managed network callbacks")
+if "direct_underlay_callback_failed" not in controller:
+    raise SystemExit("Callback failures must be recorded in diagnostics")
+if "direct_underlay_native_publish_failed" not in controller:
+    raise SystemExit("JNI publication failures must be recorded and fail closed")
+
 print("AWG physical-network lifecycle publication contract passed.")
