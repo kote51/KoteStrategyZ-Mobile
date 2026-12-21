@@ -82,58 +82,52 @@ internal class MtProtoPhysicalNetworkRoute(
     }
 
     private fun requireStillSelectedAndValidated() {
+        // A DIRECT route is sticky: once bound, another validated Network becoming
+        // Android's default must not invalidate sockets already bound to this one.
+        // Only loss or loss of physical/validated capabilities invalidates the binding.
         val caps = connectivity.getNetworkCapabilities(network)
             ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_LOST")
-        if (!isValidatedPhysical(caps)) throw java.io.IOException("MTPROTO_DIRECT_NETWORK_NOT_VALIDATED")
-
-        val active = connectivity.activeNetwork
-        val activeCaps = active?.let(connectivity::getNetworkCapabilities)
-        if (active != null && activeCaps != null && isValidatedPhysical(activeCaps)) {
-            if (active != network) throw java.io.IOException("MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED")
-            return
+        if (!isValidatedPhysical(caps)) {
+            throw java.io.IOException("MTPROTO_DIRECT_NETWORK_NOT_VALIDATED")
         }
-
-        // If a VPN is Android's default, only a single validated physical
-        // underlay is safe to use. Two live underlays are ambiguous, even if
-        // this object still references one that remains VALIDATED.
-        if (activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-            @Suppress("DEPRECATION")
-            val candidates = connectivity.allNetworks.filter { candidate ->
-                val candidateCaps = connectivity.getNetworkCapabilities(candidate) ?: return@filter false
-                isValidatedPhysical(candidateCaps)
-            }
-            if (candidates.size != 1 || candidates.singleOrNull() != network) {
-                throw java.io.IOException(
-                    if (candidates.size > 1) "MTPROTO_DIRECT_NETWORK_AMBIGUOUS"
-                    else "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED",
-                )
-            }
-            return
-        }
-        throw java.io.IOException("MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED")
     }
 
     companion object {
-        fun selectDefaultValidated(connectivity: ConnectivityManager): MtProtoPhysicalNetworkRoute {
-            // activeNetwork is Android's selected default route when no VPN owns
-            // the default. Do not accept it unless it is a validated physical link.
+        fun selectDefaultValidated(
+            connectivity: ConnectivityManager,
+            preferredNetworkHandle: Long? = null,
+        ): MtProtoPhysicalNetworkRoute {
+            @Suppress("DEPRECATION")
+            val candidates = connectivity.allNetworks.mapNotNull { candidate ->
+                val caps = connectivity.getNetworkCapabilities(candidate) ?: return@mapNotNull null
+                if (isValidatedPhysical(caps)) candidate else null
+            }
+
+            // Preserve the exact bound Network while it remains suitable. This
+            // deliberately precedes activeNetwork so a second live underlay cannot
+            // steal an established DIRECT route.
+            val sticky = preferredNetworkHandle?.let { handle ->
+                candidates.firstOrNull { it.networkHandle == handle }
+            }
+            if (sticky != null) return MtProtoPhysicalNetworkRoute(connectivity, sticky)
+
+            // New selection: prefer Android's active default when it is physical,
+            // then Wi-Fi, cellular, and finally Ethernet. Multiple networks are normal.
             val active = connectivity.activeNetwork
             val activeCaps = active?.let(connectivity::getNetworkCapabilities)
             if (active != null && activeCaps != null && isValidatedPhysical(activeCaps)) {
                 return MtProtoPhysicalNetworkRoute(connectivity, active)
             }
-
-            // With an active VPN, activeNetwork is the VPN itself and must never
-            // be bound as a "physical" direct route. A single validated underlay
-            // is still unambiguous; multiple underlays require explicit selection.
-            @Suppress("DEPRECATION")
-            val candidates = connectivity.allNetworks.filter { network ->
-                val caps = connectivity.getNetworkCapabilities(network) ?: return@filter false
-                isValidatedPhysical(caps)
-            }
-            if (candidates.isEmpty()) throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
-            if (candidates.size != 1) throw java.io.IOException("MTPROTO_DIRECT_NETWORK_AMBIGUOUS")
-            return MtProtoPhysicalNetworkRoute(connectivity, candidates.single())
+            val selected = candidates.minByOrNull { candidate ->
+                val caps = connectivity.getNetworkCapabilities(candidate)
+                when {
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 0
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 1
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2
+                    else -> 3
+                }
+            } ?: throw java.io.IOException("MTPROTO_DIRECT_NETWORK_UNAVAILABLE")
+            return MtProtoPhysicalNetworkRoute(connectivity, selected)
         }
 
         private fun isValidatedPhysical(caps: NetworkCapabilities): Boolean =

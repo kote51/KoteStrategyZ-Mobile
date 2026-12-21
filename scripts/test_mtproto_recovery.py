@@ -479,3 +479,33 @@ if server.count("recordHandshakeRejected(mapOf(") != 2 or "private fun recordHan
     raise SystemExit("MTProto rejected handshakes must use the aggregate recorder")
 if '"rejected_count" to count.toString()' not in server or '"window_ms" to elapsed.toString()' not in server:
     raise SystemExit("MTProto handshake rejection summaries must expose bounded aggregate counts")
+
+
+# DIRECT physical network selection is sticky and deterministic across concurrent underlays.
+physical_route = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoPhysicalNetworkRoute.kt").read_text(encoding="utf-8")
+for item in [
+    "preferredNetworkHandle: Long? = null",
+    "val sticky = preferredNetworkHandle?.let",
+    "candidates.firstOrNull { it.networkHandle == handle }",
+    "NetworkCapabilities.TRANSPORT_WIFI) == true -> 0",
+    "NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 1",
+    "NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2",
+    "MTPROTO_DIRECT_NETWORK_UNAVAILABLE",
+]:
+    if item not in physical_route:
+        raise SystemExit(f"DIRECT physical selection policy missing: {item}")
+if "MTPROTO_DIRECT_NETWORK_AMBIGUOUS" in physical_route:
+    raise SystemExit("DIRECT physical selection must never fail just because multiple validated networks exist")
+if "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED" in physical_route:
+    raise SystemExit("A live sticky DIRECT Network must not be invalidated by a different activeNetwork")
+
+# Other networks cannot supersede a live DIRECT binding; loss is debounced for 3 seconds.
+for item in [
+    "sticky_direct_network_binding",
+    "bound_network_remains_validated",
+    "delay(3_000L)",
+    'onUnderlayNetworkChanged("invalidated", network, knownDetails)',
+    "MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity, stickyDirectHandle)",
+]:
+    if item not in service:
+        raise SystemExit(f"DIRECT sticky handover guard missing: {item}")

@@ -863,8 +863,17 @@ class AmneziaMtProtoRelayService : Service() {
                 "fallback" to "validated_physical_network_only",
             ))
         }
+        val stickyDirectHandle = selectedRoute
+            ?.takeIf {
+                it.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK &&
+                    it.mode == mode &&
+                    it.routeIdentity.startsWith("physical:")
+            }
+            ?.routeIdentity
+            ?.substringAfter("physical:")
+            ?.toLongOrNull()
         val physicalSelection = runCatching {
-            MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity)
+            MtProtoPhysicalNetworkRoute.selectDefaultValidated(connectivity, stickyDirectHandle)
         }
         val physical = physicalSelection.getOrNull()
         if (physical == null) {
@@ -1338,6 +1347,47 @@ class AmneziaMtProtoRelayService : Service() {
                 ))
             }
             return
+        }
+        val currentBinding = selectedRoute
+        val directMode = requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
+            requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS
+        if (directMode && currentBinding?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) {
+            val boundHandle = currentBinding.routeIdentity.substringAfter("physical:").toLongOrNull()
+            val eventHandle = network.networkHandle
+            if (boundHandle != eventHandle) {
+                KszEventLog.record(applicationContext, "mtproto_underlay_change_ignored", "INFO", mapOf(
+                    "event" to event,
+                    "network_handle" to eventHandle.toString(),
+                    "bound_network_handle" to (boundHandle?.toString() ?: "unknown"),
+                    "reason" to "sticky_direct_network_binding",
+                ))
+                return
+            }
+            if (event == "capabilities_changed" && knownDetails?.second == true) {
+                KszEventLog.record(applicationContext, "mtproto_underlay_change_ignored", "INFO", mapOf(
+                    "event" to event,
+                    "network_handle" to eventHandle.toString(),
+                    "reason" to "bound_network_remains_validated",
+                ))
+                return
+            }
+            if (event == "capabilities_lost" || (event == "capabilities_changed" && knownDetails?.second == false)) {
+                scope.launch(Dispatchers.IO) {
+                    delay(3_000L)
+                    val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    val stillValid = manager?.getNetworkCapabilities(network)?.let(::isPhysicalUnderlay) == true &&
+                        manager.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                    if (stillValid) {
+                        KszEventLog.record(applicationContext, "mtproto_direct_network_invalidity_cleared", details = mapOf(
+                            "network_handle" to eventHandle.toString(),
+                            "window_ms" to "3000",
+                        ))
+                    } else {
+                        onUnderlayNetworkChanged("invalidated", network, knownDetails)
+                    }
+                }
+                return
+            }
         }
         val generation = underlayChangeGeneration.incrementAndGet()
         scope.launch(Dispatchers.IO) {
