@@ -237,8 +237,10 @@ object AmneziaWgController {
 
     private fun refreshPhysicalNetwork(network: Network) {
         val connectivity = physicalNetworkConnectivity ?: return
-        val capabilities = runCatching { connectivity.getNetworkCapabilities(network) }.getOrNull()
-        val links = runCatching { connectivity.getLinkProperties(network) }.getOrNull()
+        // Let non-fatal platform errors reach the callback boundary for one
+        // consistent fail-closed invalidation; never swallow VM-fatal failures.
+        val capabilities = connectivity.getNetworkCapabilities(network)
+        val links = connectivity.getLinkProperties(network)
         val eligible = capabilities != null && links != null &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
