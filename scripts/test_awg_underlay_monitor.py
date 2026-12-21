@@ -24,8 +24,8 @@ required_backend = [
     "@Override public void onLost",
     "@Override public void onCapabilitiesChanged",
     "@Override public void onLinkPropertiesChanged",
-    'service.publishUnderlaySnapshot("TUN_UP")',
-    'service.publishUnderlaySnapshot("TUN_DOWN")',
+    'service.safePublishUnderlaySnapshot("TUN_UP")',
+    'service.safePublishUnderlaySnapshot("TUN_DOWN")',
     "unregisterUnderlayCallback();",
     "caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)",
     "caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)",
@@ -68,12 +68,18 @@ for token in (
     'safePublishUnderlaySnapshot("LINK_PROPERTIES_CHANGED")',
     'safePublishUnderlaySnapshot("PHYSICAL_AVAILABLE")',
     'safePublishUnderlaySnapshot("PHYSICAL_LOST")',
+    'safePublishUnderlaySnapshot("PHYSICAL_CAPABILITIES_CHANGED")',
+    'safePublishUnderlaySnapshot("PHYSICAL_LINK_PROPERTIES_CHANGED")',
     "catch (final VirtualMachineError | ThreadDeath fatal)",
     "catch (final Throwable failure)",
 ):
     if token not in backend:
         raise SystemExit(f"AWG system callback is not protected against backend/JNI failures: {token}")
-if 'publishUnderlaySnapshot("AVAILABLE")' in backend or 'publishUnderlaySnapshot("PHYSICAL_AVAILABLE")' in backend:
+if any(f'publishUnderlaySnapshot("{event}")' in backend for event in (
+    "AVAILABLE", "LOST", "CAPABILITIES_CHANGED", "LINK_PROPERTIES_CHANGED",
+    "PHYSICAL_AVAILABLE", "PHYSICAL_LOST", "PHYSICAL_CAPABILITIES_CHANGED",
+    "PHYSICAL_LINK_PROPERTIES_CHANGED",
+)):
     raise SystemExit("Raw snapshot publication must not be called directly from system callbacks")
 
 print("AWG VpnService lifecycle-owned physical underlay observer contract passed.")
