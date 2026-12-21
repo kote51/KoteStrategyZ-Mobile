@@ -932,7 +932,7 @@ class AmneziaWgActivity : AppCompatActivity() {
         val directUnavailableUntil = prefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
         if (mtProtoRouteMode() == "DIRECT_ONLY" && prefs.getBoolean("ksz_mtproto_direct_unavailable", false) && System.currentTimeMillis() < directUnavailableUntil) {
             if (AmneziaWgController.isTunnelUp()) {
-                val message = "Прямое подключение недоступно в этой сети. Включите AmneziaWG"
+                val message = "Прямое подключение недоступно в этой сети (TCP до Telegram не отвечает)"
                 telegramState.text = message
                 AlertDialog.Builder(this)
                     .setTitle("Переключить MTProto на AmneziaWG?")
@@ -953,7 +953,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                     .setNegativeButton("Позже", null)
                     .show()
             } else {
-                val message = "Прямое подключение недоступно в этой сети. Включите AmneziaWG"
+                val message = "Прямое подключение недоступно в этой сети (TCP до Telegram не отвечает)"
                 telegramState.text = message
                 AlertDialog.Builder(this)
                     .setTitle("Прямой маршрут недоступен")
@@ -1000,7 +1000,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             val secret = MtProtoSecretStore(prefs).loadOrCreate()
             val settings = MtProtoProxySettings(secretHex = secret)
             val state = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
-            check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING") {
+            check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING" || state == "WAITING_FOR_NETWORK") {
                 "Сначала выбери режим маршрута и дождись запуска локального MTProto-релея."
             }
             val deepLink = settings.telegramDeepLink()
@@ -1303,7 +1303,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 mtProtoRouteMode() == "DIRECT_ONLY" &&
                 mtPrefs.getBoolean("ksz_mtproto_direct_unavailable", false) &&
                 System.currentTimeMillis() < mtPrefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
-            ) "Прямое подключение недоступно в этой сети. Включите AmneziaWG" else null
+            ) "Прямое подключение недоступно в этой сети (TCP до Telegram не отвечает)" else null
             updateMtProtoIndicator(mtState, mtHealthy)
             renderSystemHealthSummary(
                 vpnRunning = false,
@@ -1358,7 +1358,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             mtProtoRouteMode() == "DIRECT_ONLY" &&
             prefs.getBoolean("ksz_mtproto_direct_unavailable", false) &&
             System.currentTimeMillis() < prefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
-        ) "Прямое подключение недоступно в этой сети. Включите AmneziaWG" else null
+        ) "Прямое подключение недоступно в этой сети (TCP до Telegram не отвечает)" else null
         updateMtProtoIndicator(mtState, mtHealthy)
         renderSystemHealthSummary(
             vpnRunning = true,

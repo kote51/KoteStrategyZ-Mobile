@@ -456,10 +456,16 @@ if "AUTO is AWG-first" not in route_binding:
     raise SystemExit("AUTO must not race DIRECT while AWG is ready")
 
 # A DNS/readiness status must never veto a valid local Obfuscated2 client.
-server_admission_start = server.index('val admissionReason = when {')
-server_admission_end = server.index('val selected = connectRelay(route, handshake)', server_admission_start)
-server_admission = server[server_admission_start:server_admission_end]
-if 'awaitUpstreamReady' in server_admission or 'upstream_not_ready' in server_admission:
+connect_body = server[server.index("private fun connectRelay("):server.index("private fun openCandidateSession(")]
+if "val admission = circuitBreaker.acquire()" not in connect_body:
+    raise SystemExit("Per-DC coordinator must own circuit admission inside connectRelay")
+if "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)" not in connect_body:
+    raise SystemExit("Per-DC coordinator must serialize client admission and route selection")
+if "private fun probeUpstreamOnceUnderCoordinator(" not in server or "val coordinator = selectionLockFor(dcId)" not in server:
+    raise SystemExit("Background req_pq/resPQ probes must hold the same per-DC coordinator through verification")
+if "val admissionReason = when {" in server:
+    raise SystemExit("A separate client admission gate can race the per-DC circuit coordinator")
+if "awaitUpstreamReady" in server[server.index("private fun handleClient"):server.index("private fun connectRelay(")]:
     raise SystemExit("Synthetic upstream readiness must not block client admission")
 if 'mtproto_client_wait_exceeded' not in server or 'upstreamWaitMs > 3_000L' not in server:
     raise SystemExit("MTProto clients must report upstream waits exceeding three seconds")
@@ -530,3 +536,8 @@ for item in [
         raise SystemExit(f"DIRECT WAITING_FOR_NETWORK behavior missing: {item}")
 if "else if (directNetworkUnavailable && relay?.isRunning() == true)" not in service or "relay?.setWaitingForNetwork(true)" not in service:
     raise SystemExit("DIRECT network-unavailable recovery must preserve and gate the existing listener")
+
+if "Прямое подключение недоступно в этой сети (TCP до Telegram не отвечает)" not in activity:
+    raise SystemExit("DIRECT TCP timeout must be presented as one actionable user-facing message")
+if 'state == "WAITING_FOR_NETWORK"' not in activity:
+    raise SystemExit("Telegram local relay UI must recognize WAITING_FOR_NETWORK while retaining the listener")

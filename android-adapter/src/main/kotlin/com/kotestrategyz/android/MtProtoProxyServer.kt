@@ -250,6 +250,19 @@ class MtProtoProxyServer(
     }
 
     private fun probeUpstreamOnce(dcId: Int, timeoutMillis: Int): MtProtoRelayProbeResult {
+        // Hold the same per-DC coordinator for the complete req_pq/resPQ probe,
+        // not just TCP/WSS setup. Client admission and background probes therefore
+        // cannot overlap work or race the HALF_OPEN circuit state for one DC.
+        val coordinator = selectionLockFor(dcId)
+        coordinator.lock()
+        return try {
+            probeUpstreamOnceUnderCoordinator(dcId, timeoutMillis)
+        } finally {
+            coordinator.unlock()
+        }
+    }
+
+    private fun probeUpstreamOnceUnderCoordinator(dcId: Int, timeoutMillis: Int): MtProtoRelayProbeResult {
         val expectedGeneration = upstreamGeneration.get()
         fun ensureProbeGeneration() {
             if (upstreamInvalidated.get() || upstreamGeneration.get() != expectedGeneration) {
@@ -524,32 +537,7 @@ class MtProtoProxyServer(
             }
             val route = MtProtoDcRouteCatalog.route(parsed.dcId, parsed.isMedia)
                 ?: throw IOException("UNSUPPORTED_TELEGRAM_DC")
-            val breakerSnapshot = circuitBreakerFor(parsed.dcId).snapshot()
-            val breakerRemaining = (breakerSnapshot.openedAtMs + breakerSnapshot.waitMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            val admissionReason = when {
-                breakerSnapshot.state == MtProtoCircuitBreaker.State.HALF_OPEN -> "circuit_half_open"
-                breakerSnapshot.state == MtProtoCircuitBreaker.State.OPEN && breakerRemaining > 0L -> "circuit_open"
-                else -> null
-            }
-            if (admissionReason != null) {
-                val retryInMs = when (admissionReason) {
-                    "circuit_open" -> breakerRemaining
-                    "circuit_half_open" -> 1_000L
-                    else -> 1_000L
-                }
-                record("mtproto_client_admission_deferred", "WARN", mapOf(
-                    "dc" to parsed.dcId.toString(),
-                    "reason" to admissionReason,
-                    "retry_in_ms" to retryInMs.toString(),
-                ))
-                // A known-open circuit is not a slow upstream attempt. Reject
-                // immediately instead of holding a loopback client for 3.5s.
-                throw IOException(if (admissionReason.startsWith("circuit_")) {
-                    "MTPROTO_CIRCUIT_OPEN"
-                } else {
-                    "MTPROTO_UPSTREAM_NOT_READY"
-                })
-            }
+            // Circuit admission is performed inside connectRelay under the per-DC coordinator.
             val selected = connectRelay(route, handshake)
             upstreamReady = true
             sessionStartedAtMs = android.os.SystemClock.elapsedRealtime()
