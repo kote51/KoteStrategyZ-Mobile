@@ -85,6 +85,9 @@ event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszE
 for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed"']:
     if key not in event_log:
         raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
+# No readiness-only skip path remains: valid clients proceed to real upstream attempts.
+if "circuitBreaker.onSkipped()" in server:
+    raise SystemExit("Synthetic readiness must not be accounted as a skipped upstream attempt")
 if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
     raise SystemExit("MTProto session failure logging is not rate-limited")
 for item in ("recordPreUpstreamClose(clientDcId ?: 0, waited)", "suppressedPreUpstreamCloses++", '"avg_wait_ms" to averageWait.toString()'):
@@ -99,7 +102,6 @@ required_backoff = [
     "val admission = circuitBreaker.acquire()",
     "circuitBreaker.onSuccess()",
     "circuitBreaker.onFailure()",
-    "circuitBreaker.onSkipped()",
     "mtproto_dc_skipped",
     "remaining_ms",
     "mtproto_relay_circuit_half_open_probe",
