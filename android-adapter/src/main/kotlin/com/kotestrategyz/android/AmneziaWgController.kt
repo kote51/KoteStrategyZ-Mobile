@@ -197,6 +197,9 @@ object AmneziaWgController {
         try {
             action()
         } catch (failure: Throwable) {
+            // Do not suppress VM-fatal conditions; contain application/backend
+            // exceptions and JNI linkage failures only.
+            if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
             val generation = physicalNetworkGeneration.incrementAndGet()
             synchronized(physicalNetworkLock) {
                 physicalNetworks.remove(network.hashCode())
