@@ -1384,13 +1384,27 @@ class AmneziaMtProtoRelayService : Service() {
         stillValid: () -> Boolean,
     ): Boolean = runCatching {
         if (!stillValid()) return@runCatching false
-        val address = network.getAllByName(AWG_DNS_READINESS_HOST).firstOrNull()
-            ?: return@runCatching false
-        java.net.Socket().use { socket ->
-            network.bindSocket(socket)
-            socket.connect(java.net.InetSocketAddress(address, AUTO_ROUTE_PROBE_PORT), AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS)
-            verifyAwgSocketSource(socket) && stillValid()
+        // AWG source verification is intentionally IPv4-only. Do not let an
+        // IPv6-first DNS answer hide a reachable IPv4 endpoint.
+        val addresses = network.getAllByName(AWG_DNS_READINESS_HOST)
+            .filterIsInstance<java.net.Inet4Address>()
+        val deadline = SystemClock.elapsedRealtime() + AUTO_ROUTE_RACE_TIMEOUT_MS
+        for (address in addresses) {
+            if (!stillValid()) return@runCatching false
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0L) break
+            val timeout = minOf(AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS.toLong(), remaining)
+                .toInt().coerceAtLeast(1)
+            val passed = runCatching {
+                java.net.Socket().use { socket ->
+                    network.bindSocket(socket)
+                    socket.connect(java.net.InetSocketAddress(address, AUTO_ROUTE_PROBE_PORT), timeout)
+                    verifyAwgSocketSource(socket) && stillValid()
+                }
+            }.getOrDefault(false)
+            if (passed) return@runCatching true
         }
+        false
     }.getOrDefault(false)
 
     private fun probeAutoCandidate(
@@ -1398,13 +1412,29 @@ class AmneziaMtProtoRelayService : Service() {
         stillValid: () -> Boolean,
     ): Boolean = runCatching {
         if (!stillValid()) return@runCatching false
-        val address = physical.resolveHost(AWG_DNS_READINESS_HOST).firstOrNull()
-            ?: return@runCatching false
-        java.net.Socket().use { socket ->
-            if (!physical.bindSocket(socket)) return@use false
-            socket.connect(java.net.InetSocketAddress(address, AUTO_ROUTE_PROBE_PORT), AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS)
-            physical.verifySocketSource(socket) && stillValid()
+        val ipv6Supported = physical.supportsIpv6()
+        // Prefer IPv4, but try IPv6 too when this exact Network has a global
+        // address and default route. Never let a single bad DNS answer veto AUTO.
+        val addresses = physical.resolveHost(AWG_DNS_READINESS_HOST)
+            .filter { it is java.net.Inet4Address || (ipv6Supported && it is java.net.Inet6Address) }
+            .sortedBy { if (it is java.net.Inet4Address) 0 else 1 }
+        val deadline = SystemClock.elapsedRealtime() + AUTO_ROUTE_RACE_TIMEOUT_MS
+        for (address in addresses) {
+            if (!stillValid()) return@runCatching false
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0L) break
+            val timeout = minOf(AUTO_ROUTE_PROBE_CONNECT_TIMEOUT_MS.toLong(), remaining)
+                .toInt().coerceAtLeast(1)
+            val passed = runCatching {
+                java.net.Socket().use { socket ->
+                    if (!physical.bindSocket(socket)) return@use false
+                    socket.connect(java.net.InetSocketAddress(address, AUTO_ROUTE_PROBE_PORT), timeout)
+                    physical.verifySocketSource(socket) && stillValid()
+                }
+            }.getOrDefault(false)
+            if (passed) return@runCatching true
         }
+        false
     }.getOrDefault(false)
 
     /** Wait for both the AWG Network and a fresh peer handshake; callers may bound the wait. */
