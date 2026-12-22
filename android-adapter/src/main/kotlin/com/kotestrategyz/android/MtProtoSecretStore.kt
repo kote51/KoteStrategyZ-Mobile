@@ -38,34 +38,21 @@ class MtProtoSecretStore(
         val encoded = try {
             preferences.getString(ENCRYPTED_PREF, null)
         } catch (error: Exception) {
-            // A preferences read failure does not prove that the encrypted value
-            // is unrecoverable: attempt one fresh secret and require a durable write.
-            val replacement = MtProtoProxySettings.generate().secretHex
-            val encryptedReplacement = try { encrypt(replacement) }
-                catch (failure: Exception) { throw StoreFailure("encrypt", failure) }
-            try {
-                check(preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement).remove(LEGACY_PREF).commit())
-            } catch (failure: Exception) { throw StoreFailure("write", failure) }
-            Log.w(TAG, "Stored MTProto secret regenerated after " + error.javaClass.simpleName)
-            return@synchronized LoadResult(replacement, true, error.javaClass.simpleName, "open")
+            return@synchronized regenerateAfterReadFailure(error, "open")
         }
         if (encoded != null) {
-            try { return@synchronized LoadResult(decrypt(encoded), false) }
-            catch (error: Exception) {
+            try {
+                return@synchronized LoadResult(decrypt(encoded), false)
+            } catch (error: Exception) {
                 // A stale Keystore key can make a restored encrypted value unreadable.
-                // Commit one replacement before the relay is allowed to start.
-                val replacement = MtProtoProxySettings.generate().secretHex
-                val encryptedReplacement = try { encrypt(replacement) }
-                    catch (failure: Exception) { throw StoreFailure("encrypt", failure) }
-                try {
-                    check(preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement).remove(LEGACY_PREF).commit())
-                } catch (failure: Exception) { throw StoreFailure("write", failure) }
-                Log.w(TAG, "Stored MTProto secret regenerated after " + error.javaClass.simpleName)
-                return@synchronized LoadResult(replacement, true, error.javaClass.simpleName, "decrypt")
+                return@synchronized regenerateAfterReadFailure(error, "decrypt")
             }
         }
-        val legacy = try { preferences.getString(LEGACY_PREF, null) }
-            catch (error: Exception) { throw StoreFailure("open", error) }
+        val legacy = try {
+            preferences.getString(LEGACY_PREF, null)
+        } catch (error: Exception) {
+            return@synchronized regenerateAfterReadFailure(error, "open")
+        }
         val secret = legacy ?: MtProtoProxySettings.generate().secretHex
         require(secret.matches(Regex("(?i)[0-9a-f]{32}"))) { "Legacy MTProto secret has invalid format" }
         val encrypted = try { encrypt(secret) }
@@ -74,6 +61,19 @@ class MtProtoSecretStore(
             check(preferences.edit().putString(ENCRYPTED_PREF, encrypted).remove(LEGACY_PREF).commit())
         } catch (error: Exception) { throw StoreFailure("write", error) }
         LoadResult(secret, false)
+    }
+
+    private fun regenerateAfterReadFailure(error: Exception, stage: String): LoadResult {
+        // A preferences/Keystore read failure does not prove that the relay
+        // cannot recover: commit one replacement before returning it to callers.
+        val replacement = MtProtoProxySettings.generate().secretHex
+        val encryptedReplacement = try { encrypt(replacement) }
+            catch (failure: Exception) { throw StoreFailure("encrypt", failure) }
+        try {
+            check(preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement).remove(LEGACY_PREF).commit())
+        } catch (failure: Exception) { throw StoreFailure("write", failure) }
+        Log.w(TAG, "Stored MTProto secret regenerated after " + error.javaClass.simpleName)
+        return LoadResult(replacement, true, error.javaClass.simpleName, stage)
     }
 
     class StoreFailure(val stage: String, cause: Throwable) :
