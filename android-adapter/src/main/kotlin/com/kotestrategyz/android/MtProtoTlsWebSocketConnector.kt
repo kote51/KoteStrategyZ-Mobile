@@ -55,8 +55,8 @@ internal object MtProtoWsFailureCache {
     fun isFailed(context: Context?, host: String, address: String): Boolean =
         isFailed(context, 0, host, address)
 
-    fun isFailed(context: Context?, dcId: Int, host: String, address: String, stage: String = "tcp_connect"): Boolean {
-        val cacheKey = key(context, dcId, host, address, stage)
+    fun isFailed(context: Context?, dcId: Int, host: String, address: String, stage: String = "tcp_connect", networkHandle: Long? = null): Boolean {
+        val cacheKey = key(context, dcId, host, address, stage, networkHandle)
         val now = android.os.SystemClock.elapsedRealtime()
         synchronized(lock) {
             pruneExpired(now)
@@ -86,6 +86,7 @@ internal object MtProtoWsFailureCache {
         address: String,
         stage: String,
         error: Throwable,
+        networkHandle: Long? = null,
     ) {
         // Negative cache is only evidence about a concrete remote address after
         // a real TCP connect timeout. TLS, hostname, protocol and local-route
@@ -94,7 +95,7 @@ internal object MtProtoWsFailureCache {
         if (address.isBlank() || !classifiedTcpTimeout) return
 
         val now = android.os.SystemClock.elapsedRealtime()
-        val cacheKey = key(context, dcId, host, address, stage)
+        val cacheKey = key(context, dcId, host, address, stage, networkHandle)
         synchronized(lock) {
             pruneExpired(now)
             val current = failures[cacheKey]
@@ -121,8 +122,8 @@ internal object MtProtoWsFailureCache {
     }
 
     /** A completed TLS + HTTP 101 connection proves this WSS endpoint is alive. */
-    fun markSucceeded(context: Context?, dcId: Int, host: String, address: String) {
-        val prefix = keyPrefix(context, dcId, host, address)
+    fun markSucceeded(context: Context?, dcId: Int, host: String, address: String, networkHandle: Long? = null) {
+        val prefix = keyPrefix(context, dcId, host, address, networkHandle)
         synchronized(lock) {
             val iterator = failures.keys.iterator()
             while (iterator.hasNext()) if (iterator.next().startsWith(prefix)) iterator.remove()
@@ -139,8 +140,8 @@ internal object MtProtoWsFailureCache {
     fun remainingMillis(context: Context?, host: String, address: String): Long =
         remainingMillis(context, 0, host, address)
 
-    fun remainingMillis(context: Context?, dcId: Int, host: String, address: String, stage: String = "tcp_connect"): Long {
-        val cacheKey = key(context, dcId, host, address, stage)
+    fun remainingMillis(context: Context?, dcId: Int, host: String, address: String, stage: String = "tcp_connect", networkHandle: Long? = null): Long {
+        val cacheKey = key(context, dcId, host, address, stage, networkHandle)
         val now = android.os.SystemClock.elapsedRealtime()
         synchronized(lock) {
             pruneExpired(now)
@@ -167,13 +168,14 @@ internal object MtProtoWsFailureCache {
     private fun failureReason(stage: String, error: Throwable): String =
         "${stage}:${error.javaClass.simpleName}".take(96)
 
-    private fun keyPrefix(context: Context?, dcId: Int, host: String, address: String): String =
-        "${networkKey(context)}|dc=$dcId|wss|${host.lowercase(java.util.Locale.US)}|$address|443|stage="
+    private fun keyPrefix(context: Context?, dcId: Int, host: String, address: String, networkHandle: Long? = null): String =
+        "${networkKey(context, networkHandle)}|dc=$dcId|wss|${host.lowercase(java.util.Locale.US)}|$address|443|stage="
 
-    private fun key(context: Context?, dcId: Int, host: String, address: String, stage: String): String =
-        keyPrefix(context, dcId, host, address) + stage.lowercase(java.util.Locale.US).take(32)
+    private fun key(context: Context?, dcId: Int, host: String, address: String, stage: String, networkHandle: Long? = null): String =
+        keyPrefix(context, dcId, host, address, networkHandle) + stage.lowercase(java.util.Locale.US).take(32)
 
-    private fun networkKey(context: Context?): String {
+    private fun networkKey(context: Context?, networkHandle: Long? = null): String {
+        if (networkHandle != null && networkHandle > 0L) return "network-$networkHandle"
         val manager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val active = runCatching { manager?.activeNetwork }.getOrNull()
             ?: return "network-unknown"
@@ -205,6 +207,7 @@ class MtProtoTlsWebSocketConnector(
     private val dcId: Int = 0,
     /** IPv6 is enabled only for a verified physical DIRECT route; AWG remains IPv4-only until its source verifier supports IPv6. */
     private val allowIpv6: Boolean = false,
+    private val cacheNetworkHandle: Long? = null,
 ) {
     fun connect(
         host: String,
@@ -245,10 +248,10 @@ class MtProtoTlsWebSocketConnector(
         for (address in addresses.distinctBy { it.hostAddress }) {
             val addressFamily = if (address is Inet6Address) "ipv6" else "ipv4"
             val addressText = address.hostAddress.orEmpty()
-            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText)) {
+            if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText, networkHandle = cacheNetworkHandle)) {
                 record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                     "endpoint" to host, "address" to addressText,
-                    "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, dcId, host, addressText).toString(),
+                    "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, dcId, host, addressText, networkHandle = cacheNetworkHandle).toString(),
                 ))
                 continue
             }
@@ -282,7 +285,7 @@ class MtProtoTlsWebSocketConnector(
 
                 failureStage = "tls_handshake"
                 if (useNegativeCache && MtProtoWsFailureCache.isFailed(
-                        eventContext, dcId, host, addressText, failureStage,
+                        eventContext, dcId, host, addressText, failureStage, cacheNetworkHandle,
                     )
                 ) {
                     record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
@@ -290,7 +293,7 @@ class MtProtoTlsWebSocketConnector(
                         "address" to addressText,
                         "stage" to failureStage,
                         "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(
-                            eventContext, dcId, host, addressText, failureStage,
+                            eventContext, dcId, host, addressText, failureStage, cacheNetworkHandle,
                         ).toString(),
                     ))
                     throw IOException("MTPROTO_TLS_STAGE_NEGATIVE_CACHE")
@@ -367,7 +370,7 @@ class MtProtoTlsWebSocketConnector(
                 if (protocol != null && protocol != "binary") throw IOException("Unexpected WebSocket subprotocol")
                 if (headers.containsKey("sec-websocket-extensions")) throw IOException("Unexpected WebSocket extension")
                 tls.soTimeout = 0
-                MtProtoWsFailureCache.markSucceeded(eventContext, dcId, host, addressText)
+                MtProtoWsFailureCache.markSucceeded(eventContext, dcId, host, addressText, cacheNetworkHandle)
                 record("mtproto_ws_upgrade_succeeded", details = mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
@@ -385,7 +388,7 @@ class MtProtoTlsWebSocketConnector(
                 lastError = error
                 lastFailureStage = failureStage
                 if (useNegativeCache) {
-                    MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error)
+                    MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error, cacheNetworkHandle)
                 }
                 record("mtproto_ws_connect_failed", "WARN", mapOf(
                     "endpoint" to host,
