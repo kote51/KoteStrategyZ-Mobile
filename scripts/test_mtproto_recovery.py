@@ -320,13 +320,22 @@ route_binding = service[route_start:route_end]
 for token in [
     "val awgVpnNetwork = if (awgNetworkReady) findAwgVpnNetwork() else null",
     "handshakeFresh && awgVpnNetwork != null",
-    "AUTO is AWG-first",
+    "handshakeFresh && awgVpnNetwork != null",
     "resolveHost = { host -> resolveAwgHost(host) }",
+    "raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)",
+    "probeAutoCandidate(awgVpnNetwork!!)",
+    "probeAutoCandidate(candidate, candidate::isReady)",
+    "selectedAutoRoute = autoProbeWinner ?: autoProbeFallback",
+    '"mtproto_auto_route_probe_completed"',
+    '"mtproto_auto_route_probe_last_resort"',
+    '"data_plane_verified" to "false"',
 ]:
     if token not in route_binding:
-        raise SystemExit(f"AUTO AWG-first route contract missing: {token}")
-if "awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST)" in route_binding or "raceAutoRouteCandidates(awgVpnNetwork, physical, handshakeFresh)" in route_binding:
-    raise SystemExit("AUTO must not require DNS or race DIRECT while a verified AWG route is available")
+        raise SystemExit(f"AUTO data-plane route contract missing: {token}")
+if "AUTO is AWG-first" in route_binding:
+    raise SystemExit("AUTO must not claim AWG readiness from handshake identity alone")
+if "awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST)" in route_binding:
+    raise SystemExit("AUTO must not use DNS as data-plane proof")
 network_selector = service[service.index("private fun findAwgVpnNetwork()"):service.index("private fun hasUsableAwgNetwork()")]
 if 'vpnSessionId(caps) == "kszawg"' not in network_selector or "exactMatches.size > 1 -> null" not in network_selector:
     raise SystemExit("AWG readiness must select the unique KSZ VPN Network and fail closed on ambiguity")
