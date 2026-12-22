@@ -252,6 +252,7 @@ for token in (
     "delay(750L)",
     "AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)",
     "val finalNetwork = if (peerConfirmed) \"\" else withContext(Dispatchers.IO)",
+    'status.text = "Пир не отвечает ($finalNetwork). " +',
     "Пир не отвечает ($finalNetwork)",
     "Попробуйте Wi-Fi или другой профиль AmneziaWG.",
 ):
