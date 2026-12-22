@@ -1205,7 +1205,31 @@ class AmneziaWgActivity : AppCompatActivity() {
                 val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()
                 val connectStartedAt = System.currentTimeMillis() / 1000L
                 AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
-                val peerConfirmed = waitForPeerHandshake(connectStartedAt, baselineHandshake)
+                var peerConfirmed = waitForPeerHandshake(connectStartedAt, baselineHandshake)
+                var handshakeRetryAttempted = false
+                if (!peerConfirmed) {
+                    handshakeRetryAttempted = true
+                    val firstFailure = AmneziaWgController.diagnostics(applicationContext)
+                    KszEventLog.record(applicationContext, "awg_peer_handshake_not_confirmed", "WARN", mapOf(
+                        "attempt" to "1",
+                        "endpoint" to (firstFailure.endpoint ?: "unknown"),
+                        "network" to firstFailure.network,
+                    ))
+                    // Recreate the tunnel exactly once; a fresh TUN/UDP socket
+                    // lifecycle is required to distinguish a stale local UP state.
+                    runCatching {
+                        AmneziaWgController.disconnect(applicationContext)
+                        delay(750L)
+                        val retryBaseline = AmneziaWgController.lastHandshakeEpochSeconds()
+                        val retryStartedAt = System.currentTimeMillis() / 1000L
+                        AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
+                        peerConfirmed = waitForPeerHandshake(retryStartedAt, retryBaseline)
+                    }.onFailure { retryError ->
+                        KszEventLog.record(applicationContext, "awg_peer_handshake_retry_failed", "WARN", mapOf(
+                            "error_type" to retryError.javaClass.simpleName,
+                        ))
+                    }
+                }
                 var saved = false
                 AmneziaWgController.recordPeerHandshakeResult(applicationContext, peerConfirmed)
                 if (peerConfirmed) {
@@ -1223,7 +1247,11 @@ class AmneziaWgActivity : AppCompatActivity() {
                     refreshState()
                     if (!saved) {
                         statusPinned = true
-                        status.text = "Туннель поднят, но свежий handshake от сервера не получен за 30 секунд. Этот конфиг НЕ сохранён как рабочий; предыдущий сохранённый конфиг не затронут."
+                        val finalSnapshot = AmneziaWgController.diagnostics(applicationContext)
+                        status.text = "Пир не отвечает (${finalSnapshot.network}). " +
+                            (if (handshakeRetryAttempted) "Повторный запуск не помог. " else "") +
+                            "Попробуйте Wi-Fi или другой профиль AmneziaWG. " +
+                            "Этот конфиг НЕ сохранён как рабочий; предыдущий сохранённый конфиг не затронут."
                     }
                 }
             } catch (error: Exception) {
