@@ -147,6 +147,8 @@ for required in (
         raise SystemExit(f"WSS timeout/negative-cache contract missing: {required}")
 if 'host.lowercase(java.util.Locale.US)' not in connector or '|dc=$dcId|wss|' not in connector:
     raise SystemExit("Negative cache must key DC+host+IP+network+transport")
+if "throw SSLException(" in connector and "import javax.net.ssl.SSLException" not in connector:
+    raise SystemExit("TLS hostname-verification failures must retain the SSLException import")
 for required in (
     "private val cacheNetworkHandle: Long? = null",
     "cacheNetworkHandle = cacheNetworkHandle",
