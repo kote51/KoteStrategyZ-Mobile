@@ -4,6 +4,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 source = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
+build_script = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
 required = (
     "api.?key",
     "access.?key",
@@ -21,6 +22,11 @@ required = (
     "channel.lock()",
     "fileLock.release()",
     "session_id",
+    "private fun buildSessionHeader(context: Context): String",
+    "KSZ_BUILD_HASH",
+    "KSZ_BUILD_TIME",
+    "sessionHeaderWritten",
+    'Class.forName("io.github.dovecoteescapee.byedpi.BuildConfig")',
 )
 missing = [token for token in required if token not in source]
 if missing:
@@ -31,4 +37,13 @@ for forbidden in ('"private_key"', '"preshared_key"', '"password"', '"token"', '
     if forbidden in allowlist:
         raise SystemExit(f"Sensitive event metadata key must not be allow-listed: {forbidden}")
 
-print("KSZ event-log secret redaction, allow-list, and bounded atomic storage: OK")
+for token in (
+    'git", "rev-parse", "--short=12", "HEAD',
+    'buildConfigField("String", "KSZ_BUILD_HASH"',
+    'buildConfigField("String", "KSZ_BUILD_TIME"',
+    'defaultConfig\\s*\\{',
+):
+    if token not in build_script:
+        raise SystemExit(f"KSZ build metadata injection missing: {token}")
+
+print("KSZ event-log secret redaction, per-session build header, and bounded atomic storage: OK")
