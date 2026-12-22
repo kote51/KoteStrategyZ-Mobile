@@ -245,6 +245,25 @@ for token in (
         raise SystemExit(f"AWG connect must require a post-connect peer handshake: {token}")
 if "connectStartedAt - 5L" in connect_flow:
     raise SystemExit("AWG connect must not accept a stale handshake from five seconds before startup")
+for token in (
+    "var handshakeRetryAttempted = false",
+    "if (!peerConfirmed)",
+    "AmneziaWgController.disconnect(applicationContext)",
+    "delay(750L)",
+    "AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)",
+    "Пир не отвечает (${finalSnapshot.network})",
+    "Попробуйте Wi-Fi или другой профиль AmneziaWG.",
+):
+    if token not in connect_flow and token not in awg_activity:
+        raise SystemExit(f"AWG peer timeout must trigger one clean tunnel retry and actionable network guidance: {token}")
+for token in (
+    '"awg_peer_handshake_not_confirmed"',
+    '"attempt" to "2"',
+    '"endpoint" to (snapshot.endpoint ?: "unknown")',
+    '"network" to snapshot.network',
+):
+    if token not in awg_controller:
+        raise SystemExit(f"AWG peer timeout diagnostics must include endpoint/network: {token}")
 if not (
     connect_flow.index("val baselineHandshake = AmneziaWgController.lastHandshakeEpochSeconds()")
     < connect_flow.index("val connectStartedAt = System.currentTimeMillis() / 1000L")
