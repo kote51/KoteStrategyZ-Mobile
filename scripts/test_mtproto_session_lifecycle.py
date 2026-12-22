@@ -360,8 +360,8 @@ for token in (
         raise SystemExit(f"Cached DC skip must not count as a probe failure: {token}")
 
 
-// Repeated explicit reconfigure requests must not restart a healthy listener when
-// the exact Android route binding and Telegram secret are already active.
+# Repeated explicit reconfigure requests must not restart a healthy listener when
+# the exact Android route binding and Telegram secret are already active.
 reconfigure_body = relay_service.split(
     "if (intent?.action == ACTION_RECONFIGURE_MTPROTO && startJob?.isActive == true)", 1
 )[1].split("if (intent?.action == ACTION_RECOVER", 1)[0]
