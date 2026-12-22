@@ -126,8 +126,14 @@ object AmneziaWgController {
                 AmneziaMtProtoRelayService.reconfigure(context.applicationContext)
             }
         } else {
-            persistAwgReason(context, "awg_peer_handshake_not_confirmed", "peer_handshake_timeout",
-                "Туннель запущен, но за 30 секунд свежий handshake от peer не получен.", "WARN")
+            val snapshot = diagnostics(context)
+            val message = "Пир не отвечает (${snapshot.network}). Попробуйте Wi-Fi или другой профиль AmneziaWG."
+            persistAwgReason(context, "awg_peer_handshake_not_confirmed", "peer_handshake_timeout", message, "WARN")
+            KszEventLog.record(context.applicationContext, "awg_peer_handshake_not_confirmed", "WARN", mapOf(
+                "attempt" to "2",
+                "endpoint" to (snapshot.endpoint ?: "unknown"),
+                "network" to snapshot.network,
+            ))
         }
     }
 
