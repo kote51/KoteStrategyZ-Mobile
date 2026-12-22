@@ -65,8 +65,16 @@ object SavedAmneziaConfigStore {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(CONFIG)
 
     fun clear(context: Context) = synchronized(lock) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove(CONFIG).remove(DISPLAY_NAME).commit()
+        check(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(CONFIG).remove(DISPLAY_NAME).commit()) { "Не удалось удалить последний успешный конфиг AmneziaWG" }
+    }
+
+    /** Remove the legacy last-known-good entry only when it is the exact profile being deleted. */
+    fun clearIfMatches(context: Context, config: String): Boolean = synchronized(lock) {
+        val saved = load(context) ?: return@synchronized false
+        if (saved.text != config) return@synchronized false
+        clear(context)
+        true
     }
 
     private fun getOrCreateKey(): SecretKey {

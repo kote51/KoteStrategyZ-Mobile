@@ -299,15 +299,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             backgroundTintList = null
             background = roundedBackground(KszTheme.surfaceRaised, dp(14), KszTheme.stroke, dp(1))
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            setOnClickListener {
-                if (AmneziaWgController.isRunning()) {
-                    showStatus("Сначала отключи текущий туннель, затем можно заменить конфиг.")
-                } else {
-                    statusPinned = false
-                    status.text = "Открываю выбор файла…"
-                    filePicker.launch(arrayOf("*/*"))
-                }
-            }
+            setOnClickListener { startImport() }
         }
         content.addView(importAction, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
 
@@ -408,6 +400,16 @@ class AmneziaWgActivity : AppCompatActivity() {
      * Unified entry point for the existing config workflows. The underlying actions stay
      * unchanged so this navigation refactor cannot alter import, storage or tunnel startup.
      */
+    private fun startImport() {
+        if (AmneziaWgController.isRunning()) {
+            showStatus("Сначала отключи текущий туннель, затем можно заменить конфиг.")
+        } else {
+            statusPinned = false
+            status.text = "Открываю выбор файла…"
+            filePicker.launch(arrayOf("*/*"))
+        }
+    }
+
     private fun showConfigManagerDialog() {
         val actions = arrayOf(
             "Импортировать конфигурацию (.conf)",
@@ -419,10 +421,16 @@ class AmneziaWgActivity : AppCompatActivity() {
             .setTitle("KSZ · Менеджер конфигураций")
             .setItems(actions) { dialog, which ->
                 when (which) {
-                    0 -> importAction.performClick()
-                    1 -> profilesAction.performClick()
-                    2 -> whitelistAction.performClick()
-                    3 -> generatorAction.performClick()
+                    0 -> startImport()
+                    1 -> showProfilesDialog()
+                    2 -> showWhitelistSourcesDialog()
+                    3 -> {
+                        if (AmneziaWgController.isRunning()) {
+                            showStatus("Сначала отключи текущий туннель, затем создай новый профиль.")
+                        } else {
+                            showConfigBuilderDialog()
+                        }
+                    }
                 }
                 dialog.dismiss()
             }
@@ -1157,9 +1165,9 @@ class AmneziaWgActivity : AppCompatActivity() {
                 ))
 
                 withContext(Dispatchers.Main) {
-                    profilesAction.text = "Мои конфиги · ${SavedAmneziaProfilesStore.list(applicationContext).size}"
+                    refreshSavedLabel()
                     statusPinned = false
-                    status.text = "Конфиг «$fileName» проверен. Запрашиваю разрешение VPN…"
+                    status.text = "Конфиг «$fileName» проверен и сохранён локально. Запрашиваю разрешение VPN…"
                     val permission = AmneziaWgController.authorizationIntent(this@AmneziaWgActivity)
                     if (permission != null) {
                         pendingConfig = config
@@ -1459,10 +1467,9 @@ class AmneziaWgActivity : AppCompatActivity() {
     }
 
     private fun refreshSavedLabel() {
-        if (::profilesAction.isInitialized) {
-            val count = runCatching { SavedAmneziaProfilesStore.list(applicationContext).size }.getOrDefault(0)
-            profilesAction.text = "Мои конфиги · $count"
-        }
+        val count = runCatching { SavedAmneziaProfilesStore.list(applicationContext).size }.getOrDefault(0)
+        if (::profilesAction.isInitialized) profilesAction.text = "Мои конфиги · $count"
+        if (::managerAction.isInitialized) managerAction.text = "Менеджер конфигураций · $count профилей"
         if (!::savedAction.isInitialized || AmneziaWgController.isRunning()) return
         val saved = runCatching { SavedAmneziaConfigStore.load(applicationContext) }.getOrNull()
         savedAction.text = if (saved != null) {
@@ -1494,7 +1501,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Мои конфиги AmneziaWG")
                 .setView(panel)
-                .setPositiveButton("Добавить файл") { _, _ -> importAction.performClick() }
+                 .setPositiveButton("Добавить файл") { _, _ -> startImport() }
                 .setNegativeButton("Закрыть", null)
                 .show()
             return
@@ -1560,7 +1567,11 @@ class AmneziaWgActivity : AppCompatActivity() {
                 setTextColor(KszTheme.textBody)
                 backgroundTintList = null
                 background = roundedBackground(KszTheme.surfaceBlue, dp(12), KszTheme.strokeSubtle, dp(1))
-                setOnClickListener { showProfileActions(profile) }
+                setOnClickListener {
+                    // Rebuild the list after rename/delete instead of leaving a stale card visible.
+                    dialog.dismiss()
+                    showProfileActions(profile)
+                }
             }, LinearLayout.LayoutParams(dp(82), dp(46)))
             card.addView(actions)
             list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
@@ -1575,7 +1586,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             .setTitle("Мои конфиги AmneziaWG")
             .setView(panel)
             .setNegativeButton("Закрыть", null)
-            .setPositiveButton("Добавить файл") { _, _ -> importAction.performClick() }
+             .setPositiveButton("Добавить файл") { _, _ -> startImport() }
             .create()
         dialog.show()
     }
@@ -1606,8 +1617,10 @@ class AmneziaWgActivity : AppCompatActivity() {
                             .setPositiveButton("Сохранить") { _, _ ->
                                 runCatching {
                                     SavedAmneziaProfilesStore.rename(applicationContext, profile.id, editor.text.toString())
-                                }.onSuccess { refreshSavedLabel() }
-                                    .onFailure { showStatus("Не удалось переименовать: ${it.message ?: it.javaClass.simpleName}") }
+                                }.onSuccess {
+                                    refreshSavedLabel()
+                                    showProfilesDialog()
+                                }.onFailure { showStatus("Не удалось переименовать: ${it.message ?: it.javaClass.simpleName}") }
                             }
                             .show()
                     }
@@ -1616,9 +1629,16 @@ class AmneziaWgActivity : AppCompatActivity() {
                         .setMessage("«${profile.displayName}» будет удалён из зашифрованного хранилища KSZ.")
                         .setNegativeButton("Отмена", null)
                         .setPositiveButton("Удалить") { _, _ ->
-                            runCatching { SavedAmneziaProfilesStore.delete(applicationContext, profile.id) }
-                                .onSuccess { refreshSavedLabel() }
-                                .onFailure { showStatus("Не удалось удалить: ${it.message ?: it.javaClass.simpleName}") }
+                            runCatching {
+                                val removed = SavedAmneziaProfilesStore.delete(applicationContext, profile.id)
+                                check(removed) { "Профиль уже отсутствует в хранилище" }
+                                // The legacy quick-connect slot is separate from the profile library.
+                                // Clear it only when it points to this exact deleted config.
+                                SavedAmneziaConfigStore.clearIfMatches(applicationContext, profile.config)
+                            }.onSuccess {
+                                refreshSavedLabel()
+                                showProfilesDialog()
+                            }.onFailure { showStatus("Не удалось удалить: ${it.message ?: it.javaClass.simpleName}") }
                         }
                         .show()
                 }
