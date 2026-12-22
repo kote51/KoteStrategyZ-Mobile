@@ -40,6 +40,9 @@ object AmneziaWgController {
     private val peerCheckExecutor = Executors.newSingleThreadScheduledExecutor()
     private val physicalNetworkLock = Any()
     private val physicalNetworks = LinkedHashMap<Int, Network>()
+    // Keep the chosen physical underlay stable while it remains validated; a second
+    // available transport must not tear down DIRECT/AWG socket binding.
+    private var selectedPhysicalNetwork: Network? = null
     @Volatile private var physicalNetworkConnectivity: ConnectivityManager? = null
     @Volatile private var physicalNetworkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var physicalNetworkAppContext: Context? = null
@@ -138,9 +141,11 @@ object AmneziaWgController {
     }
 
     /**
-     * Publish one unambiguous validated physical underlay while AWG owns the
-     * VPN lifecycle. If Android reports multiple eligible physical networks,
-     * clear the selection rather than guessing which interface should carry DIRECT.
+     * Publish a stable validated physical underlay while AWG owns the VPN lifecycle.
+     * Prefer the current binding while it remains valid, then Android's physical
+     * default, then the active VPN's declared underlying network, and finally a
+     * deterministic transport fallback. A second validated transport is not itself
+     * a reason to clear a still-live binding.
      */
     private fun startPhysicalNetworkPublication(context: Context) {
         val connectivity = context.applicationContext
@@ -270,11 +275,49 @@ object AmneziaWgController {
         }
     }
 
+    /**
+     * Resolve under the same lock as the candidate map. The previous Network is
+     * sticky until its callback removes it; this prevents unrelated Wi-Fi/mobile
+     * callbacks from repeatedly changing the socket-binding generation.
+     */
+    private fun resolvePhysicalNetworkLocked(connectivity: ConnectivityManager): Network? {
+        selectedPhysicalNetwork?.let { bound ->
+            if (physicalNetworks[bound.hashCode()] == bound) return bound
+        }
+
+        val active = connectivity.activeNetwork
+        active?.let { network ->
+            physicalNetworks[network.hashCode()]?.let { return it }
+        }
+
+        // When AWG is the Android default, activeNetwork is the VPN. Android may
+        // expose its physical underlay through LinkProperties.underlyingNetworks.
+        val declaredUnderlay = active?.let { network ->
+            runCatching { connectivity.getLinkProperties(network)?.underlyingNetworks.orEmpty() }
+                .getOrDefault(emptyList())
+        }.orEmpty()
+        declaredUnderlay.firstNotNullOfOrNull { network ->
+            physicalNetworks[network.hashCode()]?.takeIf { it == network }
+        }?.let { return it }
+
+        // Android does not expose an underlying Network on every vendor build.
+        // Keep deterministic behavior rather than treating two valid transports
+        // as an error; Wi-Fi is preferred, then cellular, then Ethernet.
+        return physicalNetworks.values.minByOrNull { network ->
+            val caps = connectivity.getNetworkCapabilities(network)
+            when {
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 0
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 1
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2
+                else -> 3
+            }
+        }
+    }
+
     private fun publishPhysicalNetworkLocked() {
         val connectivity = physicalNetworkConnectivity ?: return
-        // Multiple simultaneously validated physical networks are ambiguous
-        // until the platform's actual underlay selection is explicitly known.
-        val selected = physicalNetworks.values.singleOrNull()
+        val selected = resolvePhysicalNetworkLocked(connectivity)
+        selectedPhysicalNetwork = selected
         val generation = physicalNetworkGeneration.incrementAndGet()
         val result = try {
             KszPhysicalNetworkSocketBinder.publishSelectedNetwork(connectivity, selected, generation)
@@ -359,6 +402,7 @@ object AmneziaWgController {
             physicalNetworkConnectivity = null
             physicalNetworkAppContext = null
             physicalNetworks.clear()
+            selectedPhysicalNetwork = null
             val generation = physicalNetworkGeneration.incrementAndGet()
             try {
                 KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation)
