@@ -406,10 +406,10 @@ object AmneziaWgController {
         ) { "KSZ_DOH_REQUIRES_APP_INCLUDED_IN_AWG" }
     }
 
-    fun isRunning(): Boolean = synchronized(lock) {
-        val current = backend ?: return@synchronized false
-        runCatching { current.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
-    }
+    // UI callers must never wait for the backend transaction lock: connect() holds
+    // it across service handover and native TUN establishment (which can take seconds).
+    // Tunnel.onStateChange publishes the authoritative state through this volatile field.
+    fun isRunning(): Boolean = state == Tunnel.State.UP
 
     /** Snapshot of native peer counters plus the active Android network. Call off the main thread. */
     @Suppress("DEPRECATION")
