@@ -1689,6 +1689,12 @@ class AmneziaMtProtoRelayService : Service() {
         reason: String,
         binding: SelectedRouteBinding = selectedRoute ?: throw java.io.IOException("MTPROTO_ROUTE_NOT_SELECTED"),
     ) {
+        // A listener replacement is an explicit route-generation boundary:
+        // cached TCP failures from the previous route must not suppress probes.
+        MtProtoWsFailureCache.clearAll()
+        KszEventLog.record(applicationContext, "mtproto_ws_negative_cache_cleared", details = mapOf(
+            "reason" to reason.take(64),
+        ))
         runCatching { relay?.close() }
         val replacement = MtProtoProxyServer(
             settings = settings,
