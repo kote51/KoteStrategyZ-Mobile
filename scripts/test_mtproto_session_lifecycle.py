@@ -110,17 +110,17 @@ connect_end = server.index("private data class ConnectedWebSocketCandidate", con
 connect_body = server[connect_start:connect_end]
 for token in (
     "val selectionLock = selectionLockFor(route.dcId)",
-    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 4_000L)",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     "the bounded WSS/TCP candidate race",
-    "connectTimeoutMillis.toLong() + 2_000L",
+    "connectTimeoutMillis.toLong() + 4_000L",
     '"reason" to "dc_probe_in_flight_wait_timeout"',
     'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
     '"coalescing" to "per_dc_single_flight"',
 ):
     if token not in connect_body:
         raise SystemExit(f"Per-DC MTProto route-selection contract missing: {token}")
-if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 8_000L" not in server:
+if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 12_000L" not in server:
     raise SystemExit("MTProto route-selection minimum wait must remain at least 8 seconds")
 if "selectionLock.lock()" in connect_body or "relaySelectionLock.lock()" in connect_body:
     raise SystemExit("MTProto client path must not block indefinitely on route selection")
