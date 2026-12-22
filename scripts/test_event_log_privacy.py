@@ -5,6 +5,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 source = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 build_script = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
+settings = (root / "settings.gradle.kts").read_text(encoding="utf-8")
 required = (
     "api.?key",
     "access.?key",
@@ -46,5 +47,11 @@ for token in (
 ):
     if token not in build_script:
         raise SystemExit(f"KSZ build metadata injection missing: {token}")
+
+mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
+if settings.count(mirror) != 2:
+    raise SystemExit("CI must configure the Maven Central mirror in plugin and dependency repositories")
+if settings.count("mavenCentral()") != 2:
+    raise SystemExit("Maven Central must remain configured as the fallback repository")
 
 print("KSZ event-log secret redaction, per-session build header, and bounded atomic storage: OK")
