@@ -35,8 +35,20 @@ class MtProtoSecretStore(
     fun loadOrCreate(): String = loadOrCreateResult().secret
 
     fun loadOrCreateResult(): LoadResult = synchronized(LOCK) {
-        val encoded = try { preferences.getString(ENCRYPTED_PREF, null) }
-        catch (error: Exception) { throw StoreFailure("open", error) }
+        val encoded = try {
+            preferences.getString(ENCRYPTED_PREF, null)
+        } catch (error: Exception) {
+            // A preferences read failure does not prove that the encrypted value
+            // is unrecoverable: attempt one fresh secret and require a durable write.
+            val replacement = MtProtoProxySettings.generate().secretHex
+            val encryptedReplacement = try { encrypt(replacement) }
+                catch (failure: Exception) { throw StoreFailure("encrypt", failure) }
+            try {
+                check(preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement).remove(LEGACY_PREF).commit())
+            } catch (failure: Exception) { throw StoreFailure("write", failure) }
+            Log.w(TAG, "Stored MTProto secret regenerated after " + error.javaClass.simpleName)
+            return@synchronized LoadResult(replacement, true, error.javaClass.simpleName, "open")
+        }
         if (encoded != null) {
             try { return@synchronized LoadResult(decrypt(encoded), false) }
             catch (error: Exception) {
