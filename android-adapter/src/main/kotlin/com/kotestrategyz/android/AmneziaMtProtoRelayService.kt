@@ -452,8 +452,19 @@ class AmneziaMtProtoRelayService : Service() {
                         lastModeEvaluationAtMs = now
                         val candidate = runCatching {
                             relayRestartMutex.withLock {
+                                val generation = underlayChangeGeneration.get()
                                 val next = buildSelectedRouteBinding(prefs)
+                                if (underlayChangeGeneration.get() != generation) {
+                                    throw java.io.IOException("MTPROTO_ROUTE_MODE_CHANGE_SUPERSEDED")
+                                }
                                 restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)
+                                if (underlayChangeGeneration.get() != generation) {
+                                    relay?.invalidateUpstreamSessions()
+                                    runCatching { relay?.close() }
+                                    relay = null
+                                    selectedRoute = null
+                                    throw java.io.IOException("MTPROTO_ROUTE_MODE_CHANGE_SUPERSEDED")
+                                }
                                 selectedRoute = next
                                 lastModeRestartAtMs = SystemClock.elapsedRealtime()
                                 next
@@ -1184,7 +1195,6 @@ class AmneziaMtProtoRelayService : Service() {
                     false
                 } else {
                     restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)
-                    selectedRoute = binding
                     activeSettings = settings
                     if (!isCurrentGeneration()) {
                         // A newer callback may have invalidated the old relay just
@@ -1192,6 +1202,7 @@ class AmneziaMtProtoRelayService : Service() {
                         relay?.invalidateUpstreamSessions()
                         false
                     } else {
+                        selectedRoute = binding
                         true
                     }
                 }
@@ -1641,11 +1652,10 @@ class AmneziaMtProtoRelayService : Service() {
                     val secret = loadRelaySecret(prefs)
                     val settings = MtProtoProxySettings(secretHex = secret)
                     restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)
-                    selectedRoute = next
                     activeSettings = settings
                     if (underlayChangeGeneration.get() != recoveryGeneration) {
                         // A newer callback may have invalidated the previous relay
-                        // just before this stale restart published its replacement.
+                        // just before this stale restart completed.
                         // Fence that replacement too; the newest recovery will replace it.
                         relay?.invalidateUpstreamSessions()
                         KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
@@ -1655,6 +1665,7 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                         return@runCatching
                     }
+                    selectedRoute = next
                     KszEventLog.record(applicationContext, "mtproto_route_reselected_after_handover", details = mapOf(
                         "mode" to next.mode.name,
                         "previous_route" to previousRouteName,
