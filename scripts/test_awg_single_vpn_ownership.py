@@ -43,6 +43,20 @@ require("peerCheckTask?.cancel(false)" in disconnect,
         "disconnect must cancel pending peer-check work")
 require("activeBackend.setUnderlayChangeListener(null)" in disconnect,
         "disconnect must detach the underlay listener")
+require("private var selectedPhysicalNetwork: Network? = null" in source,
+        "AWG physical underlay must retain a sticky selected Network")
+require("private fun resolvePhysicalNetworkLocked(connectivity: ConnectivityManager): Network?" in source,
+        "AWG underlay selection must use an explicit deterministic resolver")
+require("selectedPhysicalNetwork?.let { bound ->" in source and
+        "physicalNetworks[bound.hashCode()] == bound" in source,
+        "a still-valid physical underlay must survive unrelated network callbacks")
+require("connectivity.activeNetwork" in source and
+        "connectivity.getLinkProperties(network)?.underlyingNetworks" in source,
+        "AWG selection must prefer Android's physical default or declared VPN underlay")
+require("physicalNetworks.values.singleOrNull()" not in source,
+        "multiple validated transports must not clear AWG physical underlay")
+require("selectedPhysicalNetwork = null" in disconnect,
+        "AWG disconnect must clear sticky underlay state")
 require("state = Tunnel.State.DOWN" in disconnect,
         "disconnect must publish DOWN after teardown")
 print("Single Android VPN/TUN ownership static contract passed.")
