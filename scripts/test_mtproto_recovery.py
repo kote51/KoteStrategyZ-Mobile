@@ -464,9 +464,13 @@ if 'relay == null && prefs.getString("ksz_mtproto_proxy_state", "STOPPED") == "S
 if "next to generation" not in auto_block or "switchedGeneration" not in auto_block or "mtproto_auto_route_probe_superseded" not in auto_block:
     raise SystemExit("AUTO health probe must not publish readiness for a superseded underlay")
 
-# AUTO prefers a verified AWG tunnel and never races DIRECT against it.
-if "AUTO is AWG-first" not in route_binding:
-    raise SystemExit("AUTO must not race DIRECT while AWG is ready")
+# AUTO admits only a data-plane-probed route. When both AWG and physical
+# candidates are available, compare their bound TCP probes instead of assuming
+# a fresh AWG handshake proves Telegram upstream reachability.
+if "raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)" not in route_binding:
+    raise SystemExit("AUTO must probe both AWG and DIRECT candidates before choosing a route")
+if "AUTO is AWG-first" in route_binding:
+    raise SystemExit("Legacy AWG-first readiness shortcut must not bypass data-plane probing")
 
 # A DNS/readiness status must never veto a valid local Obfuscated2 client.
 connect_body = server[server.index("private fun connectRelay("):server.index("private fun openCandidateSession(")]
