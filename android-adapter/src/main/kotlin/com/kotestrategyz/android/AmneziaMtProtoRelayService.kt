@@ -174,6 +174,30 @@ class AmneziaMtProtoRelayService : Service() {
         }
     }
 
+    private fun loadRelaySecret(prefs: android.content.SharedPreferences): String {
+        return try {
+            val result = MtProtoSecretStore(prefs).loadOrCreateResult()
+            if (result.regenerated) {
+                prefs.edit().putString(
+                    "ksz_mtproto_secret_notice",
+                    "Секрет Telegram-прокси пересоздан, обновите прокси в Telegram по ссылке"
+                ).apply()
+                KszEventLog.record(applicationContext, "mtproto_secret_store_recovered", details = mapOf(
+                    "store_error_class" to (result.storeErrorClass ?: "unknown"),
+                    "stage" to (result.stage ?: "decrypt"),
+                ))
+                KszEventLog.record(applicationContext, "mtproto_secret_regenerated")
+            }
+            result.secret
+        } catch (error: MtProtoSecretStore.StoreFailure) {
+            KszEventLog.record(applicationContext, "mtproto_secret_store_unavailable", "ERROR", mapOf(
+                "store_error_class" to (error.cause?.javaClass?.simpleName ?: error.javaClass.simpleName),
+                "stage" to error.stage,
+            ))
+            throw error
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_RECONFIGURE_MTPROTO && startJob?.isActive == true) {
             scope.launch {
@@ -181,7 +205,7 @@ class AmneziaMtProtoRelayService : Service() {
                     while (!startupComplete && isActive) delay(50L)
                     relayRestartMutex.withLock {
                         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-                        val secret = MtProtoSecretStore(prefs).loadOrCreate()
+                        val secret = loadRelaySecret(prefs)
                         val settings = MtProtoProxySettings(secretHex = secret)
                         val binding = buildSelectedRouteBinding(prefs)
                         restartListener(settings, "EXPLICIT_RECONFIGURE", binding)
@@ -261,7 +285,7 @@ class AmneziaMtProtoRelayService : Service() {
         startJob = scope.launch {
             runCatching {
                 val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-                val secret = MtProtoSecretStore(prefs).loadOrCreate()
+                val secret = loadRelaySecret(prefs)
                 val settings = MtProtoProxySettings(secretHex = secret)
                 activeSettings = settings
                 val mtProxyEndpoint = MtProxyEndpointStore(prefs).load()
@@ -1023,7 +1047,7 @@ class AmneziaMtProtoRelayService : Service() {
                 recordSuperseded("route_selection")
                 return
             }
-            val settings = MtProtoProxySettings(secretHex = MtProtoSecretStore(prefs).loadOrCreate())
+            val settings = MtProtoProxySettings(secretHex = loadRelaySecret(prefs))
             val current = selectedRoute
             // Upstream reachability is not listener health. If the local SOCKS
             // listener is still alive on the same verified route, probe it in
@@ -1533,7 +1557,7 @@ class AmneziaMtProtoRelayService : Service() {
                         return@runCatching
                     }
                     selectedRoute = next
-                    val secret = MtProtoSecretStore(prefs).loadOrCreate()
+                    val secret = loadRelaySecret(prefs)
                     val settings = MtProtoProxySettings(secretHex = secret)
                     restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)
                     activeSettings = settings

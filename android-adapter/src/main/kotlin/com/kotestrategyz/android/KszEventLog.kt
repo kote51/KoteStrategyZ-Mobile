@@ -32,7 +32,8 @@ object KszEventLog {
         "action", "route_mode", "service_owner", "startup_complete", "start_id",
         "client_port", "secret_configured", "tunnel_up", "ipv6_count", "network_handle", "address_family",
         "sessions_per_sec", "window_ms", "active_sessions", "first_bytes_class", "transport_tag_guess",
-        "hold_ms", "consecutive_cycles", "all_addresses_timed_out", "recommendation", "avg_wait_ms", "limit_ms"
+        "hold_ms", "consecutive_cycles", "all_addresses_timed_out", "recommendation", "avg_wait_ms", "limit_ms",
+        "store_error_class"
     )
 
     fun record(

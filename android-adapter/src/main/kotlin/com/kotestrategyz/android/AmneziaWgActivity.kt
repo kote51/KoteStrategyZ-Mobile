@@ -1305,6 +1305,7 @@ class AmneziaWgActivity : AppCompatActivity() {
             val mtState = mtPrefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
             val mtHealthy = mtPrefs.getBoolean("ksz_mtproto_proxy_healthy", false)
             val mtError = mtPrefs.getString("ksz_mtproto_proxy_error", "").orEmpty()
+            val secretNotice = mtPrefs.getString("ksz_mtproto_secret_notice", "").orEmpty().takeIf { it.isNotBlank() }
             val fakeTlsNotice = mtPrefs.getString("ksz_mtproto_client_config_error", "")
                 ?.takeIf { mtPrefs.getBoolean("ksz_mtproto_client_config_error_active", false) && it.isNotBlank() }
             val directUnavailableNotice = if (
@@ -1320,7 +1321,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                 mtState = mtState,
                 mtHealthy = mtHealthy,
             )
-            telegramState.text = fakeTlsNotice ?: directUnavailableNotice ?: (when (mtState) {
+            telegramState.text = secretNotice ?: fakeTlsNotice ?: directUnavailableNotice ?: (when (mtState) {
                 "READY" -> if (mtHealthy) "MTProto · Проверка релея пройдена" else "MTProto · Проверка не завершена"
                 "DEGRADED" -> "MTProto · Есть сбой"
                 "RECOVERING" -> "MTProto · Восстановление"

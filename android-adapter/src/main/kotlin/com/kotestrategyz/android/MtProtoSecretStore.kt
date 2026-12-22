@@ -30,29 +30,42 @@ class MtProtoSecretStore(
         private val LOCK = Any()
     }
 
-    fun loadOrCreate(): String = synchronized(LOCK) {
-        preferences.getString(ENCRYPTED_PREF, null)?.let { encoded ->
-            runCatching { decrypt(encoded) }.onSuccess { return@synchronized it }.onFailure {
-                // Never silently rotate a secret that may already be embedded in
-                // the user's Telegram proxy link. Preserve the encrypted record
-                // and fail closed instead of silently breaking existing clients.
-                Log.e(TAG, "Stored MTProto secret is unavailable; encrypted record preserved", it)
-                throw IllegalStateException("MTPROTO_SECRET_STORE_UNAVAILABLE", it)
+    data class LoadResult(val secret: String, val regenerated: Boolean, val storeErrorClass: String? = null, val stage: String? = null)
+
+    fun loadOrCreate(): String = loadOrCreateResult().secret
+
+    fun loadOrCreateResult(): LoadResult = synchronized(LOCK) {
+        val encoded = try { preferences.getString(ENCRYPTED_PREF, null) }
+        catch (error: Exception) { throw StoreFailure("open", error) }
+        if (encoded != null) {
+            try { return@synchronized LoadResult(decrypt(encoded), false) }
+            catch (error: Exception) {
+                // A stale Keystore key can make a restored encrypted value unreadable.
+                // Commit one replacement before the relay is allowed to start.
+                val replacement = MtProtoProxySettings.generate().secretHex
+                val encryptedReplacement = try { encrypt(replacement) }
+                    catch (failure: Exception) { throw StoreFailure("encrypt", failure) }
+                try {
+                    check(preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement).remove(LEGACY_PREF).commit())
+                } catch (failure: Exception) { throw StoreFailure("write", failure) }
+                Log.w(TAG, "Stored MTProto secret regenerated after " + error.javaClass.simpleName)
+                return@synchronized LoadResult(replacement, true, error.javaClass.simpleName, "decrypt")
             }
         }
-
-        val legacy = preferences.getString(LEGACY_PREF, null)
+        val legacy = try { preferences.getString(LEGACY_PREF, null) }
+            catch (error: Exception) { throw StoreFailure("open", error) }
         val secret = legacy ?: MtProtoProxySettings.generate().secretHex
         require(secret.matches(Regex("(?i)[0-9a-f]{32}"))) { "Legacy MTProto secret has invalid format" }
-        encrypt(secret).also { encrypted ->
-            check(preferences.edit()
-                .putString(ENCRYPTED_PREF, encrypted)
-                .remove(LEGACY_PREF)
-                .commit()) { "Could not persist encrypted MTProto secret" }
-        }
-        secret
+        val encrypted = try { encrypt(secret) }
+            catch (error: Exception) { throw StoreFailure("encrypt", error) }
+        try {
+            check(preferences.edit().putString(ENCRYPTED_PREF, encrypted).remove(LEGACY_PREF).commit())
+        } catch (error: Exception) { throw StoreFailure("write", error) }
+        LoadResult(secret, false)
     }
 
+    class StoreFailure(val stage: String, cause: Throwable) :
+        IllegalStateException("MTPROTO_SECRET_STORE_UNAVAILABLE", cause)
     /**
      * Explicit user-requested rotation. The new encrypted value is committed
      * before it is returned; failures leave the previous secret untouched.
