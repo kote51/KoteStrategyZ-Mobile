@@ -118,7 +118,7 @@ object KszEventLog {
     /** Returns only Telegram relay events for safe sharing. */
     fun readMtProto(context: Context): String = read(context)
         .lineSequence()
-        .filter { it.substringAfter("] ", "").startsWith("mtproto_") }
+        .filter { it.startsWith("build=") || it.substringAfter("] ", "").startsWith("mtproto_") }
         .joinToString("\n")
         .let { if (it.isBlank()) "" else "$it\n" }
 
