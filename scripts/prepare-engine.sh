@@ -274,7 +274,7 @@ NOTICE
 
 python3 - "$ENGINE_DIR" <<'PY'
 from pathlib import Path
-import re, sys
+import datetime, re, subprocess, sys
 root = Path(sys.argv[1])
 gradle = root / 'app/build.gradle.kts'
 s = gradle.read_text(encoding='utf-8')
@@ -288,6 +288,17 @@ for pattern, replacement, label in patches:
     s, n = re.subn(pattern, replacement, s, count=1)
     if n != 1:
         raise SystemExit(f'Could not safely patch {label} in upstream app/build.gradle.kts')
+# Embed the KSZ source revision and build timestamp into the app BuildConfig.
+# KszEventLog writes these values as the first line of every process session.
+build_hash = subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"], text=True).strip()
+build_time = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+build_fields = (
+    f'        buildConfigField("String", "KSZ_BUILD_HASH", "\\"{build_hash}\\"")\\n'
+    f'        buildConfigField("String", "KSZ_BUILD_TIME", "\\"{build_time}\\"")\\n'
+)
+s, n = re.subn(r"(defaultConfig\\s*\\{)", lambda match: match.group(1) + "\\n" + build_fields, s, count=1)
+if n != 1:
+    raise SystemExit("Could not inject KSZ build metadata into defaultConfig")
 # A stable release key is supplied only by GitHub Actions secrets. Never commit it.
 signing = """
     signingConfigs {
