@@ -251,7 +251,8 @@ for token in (
     "AmneziaWgController.disconnect(applicationContext)",
     "delay(750L)",
     "AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)",
-    "Пир не отвечает (${finalSnapshot.network})",
+    "val finalNetwork = if (peerConfirmed) \"\" else withContext(Dispatchers.IO)",
+    "Пир не отвечает ($finalNetwork)",
     "Попробуйте Wi-Fi или другой профиль AmneziaWG.",
 ):
     if token not in connect_flow and token not in awg_activity:
