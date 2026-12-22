@@ -453,8 +453,8 @@ class AmneziaMtProtoRelayService : Service() {
                         val candidate = runCatching {
                             relayRestartMutex.withLock {
                                 val next = buildSelectedRouteBinding(prefs)
-                                selectedRoute = next
                                 restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)
+                                selectedRoute = next
                                 lastModeRestartAtMs = SystemClock.elapsedRealtime()
                                 next
                             }
@@ -1183,8 +1183,8 @@ class AmneziaMtProtoRelayService : Service() {
                 if (!isCurrentGeneration()) {
                     false
                 } else {
-                    selectedRoute = binding
                     restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)
+                    selectedRoute = binding
                     activeSettings = settings
                     if (!isCurrentGeneration()) {
                         // A newer callback may have invalidated the old relay just
@@ -1638,10 +1638,10 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                         return@runCatching
                     }
-                    selectedRoute = next
                     val secret = loadRelaySecret(prefs)
                     val settings = MtProtoProxySettings(secretHex = secret)
                     restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)
+                    selectedRoute = next
                     activeSettings = settings
                     if (underlayChangeGeneration.get() != recoveryGeneration) {
                         // A newer callback may have invalidated the previous relay
