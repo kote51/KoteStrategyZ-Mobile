@@ -161,6 +161,10 @@ for required in (
         raise SystemExit(f"Selected route must bind WSS cache to the exact Android Network handle: {required}")
 if "MtProtoWsFailureCache.isFailed(eventContext, target.address)" in server or "MtProtoWsFailureCache.remainingMillis(eventContext, target.address)" in server:
     raise SystemExit("WSS negative-cache checks must use the DC+hostname+address key")
+if "MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)" in server:
+    raise SystemExit("Every WSS probe cache read must include the selected Network handle")
+if "MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address)" in server:
+    raise SystemExit("Every WSS cache cooldown lookup must include the selected Network handle")
 
 for required in (
     'record("mtproto_client_connected"',
