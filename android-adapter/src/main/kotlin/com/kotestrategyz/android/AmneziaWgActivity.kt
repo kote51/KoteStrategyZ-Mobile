@@ -1252,7 +1252,7 @@ class AmneziaWgActivity : AppCompatActivity() {
                     refreshState()
                     if (!saved) {
                         statusPinned = true
-                        status.text = "Пир не отвечает ($finalNetwork). "
+                        status.text = "Пир не отвечает ($finalNetwork). " +
                             (if (handshakeRetryAttempted) "Повторный запуск не помог. " else "") +
                             "Попробуйте Wi-Fi или другой профиль AmneziaWG. " +
                             "Этот конфиг НЕ сохранён как рабочий; предыдущий сохранённый конфиг не затронут."
