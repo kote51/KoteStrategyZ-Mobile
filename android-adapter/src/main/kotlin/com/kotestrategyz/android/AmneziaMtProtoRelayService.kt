@@ -216,7 +216,6 @@ class AmneziaMtProtoRelayService : Service() {
                         restartListener(settings, "EXPLICIT_RECONFIGURE", binding)
                         activeSettings = settings
                         selectedRoute = binding
-                        relay?.resetUpstreamCircuitBreaker("secret_rotated")
                         prefs.edit()
                             .putBoolean("ksz_mtproto_proxy_running", true)
                             .putBoolean("ksz_mtproto_proxy_healthy", false)
@@ -229,6 +228,7 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                     }
                 }.onFailure { error ->
+                    if (error is CancellationException) throw error
                     // A failed rebind must never leave the old listener accepting
                     // clients on a route/secret that is no longer current.
                     runCatching { relay?.close() }
@@ -515,6 +515,7 @@ class AmneziaMtProtoRelayService : Service() {
                                 } else null
                             }
                         }.onFailure { error ->
+                    if (error is CancellationException) throw error
                             if (error.message != "MTPROTO_AUTO_ROUTE_SUPERSEDED") {
                                 relayRestartMutex.withLock {
                                     val current = selectedRoute
@@ -1625,6 +1626,7 @@ class AmneziaMtProtoRelayService : Service() {
                             mapOf("route" to next.routeName, "detail" to probe.detail.take(100)))
                     }
                 }.onFailure { error ->
+                    if (error is CancellationException) throw error
                     if (underlayChangeGeneration.get() != recoveryGeneration) {
                         KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
                             "generation" to recoveryGeneration.toString(),
