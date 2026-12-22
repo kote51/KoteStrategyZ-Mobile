@@ -142,14 +142,14 @@ selection_end = server.index("private data class ConnectedWebSocketCandidate", s
 selection_body = server[selection_start:selection_end]
 for item in (
     "val selectionLock = selectionLockFor(route.dcId)",
-    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 4_000L)",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     '"reason" to "dc_probe_in_flight_wait_timeout"',
     'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
 ):
     if item not in selection_body:
         raise SystemExit(f"MTProto per-DC bounded candidate selection missing: {item}")
-if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 8_000L" not in server:
+if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 12_000L" not in server:
     raise SystemExit("MTProto per-DC route-selection wait must retain its 8-second minimum")
 if "relaySelectionLock" in selection_body or "selectionLock.lock()" in selection_body:
     raise SystemExit("MTProto candidate selection must not use a global or unbounded lock")
@@ -544,6 +544,15 @@ if "mtproto_route_reselected_after_handover" not in service or "buildSelectedRou
     raise SystemExit("Route handover must reselect and bind DNS/sockets to the new route before probing")
 if "for (attempt in 1..3)" not in service or "timeoutMillis = 8_000" not in service:
     raise SystemExit("AWG handover must retry short protocol probes on fresh sockets")
+
+# Cancellation is a control-flow signal, not a Relay failure. Explicit reconfigure
+# must not label a routine route reset as secret rotation.
+if service.count("if (error is CancellationException) throw error") < 3:
+    raise SystemExit("Relay coroutine cancellation must be rethrown at each failure boundary")
+if 'relay?.resetUpstreamCircuitBreaker("secret_rotated")' in service:
+    raise SystemExit("Ordinary MTProto reconfigure must not claim that the secret was rotated")
+if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 12_000L" not in server:
+    raise SystemExit("DC waiter budget must exceed the 8-second upstream probe timeout")
 
 
 # TLS diagnostics: four-cell matrix, control hostname and alternate Telegram frontends.
