@@ -182,7 +182,7 @@ object KszEventLog {
         }.getOrNull().orEmpty()
         return "build=${safeToken(buildField("KSZ_BUILD_HASH"), 24)} " +
             "built=${safeToken(buildField("KSZ_BUILD_TIME"), 32)} " +
-            "version=${safeToken(version, 48)}\\n"
+            "version=${safeToken(version, 48)}\n"
     }
 
     private fun safeToken(value: String, maxLength: Int): String {
