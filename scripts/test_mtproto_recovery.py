@@ -372,9 +372,9 @@ if "private fun pruneExpired(now: Long)" not in connector:
     raise SystemExit("MTProto WSS route-failure cache does not prune expired records")
 if "record.blockedUntilMs <= now" not in connector or "now - current.windowStartedAtMs > FAILURE_WINDOW_MS" not in connector:
     raise SystemExit("MTProto WSS cache must require 3 failures in a rolling 60-second window")
-if "MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error)" not in connector:
+if "MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error, cacheNetworkHandle)" not in connector:
     raise SystemExit("TLS/TCP failure stage is not passed into the route-failure cache")
-if "MtProtoWsFailureCache.markSucceeded(eventContext, dcId, host, addressText)" not in connector:
+if "MtProtoWsFailureCache.markSucceeded(eventContext, dcId, host, addressText, cacheNetworkHandle)" not in connector:
     raise SystemExit("A successful TLS+HTTP 101 route does not clear its negative verdict")
 if "tlsHandshakeTimeoutMillis: Int = 3_000" not in connector:
     raise SystemExit("The connector's compatibility timeout default must remain unchanged")
