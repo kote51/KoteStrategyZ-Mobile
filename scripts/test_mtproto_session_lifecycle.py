@@ -377,7 +377,7 @@ for token in (
         raise SystemExit(f"Idempotent MTProto reconfigure contract missing: {token}")
 
 binding_compare = relay_service.split("private fun isSameRouteBinding(", 1)[1].split(
-    "@Synchronized\\n    private fun restartListener(", 1
+    "private fun restartListener(", 1
 )[0]
 for token in (
     "current.mode == requested.mode",
