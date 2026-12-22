@@ -964,6 +964,7 @@ class AmneziaMtProtoRelayService : Service() {
                     ))
             }
         }
+        // A TCP/443 success is only a route-selection signal, not Telegram resPQ proof.
         // If every data-plane probe fails, retain one identity-valid route as
         // a last resort so the loopback listener stays available and health probes
         // can report DEGRADED/recover later. Never label this fallback as verified.
