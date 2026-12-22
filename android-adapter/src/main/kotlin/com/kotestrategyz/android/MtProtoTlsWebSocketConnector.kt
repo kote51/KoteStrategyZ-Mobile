@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal object MtProtoWsFailureCache {
     private const val FAILURE_WINDOW_MS = 60_000L
     private const val BLOCK_MS = 25_000L
+    private const val RECOVERY_PROBE_INTERVAL_MS = 10_000L
     private const val WSS_FAILURE_THRESHOLD = 3
     // The cache is process-local, LRU-bounded, and scoped to the real underlay.
     const val MAX_ENTRIES = 128
@@ -42,6 +43,7 @@ internal object MtProtoWsFailureCache {
         var lastFailureAtMs: Long,
         var blockedUntilMs: Long,
         var lastReason: String,
+        var nextProbeAtMs: Long = 0L,
     )
 
     private val lock = Any()
@@ -59,7 +61,12 @@ internal object MtProtoWsFailureCache {
         synchronized(lock) {
             pruneExpired(now)
             val record = failures[cacheKey] ?: return false
-            return record.blockedUntilMs > now
+            if (record.blockedUntilMs <= now) return false
+            if (record.nextProbeAtMs <= now) {
+                record.nextProbeAtMs = now + RECOVERY_PROBE_INTERVAL_MS
+                return false
+            }
+            return true
         }
     }
 
@@ -101,6 +108,7 @@ internal object MtProtoWsFailureCache {
             }
             if (record.failures >= WSS_FAILURE_THRESHOLD) {
                 record.blockedUntilMs = now + BLOCK_MS
+                record.nextProbeAtMs = now + RECOVERY_PROBE_INTERVAL_MS
             }
             failures[cacheKey] = record
             while (failures.size > MAX_ENTRIES) {

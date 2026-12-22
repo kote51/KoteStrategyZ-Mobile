@@ -1082,7 +1082,7 @@ class MtProtoProxyServer(
             }
 
             if (lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] == true &&
-                lastError?.message in setOf("MTPROTO_NEGATIVE_CACHE_ONLY", "MTPROTO_TCP_ENDPOINT_COOLDOWN")
+                (lastError?.message == "MTPROTO_NEGATIVE_CACHE_ONLY" || lastError?.message == "MTPROTO_TCP_ENDPOINT_COOLDOWN")
             ) {
                 record("mtproto_dc_skipped", "WARN", mapOf(
                     "dc" to route.dcId.toString(),
@@ -1365,10 +1365,10 @@ class MtProtoProxyServer(
     ): ProbeTarget? {
         if (settings.simpleUpstreamMode) throw IOException("MTPROTO_STAGGERED_DISABLED_IN_SIMPLE_MODE")
         val eligible = targets.filter { target ->
-            if (!MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
+            if (!MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)) {
                 true
             } else {
-                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, target.address)
+                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address)
                 diagnostics += "wss@${target.address}:NEGATIVE_CACHE"
                 record("mtproto_dc_skipped", "WARN", mapOf(
                     "dc" to route.dcId.toString(), "reason" to "negative_cache", "remaining_ms" to remaining.toString(),

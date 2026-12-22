@@ -128,14 +128,14 @@ for key in ('"host"', '"ip"', '"transport"', '"time"'):
         raise SystemExit(f"lastGood persistence omits {key}")
 
 for required in (
-    'stage in setOf("tcp_connect", "tls_handshake")',
-    "error is SocketTimeoutException",
-    "hostname verification",
+    'val classifiedTcpTimeout = error is SocketTimeoutException && stage == "tcp_connect"',
+    "RECOVERY_PROBE_INTERVAL_MS = 10_000L",
+    "record.nextProbeAtMs = now + RECOVERY_PROBE_INTERVAL_MS",
     "MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText)",
     "remainingTimeout(deadline)",
     "MTPROTO_WS_TOTAL_DEADLINE_EXCEEDED",
     "FAILURE_WINDOW_MS = 60_000L",
-    "BLOCK_MS = 120_000L",
+    "BLOCK_MS = 25_000L",
     "WSS_FAILURE_THRESHOLD = 3",
     "const val MAX_ENTRIES = 128",
     "fun markSucceeded(context: Context?, dcId: Int, host: String, address: String)",
@@ -146,6 +146,8 @@ for required in (
         raise SystemExit(f"WSS timeout/negative-cache contract missing: {required}")
 if 'host.lowercase(java.util.Locale.US)' not in connector or '|dc=$dcId|wss|' not in connector:
     raise SystemExit("Negative cache must key DC+host+IP+network+transport")
+if "MtProtoWsFailureCache.isFailed(eventContext, target.address)" in server or "MtProtoWsFailureCache.remainingMillis(eventContext, target.address)" in server:
+    raise SystemExit("WSS negative-cache checks must use the DC+hostname+address key")
 
 for required in (
     'record("mtproto_client_connected"',
@@ -282,6 +284,7 @@ for required in (
     "MtProtoEndpointHealthPolicy",
     "MtProtoEndpointKey(",
     "tcpEndpointHealth.remainingCooldownMs(endpointKey)",
+    "tcpEndpointHealth.shouldProbeDuringCooldown(endpointKey)",
     "tcpEndpointHealth.connectTimeoutMillis(endpointKey)",
     "tcpEndpointHealth.recordConnectSuccess(endpointKey, connectElapsedMs)",
     "MtProtoEndpointFailureKind.TCP_CONNECT_TIMEOUT",
