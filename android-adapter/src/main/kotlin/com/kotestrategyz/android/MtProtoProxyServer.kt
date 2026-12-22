@@ -1326,8 +1326,8 @@ class MtProtoProxyServer(
         onAttemptStarted: () -> Unit,
     ): ProbeTarget? {
         for (target in targets) {
-            if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)) {
-                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address)
+            if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)) {
+                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)
                 diagnostics += "wss@${target.address}:NEGATIVE_CACHE"
                 record("mtproto_dc_skipped", "WARN", mapOf(
                     "dc" to route.dcId.toString(), "reason" to "negative_cache", "remaining_ms" to remaining.toString(),
@@ -1368,10 +1368,10 @@ class MtProtoProxyServer(
     ): ProbeTarget? {
         if (settings.simpleUpstreamMode) throw IOException("MTPROTO_STAGGERED_DISABLED_IN_SIMPLE_MODE")
         val eligible = targets.filter { target ->
-            if (!MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)) {
+            if (!MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)) {
                 true
             } else {
-                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address)
+                val remaining = MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)
                 diagnostics += "wss@${target.address}:NEGATIVE_CACHE"
                 record("mtproto_dc_skipped", "WARN", mapOf(
                     "dc" to route.dcId.toString(), "reason" to "negative_cache", "remaining_ms" to remaining.toString(),
@@ -1437,7 +1437,7 @@ class MtProtoProxyServer(
         transport: MtProtoTransport,
         isMedia: Boolean,
     ): Boolean {
-        if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)) {
+        if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)) {
             throw IOException("MTPROTO_CANDIDATE_NEGATIVE_CACHED")
         }
         val upstream = when (candidate) {
