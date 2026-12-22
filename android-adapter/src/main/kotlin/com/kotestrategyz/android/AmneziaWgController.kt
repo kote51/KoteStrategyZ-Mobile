@@ -290,22 +290,9 @@ object AmneziaWgController {
             physicalNetworks[network.hashCode()]?.let { return it }
         }
 
-        // When AWG is the Android default, activeNetwork is the VPN. Android may
-        // expose its physical underlay through LinkProperties.underlyingNetworks.
-        val declaredUnderlay = if (active == null) {
-            emptyList()
-        } else {
-            try {
-                connectivity.getLinkProperties(active)?.underlyingNetworks.orEmpty()
-            } catch (failure: Throwable) {
-                rethrowIfVmFatal(failure)
-                emptyList()
-            }
-        }
-        declaredUnderlay.firstNotNullOfOrNull { network ->
-            physicalNetworks[network.hashCode()]?.takeIf { it == network }
-        }?.let { return it }
-
+        // Android's VPN-underlay accessor is hidden from the public SDK.
+        // When activeNetwork is the VPN, choose deterministically from the
+        // validated physical candidates collected by NetworkCallback.
         // Android does not expose an underlying Network on every vendor build.
         // Keep deterministic behavior rather than treating two valid transports
         // as an error; Wi-Fi is preferred, then cellular, then Ethernet.
