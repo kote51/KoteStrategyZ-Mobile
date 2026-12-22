@@ -34,3 +34,5 @@ This register records a source-and-test review snapshot. It does **not** convert
 
 
 Follow-up (2026-12-22): AWG physical-underlay selection intentionally uses only public Android SDK APIs. `NetworkCapabilities` from the physical-network callback supplies the validated Wi-Fi/cellular/Ethernet candidate set; the resolver keeps a still-valid sticky selection, then prefers `ConnectivityManager.activeNetwork` when it is a physical candidate, then uses deterministic transport priority. It does not reference hidden `LinkProperties.underlyingNetworks`, which is unavailable to the public SDK compile surface. Static regression checks must assert this public-API contract; device-level Wi-Fi/mobile handover acceptance remains open. ADR: ADR-0004.
+
+Follow-up evidence refresh: the AWG ownership regression now explicitly enforces the public Android SDK boundary (no hidden `underlyingNetworks` accessor) and verifies sticky selection plus deterministic validated-transport fallback. This is static contract evidence only; Android 16 Wi-Fi/mobile handover remains unverified. ADR: ADR-0004.
