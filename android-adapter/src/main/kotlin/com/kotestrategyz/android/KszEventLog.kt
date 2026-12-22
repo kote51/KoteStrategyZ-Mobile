@@ -21,6 +21,7 @@ object KszEventLog {
     private const val KEEP_BYTES = 96 * 1024
     private const val LATEST_REPORT_FILE = "network-latest.txt"
     private val lock = Any()
+    private var sessionHeaderWritten = false
     private val allowedKeys = setOf(
         "service", "result", "reason", "port", "mode", "route", "component", "attempt",
         "endpoint", "transport", "network", "duration_ms", "dc", "phase",
@@ -63,7 +64,8 @@ object KszEventLog {
                     val channel = raf.channel
                     val fileLock = channel.lock()
                     try {
-                        val bytes = line.toByteArray(Charsets.UTF_8)
+                        val payload = if (sessionHeaderWritten) line else buildSessionHeader(context) + line
+                        val bytes = payload.toByteArray(Charsets.UTF_8)
                         if (raf.length() + bytes.size > MAX_BYTES) {
                             val keep = minOf(raf.length(), KEEP_BYTES.toLong()).toInt()
                             val tail = ByteArray(keep)
@@ -77,6 +79,7 @@ object KszEventLog {
                         }
                         raf.seek(raf.length())
                         raf.write(bytes)
+                        sessionHeaderWritten = true
                     } finally {
                         fileLock.release()
                     }
@@ -148,6 +151,7 @@ object KszEventLog {
                     val fileLock = raf.channel.lock()
                     try {
                         raf.setLength(0L)
+                        sessionHeaderWritten = false
                     } finally {
                         fileLock.release()
                     }
@@ -163,6 +167,22 @@ object KszEventLog {
             AtomicFile(File(context.applicationContext.filesDir, LATEST_REPORT_FILE)).delete()
             true
         }.getOrDefault(false)
+    }
+
+    private fun buildSessionHeader(context: Context): String {
+        val buildConfig = runCatching {
+            Class.forName("io.github.dovecoteescapee.byedpi.BuildConfig")
+        }.getOrNull()
+        fun buildField(name: String): String = runCatching {
+            buildConfig?.getField(name)?.get(null) as? String
+        }.getOrNull().orEmpty()
+        val version = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+        return "build=${safeToken(buildField("KSZ_BUILD_HASH"), 24)} " +
+            "built=${safeToken(buildField("KSZ_BUILD_TIME"), 32)} " +
+            "version=${safeToken(version, 48)}\\n"
     }
 
     private fun safeToken(value: String, maxLength: Int): String {
