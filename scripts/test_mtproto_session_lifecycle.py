@@ -389,3 +389,39 @@ for token in (
 ):
     if token not in binding_compare:
         raise SystemExit(f"MTProto route-binding identity comparison missing: {token}")
+
+
+# AUTO route admission must prove real TCP reachability over the exact bound
+# Android Network; a fresh AWG peer handshake alone is not data-plane proof.
+auto_route_selection = relay_service.split(
+    "private fun buildSelectedRouteBinding(", 1
+)[1].split("private suspend fun selfCheckAndRepair(", 1)[0]
+for token in (
+    "raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)",
+    "probeAutoCandidate(awgVpnNetwork!!)",
+    "probeAutoCandidate(candidate, candidate::isReady)",
+    "autoProbeWinner == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG",
+    "autoProbeWinner == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK",
+    '"mtproto_auto_route_probe_completed"',
+    "physicalNetworkValidated = physicalRouteAdmitted",
+    "autoProbeWinner == null",
+    "autoProbeFallback",
+    "selectedAutoRoute = autoProbeWinner ?: autoProbeFallback",
+    '"mtproto_auto_route_probe_last_resort"',
+    '"data_plane_verified" to "false"',
+    '"listener_policy" to "keep_local_listener"',
+):
+    if token not in auto_route_selection:
+        raise SystemExit(f"AUTO route must be gated by a verified bound TCP probe: {token}")
+if "physicalNetworkValidated = physicalReady," in auto_route_selection:
+    raise SystemExit("AUTO must not admit DIRECT based on physical validation alone")
+if "awgNetworkReady = awgIdentityReady" in auto_route_selection:
+    raise SystemExit("AUTO must not admit AWG based on handshake/network identity alone")
+
+
+if '"mtproto_awg_upstream_ready"' in relay_service:
+    raise SystemExit("A peer handshake must not be logged as proven AWG upstream readiness")
+if '"mtproto_awg_route_identity_ready"' not in relay_service:
+    raise SystemExit("AWG handshake/network identity must have a distinct diagnostic event")
+
+print("KSZ AUTO route selection requires a bound TCP/443 data-plane probe: OK")

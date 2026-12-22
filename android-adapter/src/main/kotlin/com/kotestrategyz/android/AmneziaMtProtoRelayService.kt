@@ -894,13 +894,14 @@ class AmneziaMtProtoRelayService : Service() {
         val awgNetworkReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
             AmneziaWgController.isRunning() && hasUsableAwgNetwork()
         val handshake = handshakeAge()
-        // DNS is endpoint discovery, not admission. AUTO prefers the verified
-        // AWG tunnel and lets the actual Telegram socket attempt prove reachability.
+        // A fresh peer handshake proves only that AWG's control plane responded.
+        // AUTO additionally requires a real TCP/443 connection through the selected
+        // Network, with its source address verified before that route is admitted.
         val handshakeFresh = handshake.toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
         val awgVpnNetwork = if (awgNetworkReady) findAwgVpnNetwork() else null
-        val awgReady = awgNetworkReady &&
+        val awgIdentityReady = awgNetworkReady &&
             (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO || (handshakeFresh && awgVpnNetwork != null))
-        if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO && awgNetworkReady && !awgReady) {
+        if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO && awgNetworkReady && !awgIdentityReady) {
             KszEventLog.record(this, "mtproto_awg_route_not_ready", "WARN", mapOf(
                 "reason" to if (!handshakeFresh) "peer_handshake_not_fresh" else "awg_vpn_network_not_ready",
                 "handshake_age_s" to handshake,
@@ -931,16 +932,75 @@ class AmneziaMtProtoRelayService : Service() {
             ))
         }
         val physicalReady = physical?.isReady() == true
-        var decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
+        var autoProbeWinner: com.kotestrategyz.core.MtProtoUpstreamRoute? = null
+        if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO) {
+            val probeStarted = SystemClock.elapsedRealtime()
+            autoProbeWinner = when {
+                awgIdentityReady && physicalReady ->
+                    raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)
+                awgIdentityReady -> {
+                    val passed = probeAutoCandidate(awgVpnNetwork!!) {
+                        handshakeFresh && AmneziaWgController.isTunnelUp() &&
+                            findAwgVpnNetwork() == awgVpnNetwork &&
+                            handshakeAge().toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
+                    }
+                    if (passed) com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG else null
+                }
+                physicalReady -> {
+                    val candidate = physical!!
+                    if (probeAutoCandidate(candidate, candidate::isReady)) {
+                        com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
+                    } else null
+                }
+                else -> null
+            }
+            if (awgIdentityReady || physicalReady) {
+                KszEventLog.record(this, "mtproto_auto_route_probe_completed",
+                    if (autoProbeWinner == null) "WARN" else "INFO", mapOf(
+                        "winner" to (autoProbeWinner?.name?.lowercase() ?: "none"),
+                        "awg_candidate" to awgIdentityReady.toString(),
+                        "physical_candidate" to physicalReady.toString(),
+                        "duration_ms" to (SystemClock.elapsedRealtime() - probeStarted).toString(),
+                    ))
+            }
+        }
+        // If every data-plane probe fails, retain one identity-valid route as
+        // a last resort so the loopback listener stays available and health probes
+        // can report DEGRADED/recover later. Never label this fallback as verified.
+        val autoProbeFallback = if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
+            autoProbeWinner == null
+        ) {
+            when {
+                awgIdentityReady -> com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG
+                physicalReady -> com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
+                else -> null
+            }
+        } else null
+        if (autoProbeFallback != null) {
+            KszEventLog.record(this, "mtproto_auto_route_probe_last_resort", "WARN", mapOf(
+                "route" to autoProbeFallback.name.lowercase(),
+                "data_plane_verified" to "false",
+                "reason" to "all_candidate_probes_failed",
+                "listener_policy" to "keep_local_listener",
+            ))
+        }
+        val selectedAutoRoute = autoProbeWinner ?: autoProbeFallback
+        val awgRouteAdmitted = if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO) {
+            selectedAutoRoute == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG
+        } else awgIdentityReady
+        val physicalRouteAdmitted = if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO) {
+            selectedAutoRoute == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
+        } else physicalReady
+        val decision = com.kotestrategyz.core.MtProtoRouteModePolicy.select(
             mode,
             com.kotestrategyz.core.MtProtoRouteAvailability(
-                awgNetworkReady = awgReady,
-                physicalNetworkValidated = physicalReady,
+                awgNetworkReady = awgRouteAdmitted,
+                physicalNetworkValidated = physicalRouteAdmitted,
                 physicalNetworkBindingVerified = physical != null,
             ),
         )
-        // AUTO is AWG-first: never race a physical DIRECT socket against a
-        // verified live tunnel. DIRECT is selected only when AWG is unavailable.
+        // AUTO prefers AWG only after its bound TCP probe succeeds. The route
+        // race probes candidates; Telegram client sockets use only the winner.
         val fallbackNetworkMode = if (decision == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
             com.kotestrategyz.core.MtProtoNetworkMode.AMNEZIAWG
         } else {
@@ -951,7 +1011,7 @@ class AmneziaMtProtoRelayService : Service() {
             com.kotestrategyz.core.MtProtoFallbackAvailability(
                 mode = fallbackNetworkMode,
                 physicalNetworkValidated = physicalReady,
-                awgTunnelReady = awgReady,
+                awgTunnelReady = awgIdentityReady,
                 allowDirectTcp = directTcpFallbackEnabled(prefs, mode),
                 physicalNetworkBindingVerified = physical != null,
             ),
@@ -1347,10 +1407,10 @@ class AmneziaMtProtoRelayService : Service() {
         val ready = tunnelUp && network != null && handshakeFresh &&
             AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == network
         if (ready) {
-            KszEventLog.record(applicationContext, "mtproto_awg_upstream_ready", details = mapOf(
+            KszEventLog.record(applicationContext, "mtproto_awg_route_identity_ready", details = mapOf(
                 "handshake_age_s" to age.toString(),
                 "dns_probe" to "deferred_until_cache_miss",
-                "stable_samples" to "1",
+                "data_plane_probe" to "not_run",
             ))
         } else if (timeoutMillis >= 1_000L) {
             val reason = when {
