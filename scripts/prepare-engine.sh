@@ -293,10 +293,10 @@ for pattern, replacement, label in patches:
 build_hash = subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"], text=True).strip()
 build_time = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 build_fields = (
-    f'        buildConfigField("String", "KSZ_BUILD_HASH", "\\"{build_hash}\\"")\\n'
-    f'        buildConfigField("String", "KSZ_BUILD_TIME", "\\"{build_time}\\"")\\n'
+    f'        buildConfigField("String", "KSZ_BUILD_HASH", "\\"{build_hash}\\"")\n'
+    f'        buildConfigField("String", "KSZ_BUILD_TIME", "\\"{build_time}\\"")\n'
 )
-s, n = re.subn(r"(defaultConfig\\s*\\{)", lambda match: match.group(1) + "\\n" + build_fields, s, count=1)
+s, n = re.subn(r"(defaultConfig\s*\{)", lambda match: match.group(1) + "\n" + build_fields, s, count=1)
 if n != 1:
     raise SystemExit("Could not inject KSZ build metadata into defaultConfig")
 # A stable release key is supplied only by GitHub Actions secrets. Never commit it.
