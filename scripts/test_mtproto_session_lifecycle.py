@@ -285,7 +285,7 @@ for token in (
     '"negative_cache" to "false"',
     '"MTPROTO_WS_DNS_FAILED"',
     "|stage=",
-    "key(context, dcId, host, address, stage)",
+    "key(context, dcId, host, address, stage, networkHandle)",
 ):
     if token not in connector:
         raise SystemExit(f"Stage-separated DNS/TCP/TLS verdict contract missing: {token}")
