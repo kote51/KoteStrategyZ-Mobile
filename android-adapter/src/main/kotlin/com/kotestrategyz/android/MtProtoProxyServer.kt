@@ -1510,12 +1510,13 @@ class MtProtoProxyServer(
             port = route.port,
         )
         val remainingCooldownMs = tcpEndpointHealth.remainingCooldownMs(endpointKey)
-        if (remainingCooldownMs > 0L) {
+        if (remainingCooldownMs > 0L && !tcpEndpointHealth.shouldProbeDuringCooldown(endpointKey)) {
             record("mtproto_tcp_endpoint_skipped_negative_cache", "WARN", mapOf(
                 "dc" to route.dcId.toString(),
                 "endpoint" to route.fallbackIpv4,
                 "retry_in_ms" to remainingCooldownMs.toString(),
                 "network_generation" to upstreamGeneration.get().toString(),
+                "reason" to "negative_cache",
             ))
             throw IOException("MTPROTO_TCP_ENDPOINT_COOLDOWN")
         }

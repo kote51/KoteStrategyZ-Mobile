@@ -11,6 +11,7 @@ activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Ne
 awg_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoSecretStore.kt").read_text(encoding="utf-8")
+endpoint_policy = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoEndpointHealthPolicy.kt").read_text(encoding="utf-8")
 
 required_server = (
     "private val sessionSequence = AtomicLong(0L)",
@@ -310,3 +311,17 @@ for token in (
 ):
     if token not in relay_service:
         raise SystemExit(f"MTProto route-mode idempotence contract missing: {token}")
+
+
+# DIRECT native-TCP negative cache is short and periodically re-probed.
+for token in (
+    "private val cooldownMs: Long = 25_000L",
+    "private val cooldownProbeIntervalMs: Long = 10_000L",
+    "fun shouldProbeDuringCooldown(key: MtProtoEndpointKey): Boolean",
+    "TCP_CONNECTION_REFUSED(false)",
+    "TCP_CONNECT_TIMEOUT(true)",
+):
+    if token not in endpoint_policy:
+        raise SystemExit(f"DIRECT TCP negative-cache policy missing: {token}")
+if "tcpEndpointHealth.shouldProbeDuringCooldown(endpointKey)" not in relay_service:
+    raise SystemExit("DIRECT TCP negative cache must permit periodic recovery probes")

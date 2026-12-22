@@ -46,14 +46,41 @@ class MtProtoEndpointHealthPolicyTest {
             policy.recordFailure(target, MtProtoEndpointFailureKind.TCP_CONNECT_TIMEOUT)
             clock.advance(1_000L)
         }
-        val opened = policy.recordFailure(target, MtProtoEndpointFailureKind.TCP_CONNECTION_REFUSED)
+        val opened = policy.recordFailure(target, MtProtoEndpointFailureKind.TCP_CONNECT_TIMEOUT)
         assertEquals(3, opened.consecutiveFailures)
-        assertEquals(120_000L, opened.remainingCooldownMs)
+        assertEquals(25_000L, opened.remainingCooldownMs)
 
         clock.advance(119_999L)
         assertEquals(1L, policy.remainingCooldownMs(target))
         clock.advance(1L)
         assertEquals(0L, policy.remainingCooldownMs(target))
+        assertFalse(policy.isCoolingDown(target))
+    }
+
+    @Test
+    fun cooldownAllowsOneRecoveryProbeEveryTenSeconds() {
+        val clock = VirtualClock()
+        val policy = MtProtoEndpointHealthPolicy(nowMs = { clock.now })
+        val target = key()
+        repeat(3) { policy.recordFailure(target, MtProtoEndpointFailureKind.TCP_CONNECT_TIMEOUT) }
+
+        assertFalse(policy.shouldProbeDuringCooldown(target))
+        clock.advance(10_000L)
+        assertTrue(policy.shouldProbeDuringCooldown(target))
+        assertFalse(policy.shouldProbeDuringCooldown(target))
+        clock.advance(10_000L)
+        assertTrue(policy.shouldProbeDuringCooldown(target))
+        clock.advance(5_000L)
+        assertEquals(0L, policy.remainingCooldownMs(target))
+    }
+
+    @Test
+    fun connectionRefusedDoesNotPoisonEndpointNegativeCache() {
+        val clock = VirtualClock()
+        val policy = MtProtoEndpointHealthPolicy(nowMs = { clock.now })
+        val target = key()
+        repeat(5) { policy.recordFailure(target, MtProtoEndpointFailureKind.TCP_CONNECTION_REFUSED) }
+        assertEquals(0, policy.snapshot(target).consecutiveFailures)
         assertFalse(policy.isCoolingDown(target))
     }
 

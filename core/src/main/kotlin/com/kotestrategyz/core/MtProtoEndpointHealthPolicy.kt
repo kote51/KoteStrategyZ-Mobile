@@ -31,7 +31,7 @@ data class MtProtoEndpointKey(
 
 enum class MtProtoEndpointFailureKind(val countsAgainstEndpoint: Boolean) {
     TCP_CONNECT_TIMEOUT(true),
-    TCP_CONNECTION_REFUSED(true),
+    TCP_CONNECTION_REFUSED(false),
     TCP_NETWORK_UNREACHABLE(false),
 
     // Local routing/lifecycle failures are not evidence that the remote IP is bad.
@@ -62,7 +62,8 @@ class MtProtoEndpointHealthPolicy(
     private val nowMs: () -> Long,
     private val failureWindowMs: Long = 60_000L,
     private val failureThreshold: Int = 3,
-    private val cooldownMs: Long = 120_000L,
+    private val cooldownMs: Long = 25_000L,
+    private val cooldownProbeIntervalMs: Long = 10_000L,
     private val defaultConnectTimeoutMs: Int = 3_000,
     private val minConnectTimeoutMs: Int = 1_500,
     private val maxConnectTimeoutMs: Int = 8_000,
@@ -73,6 +74,7 @@ class MtProtoEndpointHealthPolicy(
         var failures: Int = 0,
         var windowStartedAtMs: Long = Long.MIN_VALUE,
         var cooldownUntilMs: Long = 0L,
+        var nextCooldownProbeAtMs: Long = 0L,
         var ewmaConnectLatencyMs: Double? = null,
         var connectSamples: Int = 0,
         var lastUpdatedAtMs: Long = 0L,
@@ -84,6 +86,7 @@ class MtProtoEndpointHealthPolicy(
         require(failureWindowMs > 0L)
         require(failureThreshold > 0)
         require(cooldownMs > 0L)
+        require(cooldownProbeIntervalMs > 0L)
         require(minConnectTimeoutMs > 0)
         require(defaultConnectTimeoutMs in minConnectTimeoutMs..maxConnectTimeoutMs)
         require(maxConnectTimeoutMs >= defaultConnectTimeoutMs)
@@ -107,6 +110,20 @@ class MtProtoEndpointHealthPolicy(
             record.windowStartedAtMs = Long.MIN_VALUE
         }
         return remaining
+    }
+
+    /**
+     * Allow one real endpoint probe every bounded interval during cooldown,
+     * so a recovered Telegram DC is rediscovered before the cache expires.
+     */
+    @Synchronized
+    fun shouldProbeDuringCooldown(key: MtProtoEndpointKey): Boolean {
+        val now = nowMs()
+        val record = records[key] ?: return true
+        if (record.cooldownUntilMs <= now) return true
+        if (record.nextCooldownProbeAtMs > now) return false
+        record.nextCooldownProbeAtMs = now + cooldownProbeIntervalMs
+        return true
     }
 
     @Synchronized
@@ -134,6 +151,7 @@ class MtProtoEndpointHealthPolicy(
         record.failures = 0
         record.windowStartedAtMs = Long.MIN_VALUE
         record.cooldownUntilMs = 0L
+        record.nextCooldownProbeAtMs = 0L
         record.lastUpdatedAtMs = now
         return snapshot(key, record, now)
     }
@@ -160,6 +178,7 @@ class MtProtoEndpointHealthPolicy(
         record.failures += 1
         if (record.failures >= failureThreshold) {
             record.cooldownUntilMs = now + cooldownMs
+            record.nextCooldownProbeAtMs = now + cooldownProbeIntervalMs
         }
         record.lastUpdatedAtMs = now
         return snapshot(key, record, now)
