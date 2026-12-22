@@ -50,7 +50,7 @@ class MtProtoEndpointHealthPolicyTest {
         assertEquals(3, opened.consecutiveFailures)
         assertEquals(25_000L, opened.remainingCooldownMs)
 
-        clock.advance(119_999L)
+        clock.advance(24_999L)
         assertEquals(1L, policy.remainingCooldownMs(target))
         clock.advance(1L)
         assertEquals(0L, policy.remainingCooldownMs(target))
