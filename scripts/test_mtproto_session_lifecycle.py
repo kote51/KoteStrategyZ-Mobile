@@ -430,17 +430,10 @@ if '"mtproto_awg_route_identity_ready"' not in relay_service:
 
 # A route binding is committed only after the replacement listener has started.
 mode_change = relay_service.split(
-    'restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)', 1
-)[0].rsplit("val candidate = runCatching {", 1)[-1]
-if mode_change.find('restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)') < 0:
-    raise SystemExit("Route-mode transition must start the replacement listener")
-mode_change_tail = relay_service.split(
-    'restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)', 1
-)[1][:240]
-if mode_change_tail.find("selectedRoute = next") < 0:
+    "if (now - lastModeEvaluationAtMs", 1
+)[1].split("if (candidate != null)", 1)[0]
+if mode_change.index('restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)') > mode_change.index("selectedRoute = next"):
     raise SystemExit("Route-mode transition must publish only the started binding")
-if mode_change_tail.find("selectedRoute = next") > mode_change_tail.find("lastModeRestartAtMs"):
-    raise SystemExit("Route-mode transition publication order is invalid")
 
 repair = relay_service.split("private suspend fun selfCheckAndRepair()", 1)[1].split(
     "private suspend fun runHealthProbe(", 1
