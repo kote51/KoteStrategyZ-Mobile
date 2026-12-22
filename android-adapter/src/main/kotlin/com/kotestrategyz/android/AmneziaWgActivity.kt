@@ -1005,8 +1005,19 @@ class AmneziaWgActivity : AppCompatActivity() {
     private fun openLocalMtProtoInTelegram() {
         runCatching {
             val prefs = mainPreferences()
-            val secret = MtProtoSecretStore(prefs).loadOrCreate()
-            val settings = MtProtoProxySettings(secretHex = secret)
+            val secretResult = MtProtoSecretStore(prefs).loadOrCreateResult()
+            if (secretResult.regenerated) {
+                prefs.edit().putString(
+                    "ksz_mtproto_secret_notice",
+                    "Секрет Telegram-прокси пересоздан, обновите прокси в Telegram по ссылке"
+                ).apply()
+                KszEventLog.record(applicationContext, "mtproto_secret_store_recovered", details = mapOf(
+                    "store_error_class" to (secretResult.storeErrorClass ?: "unknown"),
+                    "stage" to (secretResult.stage ?: "decrypt"),
+                ))
+                KszEventLog.record(applicationContext, "mtproto_secret_regenerated")
+            }
+            val settings = MtProtoProxySettings(secretHex = secretResult.secret)
             val state = prefs.getString("ksz_mtproto_proxy_state", "STOPPED") ?: "STOPPED"
             check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING" || state == "WAITING_FOR_NETWORK") {
                 "Сначала выбери режим маршрута и дождись запуска локального MTProto-релея."
