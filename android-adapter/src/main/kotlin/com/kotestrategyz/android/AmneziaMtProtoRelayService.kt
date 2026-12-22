@@ -213,6 +213,18 @@ class AmneziaMtProtoRelayService : Service() {
                         val secret = loadRelaySecret(prefs)
                         val settings = MtProtoProxySettings(secretHex = secret)
                         val binding = buildSelectedRouteBinding(prefs)
+                        val currentBinding = selectedRoute
+                        val unchanged = relay?.isRunning() == true &&
+                            activeSettings?.secretHex == secret &&
+                            isSameRouteBinding(currentBinding, binding)
+                        if (unchanged) {
+                            KszEventLog.record(applicationContext, "mtproto_reconfigure_skipped", details = mapOf(
+                                "reason" to "same_route_and_secret",
+                                "mode" to binding.mode.name,
+                                "route" to binding.routeName,
+                            ))
+                            return@withLock
+                        }
                         restartListener(settings, "EXPLICIT_RECONFIGURE", binding)
                         activeSettings = settings
                         selectedRoute = binding
@@ -1688,6 +1700,24 @@ class AmneziaMtProtoRelayService : Service() {
                 }
             }
         }
+    }
+
+    /**
+     * Reconfigure intents can be delivered more than once while startup is active
+     * (AWG connect plus network callbacks). Do not recycle a healthy listener when
+     * the selected route identity, transport policy and Telegram secret are unchanged.
+     */
+    private fun isSameRouteBinding(
+        current: SelectedRouteBinding?,
+        requested: SelectedRouteBinding,
+    ): Boolean {
+        if (current == null) return false
+        return current.mode == requested.mode &&
+            current.route == requested.route &&
+            current.routeName == requested.routeName &&
+            current.routeIdentity == requested.routeIdentity &&
+            current.allowDirectTcpFallback == requested.allowDirectTcpFallback &&
+            current.allowIpv6DirectRoute == requested.allowIpv6DirectRoute
     }
 
     @Synchronized

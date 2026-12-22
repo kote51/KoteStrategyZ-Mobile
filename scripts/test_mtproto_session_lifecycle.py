@@ -358,3 +358,34 @@ for token in (
 ):
     if token not in server:
         raise SystemExit(f"Cached DC skip must not count as a probe failure: {token}")
+
+
+// Repeated explicit reconfigure requests must not restart a healthy listener when
+// the exact Android route binding and Telegram secret are already active.
+reconfigure_body = relay_service.split(
+    "if (intent?.action == ACTION_RECONFIGURE_MTPROTO && startJob?.isActive == true)", 1
+)[1].split("if (intent?.action == ACTION_RECOVER", 1)[0]
+for token in (
+    "val currentBinding = selectedRoute",
+    "relay?.isRunning() == true",
+    "activeSettings?.secretHex == secret",
+    "isSameRouteBinding(currentBinding, binding)",
+    '"mtproto_reconfigure_skipped"',
+    '"same_route_and_secret"',
+):
+    if token not in reconfigure_body:
+        raise SystemExit(f"Idempotent MTProto reconfigure contract missing: {token}")
+
+binding_compare = relay_service.split("private fun isSameRouteBinding(", 1)[1].split(
+    "@Synchronized\\n    private fun restartListener(", 1
+)[0]
+for token in (
+    "current.mode == requested.mode",
+    "current.route == requested.route",
+    "current.routeName == requested.routeName",
+    "current.routeIdentity == requested.routeIdentity",
+    "current.allowDirectTcpFallback == requested.allowDirectTcpFallback",
+    "current.allowIpv6DirectRoute == requested.allowIpv6DirectRoute",
+):
+    if token not in binding_compare:
+        raise SystemExit(f"MTProto route-binding identity comparison missing: {token}")
