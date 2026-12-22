@@ -25,6 +25,10 @@ require(connect.index("stopByeDpiAndAwait(") < connect.index("Tunnel.State.UP, c
         "ByeDPI teardown must complete before AWG TUN establishment")
 require("activeBackend.getState(tunnel) != Tunnel.State.UP" in connect,
         "connect must reject an already-running AWG backend")
+require("fun isRunning(): Boolean = state == Tunnel.State.UP" in source,
+        "UI-facing running-state checks must not block behind the native backend transaction lock")
+require("fun isRunning(): Boolean = synchronized(lock)" not in source,
+        "isRunning must remain lock-free while connect holds the backend lock")
 require("activeBackend.setState(tunnel, Tunnel.State.DOWN, null)" in connect,
         "failed AWG startup must attempt to release a partially established TUN")
 require("activeBackend.setUnderlayChangeListener(null)" in connect,
