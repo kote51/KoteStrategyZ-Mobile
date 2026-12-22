@@ -304,8 +304,10 @@ for token in (
 # Secret recovery must commit a replacement before the relay can consume it.
 for token in (
     "fun loadOrCreateResult(): LoadResult",
-    "LoadResult(replacement, true, error.javaClass.simpleName, \"decrypt\")",
-    "LoadResult(replacement, true, error.javaClass.simpleName, \"open\")",
+    'return@synchronized regenerateAfterReadFailure(error, "decrypt")',
+    'return@synchronized regenerateAfterReadFailure(error, "open")',
+    "private fun regenerateAfterReadFailure(error: Exception, stage: String): LoadResult",
+    "LoadResult(replacement, true, error.javaClass.simpleName, stage)",
     'preferences.getString(ENCRYPTED_PREF, null)',
     'throw StoreFailure("encrypt", failure)',
     'throw StoreFailure("write", failure)',
