@@ -1241,14 +1241,16 @@ class AmneziaWgActivity : AppCompatActivity() {
                 } else {
                     KszEventLog.record(applicationContext, "awg_connected_without_peer_confirmation", "WARN")
                 }
+                val finalNetwork = if (peerConfirmed) "" else withContext(Dispatchers.IO) {
+                    AmneziaWgController.diagnostics(applicationContext).network
+                }
                 withContext(Dispatchers.Main) {
                     setBusy(false, if (saved) "Подключено. Конфиг сохранён." else "Туннель запущен, но peer не подтвердил связь.")
                     refreshSavedLabel()
                     refreshState()
                     if (!saved) {
                         statusPinned = true
-                        val finalSnapshot = AmneziaWgController.diagnostics(applicationContext)
-                        status.text = "Пир не отвечает (${finalSnapshot.network}). " +
+                        status.text = "Пир не отвечает ($finalNetwork). "
                             (if (handshakeRetryAttempted) "Повторный запуск не помог. " else "") +
                             "Попробуйте Wi-Fi или другой профиль AmneziaWG. " +
                             "Этот конфиг НЕ сохранён как рабочий; предыдущий сохранённый конфиг не затронут."
