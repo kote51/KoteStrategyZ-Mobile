@@ -53,6 +53,7 @@ class MtProtoProxyServer(
     private val routeLabel: String = "unspecified",
     /** IPv6 is deliberately restricted to the verified physical DIRECT route. */
     private val allowIpv6DirectRoute: Boolean = false,
+    private val cacheNetworkHandle: Long? = null,
 ) : Closeable {
     private val maxSessionWorkers = maxConcurrentClients.also { require(it in 1..256) }
     private val clientSlots = Semaphore(maxSessionWorkers * 3)
@@ -1132,10 +1133,10 @@ class MtProtoProxyServer(
         lastWebSocketRaceAllTcpTimeouts = false
         val eligible = targets.filterNot { target ->
             val failed = !bypassNegativeCache &&
-                MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)
+                MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)
             if (failed) record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
                 "endpoint" to target.host, "address" to target.address,
-                "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address).toString(),
+                "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle).toString(),
             ))
             failed
         }.take(3)
@@ -1177,6 +1178,7 @@ class MtProtoProxyServer(
                         // Network IPv6 policy. Re-apply that decision when the
                         // connector resolves the literal candidate address.
                         allowIpv6 = ipv6Target && ipv6Permitted,
+                        cacheNetworkHandle = cacheNetworkHandle,
                     )
                     try {
                         val connection = connector.connect(host = target.host, path = route.websocketPath, connectAddress = target.address)
@@ -1296,6 +1298,7 @@ class MtProtoProxyServer(
             tlsHandshakeTimeoutMillis = 2_000,
             dcId = route.dcId,
             allowIpv6 = allowIpv6DirectRoute && routeLabel.startsWith("direct"),
+            cacheNetworkHandle = cacheNetworkHandle,
         )
         val preferredHost = lastKnownGoodWebSocketByDc[route.dcId]
         val orderedHosts = buildList {
