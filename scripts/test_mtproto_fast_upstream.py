@@ -141,14 +141,24 @@ for required in (
     "fun markSucceeded(context: Context?, dcId: Int, host: String, address: String, networkHandle: Long? = null)",
     "networkKey(context, networkHandle)",
     "if (networkHandle != null && networkHandle > 0L) return \"network-$networkHandle\"",
-    "cacheNetworkHandle = cacheNetworkHandle",
-    "cacheNetworkHandle = binding.networkHandle",
     "underlay-",
 ):
     if required not in connector:
         raise SystemExit(f"WSS timeout/negative-cache contract missing: {required}")
 if 'host.lowercase(java.util.Locale.US)' not in connector or '|dc=$dcId|wss|' not in connector:
     raise SystemExit("Negative cache must key DC+host+IP+network+transport")
+for required in (
+    "private val cacheNetworkHandle: Long? = null",
+    "cacheNetworkHandle = cacheNetworkHandle",
+):
+    if required not in server:
+        raise SystemExit(f"Relay server must propagate the selected Network handle to WSS connectors: {required}")
+for required in (
+    "val networkHandle: Long? get() = routeIdentity.substringAfter(':').toLongOrNull()",
+    "cacheNetworkHandle = binding.networkHandle",
+):
+    if required not in service:
+        raise SystemExit(f"Selected route must bind WSS cache to the exact Android Network handle: {required}")
 if "MtProtoWsFailureCache.isFailed(eventContext, target.address)" in server or "MtProtoWsFailureCache.remainingMillis(eventContext, target.address)" in server:
     raise SystemExit("WSS negative-cache checks must use the DC+hostname+address key")
 
