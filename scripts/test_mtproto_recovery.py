@@ -107,7 +107,7 @@ required_backoff = [
     "mtproto_relay_circuit_half_open_probe",
     "private val relaySelectionLocks = ConcurrentHashMap<Int, java.util.concurrent.locks.ReentrantLock>()",
     "private fun selectionLockFor(dcId: Int)",
-    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 4_000L)",
     "selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)",
     "selectionLock.unlock()",
     "lastSelectionFailureAtMs = ConcurrentHashMap<Int, Long>()",
@@ -138,7 +138,7 @@ lock_pos = connect_body.find("selectionLock.tryLock(selectionLockWaitMs, TimeUni
 if min(admission_pos, cache_pos, lock_pos) < 0 or not (lock_pos < admission_pos < cache_pos):
     raise SystemExit("MTProto circuit admission must occur under selection lock before last-good cache access")
 for token in (
-    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 2_000L)",
+    "val selectionLockWaitMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, connectTimeoutMillis.toLong() + 4_000L)",
     'selectionLock.tryLock(selectionLockWaitMs, TimeUnit.MILLISECONDS)',
     '"reason" to "dc_probe_in_flight_wait_timeout"',
     'throw IOException("MTPROTO_DC_PROBE_WAIT_TIMEOUT")',
