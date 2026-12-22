@@ -428,4 +428,30 @@ if '"mtproto_awg_upstream_ready"' in relay_service:
 if '"mtproto_awg_route_identity_ready"' not in relay_service:
     raise SystemExit("AWG handshake/network identity must have a distinct diagnostic event")
 
+# A route binding is committed only after the replacement listener has started.
+mode_change = relay_service.split(
+    'restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)', 1
+)[0].rsplit("val candidate = runCatching {", 1)[-1]
+if mode_change.find('restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)') < 0:
+    raise SystemExit("Route-mode transition must start the replacement listener")
+mode_change_tail = relay_service.split(
+    'restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)', 1
+)[1][:240]
+if mode_change_tail.find("selectedRoute = next") < 0:
+    raise SystemExit("Route-mode transition must publish only the started binding")
+if mode_change_tail.find("selectedRoute = next") > mode_change_tail.find("lastModeRestartAtMs"):
+    raise SystemExit("Route-mode transition publication order is invalid")
+
+repair = relay_service.split("private suspend fun selfCheckAndRepair()", 1)[1].split(
+    "private suspend fun runHealthProbe(", 1
+)[0]
+repair_restart = repair.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)')
+if repair.index("selectedRoute = binding") < repair_restart:
+    raise SystemExit("Self-repair must not publish a route before listener restart succeeds")
+
+handover = relay_service.split("private fun processUnderlayNetworkChanged(", 1)[1]
+handover_restart = handover.index('restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)')
+if handover.index("selectedRoute = next") < handover_restart:
+    raise SystemExit("Underlay recovery must not publish a route before listener restart succeeds")
+
 print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, layered diagnostics, and AUTO route probe contract: OK")
