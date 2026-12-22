@@ -323,7 +323,7 @@ for token in (
 ):
     if token not in endpoint_policy:
         raise SystemExit(f"DIRECT TCP negative-cache policy missing: {token}")
-if "tcpEndpointHealth.shouldProbeDuringCooldown(endpointKey)" not in relay_service:
+if "tcpEndpointHealth.shouldProbeDuringCooldown(endpointKey)" not in server:
     raise SystemExit("DIRECT TCP negative cache must permit periodic recovery probes")
 for token in (
     "lastWebSocketRaceSkippedNegativeCacheByDc",
