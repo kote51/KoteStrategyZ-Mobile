@@ -75,7 +75,11 @@ class AmneziaMtProtoRelayService : Service() {
         val awaitUpstreamReady: () -> Boolean,
         val allowDirectTcpFallback: Boolean,
         val allowIpv6DirectRoute: Boolean,
-    )
+    ) {
+        // routeIdentity is the exact Android Network selected for this binding:
+        // physical:<handle> for DIRECT or awg:<handle> for AmneziaWG.
+        val networkHandle: Long? get() = routeIdentity.substringAfter(':').toLongOrNull()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -328,6 +332,7 @@ class AmneziaMtProtoRelayService : Service() {
                         allowDirectTcpFallback = binding.allowDirectTcpFallback,
                         routeLabel = binding.routeName,
                         allowIpv6DirectRoute = binding.allowIpv6DirectRoute,
+                        cacheNetworkHandle = binding.networkHandle,
                     )
                     server.start()
                     val published = synchronized(underlayRecoveryStateLock) {
