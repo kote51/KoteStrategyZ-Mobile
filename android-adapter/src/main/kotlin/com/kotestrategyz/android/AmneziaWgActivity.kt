@@ -1217,14 +1217,16 @@ class AmneziaWgActivity : AppCompatActivity() {
                     ))
                     // Recreate the tunnel exactly once; a fresh TUN/UDP socket
                     // lifecycle is required to distinguish a stale local UP state.
-                    runCatching {
+                    try {
                         AmneziaWgController.disconnect(applicationContext)
                         delay(750L)
                         val retryBaseline = AmneziaWgController.lastHandshakeEpochSeconds()
                         val retryStartedAt = System.currentTimeMillis() / 1000L
                         AmneziaWgController.connect(this@AmneziaWgActivity, splitConfig)
                         peerConfirmed = waitForPeerHandshake(retryStartedAt, retryBaseline)
-                    }.onFailure { retryError ->
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (retryError: Exception) {
                         KszEventLog.record(applicationContext, "awg_peer_handshake_retry_failed", "WARN", mapOf(
                             "error_type" to retryError.javaClass.simpleName,
                         ))
