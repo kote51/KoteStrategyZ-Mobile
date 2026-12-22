@@ -290,8 +290,6 @@ for token in (
     if token not in connector:
         raise SystemExit(f"Stage-separated DNS/TCP/TLS verdict contract missing: {token}")
 
-print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, and layered diagnostics: OK")
-
 # The DIRECT no-network state preserves the listener and bounds client waiting.
 for token in (
     "fun setWaitingForNetwork(waiting: Boolean)",
@@ -413,7 +411,13 @@ for token in (
 ):
     if token not in auto_route_selection:
         raise SystemExit(f"AUTO route must be gated by a verified bound TCP probe: {token}")
-if "physicalNetworkValidated = physicalReady," in auto_route_selection:
+# Scope this guard to the route-policy availability object. The separate
+# DIRECT-TCP fallback policy legitimately receives physicalReady as an
+# eligibility input; that must not be mistaken for AUTO route admission.
+route_availability = auto_route_selection.split(
+    "MtProtoRouteAvailability(", 1
+)[1].split("),", 1)[0]
+if "physicalNetworkValidated = physicalReady," in route_availability:
     raise SystemExit("AUTO must not admit DIRECT based on physical validation alone")
 if "awgNetworkReady = awgIdentityReady" in auto_route_selection:
     raise SystemExit("AUTO must not admit AWG based on handshake/network identity alone")
@@ -424,4 +428,4 @@ if '"mtproto_awg_upstream_ready"' in relay_service:
 if '"mtproto_awg_route_identity_ready"' not in relay_service:
     raise SystemExit("AWG handshake/network identity must have a distinct diagnostic event")
 
-print("KSZ AUTO route selection requires a bound TCP/443 data-plane probe: OK")
+print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, layered diagnostics, and AUTO route probe contract: OK")
