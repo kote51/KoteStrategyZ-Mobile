@@ -350,13 +350,15 @@ connector = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/MtPr
 for item in [
     "const val MAX_ENTRIES = 128",
     "FAILURE_WINDOW_MS = 60_000L",
-    "BLOCK_MS = 120_000L",
+    "BLOCK_MS = 25_000L",
     "WSS_FAILURE_THRESHOLD = 3",
     "LinkedHashMap<String, FailureRecord>(16, 0.75f, true)",
     "while (failures.size > MAX_ENTRIES)",
     "eldest.remove()",
     "fun markSucceeded(context: Context?, dcId: Int, host: String, address: String)",
-    'stage in setOf("tcp_connect", "tls_handshake")',
+    'val classifiedTcpTimeout = error is SocketTimeoutException && stage == "tcp_connect"',
+    "RECOVERY_PROBE_INTERVAL_MS = 10_000L",
+    "record.nextProbeAtMs = now + RECOVERY_PROBE_INTERVAL_MS",
     "|dc=$dcId|wss|",
     "networkKey(context)",
     "active.networkHandle",
@@ -366,7 +368,7 @@ for item in [
         raise SystemExit(f"MTProto WSS route-failure cache contract missing: {item}")
 if "private fun pruneExpired(now: Long)" not in connector:
     raise SystemExit("MTProto WSS route-failure cache does not prune expired records")
-if "record.blockedUntilMs > now" not in connector or "now - current.windowStartedAtMs > FAILURE_WINDOW_MS" not in connector:
+if "record.blockedUntilMs <= now" not in connector or "now - current.windowStartedAtMs > FAILURE_WINDOW_MS" not in connector:
     raise SystemExit("MTProto WSS cache must require 3 failures in a rolling 60-second window")
 if "MtProtoWsFailureCache.markFailed(eventContext, dcId, host, addressText, failureStage, error)" not in connector:
     raise SystemExit("TLS/TCP failure stage is not passed into the route-failure cache")
