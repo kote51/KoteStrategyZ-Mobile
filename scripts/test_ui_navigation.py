@@ -34,7 +34,7 @@ for required in (
 telegram_link = awg_screen.split("private fun openLocalMtProtoInTelegram()", 1)[1].split(
     "private fun showMtProxyDialog()", 1
 )[0]
-if 'MtProtoSecretStore(prefs).loadOrCreate()' not in telegram_link or 'settings.telegramDeepLink()' not in telegram_link:
+if 'MtProtoSecretStore(prefs).loadOrCreateResult()' not in telegram_link or 'settings.telegramDeepLink()' not in telegram_link:
     raise SystemExit("Telegram proxy link must reuse the encrypted local relay secret")
 if 'check(state == "READY" || state == "DEGRADED" || state == "RECOVERING" || state == "STARTING" || state == "WAITING_FOR_NETWORK")' not in telegram_link:
     raise SystemExit("Telegram link must remain available while the listener is preserved in WAITING_FOR_NETWORK")
