@@ -51,7 +51,7 @@ require("selectedPhysicalNetwork?.let { bound ->" in source and
         "physicalNetworks[bound.hashCode()] == bound" in source,
         "a still-valid physical underlay must survive unrelated network callbacks")
 require("connectivity.activeNetwork" in source and
-        "connectivity.getLinkProperties(network)?.underlyingNetworks" in source,
+        "connectivity.getLinkProperties(active)?.underlyingNetworks" in source,
         "AWG selection must prefer Android's physical default or declared VPN underlay")
 require("physicalNetworks.values.singleOrNull()" not in source,
         "multiple validated transports must not clear AWG physical underlay")
