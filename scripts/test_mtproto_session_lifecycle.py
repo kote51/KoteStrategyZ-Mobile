@@ -285,6 +285,8 @@ for token in (
 for token in (
     "fun loadOrCreateResult(): LoadResult",
     "LoadResult(replacement, true, error.javaClass.simpleName, \"decrypt\")",
+    "LoadResult(replacement, true, error.javaClass.simpleName, \"open\")",
+    'preferences.getString(ENCRYPTED_PREF, null)',
     'throw StoreFailure("encrypt", failure)',
     'throw StoreFailure("write", failure)',
     "preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement)",
