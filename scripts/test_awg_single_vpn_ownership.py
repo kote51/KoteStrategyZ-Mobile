@@ -55,8 +55,9 @@ require("connectivity.activeNetwork" in source and
         "AWG selection must prefer Android's physical default or declared VPN underlay")
 require("physicalNetworks.values.singleOrNull()" not in source,
         "multiple validated transports must not clear AWG physical underlay")
-require("selectedPhysicalNetwork = null" in disconnect,
-        "AWG disconnect must clear sticky underlay state")
+stop_underlay = source.split("private fun stopPhysicalNetworkPublication(", 1)[1].split("private fun connectFailureMessage(", 1)[0]
+require("selectedPhysicalNetwork = null" in stop_underlay,
+        "AWG teardown must clear sticky underlay state")
 require("state = Tunnel.State.DOWN" in disconnect,
         "disconnect must publish DOWN after teardown")
 print("Single Android VPN/TUN ownership static contract passed.")
