@@ -434,17 +434,28 @@ mode_change = relay_service.split(
 )[1].split("if (candidate != null)", 1)[0]
 if mode_change.index('restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)') > mode_change.index("selectedRoute = next"):
     raise SystemExit("Route-mode transition must publish only the started binding")
+for token in (
+    "val generation = underlayChangeGeneration.get()",
+    'throw java.io.IOException("MTPROTO_ROUTE_MODE_CHANGE_SUPERSEDED")',
+    "underlayChangeGeneration.get() != generation",
+):
+    if token not in mode_change:
+        raise SystemExit(f"Route-mode transition must be generation-fenced: {token}")
 
 repair = relay_service.split("private suspend fun selfCheckAndRepair()", 1)[1].split(
     "private suspend fun runHealthProbe(", 1
 )[0]
 repair_restart = repair.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)')
-if repair.index("selectedRoute = binding") < repair_restart:
-    raise SystemExit("Self-repair must not publish a route before listener restart succeeds")
+repair_publish = repair.index("selectedRoute = binding")
+repair_generation_check = repair.index("if (!isCurrentGeneration())", repair_restart)
+if repair_publish < repair_generation_check:
+    raise SystemExit("Self-repair must not publish a route before its generation fence")
 
 handover = relay_service.split("private fun processUnderlayNetworkChanged(", 1)[1]
 handover_restart = handover.index('restartListener(settings, "UNDERLAY_NETWORK_CHANGED", next)')
-if handover.index("selectedRoute = next") < handover_restart:
-    raise SystemExit("Underlay recovery must not publish a route before listener restart succeeds")
+handover_publish = handover.index("selectedRoute = next")
+handover_generation_check = handover.index("if (underlayChangeGeneration.get() != recoveryGeneration)", handover_restart)
+if handover_publish < handover_generation_check:
+    raise SystemExit("Underlay recovery must not publish a route before its generation fence")
 
 print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, layered diagnostics, and AUTO route probe contract: OK")
