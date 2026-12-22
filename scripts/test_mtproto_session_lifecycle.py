@@ -458,4 +458,35 @@ handover_generation_check = handover.index("if (underlayChangeGeneration.get() !
 if handover_publish < handover_generation_check:
     raise SystemExit("Underlay recovery must not publish a route before its generation fence")
 
+# AUTO must try usable addresses rather than trusting DNS answer order.
+awg_probe = relay_service.split(
+    "private fun probeAutoCandidate(\n        network: Network", 1
+)[1].split("private fun probeAutoCandidate(\n        physical:", 1)[0]
+for token in (
+    "filterIsInstance<java.net.Inet4Address>()",
+    "for (address in addresses)",
+    "AUTO_ROUTE_RACE_TIMEOUT_MS",
+    "verifyAwgSocketSource(socket) && stillValid()",
+):
+    if token not in awg_probe:
+        raise SystemExit(f"AWG AUTO probe must try bounded IPv4 candidates: {token}")
+if "firstOrNull()" in awg_probe:
+    raise SystemExit("AWG AUTO probe must not trust the first DNS answer")
+
+physical_probe = relay_service.split(
+    "private fun probeAutoCandidate(\n        physical:", 1
+)[1].split("private fun awaitAwgReadyForCandidateProbe(", 1)[0]
+for token in (
+    "physical.supportsIpv6()",
+    "it is java.net.Inet4Address || (ipv6Supported && it is java.net.Inet6Address)",
+    "sortedBy { if (it is java.net.Inet4Address) 0 else 1 }",
+    "for (address in addresses)",
+    "AUTO_ROUTE_RACE_TIMEOUT_MS",
+    "physical.verifySocketSource(socket) && stillValid()",
+):
+    if token not in physical_probe:
+        raise SystemExit(f"Physical AUTO probe must try supported bounded address candidates: {token}")
+if "firstOrNull()" in physical_probe:
+    raise SystemExit("Physical AUTO probe must not trust the first DNS answer")
+
 print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, layered diagnostics, and AUTO route probe contract: OK")
