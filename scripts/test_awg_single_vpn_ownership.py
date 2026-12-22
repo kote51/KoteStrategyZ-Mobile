@@ -51,8 +51,13 @@ require("selectedPhysicalNetwork?.let { bound ->" in source and
         "physicalNetworks[bound.hashCode()] == bound" in source,
         "a still-valid physical underlay must survive unrelated network callbacks")
 require("connectivity.activeNetwork" in source and
-        "connectivity.getLinkProperties(active)?.underlyingNetworks" in source,
-        "AWG selection must prefer Android's physical default or declared VPN underlay")
+        "physicalNetworks.values.minByOrNull" in source and
+        "NetworkCapabilities.TRANSPORT_WIFI" in source and
+        "NetworkCapabilities.TRANSPORT_CELLULAR" in source and
+        "// Android's VPN-underlay accessor is hidden from the public SDK." in source,
+        "AWG selection must use public-SDK active-network preference and deterministic validated-transport fallback")
+require("underlyingNetworks" not in source,
+        "AWG selection must not compile against hidden LinkProperties.underlyingNetworks")
 require("physicalNetworks.values.singleOrNull()" not in source,
         "multiple validated transports must not clear AWG physical underlay")
 stop_underlay = source.split("private fun stopPhysicalNetworkPublication(", 1)[1].split("private fun connectFailureMessage(", 1)[0]
