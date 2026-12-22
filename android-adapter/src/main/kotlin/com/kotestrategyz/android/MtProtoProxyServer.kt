@@ -1434,7 +1434,7 @@ class MtProtoProxyServer(
         transport: MtProtoTransport,
         isMedia: Boolean,
     ): Boolean {
-        if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, target.address)) {
+        if (!settings.simpleUpstreamMode && MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)) {
             throw IOException("MTPROTO_CANDIDATE_NEGATIVE_CACHED")
         }
         val upstream = when (candidate) {
