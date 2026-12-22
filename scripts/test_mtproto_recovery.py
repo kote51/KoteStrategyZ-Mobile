@@ -379,8 +379,8 @@ if "MtProtoWsFailureCache.markSucceeded(eventContext, dcId, host, addressText, c
 if "tlsHandshakeTimeoutMillis: Int = 3_000" not in connector:
     raise SystemExit("The connector's compatibility timeout default must remain unchanged")
 for item in [
-    "MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address)",
-    "MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address)",
+    "MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)",
+    "MtProtoWsFailureCache.remainingMillis(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)",
     "tlsHandshakeTimeoutMillis = 2_000",
     "dcId = route.dcId",
 ]:
