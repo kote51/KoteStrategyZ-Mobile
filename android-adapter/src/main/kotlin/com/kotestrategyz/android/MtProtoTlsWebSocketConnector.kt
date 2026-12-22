@@ -18,7 +18,6 @@ import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLException
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -32,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal object MtProtoWsFailureCache {
     private const val FAILURE_WINDOW_MS = 60_000L
-    private const val BLOCK_MS = 120_000L
+    private const val BLOCK_MS = 25_000L
     private const val WSS_FAILURE_THRESHOLD = 3
     // The cache is process-local, LRU-bounded, and scoped to the real underlay.
     const val MAX_ENTRIES = 128
@@ -81,11 +80,11 @@ internal object MtProtoWsFailureCache {
         stage: String,
         error: Throwable,
     ) {
-        val hostnameFailure = error is SSLException &&
-            error.message.orEmpty().contains("hostname verification", ignoreCase = true)
-        val classifiedTimeout = error is SocketTimeoutException &&
-            stage in setOf("tcp_connect", "tls_handshake")
-        if (address.isBlank() || !(hostnameFailure || classifiedTimeout)) return
+        // Negative cache is only evidence about a concrete remote address after
+        // a real TCP connect timeout. TLS, hostname, protocol and local-route
+        // failures must never poison the address.
+        val classifiedTcpTimeout = error is SocketTimeoutException && stage == "tcp_connect"
+        if (address.isBlank() || !classifiedTcpTimeout) return
 
         val now = android.os.SystemClock.elapsedRealtime()
         val cacheKey = key(context, dcId, host, address, stage)

@@ -9,6 +9,8 @@ event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/K
 diagnostics = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnostics.kt").read_text(encoding="utf-8")
 activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
 awg_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
+relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoSecretStore.kt").read_text(encoding="utf-8")
 
 required_server = (
     "private val sessionSequence = AtomicLong(0L)",
@@ -276,3 +278,35 @@ for token in (
 ):
     if token not in server:
         raise SystemExit(f"DIRECT WAITING_FOR_NETWORK listener contract missing: {token}")
+
+
+# Secret recovery must commit a replacement before the relay can consume it.
+for token in (
+    "fun loadOrCreateResult(): LoadResult",
+    "LoadResult(replacement, true, error.javaClass.simpleName, \"decrypt\")",
+    'throw StoreFailure("encrypt", failure)',
+    'throw StoreFailure("write", failure)',
+    "preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement)",
+):
+    if token not in secret_store:
+        raise SystemExit(f"MTProto secret recovery contract missing: {token}")
+for token in (
+    "result.regenerated",
+    '"mtproto_secret_regenerated"',
+    '"store_error_class" to (result.storeErrorClass ?: "unknown")',
+    '"stage" to (result.stage ?: "decrypt")',
+    "Секрет Telegram-прокси пересоздан, обновите прокси в Telegram по ссылке",
+):
+    if token not in relay_service:
+        raise SystemExit(f"MTProto relay secret recovery UI/logging missing: {token}")
+
+# Route-mode changes are serialized and restart-throttled; unchanged settings
+# must not continuously recycle the loopback listener.
+for token in (
+    "lastModeRestartAtMs",
+    "now - lastModeRestartAtMs >= 30_000L",
+    'restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)',
+    "lastModeRestartAtMs = SystemClock.elapsedRealtime()",
+):
+    if token not in relay_service:
+        raise SystemExit(f"MTProto route-mode idempotence contract missing: {token}")

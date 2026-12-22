@@ -498,16 +498,19 @@ object AmneziaWgController {
             val remainingMillis = deadlineElapsedRealtime - SystemClock.elapsedRealtime()
             if (remainingMillis <= 0L) {
                 if (peerCheckGeneration.compareAndSet(generation, generation + 1)) {
+                    val snapshot = diagnostics(context)
                     persistAwgReason(
                         context,
                         "awg_peer_handshake_not_confirmed_after_underlay",
                         "peer_handshake_timeout",
-                        "После смены физической сети за 30 секунд новый handshake от AWG peer не получен.",
+                        "Пир не отвечает (" + snapshot.network + "). Попробуйте Wi-Fi или другой профиль AmneziaWG.",
                         "WARN",
                     )
                     KszEventLog.record(context, "awg_peer_handshake_not_confirmed_after_underlay", "WARN", mapOf(
                         "baseline_epoch_seconds" to baseline.toString(),
                         "last_handshake_epoch_seconds" to current.toString(),
+                        "endpoint" to (snapshot.endpoint ?: "unknown"),
+                        "network" to snapshot.network,
                     ))
                     peerCheckTask = null
                 }

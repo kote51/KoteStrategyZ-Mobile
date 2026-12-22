@@ -57,6 +57,7 @@ class AmneziaMtProtoRelayService : Service() {
     private val underlayRecoveryStateLock = Any()
     @Volatile private var lastAutoRouteEvaluationAtMs = 0L
     @Volatile private var lastModeEvaluationAtMs = 0L
+    @Volatile private var lastModeRestartAtMs = -30_000L
     @Volatile private var awgRouteReadyAtMs = 0L
     // Route binding may be rebuilt by periodic health checks. Emit selection
     // diagnostics only when the effective physical underlay actually changes.
@@ -427,6 +428,7 @@ class AmneziaMtProtoRelayService : Service() {
                     val activeBinding = selectedRoute
                     val desiredMode = readRouteMode(prefs)
                     if (now - lastModeEvaluationAtMs >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.routeModeCheckIntervalMs(relay?.activeClientCount() ?: 0) &&
+                        now - lastModeRestartAtMs >= 30_000L &&
                         (activeBinding == null ||
                             activeBinding.mode != desiredMode ||
                             activeBinding.allowDirectTcpFallback != directTcpFallbackEnabled(prefs, desiredMode))) {
@@ -436,6 +438,7 @@ class AmneziaMtProtoRelayService : Service() {
                                 val next = buildSelectedRouteBinding(prefs)
                                 selectedRoute = next
                                 restartListener(activeSettings ?: settings, "ROUTE_MODE_CHANGED", next)
+                                lastModeRestartAtMs = SystemClock.elapsedRealtime()
                                 next
                             }
                         }.getOrNull()

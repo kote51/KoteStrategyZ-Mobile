@@ -18,6 +18,10 @@ required_source = (
     "AwgHandshakePollPolicy.nextDelayMillis(",
     "delayMillis = 0L",
     "delayMillis, TimeUnit.MILLISECONDS",
+    "val snapshot = diagnostics(context)",
+    "\"Пир не отвечает (\" + snapshot.network",
+    "\"endpoint\" to (snapshot.endpoint ?: \"unknown\")",
+    "\"network\" to snapshot.network",
 )
 for token in required_source:
     if token not in source:
@@ -37,4 +41,4 @@ for token in required_policy:
     if token not in policy:
         raise SystemExit(f"AWG handshake backoff policy missing: {token}")
 
-print("AWG peer-handshake polling uses bounded exponential backoff and retains deadline/generation fences.")
+print("AWG peer-handshake polling retains deadline/generation fences and reports peer endpoint plus physical network on timeout.")
