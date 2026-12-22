@@ -325,3 +325,11 @@ for token in (
         raise SystemExit(f"DIRECT TCP negative-cache policy missing: {token}")
 if "tcpEndpointHealth.shouldProbeDuringCooldown(endpointKey)" not in relay_service:
     raise SystemExit("DIRECT TCP negative cache must permit periodic recovery probes")
+for token in (
+    "lastWebSocketRaceSkippedNegativeCacheByDc",
+    "MTPROTO_DC_SKIPPED_NEGATIVE_CACHE",
+    '"reason" to "negative_cache"',
+    "val negativeCacheSkip = error.message == \"MTPROTO_DC_SKIPPED_NEGATIVE_CACHE\"",
+):
+    if token not in server:
+        raise SystemExit(f"Cached DC skip must not count as a probe failure: {token}")

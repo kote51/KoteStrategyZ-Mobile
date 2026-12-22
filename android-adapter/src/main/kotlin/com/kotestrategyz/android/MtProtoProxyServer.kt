@@ -107,6 +107,7 @@ class MtProtoProxyServer(
     @Volatile private var acceptThread: Thread? = null
     private val lastKnownGoodByDc = ConcurrentHashMap<Int, TelegramTransportId>()
     private val lastKnownGoodWebSocketByDc = ConcurrentHashMap<Int, String>()
+    private val lastWebSocketRaceSkippedNegativeCacheByDc = ConcurrentHashMap<Int, Boolean>()
     private var lastSessionFailureLogAtMs = 0L
     private var suppressedSessionFailures = 0L
 
@@ -323,12 +324,22 @@ class MtProtoProxyServer(
                 lastKnownGoodWebSocketByDc.remove(dcId)
                 circuitBreakerFor(dcId).onFailure()
             }
-            record("mtproto_candidate_probe_failed", "WARN", mapOf(
-                "dc" to dcId.toString(),
-                "reason" to error.javaClass.simpleName,
-                "detail" to (error.message ?: "no_message").take(100),
-                "duration_ms" to elapsed.toString(),
-            ))
+            val negativeCacheSkip = error.message == "MTPROTO_DC_SKIPPED_NEGATIVE_CACHE" ||
+                error.message == "MTPROTO_TCP_ENDPOINT_COOLDOWN"
+            if (negativeCacheSkip) {
+                record("mtproto_dc_skipped", "WARN", mapOf(
+                    "dc" to dcId.toString(),
+                    "reason" to "negative_cache",
+                    "duration_ms" to elapsed.toString(),
+                ))
+            } else {
+                record("mtproto_candidate_probe_failed", "WARN", mapOf(
+                    "dc" to dcId.toString(),
+                    "reason" to error.javaClass.simpleName,
+                    "detail" to (error.message ?: "no_message").take(100),
+                    "duration_ms" to elapsed.toString(),
+                ))
+            }
             MtProtoRelayProbeResult(false, elapsed, error.javaClass.simpleName + (error.message?.let { ":$it" } ?: ""))
         } finally {
             runCatching { selected?.transport?.close() }
@@ -967,6 +978,7 @@ class MtProtoProxyServer(
                     bypassNegativeCache = admission.halfOpen,
                 )
                 if (winner != null) {
+                    lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] = false
                     lastWebSocketRaceAllTcpTimeouts = false
                     try {
                         // Reuse the exact socket that won HTTP 101. Do not close it
@@ -1005,7 +1017,11 @@ class MtProtoProxyServer(
                         lastError = error
                     }
                 } else {
-                    lastError = IOException("MTPROTO_WSS_CANDIDATES_FAILED")
+                    lastError = if (lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] == true) {
+                        IOException("MTPROTO_NEGATIVE_CACHE_ONLY")
+                    } else {
+                        IOException("MTPROTO_WSS_CANDIDATES_FAILED")
+                    }
                     if (routeLabel.contains("direct", ignoreCase = true) && lastWebSocketRaceAllTcpTimeouts) {
                         val cycles = directTcpTimeoutCycles.incrementAndGet()
                         record("mtproto_direct_tcp_timeout_cycle", "WARN", mapOf(
@@ -1065,6 +1081,16 @@ class MtProtoProxyServer(
                 ))
             }
 
+            if (lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] == true &&
+                lastError?.message in setOf("MTPROTO_NEGATIVE_CACHE_ONLY", "MTPROTO_TCP_ENDPOINT_COOLDOWN")
+            ) {
+                record("mtproto_dc_skipped", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "reason" to "negative_cache",
+                ))
+                throw IOException("MTPROTO_DC_SKIPPED_NEGATIVE_CACHE", lastError)
+            }
+
             val backoff = circuitBreaker.onFailure()
             record("mtproto_relay_all_transports_failed", "WARN", mapOf(
                 "dc" to route.dcId.toString(), "retry_in_ms" to backoff.waitMs.toString(),
@@ -1100,8 +1126,9 @@ class MtProtoProxyServer(
         bypassNegativeCache: Boolean = false,
     ): ConnectedWebSocketCandidate? {
         // The single half-open attempt is allowed to re-check candidates that
-        // were cached during the previous outage; otherwise a 10-minute
-        // negative cache can outlive the 30-second circuit and prevent recovery.
+        // were cached during the previous outage; otherwise a negative cache
+        // can outlive the circuit and prevent recovery.
+        lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] = false
         lastWebSocketRaceAllTcpTimeouts = false
         val eligible = targets.filterNot { target ->
             val failed = !bypassNegativeCache &&
@@ -1112,7 +1139,10 @@ class MtProtoProxyServer(
             ))
             failed
         }.take(3)
-        if (eligible.isEmpty()) return null
+        if (eligible.isEmpty()) {
+            lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] = targets.isNotEmpty()
+            return null
+        }
 
         val pool = Executors.newFixedThreadPool(eligible.size)
         val completion = java.util.concurrent.ExecutorCompletionService<ConnectedWebSocketCandidate?>(pool)
