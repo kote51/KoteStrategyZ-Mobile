@@ -17,7 +17,7 @@ required = (
     "selectedPhysicalNetwork?.let { bound ->",
     "physicalNetworks[bound.hashCode()] == bound",
     "connectivity.activeNetwork",
-    "connectivity.getLinkProperties(active)?.underlyingNetworks",
+    "// Android's VPN-underlay accessor is hidden from the public SDK.",
     "physicalNetworkGeneration.incrementAndGet()",
     "KszPhysicalNetworkSocketBinder.publishSelectedNetwork(",
     "backend?.publishPhysicalNetworkSelection(",
