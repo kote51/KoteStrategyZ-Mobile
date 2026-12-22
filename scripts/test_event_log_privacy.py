@@ -26,6 +26,7 @@ required = (
     "KSZ_BUILD_HASH",
     "KSZ_BUILD_TIME",
     "sessionHeaderWritten",
+    'it.startsWith("build=") || it.substringAfter("] ", "").startsWith("mtproto_")',
     'Class.forName("io.github.dovecoteescapee.byedpi.BuildConfig")',
 )
 missing = [token for token in required if token not in source]
