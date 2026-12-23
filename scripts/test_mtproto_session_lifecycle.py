@@ -502,11 +502,14 @@ for token in (
     '"mtproto_auto_route_probe_completed"',
     "physicalNetworkValidated = physicalRouteAdmitted",
     "autoProbeWinner == null",
-    "autoProbeFallback",
-    "selectedAutoRoute = autoProbeWinner ?: autoProbeFallback",
-    '"mtproto_auto_route_probe_last_resort"',
+    "selectedAutoRoute = autoProbeWinner",
+    '"mtproto_auto_route_probe_exhausted"',
     '"data_plane_verified" to "false"',
-    '"listener_policy" to "keep_local_listener"',
+    '"listener_policy" to "waiting_for_verified_route"',
+    'routeName = "waiting"',
+    'routeIdentity = "unavailable:AUTO"',
+    'route = com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE',
+    'allowDirectTcpFallback = false',
 ):
     if token not in auto_route_selection:
         raise SystemExit(f"AUTO route must be gated by a verified bound TCP probe: {token}")
