@@ -1602,8 +1602,9 @@ class AmneziaMtProtoRelayService : Service() {
         }
         var future: java.util.concurrent.Future<Boolean>? = null
         try {
-            future = autoRouteProbeExecutor.submit<Boolean> { probe() }
-            return future.get(AUTO_ROUTE_RACE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val submitted = autoRouteProbeExecutor.submit<Boolean> { probe() }
+            future = submitted
+            return submitted.get(AUTO_ROUTE_RACE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         } catch (_: java.util.concurrent.TimeoutException) {
             return null
         } catch (_: java.util.concurrent.RejectedExecutionException) {
