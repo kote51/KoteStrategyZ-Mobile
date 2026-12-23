@@ -66,11 +66,15 @@ if "physicalNetworkBindingVerified = physical != null" not in service:
 # IPv6 must be proven on the selected physical Network, not enabled globally.
 for required in (
     "fun supportsIpv6(): Boolean",
-    "address is java.net.Inet6Address && !address.isLinkLocalAddress",
+    "com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(address)",
     "route.destination.address is java.net.Inet6Address && route.destination.prefixLength == 0",
 ):
     if required not in physical_route:
         raise SystemExit(f"IPv6 route admission must verify the selected Network: {required}")
+ipv6_policy_test = (root / "core/src/test/kotlin/com/kotestrategyz/core/MtProtoIpv6AddressPolicyTest.kt").read_text(encoding="utf-8")
+for required in ("uniqueLocalAddressIsRejected", "linkLocalAddressIsRejected", "multicastAddressIsRejected", "globalUnicastAddressIsAccepted"):
+    if required not in ipv6_policy_test:
+        raise SystemExit(f"IPv6 global-unicast policy regression missing: {required}")
 if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service or "selected.supportsIpv6()" not in service:
     raise SystemExit("Relay IPv6 candidates must be gated by the selected physical Network LinkProperties")
 if 'val ipv6Target = target.address.contains(":")' not in server or 'val ipv6Permitted = allowIpv6DirectRoute && routeLabel.startsWith("direct")' not in server:

@@ -55,7 +55,7 @@ internal class MtProtoPhysicalNetworkRoute(
             ?: throw java.io.IOException("MTPROTO_DIRECT_LINK_PROPERTIES_UNAVAILABLE")
         val hasGlobalAddress = properties.linkAddresses.any { linkAddress ->
             val address = linkAddress.address
-            address is java.net.Inet6Address && !address.isLinkLocalAddress && !address.isLoopbackAddress
+            com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(address)
         }
         val hasDefaultRoute = properties.routes.any { route ->
             route.destination.address is java.net.Inet6Address && route.destination.prefixLength == 0
