@@ -1904,8 +1904,16 @@ class AmneziaMtProtoRelayService : Service() {
                         } else {
                             prefs.edit()
                                 .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
-                                .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
-                                .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                                .putString(
+                                    "ksz_mtproto_proxy_state",
+                                    if (next.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "WAITING_FOR_NETWORK"
+                                    else if (probe.passed) "READY" else "DEGRADED",
+                                )
+                                .putString(
+                                    "ksz_mtproto_proxy_error",
+                                    if (next.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "Ожидаем проверенный маршрут до Telegram"
+                                    else if (probe.passed) "" else probe.detail.take(160),
+                                )
                                 .apply()
                             true
                         }
