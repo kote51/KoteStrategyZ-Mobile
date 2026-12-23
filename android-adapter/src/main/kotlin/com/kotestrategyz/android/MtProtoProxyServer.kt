@@ -367,6 +367,13 @@ class MtProtoProxyServer(
         lastKnownGoodByDc.clear()
         lastKnownGoodWebSocketByDc.clear()
         MtProtoWsFailureCache.clearAll()
+        // DIRECT-unavailable is scoped to the physical underlay, not the relay
+        // process. A route/underlay reset must not carry a stale 60s outage
+        // decision onto a newly selected Network.
+        directTcpTimeoutCycles.set(0L)
+        directUnavailableUntilMs.set(0L)
+        clearDirectUnavailable()
+        record("mtproto_direct_cooldown_reset", details = mapOf("reason" to reason))
         record("mtproto_relay_circuit_reset", details = mapOf("reason" to reason))
     }
 
