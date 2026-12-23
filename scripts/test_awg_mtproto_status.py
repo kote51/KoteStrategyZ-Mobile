@@ -115,8 +115,14 @@ for item in [
 ]:
     if item not in service:
         raise SystemExit(f"MTProto TCP fallback policy wiring is missing: {item}")
-if "allowDirectTcpFallback = true" in service or "allowDirectTcpFallback = false" in service:
-    raise SystemExit("MTProto TCP fallback must not be hard-coded per route")
+# The UNAVAILABLE binding intentionally hard-disables fallback. Reject only a
+# permissive hard-coded TRUE; the route-specific FALSE is the fail-closed sentinel.
+if "allowDirectTcpFallback = true" in service:
+    raise SystemExit("MTProto TCP fallback must not be hard-coded permissively per route")
+waiting_route_start = service.index('routeName = "waiting"')
+waiting_route_end = service.index("return binding", waiting_route_start)
+if "allowDirectTcpFallback = false" not in service[waiting_route_start:waiting_route_end]:
+    raise SystemExit("UNAVAILABLE route must explicitly disable direct TCP fallback")
 if "mode != com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS" not in service:
     raise SystemExit("DIRECT_WSS must force native TCP fallback off regardless of global opt-in")
 
