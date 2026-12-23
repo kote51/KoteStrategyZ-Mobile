@@ -548,7 +548,7 @@ repair = relay_service.split("private suspend fun selfCheckAndRepair()", 1)[1].s
     "private suspend fun runHealthProbe(", 1
 )[0]
 repair_restart = repair.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)')
-repair_publish = repair.index("selectedRoute = binding")
+repair_publish = repair.index("selectedRoute = binding", repair_restart)
 repair_generation_check = repair.index("if (!isCurrentGeneration())", repair_restart)
 if repair_publish < repair_generation_check:
     raise SystemExit("Self-repair must not publish a route before its generation fence")
