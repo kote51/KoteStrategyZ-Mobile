@@ -307,7 +307,7 @@ if "в DIRECT_ONLY работает без AmneziaWG" not in activity:
 
 if '"recommendation" to if (mtProxyEndpoint != null) "check_mtproxy_endpoint" else "configure_mtproxy_endpoint"' not in server:
     raise SystemExit("DIRECT-unavailable diagnostics must not imply AmneziaWG is mandatory")
-if 'allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address' not in server:
+if 'allowIpv6DirectRoute && routeLabel.startsWith("direct") && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it)' not in server:
     raise SystemExit("Configured MTProxy must use verified DIRECT IPv6 when the selected physical route permits it")
 
 print("KSZ MTProto watchdog and TUN route recovery wiring: OK")
