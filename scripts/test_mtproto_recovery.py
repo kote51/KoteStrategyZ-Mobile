@@ -85,9 +85,23 @@ event_log = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/KszE
 for key in ['"detail"', '"wait_ms"', '"failures"', '"retry_in_ms"', '"suppressed"']:
     if key not in event_log:
         raise SystemExit(f"Event journal drops MTProto diagnostic field: {key}")
-# No readiness-only skip path remains: valid clients proceed to real upstream attempts.
-if "circuitBreaker.onSkipped()" in server:
-    raise SystemExit("Synthetic readiness must not be accounted as a skipped upstream attempt")
+# Synthetic readiness is advisory and must not consume/release circuit admission.
+# A skipped outcome is valid only after an actual admission was acquired; this
+# releases HALF_OPEN if the admitted attempt aborts before a remote verdict.
+connect_start = server.index("private fun connectRelay(")
+connect_end = server.index("private data class ConnectedWebSocketCandidate", connect_start)
+connect_body = server[connect_start:connect_end]
+admission_pos = connect_body.find("val admission = circuitBreaker.acquire()")
+attempt_started_pos = connect_body.find("upstreamAttemptStarted = true", admission_pos)
+skipped_pos = connect_body.find("circuitBreaker.onSkipped()", attempt_started_pos)
+if min(admission_pos, attempt_started_pos, skipped_pos) < 0 or not (
+    admission_pos < attempt_started_pos < skipped_pos
+):
+    raise SystemExit("Circuit skip release must be limited to an already-admitted upstream attempt")
+if "Route readiness is advisory only" not in connect_body:
+    raise SystemExit("Synthetic readiness must remain advisory and must not reject client sessions")
+if "if (upstreamAttemptStarted && !selectionSucceeded)" not in connect_body:
+    raise SystemExit("Circuit HALF_OPEN reservation must be released only for an admitted, unfinished attempt")
 if "recordSessionFailure(error)" not in server or "suppressedSessionFailures++" not in server:
     raise SystemExit("MTProto session failure logging is not rate-limited")
 for item in ("recordPreUpstreamClose(clientDcId ?: 0, waited)", "suppressedPreUpstreamCloses++", '"avg_wait_ms" to averageWait.toString()'):
