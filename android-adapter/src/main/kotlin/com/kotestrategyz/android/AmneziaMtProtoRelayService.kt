@@ -898,6 +898,18 @@ class AmneziaMtProtoRelayService : Service() {
             ?.let { raw -> runCatching { com.kotestrategyz.core.MtProtoRouteMode.valueOf(raw.trim().uppercase()) }.getOrNull() }
             ?: com.kotestrategyz.core.MtProtoRouteMode.DEFAULT
 
+    private fun directUnavailableRemainingMs(prefs: android.content.SharedPreferences): Long {
+        val wallUntil = prefs.getLong("ksz_mtproto_direct_unavailable_until_wall", 0L)
+        val remaining = (wallUntil - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (wallUntil != 0L && remaining == 0L) {
+            prefs.edit()
+                .putBoolean("ksz_mtproto_direct_unavailable", false)
+                .remove("ksz_mtproto_direct_unavailable_until_wall")
+                .apply()
+        }
+        return remaining
+    }
+
     private fun buildSelectedRouteBinding(prefs: android.content.SharedPreferences): SelectedRouteBinding {
         val mode = readRouteMode(prefs)
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -943,12 +955,28 @@ class AmneziaMtProtoRelayService : Service() {
             ))
         }
         val physicalReady = physical?.isReady() == true
+        val directCooldownRemainingMs = directUnavailableRemainingMs(prefs)
         var autoProbeWinner: com.kotestrategyz.core.MtProtoUpstreamRoute? = null
         if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO) {
             val probeStarted = SystemClock.elapsedRealtime()
+            if (directCooldownRemainingMs > 0L && physicalReady) {
+                KszEventLog.record(this, "mtproto_auto_direct_probe_suppressed", "WARN", mapOf(
+                    "retry_in_ms" to directCooldownRemainingMs.toString(),
+                    "network_handle" to (physical?.networkIdentity ?: "unavailable"),
+                    "reason" to "direct_tcp_unavailable_cooldown",
+                ))
+            }
             autoProbeWinner = when {
-                awgIdentityReady && physicalReady ->
-                    raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)
+                awgIdentityReady && physicalReady -> {
+                    if (directCooldownRemainingMs > 0L) {
+                        val passed = probeAutoCandidate(awgVpnNetwork!!) {
+                            handshakeFresh && AmneziaWgController.isTunnelUp() &&
+                                findAwgVpnNetwork() == awgVpnNetwork &&
+                                handshakeAge().toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
+                        }
+                        if (passed) com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG else null
+                    } else raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)
+                }
                 awgIdentityReady -> {
                     val passed = probeAutoCandidate(awgVpnNetwork!!) {
                         handshakeFresh && AmneziaWgController.isTunnelUp() &&
@@ -959,7 +987,9 @@ class AmneziaMtProtoRelayService : Service() {
                 }
                 physicalReady -> {
                     val candidate = physical!!
-                    if (probeAutoCandidate(candidate, candidate::isReady)) {
+                    if (directCooldownRemainingMs > 0L) {
+                        null
+                    } else if (probeAutoCandidate(candidate, candidate::isReady)) {
                         com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
                     } else null
                 }
