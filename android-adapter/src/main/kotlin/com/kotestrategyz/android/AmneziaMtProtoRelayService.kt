@@ -1543,21 +1543,23 @@ class AmneziaMtProtoRelayService : Service() {
         var winner: com.kotestrategyz.core.MtProtoUpstreamRoute? = null
         var rejected = false
         try {
-            awg = autoRouteProbeExecutor.submit<Boolean> {
+            val awgFuture = autoRouteProbeExecutor.submit<Boolean> {
                 probeAutoCandidate(awgNetwork) {
                     handshakeFresh && AmneziaWgController.isTunnelUp() && findAwgVpnNetwork() == awgNetwork &&
                         handshakeAge().toLongOrNull()?.let { it <= AWG_HANDSHAKE_MAX_AGE_SECONDS } == true
                 }
             }
-            direct = autoRouteProbeExecutor.submit<Boolean> {
+            awg = awgFuture
+            val directFuture = autoRouteProbeExecutor.submit<Boolean> {
                 probeAutoCandidate(physical, physical::isReady)
             }
+            direct = directFuture
             val deadline = started + AUTO_ROUTE_RACE_TIMEOUT_MS
             while (SystemClock.elapsedRealtime() < deadline && winner == null) {
-                if (awg.isDone && runCatching { awg.get() }.getOrDefault(false)) {
+                if (awgFuture.isDone && runCatching { awgFuture.get() }.getOrDefault(false)) {
                     winner = com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG
                 }
-                if (winner == null && direct.isDone && runCatching { direct.get() }.getOrDefault(false)) {
+                if (winner == null && directFuture.isDone && runCatching { directFuture.get() }.getOrDefault(false)) {
                     winner = com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
                 }
                 if (winner == null) Thread.sleep(20L)
@@ -1569,10 +1571,11 @@ class AmneziaMtProtoRelayService : Service() {
         } finally {
             if (winner != com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) awg?.cancel(true)
             if (winner != com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) direct?.cancel(true)
+            autoRouteProbeExecutor.purge()
             autoRouteProbeInFlight.set(false)
         }
         KszEventLog.record(applicationContext,
-            if (winner == null) "mtproto_auto_route_race_completed" else "mtproto_auto_route_race_completed",
+            "mtproto_auto_route_race_completed",
             if (winner == null || rejected) "WARN" else "INFO", mapOf(
                 "winner" to (winner?.name?.lowercase() ?: "none"),
                 "awg_probe" to if (awg?.isDone == true && awg?.isCancelled == false) runCatching { awg?.get().toString() }.getOrDefault("error") else "pending_or_cancelled",
@@ -1616,6 +1619,7 @@ class AmneziaMtProtoRelayService : Service() {
             return false
         } finally {
             future?.cancel(true)
+            autoRouteProbeExecutor.purge()
             autoRouteProbeInFlight.set(false)
         }
     }
