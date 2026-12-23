@@ -548,7 +548,7 @@ if "MTPROTO_DIRECT_DEFAULT_NETWORK_CHANGED" in physical_route:
 
 # Other networks cannot supersede a live DIRECT binding; loss is debounced for 3 seconds.
 for item in [
-    "sticky_direct_network_binding",
+    "sticky_physical_network_binding",
     "bound_network_remains_validated",
     "delay(3_000L)",
     'onUnderlayNetworkChanged("invalidated", network, knownDetails)',
