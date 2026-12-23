@@ -1118,6 +1118,7 @@ class AmneziaMtProtoRelayService : Service() {
                     com.kotestrategyz.core.MtProtoRouteModePolicy.retainCurrentAutoRoute(
                         currentRoute = it.route,
                         currentRouteIdentity = it.routeIdentity,
+                        // Handshake + Network identity are control-plane evidence, not proof of TCP data-plane reachability.
                         awgNetworkReady = current.route != com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG && awgIdentityReady,
                         awgRouteIdentity = awgVpnNetwork?.let { network -> "awg:${network.networkHandle}" },
                         physicalNetworkReady = physicalReady && directCooldownRemainingMs <= 0L,
