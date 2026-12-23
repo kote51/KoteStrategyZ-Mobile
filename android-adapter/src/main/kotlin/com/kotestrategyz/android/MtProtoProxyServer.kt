@@ -986,7 +986,7 @@ class MtProtoProxyServer(
                         val allResolved = resolveHost(host)
                         val permitted = allResolved.filter {
                             it is java.net.Inet4Address ||
-                                (allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address)
+                                (allowIpv6DirectRoute && routeLabel.startsWith("direct") && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it))
                         }
                         if (allResolved.isNotEmpty() && permitted.isEmpty() && targetResolutionFailureStage == null) {
                             targetResolutionFailureStage = "candidate_policy"
@@ -1622,7 +1622,7 @@ class MtProtoProxyServer(
         val addresses = try {
             resolveHost(endpoint.normalizedHost).filter {
                 it is java.net.Inet4Address ||
-                    (allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address)
+                    (allowIpv6DirectRoute && routeLabel.startsWith("direct") && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it))
             }
         } catch (error: Exception) {
             throw IOException("MTPROXY_DNS_FAILED", error)

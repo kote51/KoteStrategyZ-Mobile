@@ -75,6 +75,10 @@ ipv6_policy_test = (root / "core/src/test/kotlin/com/kotestrategyz/core/MtProtoI
 for required in ("uniqueLocalAddressIsRejected", "linkLocalAddressIsRejected", "multicastAddressIsRejected", "globalUnicastAddressIsAccepted"):
     if required not in ipv6_policy_test:
         raise SystemExit(f"IPv6 global-unicast policy regression missing: {required}")
+if "MtProtoIpv6AddressPolicy.isGlobalUnicast(it)" not in connector:
+    raise SystemExit("TLS WebSocket DNS candidates must reject non-global IPv6 destinations")
+if server.count("MtProtoIpv6AddressPolicy.isGlobalUnicast(it)") < 2:
+    raise SystemExit("WSS and classic MTProxy candidate filters must both reject non-global IPv6 destinations")
 if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service or "selected.supportsIpv6()" not in service:
     raise SystemExit("Relay IPv6 candidates must be gated by the selected physical Network LinkProperties")
 if 'val ipv6Target = target.address.contains(":")' not in server or 'val ipv6Permitted = allowIpv6DirectRoute && routeLabel.startsWith("direct")' not in server:

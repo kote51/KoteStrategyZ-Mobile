@@ -224,7 +224,7 @@ class MtProtoTlsWebSocketConnector(
         // independently for every permitted address family. A TCP-connected socket
         // is not reusable after a TLS abort (notably during Android network handover).
         val addresses = try {
-            resolveHost(connectAddress).filter { it is Inet4Address || (allowIpv6 && it is Inet6Address) }
+            resolveHost(connectAddress).filter { it is Inet4Address || (allowIpv6 && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it)) }
         } catch (error: Exception) {
             // DNS is a configuration/route-resolution failure, never an IP
             // transport verdict. Keep it observable but outside the negative cache.
