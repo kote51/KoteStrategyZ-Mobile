@@ -53,6 +53,27 @@ object MtProtoRouteModePolicy {
             else MtProtoUpstreamRoute.UNAVAILABLE
     }
 
+    /**
+     * Retain an already selected AUTO route after a transient data-plane probe
+     * failure only while the exact underlying Network is still independently
+     * known to be ready. A different Network or stale AWG handshake must not
+     * inherit the old binding.
+     */
+    fun retainCurrentAutoRoute(
+        currentRoute: MtProtoUpstreamRoute,
+        currentRouteIdentity: String,
+        awgNetworkReady: Boolean,
+        awgRouteIdentity: String?,
+        physicalNetworkReady: Boolean,
+        physicalRouteIdentity: String?,
+    ): MtProtoUpstreamRoute? = when (currentRoute) {
+        MtProtoUpstreamRoute.AMNEZIAWG ->
+            currentRoute.takeIf { awgNetworkReady && currentRouteIdentity == awgRouteIdentity }
+        MtProtoUpstreamRoute.PHYSICAL_NETWORK ->
+            currentRoute.takeIf { physicalNetworkReady && currentRouteIdentity == physicalRouteIdentity }
+        MtProtoUpstreamRoute.UNAVAILABLE -> null
+    }
+
     private fun physicalRouteReady(availability: MtProtoRouteAvailability): Boolean =
         availability.physicalNetworkValidated && availability.physicalNetworkBindingVerified
 }
