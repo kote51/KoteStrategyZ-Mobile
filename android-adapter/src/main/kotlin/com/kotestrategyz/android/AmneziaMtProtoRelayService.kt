@@ -1078,7 +1078,7 @@ class AmneziaMtProtoRelayService : Service() {
             autoProbeWinner = when {
                 awgIdentityReady && physicalReady -> {
                     if (directCooldownRemainingMs > 0L) {
-                        val passed = runAutoRouteProbe(com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) {
+                        val passed = runAutoRouteProbe(com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
                             probeAutoCandidate(awgVpnNetwork!!) {
                                 handshakeFresh && AmneziaWgController.isTunnelUp() &&
                                     findAwgVpnNetwork() == awgVpnNetwork &&
@@ -1089,7 +1089,7 @@ class AmneziaMtProtoRelayService : Service() {
                     } else raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)
                 }
                 awgIdentityReady -> {
-                    val passed = runAutoRouteProbe {
+                    val passed = runAutoRouteProbe(com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG) {
                         probeAutoCandidate(awgVpnNetwork!!) {
                             handshakeFresh && AmneziaWgController.isTunnelUp() &&
                                 findAwgVpnNetwork() == awgVpnNetwork &&
@@ -1102,7 +1102,7 @@ class AmneziaMtProtoRelayService : Service() {
                     val candidate = physical!!
                     if (directCooldownRemainingMs > 0L) {
                         null
-                    } else if (runAutoRouteProbe {
+                    } else if (runAutoRouteProbe(com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) {
                         probeAutoCandidate(candidate, candidate::isReady)
                     } == true) {
                         com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
@@ -1604,7 +1604,8 @@ class AmneziaMtProtoRelayService : Service() {
                 "duration_ms" to (SystemClock.elapsedRealtime() - started).toString(),
                 "timeout_ms" to AUTO_ROUTE_RACE_TIMEOUT_MS.toString(),
                 "executor_rejected" to rejected.toString(),
-                "queue_size" to autoRouteProbeExecutor.queue.size.toString(),
+                "awg_queue_size" to awgAutoRouteProbeExecutor.queue.size.toString(),
+                "direct_queue_size" to physicalAutoRouteProbeExecutor.queue.size.toString(),
             ))
         return winner
     }
