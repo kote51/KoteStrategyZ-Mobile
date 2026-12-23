@@ -13,7 +13,7 @@ required_proxy = [
     "openCandidateSession(",
     "allowIpv6DirectRoute: Boolean = false",
     "allowIpv6 = allowIpv6DirectRoute && routeLabel.startsWith(\"direct\")",
-    "allowIpv6DirectRoute && routeLabel.startsWith(\"direct\") && it is java.net.Inet6Address",
+    "allowIpv6DirectRoute && routeLabel.startsWith(\"direct\") && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it)",
 ]
 missing = [token for token in required_proxy if token not in proxy]
 if missing:
