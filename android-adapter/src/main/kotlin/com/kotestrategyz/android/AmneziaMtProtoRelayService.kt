@@ -1092,6 +1092,8 @@ class AmneziaMtProtoRelayService : Service() {
                 }
                 else -> null
             }
+            // A failed TCP/DNS candidate probe is inconclusive while the exact bound
+            // Network and its route-specific readiness proof remain valid.
             if (autoProbeWinner == null) {
                 val current = selectedRoute?.takeIf { it.mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO }
                 val retained = current?.let {
