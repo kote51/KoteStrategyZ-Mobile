@@ -10,6 +10,7 @@ diagnostics = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android
 activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/NetworkDiagnosticsActivity.kt").read_text(encoding="utf-8")
 awg_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
+connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoSecretStore.kt").read_text(encoding="utf-8")
 endpoint_policy = (root / "core/src/main/kotlin/com/kotestrategyz/core/MtProtoEndpointHealthPolicy.kt").read_text(encoding="utf-8")
 
@@ -158,7 +159,7 @@ if "replacement.setWaitingForNetwork(" not in restart_body:
     raise SystemExit("Listener replacement must preserve WAITING_FOR_NETWORK state")
 
 startup_start = relay_service.index("startJob = scope.launch")
-startup_end = relay_service.index("override fun onStartCommand", startup_start)
+startup_end = relay_service.index("private fun restartListener(", startup_start)
 startup_body = relay_service[startup_start:startup_end]
 if "server.setWaitingForNetwork(" not in startup_body:
     raise SystemExit("Initial AUTO listener must preserve WAITING_FOR_NETWORK state")
@@ -257,7 +258,6 @@ secret_store = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/androi
 relay_service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaMtProtoRelayService.kt").read_text(encoding="utf-8")
 awg_controller = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt").read_text(encoding="utf-8")
 awg_activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt").read_text(encoding="utf-8")
-connector = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoTlsWebSocketConnector.kt").read_text(encoding="utf-8")
 for token in (
     "fun diagnose(handshake: ByteArray, secret: ByteArray)",
     "abridgedMarkerValid",
