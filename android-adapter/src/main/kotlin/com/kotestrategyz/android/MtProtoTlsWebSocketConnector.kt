@@ -265,7 +265,7 @@ class MtProtoTlsWebSocketConnector(
                 // bind to the currently active VPN Network, not a stale socket.
                 if (!prepareSocket(candidate)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
                 candidate.tcpNoDelay = true
-                record("mtproto_ws_ipv4_attempt", details = mapOf(
+                record("mtproto_ws_address_attempt", details = mapOf(
                     "endpoint" to host,
                     "address" to address.hostAddress.orEmpty(),
                     "address_family" to addressFamily,

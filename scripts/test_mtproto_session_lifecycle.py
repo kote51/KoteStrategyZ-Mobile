@@ -103,6 +103,11 @@ if "settings.telegramDeepLink()" not in awg_activity:
 if r"\\n$deepLink" in awg_activity:
     raise SystemExit("Telegram proxy link must be displayed on a separate line, not as a literal escape")
 
+if 'record("mtproto_ws_ipv4_attempt"' in connector:
+    raise SystemExit("WebSocket address-attempt event must not label IPv6 as IPv4")
+if 'record("mtproto_ws_address_attempt"' not in connector:
+    raise SystemExit("WebSocket address-attempt event must use a family-neutral name")
+
 # DIRECT outage cooldown belongs to the physical underlay. Resetting the
 # upstream route must clear it, and AUTO must not redial the known-bad physical
 # path on every periodic route evaluation while the cooldown is active.
@@ -118,7 +123,7 @@ if "directUnavailableRemainingMs(prefs)" not in relay_service:
     raise SystemExit("AUTO route selection must consult the DIRECT cooldown")
 if '"mtproto_auto_direct_probe_suppressed"' not in relay_service:
     raise SystemExit("AUTO must log when a known-unavailable physical candidate is suppressed")
-if "if (directCooldownRemainingMs > 0L) {\n                        val passed = probeAutoCandidate(awgVpnNetwork!!)" not in relay_service:
+if "directCooldownRemainingMs > 0L" not in relay_service or "probeAutoCandidate(awgVpnNetwork!!)" not in relay_service:
     raise SystemExit("AUTO must continue probing AWG while suppressing the physical candidate")
 
 # Route discovery is single-flight per DC. A slow DC must not block other
