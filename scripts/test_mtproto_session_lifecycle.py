@@ -600,7 +600,8 @@ for token in (
     'return "tcp_connect"',
     'return "tls_handshake"',
     'return "mtproto_handshake"',
-    'MTPROTO_WEBSOCKET_ROUTE_FAILED:([a-z_]+)',
+    '(?:MTPROTO_WEBSOCKET_ROUTE_FAILED|MTPROTO_WSS_CANDIDATES_FAILED|MTPROTO_WSS_NO_CANDIDATES):([a-z_]+)',
+    'throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED", lastError)',
     'MTPROTO_HANDSHAKE_FAILED',
     'val failedStage = if (selected != null) "mtproto_handshake" else failureStage(error)',
 ):
