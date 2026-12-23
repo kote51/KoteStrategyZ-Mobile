@@ -41,3 +41,5 @@ Follow-up (2026-12-23): the AWG/MTProto status regression now checks the shared 
 Follow-up (2026-12-23): DIRECT TCP candidate admission regression now checks the shared global-unicast IPv6 policy, matching the production MTProto candidate filter. Commit carries ADR references for the affected route and transport decisions. Static contract only; runtime route validation remains open.
 
 Follow-up (2026-12-23): the DIRECT WSS connector regression now checks the shared global-unicast IPv6 predicate, matching production candidate filtering; IPv4 admission and route-gated IPv6 behavior remain unchanged. This is a static test-contract correction only. Android CI and Xiaomi 15T acceptance remain open. ADRs: ADR-0004, ADR-0005, ADR-0008, ADR-0011.
+
+Follow-up (2026-12-23): Android compilation exposed stale `next.route` references in startup health publication after route selection had been refactored to the immutable `binding`; publication now uses the selected binding's established state and removes a duplicate running-state write. This is a compile-correctness fix; runtime startup and health-probe acceptance remain open. ADRs: ADR-0004, ADR-0005, ADR-0008, ADR-0011.
