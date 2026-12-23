@@ -1100,7 +1100,7 @@ class AmneziaMtProtoRelayService : Service() {
                         currentRouteIdentity = it.routeIdentity,
                         awgNetworkReady = awgIdentityReady,
                         awgRouteIdentity = awgVpnNetwork?.let { network -> "awg:${network.networkHandle}" },
-                        physicalNetworkReady = physicalReady,
+                        physicalNetworkReady = physicalReady && directCooldownRemainingMs <= 0L,
                         physicalRouteIdentity = physical?.let { network -> "physical:${network.networkIdentity}" },
                     )
                 }
