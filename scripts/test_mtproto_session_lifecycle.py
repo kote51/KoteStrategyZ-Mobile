@@ -114,11 +114,11 @@ for token in (
 ):
     if token not in server:
         raise SystemExit(f"DIRECT underlay cooldown reset contract missing: {token}")
-if "directUnavailableRemainingMs(prefs)" not in awg_service:
+if "directUnavailableRemainingMs(prefs)" not in relay_service:
     raise SystemExit("AUTO route selection must consult the DIRECT cooldown")
-if '"mtproto_auto_direct_probe_suppressed"' not in awg_service:
+if '"mtproto_auto_direct_probe_suppressed"' not in relay_service:
     raise SystemExit("AUTO must log when a known-unavailable physical candidate is suppressed")
-if "if (directCooldownRemainingMs > 0L) {\n                        val passed = probeAutoCandidate(awgVpnNetwork!!)" not in awg_service:
+if "if (directCooldownRemainingMs > 0L) {\n                        val passed = probeAutoCandidate(awgVpnNetwork!!)" not in relay_service:
     raise SystemExit("AUTO must continue probing AWG while suppressing the physical candidate")
 
 # Route discovery is single-flight per DC. A slow DC must not block other
