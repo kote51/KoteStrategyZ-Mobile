@@ -65,12 +65,16 @@ if "physicalNetworkBindingVerified = physical != null" not in service:
 # AUTO route probes must be bounded even when Android Network DNS ignores interruption.
 for required in (
     "java.util.concurrent.ThreadPoolExecutor(",
-    "java.util.concurrent.ArrayBlockingQueue<Runnable>(2)",
+    "java.util.concurrent.ArrayBlockingQueue<Runnable>(1)",
     "java.util.concurrent.ThreadPoolExecutor.AbortPolicy()",
+    "KSZ-MTProto-AWGProbe",
+    "KSZ-MTProto-PhysicalProbe",
     "autoRouteProbeInFlight.compareAndSet(false, true)",
-    "runAutoRouteProbe(probe: () -> Boolean): Boolean?",
-    "future.get(AUTO_ROUTE_RACE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)",
-    "autoRouteProbeExecutor.purge()",
+    "route: com.kotestrategyz.core.MtProtoUpstreamRoute,",
+    "submitted.get(AUTO_ROUTE_RACE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)",
+    "purgeAutoRouteProbeExecutors()",
+    "val awgFuture = awgAutoRouteProbeExecutor.submit<Boolean>",
+    "val directFuture = physicalAutoRouteProbeExecutor.submit<Boolean>",
     "mtproto_auto_route_probe_skipped",
 ):
     if required not in service:
