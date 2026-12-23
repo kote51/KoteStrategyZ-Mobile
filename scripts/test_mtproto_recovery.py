@@ -339,13 +339,20 @@ for token in [
     "raceAutoRouteCandidates(awgVpnNetwork!!, physical!!, handshakeFresh)",
     "probeAutoCandidate(awgVpnNetwork!!)",
     "probeAutoCandidate(candidate, candidate::isReady)",
-    "selectedAutoRoute = autoProbeWinner ?: autoProbeFallback",
+    "selectedAutoRoute = autoProbeWinner",
     '"mtproto_auto_route_probe_completed"',
-    '"mtproto_auto_route_probe_last_resort"',
+    '"mtproto_auto_route_probe_exhausted"',
     '"data_plane_verified" to "false"',
+    '"listener_policy" to "waiting_for_verified_route"',
+    'routeName = "waiting"',
+    'routeIdentity = "unavailable:AUTO"',
+    'route = com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE',
+    'allowDirectTcpFallback = false',
 ]:
     if token not in route_binding:
-        raise SystemExit(f"AUTO data-plane route contract missing: {token}")
+        raise SystemExit(f"AUTO fail-closed route contract missing: {token}")
+if "autoProbeFallback" in route_binding or "mtproto_auto_route_probe_last_resort" in route_binding:
+    raise SystemExit("AUTO must never promote an unverified physical/AWG fallback after all data-plane probes fail")
 if "AUTO is AWG-first" in route_binding:
     raise SystemExit("AUTO must not claim AWG readiness from handshake identity alone")
 if "awgVpnNetwork.getAllByName(AWG_DNS_READINESS_HOST)" in route_binding:
