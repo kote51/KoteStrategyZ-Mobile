@@ -523,6 +523,8 @@ if "physicalNetworkValidated = physicalReady," in route_availability:
     raise SystemExit("AUTO must not admit DIRECT based on physical validation alone")
 if "awgNetworkReady = awgIdentityReady" in auto_route_selection:
     raise SystemExit("AUTO must not admit AWG based on handshake/network identity alone")
+if "awgNetworkReady = current.route != com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG && awgIdentityReady" not in auto_route_selection:
+    raise SystemExit("AUTO must not retain AWG admission after its route probe fails")
 
 
 if '"mtproto_awg_upstream_ready"' in relay_service:
