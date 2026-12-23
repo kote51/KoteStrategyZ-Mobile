@@ -62,6 +62,26 @@ if "MTPROTO_DIRECT_ROUTE_UNAVAILABLE_OR_AMBIGUOUS" in service or "MTPROTO_DIRECT
 if "physicalNetworkBindingVerified = physical != null" not in service:
     raise SystemExit("Route policy must require a concrete physical Network binding")
 
+# AUTO route probes must be bounded even when Android Network DNS ignores interruption.
+for required in (
+    "java.util.concurrent.ThreadPoolExecutor(",
+    "java.util.concurrent.ArrayBlockingQueue<Runnable>(2)",
+    "java.util.concurrent.ThreadPoolExecutor.AbortPolicy()",
+    "autoRouteProbeInFlight.compareAndSet(false, true)",
+    "runAutoRouteProbe(probe: () -> Boolean): Boolean?",
+    "future.get(AUTO_ROUTE_RACE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)",
+    "autoRouteProbeExecutor.purge()",
+    "mtproto_auto_route_probe_skipped",
+):
+    if required not in service:
+        raise SystemExit(f"AUTO DNS probe executor must remain bounded and cancellable: {required}")
+if "Executors.newFixedThreadPool(2)" in service:
+    raise SystemExit("AUTO DNS probes must not use the unbounded queue from newFixedThreadPool")
+if "retainCurrentAutoRoute(" not in service:
+    raise SystemExit("A transient candidate-probe failure must preserve the exact still-ready AUTO binding")
+if "physicalNetworkReady = physicalReady && directCooldownRemainingMs <= 0L" not in service:
+    raise SystemExit("AUTO must not retain DIRECT while its explicit endpoint cooldown is active")
+
 # IPv6 must be proven on the selected physical Network, not enabled globally.
 for required in (
     "fun supportsIpv6(): Boolean",
