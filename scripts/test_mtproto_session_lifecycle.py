@@ -103,6 +103,24 @@ if "settings.telegramDeepLink()" not in awg_activity:
 if r"\\n$deepLink" in awg_activity:
     raise SystemExit("Telegram proxy link must be displayed on a separate line, not as a literal escape")
 
+# DIRECT outage cooldown belongs to the physical underlay. Resetting the
+# upstream route must clear it, and AUTO must not redial the known-bad physical
+# path on every periodic route evaluation while the cooldown is active.
+for token in (
+    "directTcpTimeoutCycles.set(0L)",
+    "directUnavailableUntilMs.set(0L)",
+    "clearDirectUnavailable()",
+    '"mtproto_direct_cooldown_reset"',
+):
+    if token not in server:
+        raise SystemExit(f"DIRECT underlay cooldown reset contract missing: {token}")
+if "directUnavailableRemainingMs(prefs)" not in awg_service:
+    raise SystemExit("AUTO route selection must consult the DIRECT cooldown")
+if '"mtproto_auto_direct_probe_suppressed"' not in awg_service:
+    raise SystemExit("AUTO must log when a known-unavailable physical candidate is suppressed")
+if "if (directCooldownRemainingMs > 0L) {\n                        val passed = probeAutoCandidate(awgVpnNetwork!!)" not in awg_service:
+    raise SystemExit("AUTO must continue probing AWG while suppressing the physical candidate")
+
 # Route discovery is single-flight per DC. A slow DC must not block other
 # DCs, while same-DC waiters use one bounded wait and never launch duplicate races.
 connect_start = server.index("private fun connectRelay(")
