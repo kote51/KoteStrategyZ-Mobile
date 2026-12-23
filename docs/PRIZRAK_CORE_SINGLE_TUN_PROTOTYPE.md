@@ -20,6 +20,15 @@ KSZ MTProto Relay ── attaches to a verified Core route in a later milestone
 Existing ByeDPI / ByeByeDPI local mode ── unchanged, separate and mutually exclusive
 ```
 
+## Immutable upstream pin and descriptor ownership
+
+- Prizrak-Core `Alpha` commit audited: `38cb06d3a5ee8205f00d638e7387525636ba0007`.
+- Its module path is `github.com/metacubex/mihomo`; the module declares Go 1.20.
+- Its `go.mod` pins `github.com/metacubex/sing-tun v0.4.20`.
+- In sing-tun v0.4.20's Linux/Android implementation, a supplied positive `FileDescriptor` is wrapped directly with `os.NewFile(uintptr(fd), "tun")`; `NativeTun.Close()` closes that `os.File`. This is a confirmed ownership transfer, not a duplicated descriptor.
+- Therefore, after handing the descriptor to Core, Kotlin must not close or reuse it. Core shutdown owns the close. Startup failure paths must prove whether ownership was accepted before deciding who closes the descriptor; a double-close or premature close can kill the tunnel or close a reused FD.
+- The Core commit is now immutable for the prototype source audit; build integration must use this exact SHA, not the moving `Alpha` branch.
+
 ## Source-audit results
 
 The evaluated Prizrak-Core `Alpha` source has the required building blocks:
