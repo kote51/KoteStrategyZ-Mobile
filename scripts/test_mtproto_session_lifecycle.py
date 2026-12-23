@@ -489,4 +489,26 @@ for token in (
 if "firstOrNull()" in physical_probe:
     raise SystemExit("Physical AUTO probe must not trust the first DNS answer")
 
+# Every upstream candidate failure must expose the transport/protocol phase,
+# not collapse post-connect timeouts into an unhelpful "unknown" stage.
+proxy_server = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/MtProtoProxyServer.kt").read_text(encoding="utf-8")
+for token in (
+    '"stage" to stage',
+    'return "dns"',
+    'return "tcp_connect"',
+    'return "tls_handshake"',
+    'return "mtproto_handshake"',
+    'MTPROTO_WEBSOCKET_ROUTE_FAILED:([a-z_]+)',
+    'MTPROTO_HANDSHAKE_FAILED',
+    'val failedStage = if (selected != null) "mtproto_handshake" else failureStage(error)',
+):
+    if token not in proxy_server:
+        raise SystemExit(f"MTProto failure-stage classification missing: {token}")
+if '"stage" to "connect"' in proxy_server:
+    raise SystemExit("TCP connect failures must use stage=tcp_connect")
+if 'if (current is javax.net.ssl.SSLException) return "tls_handshake"' not in proxy_server or proxy_server.index('if (current is javax.net.ssl.SSLException) return "tls_handshake"') > proxy_server.index('current is SocketTimeoutException'):
+    raise SystemExit("TLS read timeouts must not be mislabeled as TCP connect failures")
+if 'var failureStage = "socket_prepare"' not in proxy_server or '"stage" to failureStage' not in proxy_server:
+    raise SystemExit("Local socket preparation/binding failures must retain their own diagnostic stage")
+
 print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, layered diagnostics, and AUTO route probe contract: OK")

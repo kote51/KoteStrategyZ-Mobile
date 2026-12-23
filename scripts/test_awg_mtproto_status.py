@@ -509,7 +509,7 @@ for item in ["healthProbeMutex.withLock", "timeoutMillis: Int = 25_000", "physic
         raise SystemExit(f"MTProto probe serialization / underlay diagnostics missing: {item}")
 if not re.search(r"raceWebSocketCandidates\(\s*route,\s*targets,\s*bypassNegativeCache\s*=\s*admission\.halfOpen", server):
     raise SystemExit("MTProto candidate race must bypass stale negative cache only during half-open recovery")
-for item in ["mtproto_transport_attempt_started", "mtproto_tcp_fallback_connected", '"stage" to "connect"', '"stage" to "first_byte"']:
+for item in ["mtproto_transport_attempt_started", "mtproto_tcp_fallback_connected", '"stage" to "tcp_connect"', '"stage" to "first_byte"']:
     if item not in server:
         raise SystemExit(f"MTProto sequential fallback / TCP stage diagnostics missing: {item}")
 for item in ['failureStage = "tcp_connect"', 'failureStage = "tls_handshake"', 'failureStage = "websocket_upgrade"', 'mtproto_ws_tls_ready', 'mtproto_ws_upgrade_succeeded']:

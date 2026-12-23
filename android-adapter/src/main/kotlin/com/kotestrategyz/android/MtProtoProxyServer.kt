@@ -315,6 +315,9 @@ class MtProtoProxyServer(
             MtProtoRelayProbeResult(true, elapsed, "MTPROTO_BACKGROUND_RESPQ_OK_DC$dcId")
         } catch (error: Exception) {
             val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            // Once connectRelay returned, the remaining probe work is the
+            // encrypted req_pq/resPQ exchange, not a TCP/TLS connection attempt.
+            val failedStage = if (selected != null) "mtproto_handshake" else failureStage(error)
             // A superseded probe must not repopulate route/circuit state after
             // underlay invalidation has already cleared the previous generation.
             val probeGenerationCurrent = !upstreamInvalidated.get() &&
@@ -336,6 +339,7 @@ class MtProtoProxyServer(
             } else {
                 record("mtproto_candidate_probe_failed", "WARN", mapOf(
                     "dc" to dcId.toString(),
+                    "stage" to failedStage,
                     "reason" to error.javaClass.simpleName,
                     "detail" to (error.message ?: "no_message").take(100),
                     "duration_ms" to elapsed.toString(),
@@ -1095,15 +1099,17 @@ class MtProtoProxyServer(
             val backoff = circuitBreaker.onFailure()
             record("mtproto_relay_all_transports_failed", "WARN", mapOf(
                 "dc" to route.dcId.toString(), "retry_in_ms" to backoff.waitMs.toString(),
+                "stage" to failureStage(lastError),
                 "last_error" to (lastError?.javaClass?.simpleName ?: "unknown"),
             ))
             record("mtproto_relay_circuit_opened", "WARN", mapOf(
                 "dc" to route.dcId.toString(), "failures" to backoff.failures.toString(),
                 "retry_in_ms" to backoff.waitMs.toString(),
+                "stage" to failureStage(lastError),
                 "reason" to (lastError?.javaClass?.simpleName ?: "unknown"),
             ))
             recordDcDiagnosticSummary(
-                route.dcId, "failed", "all_transports_exhausted",
+                route.dcId, "failed", failureStage(lastError),
                 lastError?.javaClass?.simpleName ?: "unknown",
             )
             throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
@@ -1478,14 +1484,19 @@ class MtProtoProxyServer(
             ))
             return true
         } catch (error: Exception) {
+            // The upstream transport is already connected here; any failure
+            // in req_pq/resPQ send, read, decrypt or nonce validation is MTProto.
+            val stage = "mtproto_handshake"
             record("mtproto_candidate_probe_failed", "WARN", mapOf(
                 "transport" to candidate.name.lowercase(),
                 "dc" to route.dcId.toString(),
                 "address" to target.address,
+                "stage" to stage,
                 "reason" to error.javaClass.simpleName,
                 "detail" to (error.message ?: "no_message").take(100),
             ))
-            throw error
+            if (error.message.orEmpty().contains("MTPROTO_HANDSHAKE_FAILED")) throw error
+            throw IOException("MTPROTO_HANDSHAKE_FAILED", error)
         } finally {
             runCatching { upstream.close() }
         }
@@ -1502,13 +1513,17 @@ class MtProtoProxyServer(
         }
         if (addresses.isEmpty()) throw IOException("MTPROXY_NO_IPV4_ADDRESS")
         var lastError: Exception? = null
+        var lastFailureStage = "dns"
         for (address in addresses) {
             val socket = Socket()
+            var failureStage = "socket_prepare"
             try {
                 if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
                 socket.tcpNoDelay = true
+                failureStage = "tcp_connect"
                 socket.connect(InetSocketAddress(address, endpoint.port), connectTimeoutMillis)
                 if (verifyConnected != null && !verifyConnected.invoke(socket)) {
+                    failureStage = "route_binding"
                     throw IOException("VPN_SOCKET_LEAK_BLOCKED")
                 }
                 socket.soTimeout = 0
@@ -1527,10 +1542,17 @@ class MtProtoProxyServer(
                 }, TelegramTransportId.MTPROXY)
             } catch (error: Exception) {
                 lastError = error
+                lastFailureStage = failureStage
+                record("mtproto_mtproxy_endpoint_failed", "WARN", mapOf(
+                    "endpoint" to endpoint.normalizedHost,
+                    "dc" to route.dcId.toString(),
+                    "stage" to failureStage,
+                    "reason" to error.javaClass.simpleName,
+                ))
                 runCatching { socket.close() }
             }
         }
-        throw IOException("MTPROXY_CONNECT_FAILED", lastError)
+        throw IOException("MTPROXY_CONNECT_FAILED:$lastFailureStage", lastError)
     }
 
     private fun connectTcpFallback(route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
@@ -1567,12 +1589,14 @@ class MtProtoProxyServer(
         ))
         val socket = Socket()
         val connectStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        var failureStage = "socket_prepare"
         try {
             // Binding/source-verification errors are local route failures and must
             // never increment the remote endpoint's TCP failure threshold.
             if (!prepareSocket(socket)) throw IOException("VPN_SOCKET_ROUTE_BIND_FAILED")
             socket.tcpNoDelay = true
             try {
+                failureStage = "tcp_connect"
                 socket.connect(InetSocketAddress(route.fallbackIpv4, route.port), timeoutMs)
             } catch (error: Exception) {
                 val failureKind = when (error) {
@@ -1596,7 +1620,11 @@ class MtProtoProxyServer(
                 throw error
             }
             val connectElapsedMs = android.os.SystemClock.elapsedRealtime() - connectStartedAtMs
-            if (verifyConnected != null && !verifyConnected.invoke(socket)) throw IOException("VPN_SOCKET_LEAK_BLOCKED")
+            if (verifyConnected != null) {
+                failureStage = "route_binding"
+                if (!verifyConnected.invoke(socket)) throw IOException("VPN_SOCKET_LEAK_BLOCKED")
+                failureStage = "tcp_connect"
+            }
             // Learn latency only after the selected route's source address is verified.
             val endpointSnapshot = tcpEndpointHealth.recordConnectSuccess(endpointKey, connectElapsedMs)
             socket.soTimeout = 0
@@ -1621,7 +1649,7 @@ class MtProtoProxyServer(
             record("mtproto_tcp_fallback_failed", "WARN", mapOf(
                 "endpoint" to route.fallbackIpv4,
                 "dc" to route.dcId.toString(),
-                "stage" to "connect",
+                "stage" to failureStage,
                 "reason" to error.javaClass.simpleName,
                 "detail" to (error.message ?: "no_message").take(120),
             ))
@@ -1765,12 +1793,27 @@ class MtProtoProxyServer(
         while (current != null) {
             val message = current.message.orEmpty()
             if (message.contains("MTPROTO_WS_DNS_FAILED") ||
+                message.contains("MTPROXY_DNS_FAILED") ||
+                message.contains("MTPROXY_NO_IPV4_ADDRESS") ||
+                message.contains("MTPROTO_WS_NO_IP_ADDRESS") ||
+                message.contains("MTPROTO_WS_NO_IPV4_ADDRESS") ||
                 current is java.net.UnknownHostException
             ) return "dns"
             val encoded = Regex("MTPROTO_WEBSOCKET_ROUTE_FAILED:([a-z_]+)")
                 .find(message)?.groupValues?.getOrNull(1)
             if (encoded != null) return encoded
+            if (message.contains("MTPROTO_HANDSHAKE_FAILED")) return "mtproto_handshake"
+            // SSL socket handshakes can surface read timeouts as SocketTimeoutException;
+            // classify the enclosing TLS operation before the generic TCP timeout.
             if (current is javax.net.ssl.SSLException) return "tls_handshake"
+            val proxyStage = Regex("MTPROXY_CONNECT_FAILED:([a-z_]+)")
+                .find(message)?.groupValues?.getOrNull(1)
+            if (proxyStage != null) return proxyStage
+            if (message.contains("MTPROXY_CONNECT_FAILED") ||
+                message.contains("MTPROTO_TCP_ENDPOINT") ||
+                current is SocketTimeoutException ||
+                current is ConnectException
+            ) return "tcp_connect"
             current = current.cause
         }
         return "unknown"
