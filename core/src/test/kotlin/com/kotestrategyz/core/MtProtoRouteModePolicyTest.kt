@@ -106,6 +106,64 @@ class MtProtoRouteModePolicyTest {
     }
 
     @Test
+    fun autoRetainsExactAwgBindingWhenCandidateProbeTemporarilyFails() {
+        assertEquals(
+            MtProtoUpstreamRoute.AMNEZIAWG,
+            MtProtoRouteModePolicy.retainCurrentAutoRoute(
+                currentRoute = MtProtoUpstreamRoute.AMNEZIAWG,
+                currentRouteIdentity = "awg:101",
+                awgNetworkReady = true,
+                awgRouteIdentity = "awg:101",
+                physicalNetworkReady = true,
+                physicalRouteIdentity = "physical:202",
+            ),
+        )
+    }
+
+    @Test
+    fun autoRetainsExactPhysicalBindingWhenCandidateProbeTemporarilyFails() {
+        assertEquals(
+            MtProtoUpstreamRoute.PHYSICAL_NETWORK,
+            MtProtoRouteModePolicy.retainCurrentAutoRoute(
+                currentRoute = MtProtoUpstreamRoute.PHYSICAL_NETWORK,
+                currentRouteIdentity = "physical:202",
+                awgNetworkReady = true,
+                awgRouteIdentity = "awg:101",
+                physicalNetworkReady = true,
+                physicalRouteIdentity = "physical:202",
+            ),
+        )
+    }
+
+    @Test
+    fun autoDoesNotRetainRouteWhenItsNetworkOrAwgReadinessIsLost() {
+        assertEquals(
+            null,
+            MtProtoRouteModePolicy.retainCurrentAutoRoute(
+                MtProtoUpstreamRoute.AMNEZIAWG, "awg:101",
+                awgNetworkReady = false, awgRouteIdentity = "awg:101",
+                physicalNetworkReady = true, physicalRouteIdentity = "physical:202",
+            ),
+        )
+        assertEquals(
+            null,
+            MtProtoRouteModePolicy.retainCurrentAutoRoute(
+                MtProtoUpstreamRoute.PHYSICAL_NETWORK, "physical:202",
+                awgNetworkReady = true, awgRouteIdentity = "awg:101",
+                physicalNetworkReady = false, physicalRouteIdentity = "physical:202",
+            ),
+        )
+        assertEquals(
+            null,
+            MtProtoRouteModePolicy.retainCurrentAutoRoute(
+                MtProtoUpstreamRoute.PHYSICAL_NETWORK, "physical:202",
+                awgNetworkReady = true, awgRouteIdentity = "awg:101",
+                physicalNetworkReady = true, physicalRouteIdentity = "physical:303",
+            ),
+        )
+    }
+
+    @Test
     fun awgOnlyUsesAwgEvenWhenPhysicalRouteIsNotAvailable() {
         assertEquals(
             MtProtoUpstreamRoute.AMNEZIAWG,
