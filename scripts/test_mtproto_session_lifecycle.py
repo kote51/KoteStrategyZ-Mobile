@@ -580,7 +580,7 @@ physical_probe = relay_service.split(
 )[1].split("private fun awaitAwgReadyForCandidateProbe(", 1)[0]
 for token in (
     "physical.supportsIpv6()",
-    "it is java.net.Inet4Address || (ipv6Supported && it is java.net.Inet6Address)",
+    "it is java.net.Inet4Address || (ipv6Supported && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it))",
     "sortedBy { if (it is java.net.Inet4Address) 0 else 1 }",
     "for (address in addresses)",
     "AUTO_ROUTE_RACE_TIMEOUT_MS",

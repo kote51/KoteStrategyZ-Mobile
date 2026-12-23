@@ -1571,7 +1571,7 @@ class AmneziaMtProtoRelayService : Service() {
         // Prefer IPv4, but try IPv6 too when this exact Network has a global
         // address and default route. Never let a single bad DNS answer veto AUTO.
         val addresses = physical.resolveHost(AWG_DNS_READINESS_HOST)
-            .filter { it is java.net.Inet4Address || (ipv6Supported && it is java.net.Inet6Address) }
+            .filter { it is java.net.Inet4Address || (ipv6Supported && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it)) }
             .sortedBy { if (it is java.net.Inet4Address) 0 else 1 }
         val deadline = SystemClock.elapsedRealtime() + AUTO_ROUTE_RACE_TIMEOUT_MS
         for (address in addresses) {

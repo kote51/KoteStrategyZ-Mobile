@@ -10,10 +10,9 @@ import java.net.Socket
 /**
  * Explicit physical-network binding for MTProto DIRECT_ONLY/AUTO routes.
  *
- * Prefer Android's active default network when it is a validated physical
- * network. If Android's default is a VPN, or it is not usable, fall back only
- * when exactly one validated physical network exists. Never guess between
- * concurrent Wi-Fi/cellular underlays.
+ * Prefer a still-valid sticky binding, then Android's active validated physical
+ * default, then deterministic Wi-Fi/cellular/Ethernet priority. Concurrent
+ * validated Wi-Fi and cellular networks are not treated as ambiguous.
  */
 internal class MtProtoPhysicalNetworkRoute(
     private val connectivity: ConnectivityManager,
