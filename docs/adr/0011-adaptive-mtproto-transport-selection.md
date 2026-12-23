@@ -71,3 +71,4 @@ A simultaneous WSS-versus-TCP race using one live client session is not assumed 
 ## Change history
 
 - 2026-12-21 — Accepted the sequential, endpoint-aware transport policy; added the bounded core per-IP TCP health policy and adaptive connect budget. Android TCP integration remains subject to CI and device validation.
+- 2026-12-23 — Clarified AUTO route readiness: a fresh AWG peer handshake and matching network identity alone do not prove the tunnel can carry relay traffic after an upstream probe failure; route eligibility must be based on a usable candidate, not handshake freshness alone.
