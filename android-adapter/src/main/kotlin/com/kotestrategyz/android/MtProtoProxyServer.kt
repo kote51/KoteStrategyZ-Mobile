@@ -79,7 +79,8 @@ class MtProtoProxyServer(
     private var lastHandshakeRejectAggregateAtMs = 0L
     private var pendingHandshakeRejectCount = 0L
     private val pendingHandshakeRejectReasons = linkedMapOf<String, Long>()
-    @Volatile private var lastWebSocketRaceAllTcpTimeouts = false
+    private val lastWebSocketRaceAllTcpTimeoutsByDc = ConcurrentHashMap<Int, Boolean>()
+    private val lastWebSocketRaceFailureStageByDc = ConcurrentHashMap<Int, String>()
     private val sessionSequence = AtomicLong(0L)
     // Route selection is single-flight per Telegram DC. Different DCs must not
     // block each other while one endpoint is slow or unreachable.
@@ -366,6 +367,9 @@ class MtProtoProxyServer(
         lastSelectionFailureAtMs.clear()
         lastKnownGoodByDc.clear()
         lastKnownGoodWebSocketByDc.clear()
+        lastWebSocketRaceAllTcpTimeoutsByDc.clear()
+        lastWebSocketRaceFailureStageByDc.clear()
+        lastWebSocketRaceSkippedNegativeCacheByDc.clear()
         MtProtoWsFailureCache.clearAll()
         // DIRECT-unavailable is scoped to an underlay change, not to an
         // ordinary listener start/reconfigure. In particular, starting a
@@ -400,6 +404,9 @@ class MtProtoProxyServer(
             active.forEach { client -> runCatching { client.close() } }
             lastKnownGoodByDc.clear()
             lastKnownGoodWebSocketByDc.clear()
+            lastWebSocketRaceAllTcpTimeoutsByDc.clear()
+            lastWebSocketRaceFailureStageByDc.clear()
+            lastWebSocketRaceSkippedNegativeCacheByDc.clear()
             MtProtoLastGoodRouteStore.clearAll(eventContext)
             circuitBreakers.values.forEach { it.reset() }
             circuitBreakers.clear()
@@ -855,6 +862,13 @@ class MtProtoProxyServer(
         }
         var upstreamAttemptStarted = false
         var selectionSucceeded = false
+        var observedRemoteFailureStage: String? = null
+        var circuitOutcomeRecorded = false
+        fun noteRemoteFailure(stage: String) {
+            if (isRemoteCircuitFailureStage(stage) &&
+                failureStageRank(stage) > failureStageRank(observedRemoteFailureStage)
+            ) observedRemoteFailureStage = stage
+        }
         try {
             ensureCurrentGeneration()
             val coalescedFailureAt = lastSelectionFailureAtMs[route.dcId] ?: 0L
@@ -867,14 +881,6 @@ class MtProtoProxyServer(
                 throw IOException("MTPROTO_DC_PROBE_COALESCED_FAILURE")
             }
             val admission = circuitBreaker.acquire()
-            if (admission.halfOpen) {
-                val snapshot = circuitBreaker.snapshot()
-                record("mtproto_relay_circuit_half_open_probe", details = mapOf(
-                    "dc" to route.dcId.toString(),
-                    "wait_ms" to snapshot.waitMs.toString(),
-                    "failures" to snapshot.failures.toString(),
-                ))
-            }
             if (!admission.allowed) {
                 // An OPEN circuit must suppress all network work, including
                 // cached-route connects, until its one bounded half-open probe.
@@ -885,6 +891,17 @@ class MtProtoProxyServer(
                 ))
                 throw IOException("MTPROTO_CIRCUIT_OPEN")
             }
+            // Mark the admission immediately: even diagnostic/logging exceptions
+            // must release a HALF_OPEN reservation through onSkipped() in finally.
+            upstreamAttemptStarted = true
+            if (admission.halfOpen) {
+                val snapshot = circuitBreaker.snapshot()
+                record("mtproto_relay_circuit_half_open_probe", details = mapOf(
+                    "dc" to route.dcId.toString(),
+                    "wait_ms" to snapshot.waitMs.toString(),
+                    "failures" to snapshot.failures.toString(),
+                ))
+            }
 
             // Route readiness is advisory only. The first real upstream socket
             // attempt below is authoritative; synthetic DNS failure cannot reject
@@ -892,7 +909,6 @@ class MtProtoProxyServer(
 
             // Reuse a known-good route only after circuit admission. A half-open
             // admission grants exactly one cached-route attempt or WSS candidate race.
-            upstreamAttemptStarted = true
             var lastError: Throwable? = null
 
             // An explicitly configured classic MTProxy is the preferred upstream.
@@ -928,6 +944,7 @@ class MtProtoProxyServer(
                     if (isRouteBindingFailure(error)) {
                         throw IOException("MTPROTO_ROUTE_BIND_FAILED", error)
                     }
+                    noteRemoteFailure(failureStage(error))
                     lastError = error
                     record("mtproto_mtproxy_endpoint_failed", "WARN", mapOf(
                         "dc" to route.dcId.toString(),
@@ -949,6 +966,7 @@ class MtProtoProxyServer(
                     return selected
                 } catch (error: Exception) {
                     ensureCurrentGeneration()
+                    noteRemoteFailure(failureStage(error))
                     MtProtoLastGoodRouteStore.remove(eventContext, route.dcId)
                     record("mtproto_last_good_route_failed", "WARN", mapOf(
                         "dc" to route.dcId.toString(), "candidate_host" to cached.host,
@@ -957,18 +975,36 @@ class MtProtoProxyServer(
                 }
             }
 
+            var targetResolutionFailureStage: String? = null
             val targets = buildList {
                 route.websocketHosts.forEachIndexed { hostIndex, host ->
                     // Keep the curated DC2 IPv4 candidates, but always add addresses
                     // from the selected Android Network DNS result. IPv6 is admitted
                     // only for DIRECT; AWG source verification is still IPv4-only.
                     val pinnedIpv4 = if (hostIndex == 0) route.websocketIpv4Candidates else emptyList()
-                    val resolved = runCatching {
-                        resolveHost(host).filter {
+                    val resolved = try {
+                        val allResolved = resolveHost(host)
+                        val permitted = allResolved.filter {
                             it is java.net.Inet4Address ||
                                 (allowIpv6DirectRoute && routeLabel.startsWith("direct") && it is java.net.Inet6Address)
                         }
-                    }.getOrDefault(emptyList())
+                        if (allResolved.isNotEmpty() && permitted.isEmpty() && targetResolutionFailureStage == null) {
+                            targetResolutionFailureStage = "candidate_policy"
+                        }
+                        permitted
+                    } catch (error: Exception) {
+                        // This catch surrounds DNS only; a resolver timeout is
+                        // DNS, not a TCP connect timeout. Preserve explicit local
+                        // route-binding failures separately.
+                        val stage = if (
+                            error.message.orEmpty().contains("VPN_SOCKET_ROUTE_BIND_FAILED") ||
+                            error.message.orEmpty().contains("MTPROTO_ROUTE_BIND_FAILED")
+                        ) "route_binding" else "dns"
+                        if (failureStageRank(stage) > failureStageRank(targetResolutionFailureStage) ||
+                            targetResolutionFailureStage == null
+                        ) targetResolutionFailureStage = stage
+                        emptyList()
+                    }
                     val ipv4 = (pinnedIpv4 + resolved.filterIsInstance<java.net.Inet4Address>()
                         .mapNotNull { it.hostAddress }).distinct()
                     val ipv6 = resolved.filterIsInstance<java.net.Inet6Address>()
@@ -994,7 +1030,7 @@ class MtProtoProxyServer(
                 )
                 if (winner != null) {
                     lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] = false
-                    lastWebSocketRaceAllTcpTimeouts = false
+                    lastWebSocketRaceAllTcpTimeoutsByDc[route.dcId] = false
                     try {
                         // Reuse the exact socket that won HTTP 101. Do not close it
                         // and reconnect, otherwise the race would not reduce latency.
@@ -1029,15 +1065,22 @@ class MtProtoProxyServer(
                     } catch (error: Exception) {
                         runCatching { winner.transport.close() }
                         ensureCurrentGeneration()
-                        lastError = error
+                        // TCP/TLS/HTTP-101 already succeeded; failure while sending
+                        // the MTProto init is a post-upgrade transport failure.
+                        noteRemoteFailure("mtproto_handshake")
+                        lastError = IOException("MTPROTO_HANDSHAKE_FAILED", error)
                     }
                 } else {
+                    val raceStage = lastWebSocketRaceFailureStageByDc[route.dcId] ?: "unknown"
                     lastError = if (lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] == true) {
                         IOException("MTPROTO_NEGATIVE_CACHE_ONLY")
                     } else {
-                        IOException("MTPROTO_WSS_CANDIDATES_FAILED")
+                        IOException("MTPROTO_WSS_CANDIDATES_FAILED:$raceStage")
                     }
-                    if (routeLabel.contains("direct", ignoreCase = true) && lastWebSocketRaceAllTcpTimeouts) {
+                    noteRemoteFailure(raceStage)
+                    if (routeLabel.contains("direct", ignoreCase = true) &&
+                        lastWebSocketRaceAllTcpTimeoutsByDc[route.dcId] == true
+                    ) {
                         val cycles = directTcpTimeoutCycles.incrementAndGet()
                         record("mtproto_direct_tcp_timeout_cycle", "WARN", mapOf(
                             "dc" to route.dcId.toString(), "consecutive_cycles" to cycles.toString(),
@@ -1050,6 +1093,18 @@ class MtProtoProxyServer(
                                 "dc" to route.dcId.toString(), "retry_in_ms" to "60000",
                                 "recommendation" to if (mtProxyEndpoint != null) "check_mtproxy_endpoint" else "configure_mtproxy_endpoint",
                             ))
+                            // This was a real all-address TCP failure even though the
+                            // network-wide DIRECT cooldown stops the remaining fallbacks.
+                            noteRemoteFailure("tcp_connect")
+                            val backoff = circuitBreaker.onFailure()
+                            circuitOutcomeRecorded = true
+                            record("mtproto_relay_circuit_opened", "WARN", mapOf(
+                                "dc" to route.dcId.toString(),
+                                "failures" to backoff.failures.toString(),
+                                "retry_in_ms" to backoff.waitMs.toString(),
+                                "stage" to "tcp_connect",
+                                "reason" to "direct_unavailable_cooldown",
+                            ))
                             // Stop this attempt as well: the cooldown covers every
                             // direct transport, including an optional native-TCP fallback.
                             throw IOException("MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN")
@@ -1059,7 +1114,10 @@ class MtProtoProxyServer(
                     }
                 }
             } else {
-                lastError = IOException("MTPROTO_WSS_NO_CANDIDATES")
+                val stage = targetResolutionFailureStage ?: "dns"
+                lastWebSocketRaceFailureStageByDc[route.dcId] = stage
+                lastWebSocketRaceAllTcpTimeoutsByDc[route.dcId] = false
+                lastError = IOException("MTPROTO_WSS_NO_CANDIDATES:$stage")
             }
 
             // A handover invalidates this entire attempt; do not continue into
@@ -1087,6 +1145,7 @@ class MtProtoProxyServer(
                     recordDcDiagnosticSummary(route.dcId, "selected", "transport_connected", selected.transport.transportId.name.lowercase())
                     return selected
                 } catch (error: Exception) {
+                    noteRemoteFailure(failureStage(error))
                     lastError = error
                 }
             } else {
@@ -1103,28 +1162,64 @@ class MtProtoProxyServer(
                     "dc" to route.dcId.toString(),
                     "reason" to "negative_cache",
                 ))
-                throw IOException("MTPROTO_DC_SKIPPED_NEGATIVE_CACHE", lastError)
+                if (observedRemoteFailureStage == null) {
+                    throw IOException("MTPROTO_DC_SKIPPED_NEGATIVE_CACHE", lastError)
+                }
+                // A cached-route/MTProxy attempt may already have reached the
+                // remote endpoint before the remaining WSS targets were skipped.
+                // Preserve that real failure instead of erasing it as a cache skip.
+                lastError = IOException(
+                    "MTPROTO_WSS_CANDIDATES_FAILED:$observedRemoteFailureStage",
+                    lastError,
+                )
             }
 
-            val backoff = circuitBreaker.onFailure()
-            record("mtproto_relay_all_transports_failed", "WARN", mapOf(
-                "dc" to route.dcId.toString(), "retry_in_ms" to backoff.waitMs.toString(),
-                "stage" to failureStage(lastError),
-                "last_error" to (lastError?.javaClass?.simpleName ?: "unknown"),
-            ))
-            record("mtproto_relay_circuit_opened", "WARN", mapOf(
-                "dc" to route.dcId.toString(), "failures" to backoff.failures.toString(),
-                "retry_in_ms" to backoff.waitMs.toString(),
-                "stage" to failureStage(lastError),
-                "reason" to (lastError?.javaClass?.simpleName ?: "unknown"),
-            ))
-            recordDcDiagnosticSummary(
-                route.dcId, "failed", failureStage(lastError),
-                lastError?.javaClass?.simpleName ?: "unknown",
-            )
+            if (observedRemoteFailureStage != null) {
+                val stage = observedRemoteFailureStage ?: failureStage(lastError)
+                val backoff = circuitBreaker.onFailure()
+                circuitOutcomeRecorded = true
+                record("mtproto_relay_all_transports_failed", "WARN", mapOf(
+                    "dc" to route.dcId.toString(), "retry_in_ms" to backoff.waitMs.toString(),
+                    "stage" to stage,
+                    "last_error" to (lastError?.javaClass?.simpleName ?: "unknown"),
+                ))
+                record("mtproto_relay_circuit_opened", "WARN", mapOf(
+                    "dc" to route.dcId.toString(), "failures" to backoff.failures.toString(),
+                    "retry_in_ms" to backoff.waitMs.toString(),
+                    "stage" to stage,
+                    "reason" to (lastError?.javaClass?.simpleName ?: "unknown"),
+                ))
+                recordDcDiagnosticSummary(
+                    route.dcId, "failed", stage,
+                    lastError?.javaClass?.simpleName ?: "unknown",
+                )
+            } else {
+                val skipped = circuitBreaker.onSkipped()
+                circuitOutcomeRecorded = true
+                record("mtproto_relay_circuit_probe_skipped", "WARN", mapOf(
+                    "dc" to route.dcId.toString(),
+                    "stage" to failureStage(lastError),
+                    "reason" to "no_remote_transport_failure",
+                    "state" to skipped.state.name.lowercase(),
+                    "failures" to skipped.failures.toString(),
+                ))
+                recordDcDiagnosticSummary(
+                    route.dcId, "skipped", failureStage(lastError),
+                    lastError?.javaClass?.simpleName ?: "unknown",
+                )
+            }
             throw IOException("MTPROTO_ALL_UPSTREAM_TRANSPORTS_FAILED", lastError)
         } finally {
             if (upstreamAttemptStarted && !selectionSucceeded) {
+                if (!circuitOutcomeRecorded) {
+                    val skipped = circuitBreaker.onSkipped()
+                    record("mtproto_relay_circuit_probe_skipped", "WARN", mapOf(
+                        "dc" to route.dcId.toString(),
+                        "reason" to "attempt_aborted_before_remote_verdict",
+                        "state" to skipped.state.name.lowercase(),
+                        "failures" to skipped.failures.toString(),
+                    ))
+                }
                 lastSelectionFailureAtMs[route.dcId] = android.os.SystemClock.elapsedRealtime()
             }
             selectionLock.unlock()
@@ -1146,7 +1241,8 @@ class MtProtoProxyServer(
         // were cached during the previous outage; otherwise a negative cache
         // can outlive the circuit and prevent recovery.
         lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] = false
-        lastWebSocketRaceAllTcpTimeouts = false
+        lastWebSocketRaceAllTcpTimeoutsByDc[route.dcId] = false
+        lastWebSocketRaceFailureStageByDc.remove(route.dcId)
         val eligible = targets.filterNot { target ->
             val failed = !bypassNegativeCache &&
                 MtProtoWsFailureCache.isFailed(eventContext, route.dcId, target.host, target.address, networkHandle = cacheNetworkHandle)
@@ -1158,6 +1254,8 @@ class MtProtoProxyServer(
         }.take(3)
         if (eligible.isEmpty()) {
             lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] = targets.isNotEmpty()
+            lastWebSocketRaceFailureStageByDc[route.dcId] =
+                if (targets.isNotEmpty()) "negative_cache" else "dns"
             return null
         }
 
@@ -1166,6 +1264,7 @@ class MtProtoProxyServer(
         val claimed = AtomicBoolean(false)
         val failedCandidates = java.util.concurrent.atomic.AtomicInteger(0)
         val tcpTimeoutCandidates = java.util.concurrent.atomic.AtomicInteger(0)
+        val highestFailureStage = java.util.concurrent.atomic.AtomicReference<String?>(null)
         val futures = mutableListOf<java.util.concurrent.Future<ConnectedWebSocketCandidate?>>()
         try {
             eligible.forEachIndexed { index, target ->
@@ -1174,6 +1273,7 @@ class MtProtoProxyServer(
                     val ipv6Target = target.address.contains(":")
                     val ipv6Permitted = allowIpv6DirectRoute && routeLabel.startsWith("direct")
                     if (ipv6Target && !ipv6Permitted) {
+                        highestFailureStage.compareAndSet(null, "candidate_policy")
                         record("mtproto_ws_candidate_skipped_ipv6_policy", "WARN", mapOf(
                             "dc" to route.dcId.toString(),
                             "candidate_host" to target.host,
@@ -1207,10 +1307,15 @@ class MtProtoProxyServer(
                         }
                     } catch (error: Exception) {
                         failedCandidates.incrementAndGet()
-                        if (failureStage(error) == "tcp_connect" && hasSocketTimeoutCause(error)) tcpTimeoutCandidates.incrementAndGet()
+                        val failedStage = failureStage(error)
+                        highestFailureStage.updateAndGet { previous ->
+                            if (failureStageRank(failedStage) > failureStageRank(previous)) failedStage
+                            else previous ?: failedStage
+                        }
+                        if (failedStage == "tcp_connect" && hasSocketTimeoutCause(error)) tcpTimeoutCandidates.incrementAndGet()
                         record("mtproto_ws_candidate_failed", "WARN", mapOf(
                             "dc" to route.dcId.toString(), "candidate_host" to target.host,
-                            "candidate_ip" to target.address, "stage" to failureStage(error),
+                            "candidate_ip" to target.address, "stage" to failedStage,
                             "reason" to error.javaClass.simpleName,
                         ))
                         null
@@ -1225,8 +1330,9 @@ class MtProtoProxyServer(
                 }
                 if (result != null) return result
             }
-            lastWebSocketRaceAllTcpTimeouts = eligible.size == 3 &&
+            lastWebSocketRaceAllTcpTimeoutsByDc[route.dcId] = eligible.size == 3 &&
                 failedCandidates.get() == eligible.size && tcpTimeoutCandidates.get() == eligible.size
+            lastWebSocketRaceFailureStageByDc[route.dcId] = highestFailureStage.get() ?: "candidate_policy"
             return null
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -1798,10 +1904,30 @@ class MtProtoProxyServer(
     }
 
     /** DNS, TCP connect, TLS, and later protocol failures are separate verdict classes (ADR-0003). */
+    private fun isRemoteCircuitFailureStage(stage: String?): Boolean =
+        stage in setOf("tcp_connect", "tls_handshake", "websocket_upgrade", "mtproto_handshake")
+
+    private fun failureStageRank(stage: String?): Int = when (stage) {
+        "mtproto_handshake" -> 5
+        "websocket_upgrade" -> 4
+        "tls_handshake" -> 3
+        "tcp_connect" -> 2
+        "dns" -> 1
+        else -> 0
+    }
+
     private fun failureStage(error: Throwable?): String {
         var current = error
         while (current != null) {
             val message = current.message.orEmpty()
+            if (message.contains("MTPROTO_TCP_ENDPOINT_COOLDOWN") ||
+                message.contains("MTPROTO_DIRECT_UNAVAILABLE_COOLDOWN")
+            ) return "endpoint_cooldown"
+            if (message.contains("MTPROTO_DC_SKIPPED_NEGATIVE_CACHE") ||
+                message.contains("MTPROTO_NEGATIVE_CACHE_ONLY")
+            ) return "negative_cache"
+            if (message.contains("MTPROTO_CIRCUIT_OPEN")) return "circuit_open"
+            if (message.contains("MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE")) return "route_unavailable"
             if (message.contains("MTPROTO_WS_DNS_FAILED") ||
                 message.contains("MTPROXY_DNS_FAILED") ||
                 message.contains("MTPROXY_NO_IPV4_ADDRESS") ||
@@ -1809,9 +1935,14 @@ class MtProtoProxyServer(
                 message.contains("MTPROTO_WS_NO_IPV4_ADDRESS") ||
                 current is java.net.UnknownHostException
             ) return "dns"
-            val encoded = Regex("MTPROTO_WEBSOCKET_ROUTE_FAILED:([a-z_]+)")
+            val encoded = Regex("(?:MTPROTO_WEBSOCKET_ROUTE_FAILED|MTPROTO_WSS_CANDIDATES_FAILED|MTPROTO_WSS_NO_CANDIDATES):([a-z_]+)")
                 .find(message)?.groupValues?.getOrNull(1)
             if (encoded != null) return encoded
+            if (message.contains("VPN_SOCKET_ROUTE_BIND_FAILED") ||
+                message.contains("AWG_VPN_NETWORK_UNAVAILABLE") ||
+                message.contains("AWG_ROUTE_NOT_READY") ||
+                message.contains("MTPROTO_ROUTE_BIND_FAILED")
+            ) return "route_binding"
             if (message.contains("MTPROTO_HANDSHAKE_FAILED")) return "mtproto_handshake"
             // SSL socket handshakes can surface read timeouts as SocketTimeoutException;
             // classify the enclosing TLS operation before the generic TCP timeout.

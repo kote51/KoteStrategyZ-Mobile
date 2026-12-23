@@ -47,6 +47,8 @@ class AmneziaMtProtoRelayService : Service() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val relayRestartMutex = Mutex()
     private val underlayEventMutex = Mutex()
+    private val pendingUnderlayInvalidationHandles =
+        java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val healthProbeMutex = Mutex()
     private val autoRouteProbeExecutor = java.util.concurrent.Executors.newFixedThreadPool(2) { task ->
         Thread(task, "KSZ-MTProto-AutoRouteProbe").apply { isDaemon = true }
@@ -79,6 +81,12 @@ class AmneziaMtProtoRelayService : Service() {
         // routeIdentity is the exact Android Network selected for this binding:
         // physical:<handle> for DIRECT or awg:<handle> for AmneziaWG.
         val networkHandle: Long? get() = routeIdentity.substringAfter(':').toLongOrNull()
+    }
+
+    private fun isPhysicalUnderlayInvalidationPending(binding: SelectedRouteBinding?): Boolean {
+        if (binding?.route != com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) return false
+        val handle = binding.networkHandle ?: return false
+        return pendingUnderlayInvalidationHandles.contains(handle)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -666,7 +674,12 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                     if (SystemClock.elapsedRealtime() - lastProbeAt >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.healthProbeIntervalMs(clientCount)) {
                         lastProbeAt = SystemClock.elapsedRealtime()
-                        if (selectedRoute?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
+                        if (isPhysicalUnderlayInvalidationPending(selectedRoute)) {
+                            KszEventLog.record(applicationContext, "mtproto_health_probe_deferred", "INFO", mapOf(
+                                "reason" to "physical_network_loss_grace_window",
+                                "window_ms" to "3000",
+                            ))
+                        } else if (selectedRoute?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
                             prefs.edit()
                                 .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
                                 .putBoolean("ksz_mtproto_proxy_healthy", false)
@@ -971,6 +984,17 @@ class AmneziaMtProtoRelayService : Service() {
 
     private fun buildSelectedRouteBinding(prefs: android.content.SharedPreferences): SelectedRouteBinding {
         val mode = readRouteMode(prefs)
+        val currentBinding = selectedRoute
+        if (currentBinding?.mode == mode && isPhysicalUnderlayInvalidationPending(currentBinding)) {
+            KszEventLog.record(this, "mtproto_route_selection_deferred", "WARN", mapOf(
+                "mode" to mode.name,
+                "route" to currentBinding.routeName,
+                "network_handle" to (currentBinding.networkHandle?.toString() ?: "unknown"),
+                "reason" to "physical_network_loss_grace_window",
+                "window_ms" to "3000",
+            ))
+            return currentBinding
+        }
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: throw java.io.IOException("MTPROTO_CONNECTIVITY_MANAGER_UNAVAILABLE")
         val awgNetworkReady = prefs.getBoolean("ksz_mtproto_awg_routes_all_ipv4", false) &&
@@ -1646,7 +1670,8 @@ class AmneziaMtProtoRelayService : Service() {
         val currentBinding = selectedRoute
         val directMode = requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY ||
             requestedMode == com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS
-        if (directMode && currentBinding?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) {
+        val stickyPhysicalMode = directMode || requestedMode == com.kotestrategyz.core.MtProtoRouteMode.AUTO
+        if (stickyPhysicalMode && currentBinding?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK) {
             val boundHandle = currentBinding.routeIdentity.substringAfter("physical:").toLongOrNull()
             val eventHandle = network.networkHandle
             if (boundHandle != eventHandle) {
@@ -1654,11 +1679,11 @@ class AmneziaMtProtoRelayService : Service() {
                     "event" to event,
                     "network_handle" to eventHandle.toString(),
                     "bound_network_handle" to (boundHandle?.toString() ?: "unknown"),
-                    "reason" to "sticky_direct_network_binding",
+                    "reason" to "sticky_physical_network_binding",
                 ))
                 return
             }
-            if (event == "capabilities_changed" && knownDetails?.second == true) {
+            if (event in setOf("available", "capabilities", "capabilities_changed") && knownDetails?.second == true) {
                 KszEventLog.record(applicationContext, "mtproto_underlay_change_ignored", "INFO", mapOf(
                     "event" to event,
                     "network_handle" to eventHandle.toString(),
@@ -1666,21 +1691,47 @@ class AmneziaMtProtoRelayService : Service() {
                 ))
                 return
             }
-            if (event == "capabilities_lost" || (event == "capabilities_changed" && knownDetails?.second == false)) {
+            if (event == "lost" || event == "capabilities_lost" ||
+                (event == "capabilities_changed" && knownDetails?.second == false)
+            ) {
+                if (!pendingUnderlayInvalidationHandles.add(eventHandle)) {
+                    KszEventLog.record(applicationContext, "mtproto_underlay_invalidation_debounced", "INFO", mapOf(
+                        "event" to event,
+                        "network_handle" to eventHandle.toString(),
+                        "window_ms" to "3000",
+                    ))
+                    return
+                }
                 scope.launch(Dispatchers.IO) {
-                    delay(3_000L)
-                    val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-                    val currentCaps = manager?.getNetworkCapabilities(network)
-                    val stillValid = currentCaps != null &&
-                        isPhysicalUnderlay(currentCaps) &&
-                        currentCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    if (stillValid) {
-                        KszEventLog.record(applicationContext, "mtproto_direct_network_invalidity_cleared", details = mapOf(
-                            "network_handle" to eventHandle.toString(),
-                            "window_ms" to "3000",
-                        ))
-                    } else {
-                        onUnderlayNetworkChanged("invalidated", network, knownDetails)
+                    try {
+                        delay(3_000L)
+                        val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+                        val currentCaps = manager?.getNetworkCapabilities(network)
+                        val stillValid = currentCaps != null &&
+                            isPhysicalUnderlay(currentCaps) &&
+                            currentCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        if (stillValid) {
+                            KszEventLog.record(applicationContext, "mtproto_direct_network_invalidity_cleared", details = mapOf(
+                                "network_handle" to eventHandle.toString(),
+                                "window_ms" to "3000",
+                            ))
+                        } else {
+                            val latest = selectedRoute
+                            val latestHandle = latest?.routeIdentity?.substringAfter("physical:")?.toLongOrNull()
+                            val routeMovedAway = latest?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG ||
+                                (latest?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK &&
+                                    latestHandle != eventHandle)
+                            if (routeMovedAway) {
+                                KszEventLog.record(applicationContext, "mtproto_underlay_invalidation_superseded", "INFO", mapOf(
+                                    "network_handle" to eventHandle.toString(),
+                                    "current_route" to (latest?.routeName ?: "none"),
+                                ))
+                            } else {
+                                onUnderlayNetworkChanged("invalidated", network, knownDetails)
+                            }
+                        }
+                    } finally {
+                        pendingUnderlayInvalidationHandles.remove(eventHandle)
                     }
                 }
                 return

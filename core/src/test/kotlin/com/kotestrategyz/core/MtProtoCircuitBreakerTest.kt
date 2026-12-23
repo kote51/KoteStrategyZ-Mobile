@@ -70,6 +70,25 @@ class MtProtoCircuitBreakerTest {
     }
 
     @Test
+    fun skippedHalfOpenProbeReturnsToOpenWithoutAddingAFailure() {
+        val clock = VirtualClock()
+        val breaker = MtProtoCircuitBreaker(nowMs = { clock.now })
+        assertTrue(breaker.acquire().allowed)
+        val firstFailure = breaker.onFailure()
+        clock.advance(firstFailure.waitMs)
+        assertTrue(breaker.acquire().halfOpen)
+
+        val skipped = breaker.onSkipped()
+        assertEquals(MtProtoCircuitBreaker.State.OPEN, skipped.state)
+        assertEquals(1, skipped.failures)
+        assertEquals(firstFailure.waitMs, skipped.waitMs)
+        assertFalse(skipped.halfOpenInFlight)
+
+        clock.advance(maxOf(skipped.waitMs, 5_000L))
+        assertTrue(breaker.acquire().halfOpen)
+    }
+
+    @Test
     fun onlyOneHalfOpenProbeIsAllowedAndFailedProbeReopensCircuit() {
         val clock = VirtualClock()
         val breaker = MtProtoCircuitBreaker(nowMs = { clock.now })

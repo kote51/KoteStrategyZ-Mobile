@@ -112,6 +112,19 @@ if 'record("mtproto_ws_address_attempt"' not in connector:
 # reset only after a real underlay change; otherwise WAITING startup erases it.
 if 'if (reason == "underlay_network_changed")' not in server:
     raise SystemExit("DIRECT cooldown reset must be scoped to an actual underlay change")
+sticky_start = relay_service.index("val stickyPhysicalMode")
+sticky_end = relay_service.index("val generation = underlayChangeGeneration.incrementAndGet()", sticky_start)
+sticky_body = relay_service[sticky_start:sticky_end]
+if "requestedMode == com.kotestrategyz.core.MtProtoRouteMode.AUTO" not in sticky_body:
+    raise SystemExit("AUTO must keep its selected physical Network sticky while it remains valid")
+if 'event == "lost"' not in sticky_body or "delay(3_000L)" not in sticky_body:
+    raise SystemExit("A bound physical Network loss must be debounced for three seconds")
+if "pendingUnderlayInvalidationHandles.add(eventHandle)" not in sticky_body:
+    raise SystemExit("Repeated loss/capability callbacks must share one invalidation window")
+if "isPhysicalUnderlayInvalidationPending(currentBinding)" not in relay_service:
+    raise SystemExit("AUTO route evaluation must not bypass the three-second physical Network grace")
+if "isPhysicalUnderlayInvalidationPending(selectedRoute)" not in relay_service:
+    raise SystemExit("Periodic health probes must respect the physical Network grace window")
 for token in (
     "directTcpTimeoutCycles.set(0L)",
     "directUnavailableUntilMs.set(0L)",
@@ -185,6 +198,31 @@ if "private const val MIN_ROUTE_SELECTION_WAIT_MS = 12_000L" not in server:
     raise SystemExit("MTProto route-selection minimum wait must remain at least 8 seconds")
 if "selectionLock.lock()" in connect_body or "relaySelectionLock.lock()" in connect_body:
     raise SystemExit("MTProto client path must not block indefinitely on route selection")
+if "lastWebSocketRaceAllTcpTimeouts =" in server or "lastWebSocketRaceAllTcpTimeoutsByDc[route.dcId]" not in server:
+    raise SystemExit("WSS all-TCP-timeout verdict must be scoped per DC")
+if "lastWebSocketRaceFailureStageByDc[route.dcId]" not in server:
+    raise SystemExit("WSS race must retain the actual failure stage per DC")
+if "if (observedRemoteFailureStage != null)" not in connect_body:
+    raise SystemExit("Circuit breaker may open only after a real upstream transport failure")
+if "val skipped = circuitBreaker.onSkipped()" not in connect_body:
+    raise SystemExit("Skipped half-open probes must release the circuit admission")
+if connect_body.index("upstreamAttemptStarted = true") > connect_body.index('record("mtproto_relay_circuit_half_open_probe"'):
+    raise SystemExit("Half-open reservation must be marked for cleanup before diagnostics")
+if '"no_remote_transport_failure"' not in connect_body:
+    raise SystemExit("Local/DNS/policy failures must not be counted as remote DC failures")
+negative_skip_start = connect_body.index('if (lastWebSocketRaceSkippedNegativeCacheByDc[route.dcId] == true')
+negative_skip_end = connect_body.index("if (observedRemoteFailureStage != null)", negative_skip_start)
+negative_skip_body = connect_body[negative_skip_start:negative_skip_end]
+if "observedRemoteFailureStage == null" not in negative_skip_body or "MTPROTO_WSS_CANDIDATES_FAILED:$observedRemoteFailureStage" not in negative_skip_body:
+    raise SystemExit("Negative-cache skips must not erase a preceding real upstream failure")
+if 'message.contains("MTPROTO_TCP_ENDPOINT_COOLDOWN")' not in server or '"endpoint_cooldown"' not in server:
+    raise SystemExit("TCP endpoint cooldown must not be misclassified as a real TCP failure")
+if "observedRemoteFailure = true" in server:
+    raise SystemExit("Circuit failure accumulator must use the per-attempt highest remote stage")
+if "This catch surrounds DNS only" not in server or 'else "dns"' not in server:
+    raise SystemExit("DNS resolver timeouts must remain DNS-stage failures, not TCP timeouts")
+if '"endpoint_cooldown"' in server[server.index("private fun isRemoteCircuitFailureStage"):server.index("private fun failureStage(error")]:
+    raise SystemExit("Endpoint cooldown must remain excluded from circuit failure stages")
 
 allowed = event_log.split("private val allowedKeys = setOf(", 1)[1].split(")", 1)[0]
 if '"session_id"' not in allowed:
