@@ -1118,7 +1118,7 @@ class AmneziaMtProtoRelayService : Service() {
                     com.kotestrategyz.core.MtProtoRouteModePolicy.retainCurrentAutoRoute(
                         currentRoute = it.route,
                         currentRouteIdentity = it.routeIdentity,
-                        awgNetworkReady = awgIdentityReady,
+                        awgNetworkReady = current.route != com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG && awgIdentityReady,
                         awgRouteIdentity = awgVpnNetwork?.let { network -> "awg:${network.networkHandle}" },
                         physicalNetworkReady = physicalReady && directCooldownRemainingMs <= 0L,
                         physicalRouteIdentity = physical?.let { network -> "physical:${network.networkIdentity}" },
