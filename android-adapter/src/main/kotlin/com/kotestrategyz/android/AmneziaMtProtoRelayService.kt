@@ -229,10 +229,16 @@ class AmneziaMtProtoRelayService : Service() {
                         activeSettings = settings
                         selectedRoute = binding
                         prefs.edit()
-                            .putBoolean("ksz_mtproto_proxy_running", true)
+                            .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
                             .putBoolean("ksz_mtproto_proxy_healthy", false)
-                            .putString("ksz_mtproto_proxy_state", "STARTING")
-                            .putString("ksz_mtproto_proxy_error", "")
+                            .putString(
+                                "ksz_mtproto_proxy_state",
+                                if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "WAITING_FOR_NETWORK" else "STARTING",
+                            )
+                            .putString(
+                                "ksz_mtproto_proxy_error",
+                                if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "Ожидаем проверенный маршрут до Telegram" else "",
+                            )
                             .apply()
                         KszEventLog.record(applicationContext, "mtproto_relay_reconfigured", details = mapOf(
                             "route" to binding.routeName,
@@ -347,6 +353,9 @@ class AmneziaMtProtoRelayService : Service() {
                         cacheNetworkHandle = binding.networkHandle,
                     )
                     server.start()
+                    server.setWaitingForNetwork(
+                        binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE
+                    )
                     val published = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != startupGeneration) {
                             false
@@ -384,8 +393,14 @@ class AmneziaMtProtoRelayService : Service() {
                         prefs.edit()
                             .putBoolean("ksz_mtproto_proxy_running", true)
                             .putBoolean("ksz_mtproto_proxy_healthy", false)
-                            .putString("ksz_mtproto_proxy_state", "STARTING")
-                            .putString("ksz_mtproto_proxy_error", "")
+                            .putString(
+                                "ksz_mtproto_proxy_state",
+                                if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "WAITING_FOR_NETWORK" else "STARTING",
+                            )
+                            .putString(
+                                "ksz_mtproto_proxy_error",
+                                if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "Ожидаем проверенный маршрут до Telegram" else "",
+                            )
                             .putInt("ksz_mtproto_proxy_clients", 0)
                             .apply()
                         true
@@ -394,16 +409,24 @@ class AmneziaMtProtoRelayService : Service() {
                 KszEventLog.record(applicationContext, "mtproto_relay_started", details = mapOf(
                     "port" to settings.port.toString(), "mode" to binding.mode.name, "route" to binding.routeName,
                 ))
-                if (startupStatePublished) {
+                if (startupStatePublished && binding.route != com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
                     val probe = runHealthProbe(activeSettings ?: settings)
                     val healthPublished = synchronized(underlayRecoveryStateLock) {
                         if (underlayChangeGeneration.get() != startupGeneration) {
                             false
                         } else {
                             prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                                .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
                                 .putBoolean("ksz_mtproto_proxy_healthy", probe.passed)
-                                .putString("ksz_mtproto_proxy_state", if (probe.passed) "READY" else "DEGRADED")
-                                .putString("ksz_mtproto_proxy_error", if (probe.passed) "" else probe.detail.take(160))
+                                .putString(
+                                    "ksz_mtproto_proxy_state",
+                                    if (next.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "WAITING_FOR_NETWORK" else if (probe.passed) "READY" else "DEGRADED",
+                                )
+                                .putString(
+                                    "ksz_mtproto_proxy_error",
+                                    if (next.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "Ожидаем проверенный маршрут до Telegram" else if (probe.passed) "" else probe.detail.take(160),
+                                )
                                 .apply()
                             true
                         }
@@ -426,6 +449,11 @@ class AmneziaMtProtoRelayService : Service() {
                             "current_generation" to underlayChangeGeneration.get().toString(),
                         ))
                     }
+                } else if (startupStatePublished) {
+                    KszEventLog.record(applicationContext, "mtproto_relay_waiting_for_verified_route", "WARN", mapOf(
+                        "mode" to binding.mode.name,
+                        "listener_kept" to "true",
+                    ))
                 } else {
                     relay?.invalidateUpstreamSessions()
                     KszEventLog.record(applicationContext, "mtproto_startup_state_superseded", details = mapOf(
@@ -474,12 +502,21 @@ class AmneziaMtProtoRelayService : Service() {
                             KszEventLog.record(applicationContext, "mtproto_route_mode_applied", details = mapOf(
                                 "mode" to candidate.mode.name, "route" to candidate.routeName,
                             ))
-                            val modeProbe = runHealthProbe(activeSettings ?: settings, timeoutMillis = 8_000)
-                            prefs.edit()
-                                .putBoolean("ksz_mtproto_proxy_healthy", modeProbe.passed)
-                                .putString("ksz_mtproto_proxy_state", if (modeProbe.passed) "READY" else "DEGRADED")
-                                .putString("ksz_mtproto_proxy_error", if (modeProbe.passed) "" else modeProbe.detail.take(160))
-                                .apply()
+                            if (candidate.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
+                                prefs.edit()
+                                    .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                                    .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                    .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                                    .putString("ksz_mtproto_proxy_error", "Ожидаем проверенный маршрут до Telegram")
+                                    .apply()
+                            } else {
+                                val modeProbe = runHealthProbe(activeSettings ?: settings, timeoutMillis = 8_000)
+                                prefs.edit()
+                                    .putBoolean("ksz_mtproto_proxy_healthy", modeProbe.passed)
+                                    .putString("ksz_mtproto_proxy_state", if (modeProbe.passed) "READY" else "DEGRADED")
+                                    .putString("ksz_mtproto_proxy_error", if (modeProbe.passed) "" else modeProbe.detail.take(160))
+                                    .apply()
+                            }
                         } else if (activeBinding != null &&
                             (activeBinding.mode != desiredMode ||
                                 activeBinding.allowDirectTcpFallback != directTcpFallbackEnabled(prefs, desiredMode))) {
@@ -583,21 +620,34 @@ class AmneziaMtProtoRelayService : Service() {
                             KszEventLog.record(applicationContext, "mtproto_auto_route_switched", "WARN", mapOf(
                                 "from" to currentBinding.routeName, "to" to switchedBinding.routeName,
                             ))
-                            val switchedProbe = runHealthProbe(activeSettings ?: settings, timeoutMillis = 8_000)
-                            if (underlayChangeGeneration.get() == switchedGeneration &&
-                                selectedRoute === switchedBinding
-                            ) {
-                                prefs.edit()
-                                    .putBoolean("ksz_mtproto_proxy_healthy", switchedProbe.passed)
-                                    .putString("ksz_mtproto_proxy_state", if (switchedProbe.passed) "READY" else "DEGRADED")
-                                    .putString("ksz_mtproto_proxy_error", if (switchedProbe.passed) "" else switchedProbe.detail.take(160))
-                                    .apply()
+                            if (switchedBinding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
+                                if (underlayChangeGeneration.get() == switchedGeneration &&
+                                    selectedRoute === switchedBinding
+                                ) {
+                                    prefs.edit()
+                                        .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                                        .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                        .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                                        .putString("ksz_mtproto_proxy_error", "Ожидаем проверенный маршрут до Telegram")
+                                        .apply()
+                                }
                             } else {
-                                KszEventLog.record(applicationContext, "mtproto_auto_route_probe_superseded", details = mapOf(
-                                    "generation" to switchedGeneration.toString(),
-                                    "current_generation" to underlayChangeGeneration.get().toString(),
-                                    "route" to switchedBinding.routeName,
-                                ))
+                                val switchedProbe = runHealthProbe(activeSettings ?: settings, timeoutMillis = 8_000)
+                                if (underlayChangeGeneration.get() == switchedGeneration &&
+                                    selectedRoute === switchedBinding
+                                ) {
+                                    prefs.edit()
+                                        .putBoolean("ksz_mtproto_proxy_healthy", switchedProbe.passed)
+                                        .putString("ksz_mtproto_proxy_state", if (switchedProbe.passed) "READY" else "DEGRADED")
+                                        .putString("ksz_mtproto_proxy_error", if (switchedProbe.passed) "" else switchedProbe.detail.take(160))
+                                        .apply()
+                                } else {
+                                    KszEventLog.record(applicationContext, "mtproto_auto_route_probe_superseded", details = mapOf(
+                                        "generation" to switchedGeneration.toString(),
+                                        "current_generation" to underlayChangeGeneration.get().toString(),
+                                        "route" to switchedBinding.routeName,
+                                    ))
+                                }
                             }
                         }
                     }
@@ -616,12 +666,21 @@ class AmneziaMtProtoRelayService : Service() {
                     }
                     if (SystemClock.elapsedRealtime() - lastProbeAt >= com.kotestrategyz.core.MtProtoRelayPowerPolicy.healthProbeIntervalMs(clientCount)) {
                         lastProbeAt = SystemClock.elapsedRealtime()
-                        val health = runHealthProbe(activeSettings ?: settings)
-                        prefs.edit()
-                            .putBoolean("ksz_mtproto_proxy_healthy", health.passed)
-                            .putString("ksz_mtproto_proxy_state", if (health.passed) "READY" else "DEGRADED")
-                            .putString("ksz_mtproto_proxy_error", if (health.passed) "" else health.detail.take(160))
-                            .apply()
+                        if (selectedRoute?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                                .putBoolean("ksz_mtproto_proxy_healthy", false)
+                                .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                                .putString("ksz_mtproto_proxy_error", "Ожидаем проверенный маршрут до Telegram")
+                                .apply()
+                        } else {
+                            val health = runHealthProbe(activeSettings ?: settings)
+                            prefs.edit()
+                                .putBoolean("ksz_mtproto_proxy_healthy", health.passed)
+                                .putString("ksz_mtproto_proxy_state", if (health.passed) "READY" else "DEGRADED")
+                                .putString("ksz_mtproto_proxy_error", if (health.passed) "" else health.detail.take(160))
+                                .apply()
+                        }
                     }
                     delay(com.kotestrategyz.core.MtProtoRelayPowerPolicy.loopDelayMs(clientCount))
                 }
@@ -1006,27 +1065,19 @@ class AmneziaMtProtoRelayService : Service() {
             }
         }
         // A TCP/443 success is only a route-selection signal, not Telegram resPQ proof.
-        // If every data-plane probe fails, retain one identity-valid route as
-        // a last resort so the loopback listener stays available and health probes
-        // can report DEGRADED/recover later. Never label this fallback as verified.
-        val autoProbeFallback = if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO &&
-            autoProbeWinner == null
-        ) {
-            when {
-                awgIdentityReady -> com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG
-                physicalReady -> com.kotestrategyz.core.MtProtoUpstreamRoute.PHYSICAL_NETWORK
-                else -> null
-            }
-        } else null
-        if (autoProbeFallback != null) {
-            KszEventLog.record(this, "mtproto_auto_route_probe_last_resort", "WARN", mapOf(
-                "route" to autoProbeFallback.name.lowercase(),
+        // If every route-bound data-plane probe fails, do not promote an unverified
+        // candidate. The UNAVAILABLE binding below keeps the loopback listener alive
+        // in WAITING_FOR_NETWORK until a later probe verifies a route.
+        if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO && autoProbeWinner == null) {
+            KszEventLog.record(this, "mtproto_auto_route_probe_exhausted", "WARN", mapOf(
+                "awg_candidate" to awgIdentityReady.toString(),
+                "physical_candidate" to physicalReady.toString(),
                 "data_plane_verified" to "false",
                 "reason" to "all_candidate_probes_failed",
-                "listener_policy" to "keep_local_listener",
+                "listener_policy" to "waiting_for_verified_route",
             ))
         }
-        val selectedAutoRoute = autoProbeWinner ?: autoProbeFallback
+        val selectedAutoRoute = autoProbeWinner
         val awgRouteAdmitted = if (mode == com.kotestrategyz.core.MtProtoRouteMode.AUTO) {
             selectedAutoRoute == com.kotestrategyz.core.MtProtoUpstreamRoute.AMNEZIAWG
         } else awgIdentityReady
@@ -1118,14 +1169,30 @@ class AmneziaMtProtoRelayService : Service() {
                     allowIpv6DirectRoute = ipv6Supported,
                 )
             }
-            com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> throw java.io.IOException(
-                when (mode) {
-                    com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY -> "MTPROTO_AWG_ROUTE_UNAVAILABLE"
-                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY,
-                    com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE"
-                    com.kotestrategyz.core.MtProtoRouteMode.AUTO -> "MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE"
+            com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE -> {
+                if (mode != com.kotestrategyz.core.MtProtoRouteMode.AUTO) {
+                    throw java.io.IOException(
+                        when (mode) {
+                            com.kotestrategyz.core.MtProtoRouteMode.AWG_ONLY -> "MTPROTO_AWG_ROUTE_UNAVAILABLE"
+                            com.kotestrategyz.core.MtProtoRouteMode.DIRECT_ONLY,
+                            com.kotestrategyz.core.MtProtoRouteMode.DIRECT_WSS -> "MTPROTO_DIRECT_ROUTE_UNAVAILABLE"
+                            com.kotestrategyz.core.MtProtoRouteMode.AUTO -> "MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE"
+                        }
+                    )
                 }
-            )
+                SelectedRouteBinding(
+                    mode = mode,
+                    route = com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE,
+                    routeName = "waiting",
+                    routeIdentity = "unavailable:AUTO",
+                    prepareSocket = { false },
+                    verifyConnected = { false },
+                    resolveHost = { throw java.io.IOException("MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE") },
+                    awaitUpstreamReady = { false },
+                    allowDirectTcpFallback = false,
+                    allowIpv6DirectRoute = false,
+                )
+            }
         }
         return binding
     }
@@ -1172,6 +1239,40 @@ class AmneziaMtProtoRelayService : Service() {
             }
             val settings = MtProtoProxySettings(secretHex = loadRelaySecret(prefs))
             val current = selectedRoute
+            if (binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
+                val needsReplacement = relay?.isRunning() != true ||
+                    current?.route != com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE
+                if (needsReplacement) {
+                    val installed = relayRestartMutex.withLock {
+                        if (!isCurrentGeneration()) false else {
+                            restartListener(settings, "SELF_CHECK_WAITING_FOR_ROUTE", binding)
+                            selectedRoute = binding
+                            true
+                        }
+                    }
+                    if (!installed) {
+                        recordSuperseded("waiting_listener_restart")
+                        return
+                    }
+                } else {
+                    relay?.setWaitingForNetwork(true)
+                }
+                if (!isCurrentGeneration()) {
+                    recordSuperseded("waiting_route_publish")
+                    return
+                }
+                prefs.edit()
+                    .putBoolean("ksz_mtproto_proxy_running", relay?.isRunning() == true)
+                    .putBoolean("ksz_mtproto_proxy_healthy", false)
+                    .putString("ksz_mtproto_proxy_state", "WAITING_FOR_NETWORK")
+                    .putString("ksz_mtproto_proxy_error", "Ожидаем проверенный маршрут до Telegram")
+                    .apply()
+                KszEventLog.record(applicationContext, "mtproto_self_check_waiting_for_verified_route", "WARN", mapOf(
+                    "listener_kept" to "true",
+                    "generation" to recoveryGeneration.toString(),
+                ))
+                return
+            }
             // Upstream reachability is not listener health. If the local SOCKS
             // listener is still alive on the same verified route, probe it in
             // place and keep accepting clients even when Telegram is unreachable.
@@ -1731,11 +1832,13 @@ class AmneziaMtProtoRelayService : Service() {
                         "previous_route" to previousRouteName,
                         "route" to next.routeName,
                     ))
-                    var probe = MtProtoRelayProbeResult(false, 0L, "NOT_ATTEMPTED")
-                    for (attempt in 1..3) {
-                        probe = runHealthProbe(settings, timeoutMillis = 8_000)
-                        if (probe.passed) break
-                        if (attempt < 3) delay(attempt * 1_000L)
+                    var probe = MtProtoRelayProbeResult(false, 0L, "MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE")
+                    if (next.route != com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
+                        for (attempt in 1..3) {
+                            probe = runHealthProbe(settings, timeoutMillis = 8_000)
+                            if (probe.passed) break
+                            if (attempt < 3) delay(attempt * 1_000L)
+                        }
                     }
                     if (underlayChangeGeneration.get() != recoveryGeneration) {
                         KszEventLog.record(applicationContext, "mtproto_handover_recovery_superseded", details = mapOf(
@@ -1765,9 +1868,12 @@ class AmneziaMtProtoRelayService : Service() {
                         ))
                         return@runCatching
                     }
-                    if (!probe.passed) {
+                    if (!probe.passed && next.route != com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
                         KszEventLog.record(applicationContext, "mtproto_network_recovery_probe_exhausted", "WARN",
                             mapOf("route" to next.routeName, "detail" to probe.detail.take(100)))
+                    } else if (next.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) {
+                        KszEventLog.record(applicationContext, "mtproto_network_recovery_waiting_for_verified_route", "WARN",
+                            mapOf("listener_kept" to "true"))
                     }
                 }.onFailure { error ->
                     if (error is CancellationException) throw error
@@ -1879,8 +1985,12 @@ class AmneziaMtProtoRelayService : Service() {
             allowDirectTcpFallback = binding.allowDirectTcpFallback,
             routeLabel = binding.routeName,
             allowIpv6DirectRoute = binding.allowIpv6DirectRoute,
+            cacheNetworkHandle = binding.networkHandle,
         )
         replacement.start()
+        replacement.setWaitingForNetwork(
+            binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE
+        )
         relay = replacement
         KszEventLog.record(applicationContext, "mtproto_relay_restarted", "WARN", mapOf(
             "reason" to reason, "mode" to binding.mode.name, "route" to binding.routeName,

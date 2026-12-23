@@ -70,6 +70,9 @@ def main() -> int:
     try:
         changed = set(filter(None, git("diff", "--name-only", base, head).splitlines()))
         commits = set(filter(None, git("rev-list", f"{base}..{head}").splitlines()))
+        # The reviewed push/PR range always includes its head. Keep this explicit
+        # for force-push recovery paths where the before-SHA is unreachable.
+        commits.add(git("rev-parse", f"{head}^{{commit}}"))
         before = git("show", f"{base}:{REGISTER}")
         after = (ROOT / REGISTER).read_text(encoding="utf-8")
     except subprocess.CalledProcessError as exc:

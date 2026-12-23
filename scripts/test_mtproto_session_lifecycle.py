@@ -108,9 +108,10 @@ if 'record("mtproto_ws_ipv4_attempt"' in connector:
 if 'record("mtproto_ws_address_attempt"' not in connector:
     raise SystemExit("WebSocket address-attempt event must use a family-neutral name")
 
-# DIRECT outage cooldown belongs to the physical underlay. Resetting the
-# upstream route must clear it, and AUTO must not redial the known-bad physical
-# path on every periodic route evaluation while the cooldown is active.
+# DIRECT cooldown must survive ordinary listener starts/reconfigures and
+# reset only after a real underlay change; otherwise WAITING startup erases it.
+if 'if (reason == "underlay_network_changed")' not in server:
+    raise SystemExit("DIRECT cooldown reset must be scoped to an actual underlay change")
 for token in (
     "directTcpTimeoutCycles.set(0L)",
     "directUnavailableUntilMs.set(0L)",
@@ -125,6 +126,43 @@ if '"mtproto_auto_direct_probe_suppressed"' not in relay_service:
     raise SystemExit("AUTO must log when a known-unavailable physical candidate is suppressed")
 if "directCooldownRemainingMs > 0L" not in relay_service or "probeAutoCandidate(awgVpnNetwork!!)" not in relay_service:
     raise SystemExit("AUTO must continue probing AWG while suppressing the physical candidate")
+
+# AUTO must never promote an unverified candidate after every bound probe fails.
+if "autoProbeFallback" in relay_service:
+    raise SystemExit("AUTO must not publish an unverified last-resort route")
+if '"mtproto_auto_route_probe_exhausted"' not in relay_service:
+    raise SystemExit("AUTO must record exhausted route probes")
+if 'routeName = "waiting"' not in relay_service or 'route = com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE' not in relay_service:
+    raise SystemExit("AUTO must keep the loopback listener on an explicit unavailable binding")
+if 'binding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE' not in relay_service:
+    raise SystemExit("AUTO unavailable binding must put the listener into WAITING_FOR_NETWORK")
+restart_start = relay_service.index("private fun restartListener(")
+restart_end = relay_service.index("private fun handshakeAge()", restart_start)
+restart_body = relay_service[restart_start:restart_end]
+if "cacheNetworkHandle = binding.networkHandle" not in restart_body:
+    raise SystemExit("Listener replacement must preserve selected Network identity for WSS cache keys")
+if "replacement.setWaitingForNetwork(" not in restart_body:
+    raise SystemExit("Listener replacement must preserve WAITING_FOR_NETWORK state")
+
+startup_start = relay_service.index("startJob = scope.launch")
+startup_end = relay_service.index("override fun onStartCommand", startup_start)
+startup_body = relay_service[startup_start:startup_end]
+if "server.setWaitingForNetwork(" not in startup_body:
+    raise SystemExit("Initial AUTO listener must preserve WAITING_FOR_NETWORK state")
+if 'if (startupStatePublished && binding.route != com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE)' not in startup_body:
+    raise SystemExit("Startup must not probe upstream without a verified route")
+if 'candidate.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE' not in relay_service:
+    raise SystemExit("Route-mode changes must retain WAITING_FOR_NETWORK without a health probe")
+if 'switchedBinding.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE' not in relay_service:
+    raise SystemExit("AUTO route switches must retain WAITING_FOR_NETWORK without a health probe")
+if 'selectedRoute?.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE' not in relay_service:
+    raise SystemExit("Periodic health loop must not probe or downgrade an unavailable route")
+if '"mtproto_self_check_waiting_for_verified_route"' not in relay_service:
+    raise SystemExit("Self-check must preserve WAITING_FOR_NETWORK when AUTO has no verified route")
+if 'if (next.route != com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE)' not in relay_service:
+    raise SystemExit("Underlay recovery must skip Telegram probes when no route is verified")
+if 'if (next.route == com.kotestrategyz.core.MtProtoUpstreamRoute.UNAVAILABLE) "WAITING_FOR_NETWORK"' not in relay_service:
+    raise SystemExit("Underlay recovery must publish WAITING_FOR_NETWORK for an unavailable route")
 
 # Route discovery is single-flight per DC. A slow DC must not block other
 # DCs, while same-DC waiters use one bounded wait and never launch duplicate races.
