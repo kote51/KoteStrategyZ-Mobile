@@ -70,7 +70,7 @@ connector = Path(
 ).read_text(encoding="utf-8")
 required_connector = [
     "private val allowIpv6: Boolean = false",
-    "it is Inet4Address || (allowIpv6 && it is Inet6Address)",
+    "it is Inet4Address || (allowIpv6 && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it))",
     '"ipv6_count" to addresses.count { it is Inet6Address }.toString()',
     '"address_family" to addressFamily',
 ]
