@@ -6,6 +6,7 @@ package main
 /*
 #include <stdlib.h>
 int KSZAndroidProtectBindSocket(int fd);
+int KSZAndroidVerifySocketSource(int fd);
 */
 import "C"
 
@@ -44,6 +45,24 @@ func androidSocketHook(network, address string, raw syscall.RawConn) error {
 	return callbackErr
 }
 
+// androidSocketVerifier runs only after DialContext has connected the socket,
+// when getsockname() can prove the actual physical source address.
+func androidSocketVerifier(raw syscall.RawConn) error {
+	if raw == nil {
+		return fmt.Errorf("KSZ Prizrak: missing raw socket control for source verification")
+	}
+	var callbackErr error
+	if err := raw.Control(func(fd uintptr) {
+		result := C.KSZAndroidVerifySocketSource(C.int(fd))
+		if result != 0 {
+			callbackErr = fmt.Errorf("KSZ Prizrak post-connect source verification failed (%d)", int(result))
+		}
+	}); err != nil {
+		return fmt.Errorf("KSZ Prizrak source verification control: %w", err)
+	}
+	return callbackErr
+}
+
 //export KSZPrizrakCoreStart
 func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	if configPtr == nil || configLen <= 0 || int(configLen) > maxConfigBytes {
@@ -62,12 +81,14 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	if cfg.General == nil || !cfg.General.Tun.Enable || cfg.General.Tun.FileDescriptor <= 0 {
 		return C.CString("Android TUN must be enabled with a valid file-descriptor")
 	}
-	// The callback itself rejects requests until the service publishes a physical
+	// The callback rejects requests until the service publishes a physical
 	// Network. There is deliberately no process-default-network fallback.
 	dialer.DefaultSocketHook = androidSocketHook
+	dialer.DefaultSocketVerifier = androidSocketVerifier
 	if err = hub.Parse(data); err != nil {
 		executor.Shutdown()
 		dialer.DefaultSocketHook = nil
+		dialer.DefaultSocketVerifier = nil
 		return C.CString(fmt.Sprintf("start Core: %v", err))
 	}
 	running = true
@@ -84,6 +105,7 @@ func KSZPrizrakCoreStop() *C.char {
 	executor.Shutdown()
 	running = false
 	dialer.DefaultSocketHook = nil
+	dialer.DefaultSocketVerifier = nil
 	return nil
 }
 
