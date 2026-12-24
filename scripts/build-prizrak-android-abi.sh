@@ -24,6 +24,10 @@ for patch in 0001-tun-lifecycle.patch 0002-propagate-tun-error.patch; do
 done
 python3 "$ROOT/patches/prizrak-core/0003-serialize-shutdown.py" "$BUILD_DIR/upstream"
 python3 "$ROOT/patches/prizrak-core/0004-verify-connected-socket-source.py" "$BUILD_DIR/upstream"
+python3 "$ROOT/patches/prizrak-core/0005-connected-listenpacket.py" "$BUILD_DIR/upstream"
+
+# Exercise the connected PacketConn adapter on the host before cross-compiling.
+(cd "$BUILD_DIR/upstream" && go test ./component/dialer)
 
 cp "$ROOT/prizrak-bridge/android/runtime.go" "$BUILD_DIR/main.go"
 cp "$ROOT/prizrak-bridge/android/jni_bridge.c" "$BUILD_DIR/jni_bridge.c"
