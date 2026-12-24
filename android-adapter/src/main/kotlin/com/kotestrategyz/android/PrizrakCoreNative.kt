@@ -3,13 +3,12 @@ package com.kotestrategyz.android
 import android.net.VpnService
 
 /**
- * JNI facade for the isolated Prizrak process.
- *
- * The service must publish a validated physical Network before Core opens
- * outbound sockets. Native socket creation fails closed until registration.
+ * JNI facade for the dedicated Prizrak process.
+ * Native start receives the original YAML/JSON config and a separately
+ * transferred TUN descriptor; profile text never needs Kotlin-side rewriting.
  */
 class PrizrakCoreNative {
-    external fun start(config: ByteArray): String?
+    external fun start(config: ByteArray, tunFd: Int): String?
     external fun stop(): String?
     external fun registerUnderlay(vpnService: VpnService, networkId: Int, generation: Long): Int
     external fun clearUnderlay(generation: Long)
