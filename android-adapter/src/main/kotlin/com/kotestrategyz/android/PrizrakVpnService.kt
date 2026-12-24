@@ -11,21 +11,14 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
-import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
-import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Isolated Prizrak VPN owner. It is intentionally not exposed in the UI until
- * the complete packet-flow and device-acceptance gates have passed.
- *
- * The service owns the Android VPN slot and the :prizrak process owns Core.
- * The established TUN descriptor is detached and transferred to Core exactly
- * once; Core shutdown closes it. If shutdown cannot be confirmed, process death
- * is the final kernel-enforced descriptor cleanup boundary.
+ * Experimental Prizrak VPN owner in the dedicated :prizrak process.
+ * The service transfers the Android TUN descriptor exactly once to Core.
  */
 class PrizrakVpnService : VpnService() {
     private lateinit var connectivity: ConnectivityManager
@@ -66,9 +59,7 @@ class PrizrakVpnService : VpnService() {
                         startCoreAndVpn(config)
                     } catch (failure: Throwable) {
                         if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
-                        Log.e(TAG, "Prizrak startup failed; terminating isolated process", failure)
-                        // Core may have partially acquired the TUN. Process death
-                        // closes every descriptor even when startup failed mid-apply.
+                        Log.e(TAG, "Prizrak startup failed; terminating dedicated process", failure)
                         Process.killProcess(Process.myPid())
                     }
                 }
@@ -81,7 +72,7 @@ class PrizrakVpnService : VpnService() {
         }
     }
 
-    private fun startCoreAndVpn(configJson: String) {
+    private fun startCoreAndVpn(configText: String) {
         check(VpnService.prepare(this) == null) { "Android VPN permission has not been granted" }
         assertNoExistingVpnOwner()
         registerPhysicalNetworkCallback()
@@ -102,23 +93,15 @@ class PrizrakVpnService : VpnService() {
             .addDnsServer(java.net.InetAddress.getByName(IPV6_DNS_ADDRESS))
             .establish() ?: error("VpnService.Builder.establish() returned null")
 
-        // detachFd transfers ownership; this service must never close this raw FD.
+        // detachFd transfers ownership; Core's sing-tun closes this descriptor.
         val tunFd = tun.detachFd()
-        val config = buildTunConfig(configJson, tunFd)
-        val startError = native.start(config)
-        if (startError != null) {
-            error("Prizrak Core rejected startup: $startError")
-        }
+        val startError = native.start(configText.toByteArray(Charsets.UTF_8), tunFd)
+        if (startError != null) error("Prizrak Core rejected profile: $startError")
         coreStarted = true
-        Log.i(TAG, "Prizrak Core started with isolated TUN owner and physical underlay")
+        Log.i(TAG, "Prizrak Core started with physical underlay")
     }
 
-
-    /**
-     * Never replace an already-running VPN. Android will revoke the previous
-     * owner when establish() succeeds, so Prizrak must refuse AWG/ByeDPI rather
-     * than silently taking their TUN slot.
-     */
+    /** Refuse to revoke an already-running AWG/ByeDPI VPN owner. */
     private fun assertNoExistingVpnOwner() {
         @Suppress("DEPRECATION")
         val vpnPresent = connectivity.allNetworks.any { network ->
@@ -126,23 +109,6 @@ class PrizrakVpnService : VpnService() {
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         }
         check(!vpnPresent) { "Another Android VPN currently owns the TUN slot" }
-    }
-
-    private fun buildTunConfig(source: String, fd: Int): ByteArray {
-        val root = JSONObject(source)
-        val tun = root.optJSONObject("tun") ?: JSONObject()
-        tun.put("enable", true)
-        tun.put("stack", "system")
-        tun.put("file-descriptor", fd)
-        tun.put("mtu", TUN_MTU)
-        tun.put("auto-route", false)
-        tun.put("auto-detect-interface", false)
-        tun.put("auto-redirect", false)
-        tun.put("inet4-address", org.json.JSONArray().put("$IPV4_TUN_ADDRESS/30"))
-        tun.put("inet6-address", org.json.JSONArray().put("$IPV6_TUN_ADDRESS/126"))
-        tun.put("dns-hijack", org.json.JSONArray())
-        root.put("tun", tun)
-        return root.toString().toByteArray(Charsets.UTF_8)
     }
 
     private fun registerPhysicalNetworkCallback() {
@@ -274,8 +240,6 @@ class PrizrakVpnService : VpnService() {
         selected = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-        // Force a fresh :prizrak process for every future start; Core owns
-        // process-global listeners and must not be reused after Shutdown.
         Process.killProcess(Process.myPid())
     }
 
@@ -306,7 +270,7 @@ class PrizrakVpnService : VpnService() {
             Notification.Builder(this)
         }
         return builder.setContentTitle("KSZ · Prizrak")
-            .setContentText("Изолированный сетевой движок активен")
+            .setContentText("Сетевой движок активен")
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setOngoing(true)
             .build()
@@ -319,7 +283,7 @@ class PrizrakVpnService : VpnService() {
         private const val TAG = "KSZ-Prizrak"
         private const val CHANNEL_ID = "ksz_prizrak"
         private const val NOTIFICATION_ID = 7304
-        private const val MAX_CONFIG_CHARS = 1 shl 20
+        private const val MAX_CONFIG_CHARS = 2 shl 20
         private const val TUN_MTU = 1500
         private const val IPV4_TUN_ADDRESS = "10.77.0.1"
         private const val IPV6_TUN_ADDRESS = "fd77:77::1"
