@@ -28,10 +28,12 @@ jobs:
         run: |
           git clone https://github.com/legiz-ru/Prizrak-Core.git upstream
           git -C upstream checkout 38cb06d3a5ee8205f00d638e7387525636ba0007
-      - name: Apply lifecycle patch
+      - name: Apply lifecycle patches
         run: |
-          git -C upstream apply --check "$GITHUB_WORKSPACE/patches/prizrak-core/0001-tun-lifecycle.patch"
-          git -C upstream apply "$GITHUB_WORKSPACE/patches/prizrak-core/0001-tun-lifecycle.patch"
-      - name: Test patched listener package
+          for patch in 0001-tun-lifecycle.patch 0002-propagate-tun-error.patch; do
+            git -C upstream apply --check "$GITHUB_WORKSPACE/patches/prizrak-core/$patch"
+            git -C upstream apply "$GITHUB_WORKSPACE/patches/prizrak-core/$patch"
+          done
+      - name: Test patched listener and hub packages
         working-directory: upstream
-        run: go test ./listener
+        run: go test ./listener ./hub/...

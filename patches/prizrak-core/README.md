@@ -1,16 +1,11 @@
-# Prizrak-Core pinned source patch
+# Prizrak-Core pinned source patches
 
-This patch targets exactly `legiz-ru/Prizrak-Core` commit
+These patches target exactly `legiz-ru/Prizrak-Core` commit
 `38cb06d3a5ee8205f00d638e7387525636ba0007`.
 
-It fixes two TUN lifecycle defects:
+- `0001-tun-lifecycle.patch` prevents reuse of a cached TUN configuration when its listener is absent, invalidates the cache on close, and returns listener creation/teardown errors.
+- `0002-propagate-tun-error.patch` propagates TUN startup errors through `executor.ApplyConfig`, `hub.ApplyConfig`, and `hub.Parse`. A successful parse/apply return is therefore no longer reported when TUN creation failed.
 
-- A cached TUN config is reusable only while the corresponding listener is live.
-- Closing/cleaning up a TUN listener invalidates the cached config.
-- TUN creation and previous-listener close errors are returned to callers rather than being swallowed by the listener package.
+The patches do not establish Android FD ownership, JNI correctness, packet forwarding, or device restart behavior. Those remain separate integration gates. Core configuration still applies other global subsystems; this is not yet a narrow isolated TUN-only runtime API.
 
-The existing `executor.ApplyConfig` API still returns no error and therefore does not propagate this error itself. The Android bridge must call/check the narrow TUN lifecycle API or a future checked executor API; a nil return from `hub.Parse` is not a readiness signal.
-
-The included test covers the listener/cache reuse predicate. It does not claim to test Android FD ownership, JNI, packet forwarding, or full engine restart on a device.
-
-The GitHub Actions workflow applies this patch to the pinned upstream commit, checks patch applicability, and runs `go test ./listener`.
+CI applies both patches to the pinned upstream commit and runs `go test ./listener ./hub/...`.
