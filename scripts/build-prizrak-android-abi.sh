@@ -51,8 +51,11 @@ fi
   go build -mod=mod -trimpath -buildmode=c-shared -o "$BUILD_DIR/libksz_prizrak.so" .
 )
 
-"$READELF" -h "$BUILD_DIR/libksz_prizrak.so" | grep -Eq 'Machine:.*AArch64' || {
-  echo "Prizrak shared library is not an AArch64 ELF" >&2
+ELF_HEADER="$("$READELF" -h "$BUILD_DIR/libksz_prizrak.so")"
+printf '%s\n' "$ELF_HEADER"
+if ! grep -Eiq 'Class:[[:space:]]+ELF64' <<<"$ELF_HEADER" ||
+   ! grep -Eiq 'Machine:.*(AArch64|ARM64|EM_AARCH64)' <<<"$ELF_HEADER"; then
+  echo "Prizrak shared library is not an ELF64 AArch64 binary" >&2
   exit 1
-}
+fi
 echo "Prizrak-Core Android arm64 shared-library ABI probe passed (Core $CORE_REF)."
