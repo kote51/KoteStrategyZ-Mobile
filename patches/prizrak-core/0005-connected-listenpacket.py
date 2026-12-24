@@ -112,8 +112,11 @@ test.write_text(r'''package dialer
 
 import (
 	"errors"
+	"context"
 	"io"
 	"net"
+	"net/netip"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -131,6 +134,50 @@ func (c *packetTestConn) RemoteAddr() net.Addr             { return c.remote }
 func (c *packetTestConn) SetDeadline(time.Time) error      { return nil }
 func (c *packetTestConn) SetReadDeadline(time.Time) error  { return nil }
 func (c *packetTestConn) SetWriteDeadline(time.Time) error { return nil }
+
+
+func TestListenConnectedPacketHooksAndVerifiesBeforePayload(t *testing.T) {
+	server, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil { t.Fatal(err) }
+	defer server.Close()
+	remote, err := netip.ParseAddrPort(server.LocalAddr().String())
+	if err != nil { t.Fatal(err) }
+
+	oldHook, oldVerifier := DefaultSocketHook, DefaultSocketVerifier
+	defer func() { DefaultSocketHook, DefaultSocketVerifier = oldHook, oldVerifier }()
+	hookCalled, verifierCalled := false, false
+	DefaultSocketHook = func(network, address string, raw syscall.RawConn) error {
+		hookCalled = true
+		return nil
+	}
+	DefaultSocketVerifier = func(raw syscall.RawConn) error {
+		if !hookCalled { t.Fatal("source verifier ran before socket hook") }
+		verifierCalled = true
+		return nil
+	}
+
+	conn, err := listenConnectedPacket(context.Background(), "udp", "", remote, option{})
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	if !hookCalled || !verifierCalled { t.Fatalf("hook/verifier = %v/%v", hookCalled, verifierCalled) }
+
+	payload := []byte("first-packet")
+	peer := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(remote.Port())}
+	if _, err := conn.WriteTo(payload, peer); err != nil { t.Fatal(err) }
+	if err := server.SetReadDeadline(time.Now().Add(time.Second)); err != nil { t.Fatal(err) }
+	buf := make([]byte, 64)
+	n, _, err := server.ReadFromUDP(buf)
+	if err != nil { t.Fatal(err) }
+	if string(buf[:n]) != string(payload) { t.Fatalf("server received %q", buf[:n]) }
+
+	if _, err := server.WriteToUDP([]byte("reply"), conn.LocalAddr().(*net.UDPAddr)); err != nil { t.Fatal(err) }
+	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil { t.Fatal(err) }
+	n, addr, err := conn.ReadFrom(buf)
+	if err != nil { t.Fatal(err) }
+	if string(buf[:n]) != "reply" || addr.String() != conn.RemoteAddr().String() {
+		t.Fatalf("ReadFrom = %q from %v, want reply from %v", buf[:n], addr, conn.RemoteAddr())
+	}
+}
 
 func TestConnectedPacketConnRejectsDifferentPeer(t *testing.T) {
 	peer := &net.UDPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 53}
