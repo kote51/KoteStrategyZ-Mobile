@@ -46,17 +46,19 @@ if 'android:id="@+id/prizrak_button"' not in source:
         app:layout_constraintTop_toBottomOf="@id/awg_button"
         app:layout_constraintBottom_toTopOf="@id/footer_note"
         app:layout_constraintVertical_bias="0.0"
-        app:layout_constraintVertical_bias="0.0"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />"""
         awg_start = source.find('android:id="@+id/awg_button"')
         awg_end = source.find('/>', awg_start)
         awg_block = source[awg_start:awg_end]
         if 'app:layout_constraintBottom_toTopOf="@id/footer_note"' in awg_block:
-            source = source[:awg_start] + awg_block.replace(
+            awg_block = awg_block.replace(
                 'app:layout_constraintBottom_toTopOf="@id/footer_note"',
                 'app:layout_constraintBottom_toTopOf="@id/prizrak_button"', 1
-            ) + source[awg_end:]
+            )
+            if 'app:layout_constraintVertical_bias=' not in awg_block:
+                awg_block += '\n        app:layout_constraintVertical_bias="0.0"'
+            source = source[:awg_start] + awg_block + source[awg_end:]
             match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/awg_button"(?:(?!/>).)*/>)', source, re.S)
             if not match:
                 raise SystemExit("Prizrak UI: AWG button disappeared while patching constraints")
