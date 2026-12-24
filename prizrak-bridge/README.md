@@ -45,7 +45,9 @@ uses a connected UDP socket for that case, verifies `getsockname()` after
 connect and before the first payload, and adapts it to `net.PacketConn`.
 Writes to any peer other than the protected endpoint are rejected. The
 non-Android unconnected `ListenPacket` path is unchanged. Host unit tests cover
-the adapter's peer restriction and packet read/write behavior.
+the adapter's peer restriction and packet read/write behavior, plus a live
+loopback UDP exchange that asserts the socket hook runs before the post-connect
+source verifier and both run before the first payload.
 
 This closes the earlier unconnected-UDP source-verification gap for the
 currently identified single-peer caller; it does not prove all UDP paths.
