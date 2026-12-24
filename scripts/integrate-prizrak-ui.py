@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Add the Prizrak profile screen and entry point to the generated Android app."""
+"""Add the Prizrak profile screen and entry point to the generated Android app.
+
+ADR-0012: keep the profile UI separate from the existing DPI/AWG VPN owners.
+"""
 from pathlib import Path
 import re
 import sys
