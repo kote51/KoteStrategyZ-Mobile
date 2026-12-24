@@ -190,6 +190,10 @@ class PrizrakActivity : Activity() {
                     }
                 } else {
                     require(status == HttpURLConnection.HTTP_OK) { "HTTP $status" }
+                    require(connection.getHeaderField("Prizrak-Routing").isNullOrBlank() &&
+                        connection.getHeaderField("Prizrak-Routing-Override").isNullOrBlank()) {
+                        "Подписка требует сборки Prizrak-Box routing template; эта часть совместимости ещё не подключена"
+                    }
                     val bytes = connection.inputStream.use { readBounded(it, MAX_CONFIG_BYTES) }
                     return validateConfig(bytes)
                 }
@@ -209,11 +213,23 @@ class PrizrakActivity : Activity() {
         require(!lower.contains("<html") && !lower.startsWith("<!doctype")) {
             "Сервер вернул HTML вместо конфигурации"
         }
+        val firstLine = text.lineSequence().map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }.orEmpty()
+        if (firstLine.startsWith("[Interface]", ignoreCase = true)) {
+            error("Получен WireGuard/Amnezia .conf; сейчас нужен готовый Mihomo/Clash YAML или JSON")
+        }
+        if (Regex("(?i)^(vless|vmess|trojan|ss|hysteria2|hy2|tuic|vpn)://").containsMatchIn(firstLine)) {
+            error("Получена подписка из отдельных ключей. Импорт ключей и сборка шаблона Prizrak-Box ещё не подключены; нужен готовый Mihomo/Clash YAML")
+        }
+        val lowerBody = text.lowercase()
+        require(!lowerBody.contains("prizrak-routing:")) {
+            "В подписке есть prizrak-routing; сборка routing/template ещё не поддерживается"
+        }
         val looksLikeJson = text.startsWith("{")
         val looksLikeYaml = Regex("(?m)^\\s*(proxies|proxy-groups|proxy-providers|rules|rule-providers|mixed-port|tun|dns|port|socks-port)\\s*:")
             .containsMatchIn(text)
         require(looksLikeJson || looksLikeYaml) {
-            "Ответ не похож на конфигурацию Mihomo/Clash YAML или JSON"
+            "Ответ не похож на готовую конфигурацию Mihomo/Clash YAML или JSON"
         }
         return text
     }
