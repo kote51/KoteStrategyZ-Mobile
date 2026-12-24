@@ -33,6 +33,5 @@ jobs:
         run: sdkmanager "ndk;26.1.10909125"
       - name: Build patched Prizrak-Core as Android arm64 shared library
         env:
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
           PRIZRAK_BUILD_DIR: ${{ runner.temp }}/ksz-prizrak-android-abi
         run: bash scripts/build-prizrak-android-abi.sh
