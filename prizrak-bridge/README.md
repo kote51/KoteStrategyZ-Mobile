@@ -27,3 +27,18 @@ FD-level tests on Android.
 
     cd prizrak-bridge
     go test -race -count=1 ./...
+
+
+## Android arm64 ABI probe
+
+`scripts/build-prizrak-android-abi.sh` checks whether the pinned, lifecycle-patched
+Core can be linked as an Android arm64 `.so` using the project's NDK 26.1 toolchain.
+The dedicated `Prizrak-Core Android arm64 ABI build` workflow runs this gate.
+
+This is intentionally **only a build/ABI probe**. It does not expose start/stop
+runtime entry points, does not call `hub.Parse`, does not accept or own a TUN FD,
+does not install the Android socket hook, and is not copied into the APK. Passing
+it proves neither JNI integration nor packet routing. The next gates remain a
+real JNI callback for `VpnService.protect()` + physical `Network.bindSocket()`,
+post-connect source verification, serialized Core lifecycle, and Android service
+process-death/FD-ownership instrumentation.
