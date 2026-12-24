@@ -70,7 +70,7 @@ object KszPhysicalNetworkSocketBinder {
     /** Invalidate the selected Network; stale callbacks cannot clear a newer generation. */
     @JvmStatic
     fun clearSelectedNetwork(generation: Long): Int = synchronized(lock) {
-        if (generation < selectedGeneration) return@synchronized STALE_GENERATION
+        if (generation <= selectedGeneration) return@synchronized STALE_GENERATION
         selectedNetwork = null
         selectedNetworkId = -1
         selectedConnectivity = null
