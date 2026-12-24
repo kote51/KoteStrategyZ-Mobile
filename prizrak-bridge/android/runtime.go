@@ -43,7 +43,7 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	if err != nil {
 		return C.CString(fmt.Sprintf("parse config: %v", err))
 	}
-	if !cfg.General.Tun.Enable || cfg.General.Tun.FileDescriptor <= 0 {
+	if cfg.General == nil || !cfg.General.Tun.Enable || cfg.General.Tun.FileDescriptor <= 0 {
 		return C.CString("Android TUN must be enabled with a valid file-descriptor")
 	}
 	// Until JNI registers protect()+bindSocket(), no Core outbound socket may
