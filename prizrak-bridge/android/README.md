@@ -1,25 +1,34 @@
 # Prizrak Android integration boundary
 
-The pinned Core is built as `libksz_prizrak.so` for Android arm64. The Go
-runtime exposes a bounded-config start/stop C ABI. The JNI bridge registers a
-service-owned Android `VpnService` and an explicitly selected physical
-`Network`; outbound sockets are protected first and bound to that Network.
-Connected TCP/UDP `DialContext` sockets receive post-connect source-address
-verification. Unconnected `ListenPacket` UDP still needs a post-send source
-proof.
+The pinned Prizrak Core is built as `libksz_prizrak.so` for Android arm64.
+The Android screen accepts either a local text profile or an HTTPS subscription
+URL. The downloader follows at most three HTTPS redirects, rejects HTTP
+downgrades and HTML responses, and caps downloaded profile data at 2 MiB.
+Subscription URLs and profile text are stored in app-private preferences; the
+URL is not written to logs or displayed back in the UI.
 
-`PrizrakVpnService` is a non-UI prototype in process `:prizrak`. It refuses
-to establish a tunnel while another Android VPN transport is present, creates
-an Android TUN, detaches its FD and transfers it to Core, publishes only
-validated physical underlays, and clears the callback before shutdown. The
-pinned `sing-tun v0.4.20` implementation wraps the supplied positive FD with
-`os.NewFile`; `NativeTun.Close()` closes it. The Android ABI build asserts
-that `tun_linux.go` is selected for `GOOS=android`.
+The first supported subscription/configuration format is Mihomo/Clash YAML
+and JSON, matching the pinned Core parser. The Core's `config.Parse` parses
+the original provider text; the Android runtime then overrides only the TUN
+ownership fields (system stack, detached Android FD, addresses, MTU, and
+auto-route flags) before applying the parsed config. This avoids rewriting
+the provider's YAML in Kotlin and keeps the Android-owned TUN descriptor out
+of the subscription itself. GeoIP/GeoSite data sources declared in the
+configuration are left to Core's own geodata subsystem. Base64-only or
+provider-specific subscription encodings are not yet claimed as supported.
 
-The Android engine workflow builds and packages the arm64 shared library under
-`app/src/main/jniLibs/arm64-v8a`. This is not a production-ready VPN feature:
-there is no user-facing start/configuration flow, no complete unconnected UDP
-source verification, no multi-ABI Prizrak library, no Android instrumentation
-coverage for TUN ownership/revocation, no full DNS/packet-flow validation, and
-no Xiaomi 15T acceptance. Do not expose a Prizrak connection mode until those
-gates pass. Existing DPI and AWG implementations remain unchanged.
+The JNI bridge passes the raw profile bytes and detached TUN FD to the Go ABI.
+The dedicated `:prizrak` process registers the service-owned Android
+`VpnService` and an explicitly selected physical `Network`; outbound sockets
+are protected first and bound to that Network. Connected TCP/UDP
+`DialContext` sockets receive post-connect source-address verification.
+
+This remains an experimental integration, not a production-ready VPN feature.
+Open gates include actual Prizrak Box subscription-format acceptance,
+end-to-end IPv4/IPv6 and DNS/UDP packet flow, Android instrumentation coverage
+for TUN ownership/revocation, multi-ABI packaging, network handover testing,
+and acceptance on the Xiaomi 15T. Existing DPI and AmneziaWG implementations
+remain unchanged.
+
+Run `python3 prizrak-bridge/test_android_service.py` and
+`python3 prizrak-bridge/test_android_underlay.py` from the repository root.
