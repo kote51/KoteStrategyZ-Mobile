@@ -60,6 +60,10 @@ class PrizrakVpnService : VpnService() {
                     } catch (failure: Throwable) {
                         if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
                         Log.e(TAG, "Prizrak startup failed; terminating dedicated process", failure)
+                        getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
+                            .putString("last_start_status", "failed")
+                            .putString("last_start_error", failure.message ?: failure.javaClass.simpleName)
+                            .commit()
                         Process.killProcess(Process.myPid())
                     }
                 }
@@ -98,6 +102,10 @@ class PrizrakVpnService : VpnService() {
         val startError = native.start(configText.toByteArray(Charsets.UTF_8), tunFd)
         if (startError != null) error("Prizrak Core rejected profile: $startError")
         coreStarted = true
+        getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
+            .putString("last_start_status", "running")
+            .remove("last_start_error")
+            .commit()
         Log.i(TAG, "Prizrak Core started with physical underlay")
     }
 
@@ -238,6 +246,9 @@ class PrizrakVpnService : VpnService() {
             coreStarted = false
         }
         selected = null
+        getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
+            .putString("last_start_status", "stopped")
+            .commit()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         Process.killProcess(Process.myPid())
