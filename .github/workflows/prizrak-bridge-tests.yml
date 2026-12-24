@@ -31,3 +31,5 @@ jobs:
       # Keep the Android-specific JNI contract checked alongside portable Go lifecycle tests.
       - name: Verify Android Go/JNI underlay bridge contract
         run: python3 prizrak-bridge/test_android_underlay.py
+      - name: Verify isolated Prizrak Android VPN service contract
+        run: python3 prizrak-bridge/test_android_service.py
