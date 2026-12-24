@@ -24,6 +24,8 @@ for token in (
     'tun.detachFd()',
     'native.start(configText.toByteArray(Charsets.UTF_8), tunFd)',
     'Process.killProcess(Process.myPid())',
+    '.putString("last_start_status", "failed")',
+    '.putString("last_start_error", failure.message ?: failure.javaClass.simpleName)',
     'native.clearUnderlay(nextGeneration)',
     'native.registerUnderlay(this, networkId, nextGeneration)',
     'private val underlayLock = Any()',
