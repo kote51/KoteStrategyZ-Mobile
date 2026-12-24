@@ -2,7 +2,7 @@ diff --git a/listener/listener.go b/listener/listener.go
 index 37bcbebf34e31d190da21f20b6599c90ec32f8fb..0000000000000000000000000000000000000000 100644
 --- a/listener/listener.go
 +++ b/listener/listener.go
-@@ -515,36 +515,43 @@ func ReCreateMixed(port int, tunnel C.Tunnel) {
+@@ -515,43 +515,44 @@ func ReCreateMixed(port int, tunnel C.Tunnel) {
  	log.Infoln("Mixed(http+socks) proxy listening at: %s", mixedListener.Address())
  }
  
@@ -68,7 +68,7 @@ index 37bcbebf34e31d190da21f20b6599c90ec32f8fb..00000000000000000000000000000000
  }
  
  func PatchTunnel(tunnels []LC.Tunnel, tunnel C.Tunnel) {
-@@ -718,12 +725,19 @@ func genAddr(host string, port int, allowLan bool) string {
+@@ -718,13 +725,19 @@ func genAddr(host string, port int, allowLan bool) string {
  	return fmt.Sprintf("127.0.0.1:%d", port)
  }
  
@@ -96,7 +96,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000
 --- /dev/null
 +++ b/listener/tun_lifecycle_test.go
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,25 @@
 +package listener
 +
 +import (
