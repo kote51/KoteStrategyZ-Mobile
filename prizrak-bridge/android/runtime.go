@@ -21,6 +21,7 @@ import (
 	constant "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/listener"
 )
 
 const maxConfigBytes = 2 << 20
@@ -87,6 +88,9 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int, tunFD C.int) *C.cha
 	if cfg.General == nil {
 		return C.CString("Mihomo config has no General section")
 	}
+	if cfg.DNS == nil || !cfg.DNS.Enable {
+		return C.CString("Mihomo DNS must be enabled; Android routes DNS through the Core TUN resolver")
+	}
 	tun := &cfg.General.Tun
 	tun.Enable = true
 	tun.Stack = constant.TunSystem
@@ -97,13 +101,23 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int, tunFD C.int) *C.cha
 	tun.AutoRedirect = false
 	tun.Inet4Address = []netip.Prefix{netip.MustParsePrefix("10.77.0.1/30")}
 	tun.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fd77:77::1/126")}
-	tun.DNSHijack = nil
+	if len(tun.DNSHijack) == 0 {
+		tun.DNSHijack = []string{"0.0.0.0:53"}
+	}
 
 	// No process-default-network fallback: sockets fail closed until Android
 	// has registered a validated physical Network with the JNI binder.
 	dialer.DefaultSocketHook = androidSocketHook
 	dialer.DefaultSocketVerifier = androidSocketVerifier
 	executor.ApplyConfig(cfg, true)
+	// ApplyConfig logs TUN creation failures instead of returning them. Do not
+	// report a connected VPN unless the pinned Core published an active TUN.
+	if !listener.GetTunConf().Enable {
+		executor.Shutdown()
+		dialer.DefaultSocketHook = nil
+		dialer.DefaultSocketVerifier = nil
+		return C.CString("Mihomo TUN adapter failed to start; check the profile and Android TUN descriptor")
+	}
 	running = true
 	return nil
 }
