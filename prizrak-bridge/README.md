@@ -1,40 +1,65 @@
 # KSZ Prizrak bridge
 
-The current implementation slice builds the pinned Prizrak-Core as an Android
-arm64 shared library and exposes a narrow Go C ABI plus JNI lifecycle facade.
+The current prototype packages the pinned Prizrak-Core as an Android arm64
+shared library and connects its Go lifecycle API to a dormant Android
+`VpnService` in the dedicated `:prizrak` process. The generated manifest and
+Android engine workflow include the service and library. The service is not
+exposed in the app UI and is not approved for production use.
+
+## TUN ownership and lifecycle
+
+- Android `VpnService.Builder.establish()` creates the TUN.
+- The service detaches the descriptor once and passes its positive FD to Core
+  through the generated Core TUN configuration.
+- The pinned `sing-tun v0.4.20` Android build selects `tun_linux.go`; its
+  `NativeTun.Close()` closes the `os.File` wrapping that supplied FD.
+- The service refuses to start while another Android VPN transport is present.
+- Shutdown clears the underlay callback, calls Core shutdown, and terminates
+  the dedicated process so process-global Core state is not reused.
+
+These points are source/build evidence only. Runtime FD close-once behavior,
+failed-start cleanup, revocation timing, and switching between VPN owners have
+not yet been verified on an Android device.
 
 ## Native socket underlay callback
 
-The Go Core's `dialer.DefaultSocketHook` is wired to a JNI callback. For every
-Core TCP dial or UDP packet socket creation, the callback runs inside Go's
+The Android Go Core installs `dialer.DefaultSocketHook`. For sockets opened
+through the patched Core dialer, the callback runs inside Go's
 `syscall.RawConn.Control` and asks the Android binder to:
 
 1. duplicate the Core-owned descriptor;
 2. call `VpnService.protect(fd)` on the duplicate;
-3. bind that same socket to the explicitly published physical `Network`;
+3. bind that same socket to the explicitly published validated physical
+   `Network`;
 4. close only the duplicate, leaving original-FD ownership with Go.
 
 The callback fails closed when no service/Network is registered, when Android
 throws, when protect fails, or when Network binding fails. It never falls back
-to the process-default network. The service must call
-`PrizrakCoreNative.registerUnderlay(service, networkId, generation)` only
-after selecting a validated physical Network, and must invalidate it with a
-strictly newer generation before teardown or handover.
+to the process-default network. Connected `DialContext` TCP/UDP sockets also
+run post-connect `getsockname()` source-address verification and are closed if
+the source address is not assigned to the selected Network/generation.
 
-This is still not a usable VPN integration: there is no dedicated
-`PrizrakVpnService`, no TUN-owner handoff, and no process-death/FD-close handshake. Connected TCP/UDP `DialContext` sockets now receive post-connect source-address verification; unconnected `ListenPacket` UDP sockets still need a post-send proof.
-The Android service, generated manifest/library packaging, DNS and packet-flow
-tests, and Xiaomi 15T acceptance remain required. Do not expose a Prizrak UI
-entry or claim production readiness yet.
+**Known gap:** unconnected `ListenPacket` UDP sockets do not yet have a
+post-send source-address verification path. The current connected-dial verifier
+must not be described as proof for every UDP flow.
 
-## Ownership and checks
+## Remaining acceptance gates
 
-- Android `VpnService` is intended to be the only TUN creator.
-- Go owns the original outbound socket FD; JNI duplicates it for protect/bind
-  and closes only the duplicate.
-- The Core callback is fail-closed and must not retry on a default route.
-- The lifecycle supervisor's fake-engine tests do not prove upstream Core's
-  FD close-once behavior.
+- Android instrumentation tests for service start/stop, VPN revocation, and
+  TUN descriptor ownership.
+- DNS listener/address correctness and end-to-end IPv4/IPv6 packet flow.
+- TCP and UDP packet-flow tests, including the unconnected `ListenPacket`
+  verification gap.
+- Physical-network loss/handover tests with protect/bind/source verification.
+- Multi-ABI packaging beyond arm64.
+- Installation and acceptance on the Xiaomi 15T (Android 16).
 
-Run `python3 prizrak-bridge/test_android_underlay.py` from the repository root for the static Go/JNI/Kotlin callback contract; CI runs it alongside the portable lifecycle tests.\n\nThe Android arm64 ABI gate builds the C shim and Go c-shared library against
-pinned Core commit `38cb06d3a5ee8205f00d638e7387525636ba0007`.
+Do not expose a Prizrak UI entry or claim production readiness until these
+gates pass. Existing DPI and AmneziaWG production paths remain unchanged.
+
+## Checks
+
+Run `python3 prizrak-bridge/test_android_underlay.py` and
+`python3 prizrak-bridge/test_android_service.py` from the repository root.
+The Android ABI gate builds the C shim and Go c-shared library against pinned
+Prizrak-Core commit `38cb06d3a5ee8205f00d638e7387525636ba0007`.
