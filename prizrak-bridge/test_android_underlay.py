@@ -44,6 +44,18 @@ for token in ("DefaultSocketVerifier", "syscall.Conn", "rawConn.SyscallConn()", 
         raise SystemExit(f"Post-connect source-verification patch missing: {token}")
 if "0004-verify-connected-socket-source.py" not in build:
     raise SystemExit("Android ABI build must apply the post-connect source-verification patch")
+packet_patch = (root / "patches/prizrak-core/0005-connected-listenpacket.py").read_text(encoding="utf-8")
+for token in (
+    "listenConnectedPacket",
+    "DefaultSocketVerifier(raw)",
+    "connectedPacketConn",
+    "WriteTo(p []byte, addr net.Addr)",
+    "addr.String() != c.RemoteAddr().String()",
+):
+    if token not in packet_patch:
+        raise SystemExit(f"Connected ListenPacket verification patch missing: {token}")
+if "0005-connected-listenpacket.py" not in build or "go test ./component/dialer" not in build:
+    raise SystemExit("Android ABI build must apply and test connected ListenPacket verification")
 if "bindProcessToNetwork" in jni:
     raise SystemExit("Prizrak must not alter Android process-wide routing")
 
