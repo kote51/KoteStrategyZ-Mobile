@@ -55,6 +55,11 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
 
+      - name: Set up Go for the pinned Prizrak Android ABI
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+
       - name: Verify Android 9 minimum SDK policy
         run: python3 scripts/test_min_sdk_policy.py
 
@@ -156,6 +161,14 @@ jobs:
 
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
+
+      - name: Build and package Prizrak Core Android arm64 library
+        env:
+          PRIZRAK_BUILD_DIR: ${{ runner.temp }}/ksz-prizrak-android-abi
+        run: |
+          bash scripts/build-prizrak-android-abi.sh
+          mkdir -p engine/ByeDPIAndroid/app/src/main/jniLibs/arm64-v8a
+          install -m 0644 "$PRIZRAK_BUILD_DIR/libksz_prizrak.so" engine/ByeDPIAndroid/app/src/main/jniLibs/arm64-v8a/libksz_prizrak.so
 
       - name: Disable release code and resource shrinking
         run: python3 scripts/disable-release-minification.py engine/ByeDPIAndroid
