@@ -758,6 +758,7 @@ The implementation must follow ADR-0001 and ADR-0012: one VPN/TUN owner at a tim
 
 ### 34.3 Configuration, UI, and rollout
 
+- [ ] Add explicit user-initiated Prizrak subscription/profile refresh: show last successful update and result, validate the full downloaded profile before activation, preserve the last-known-good profile on failure, and never silently replace an active profile. No automatic background subscription refresh; refresh must be cancellable, bounded, and must not interrupt an active tunnel.
 - [ ] Translate a saved AWG profile into the pinned Core AmneziaWG outbound schema; validate every supported directive and reject unsupported directives instead of silently dropping them. Never log keys or secrets.
 - [ ] Add a single main-screen **Методы подключения** entry with AmneziaWG, Prizrak-Core, and ByeDPI choices. Prizrak must be visibly marked experimental until all acceptance gates pass; do not add a button that cannot start a real engine.
 - [ ] Enforce mutual exclusion and confirmed teardown across the three VPN methods. Keep MTProto Relay as a separate Telegram feature, not a fourth VPN method.
