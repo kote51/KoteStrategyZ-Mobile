@@ -18,6 +18,8 @@ on:
       - 'scripts/**'
       - 'core/**'
       - 'android-adapter/**'
+      - 'prizrak-bridge/**'
+      - 'patches/prizrak-core/**'
       - 'strategy-catalog/**'
       - '.github/workflows/android-engine-apk.yml'
 
