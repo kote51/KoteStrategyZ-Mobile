@@ -301,7 +301,15 @@ class PrizrakActivity : Activity() {
             } else {
                 "Источник: HTTPS-подписка (адрес скрыт)"
             }
-            "Сохранено: $name\n$source\nКонфигурация хранится в приватном хранилище приложения."
+            val startStatus = preferences.getString("last_start_status", null)
+            val startError = preferences.getString("last_start_error", null)
+            val runtime = when (startStatus) {
+                "running" -> "\nСостояние Core: запущен"
+                "failed" -> "\nСостояние Core: ошибка запуска\nПричина: ${startError ?: "неизвестная ошибка"}"
+                "stopped" -> "\nСостояние Core: остановлен"
+                else -> "\nСостояние Core: ещё не запускался"
+            }
+            "Сохранено: $name\n$source\nКонфигурация хранится в приватном хранилище приложения.$runtime"
         }
     }
 
