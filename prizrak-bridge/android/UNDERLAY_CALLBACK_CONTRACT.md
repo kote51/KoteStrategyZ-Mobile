@@ -15,6 +15,7 @@ descriptor with `ParcelFileDescriptor.fromFd`, so it never adopts or closes the
 Go-owned original. Missing/stale network state and JNI exceptions fail closed.
 No process-wide network binding or default-route retry is permitted.
 
-This contract is not yet a full VPN implementation. Post-connect source-address
-verification is not yet invoked by Core, and the dedicated service, TUN handoff,
-DNS/data-plane integration, and Android device tests remain blockers.
+This contract is not yet a full VPN implementation. Connected TCP/UDP `DialContext` sockets are source-verified after connect;
+unconnected `ListenPacket` UDP sockets still lack post-send source verification.
+The dedicated service, TUN handoff, DNS/data-plane integration, and Android
+device tests remain blockers.
