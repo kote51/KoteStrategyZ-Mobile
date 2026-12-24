@@ -1788,3 +1788,4 @@ python3 scripts/patch-native-health-monitor.py "$ENGINE_DIR"
 
 # Gate DPI startup on a live loopback listener and make failed-start cleanup deterministic.
 python3 scripts/patch-dpi-startup-recovery.py "$ENGINE_DIR"
+python3 scripts/integrate-prizrak-ui.py "$ENGINE_DIR"
