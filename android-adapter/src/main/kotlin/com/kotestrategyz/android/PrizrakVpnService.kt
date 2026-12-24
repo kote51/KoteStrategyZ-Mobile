@@ -83,12 +83,14 @@ class PrizrakVpnService : VpnService() {
 
     private fun startCoreAndVpn(configJson: String) {
         check(VpnService.prepare(this) == null) { "Android VPN permission has not been granted" }
-        registerPhysicalNetworkCallback()
-        val initial = choosePhysicalNetwork()
-            ?: error("No validated physical Wi-Fi/cellular/Ethernet network is available")
-        if (selected != initial) publishUnderlay(initial)
-
         assertNoExistingVpnOwner()
+        registerPhysicalNetworkCallback()
+        synchronized(underlayLock) {
+            val initial = choosePhysicalNetwork()
+                ?: error("No validated physical Wi-Fi/cellular/Ethernet network is available")
+            if (selected != initial) publishUnderlay(initial)
+        }
+
         val tun = Builder()
             .setSession("KSZ Prizrak")
             .setMtu(TUN_MTU)
