@@ -28,7 +28,7 @@ for token in (
     'native.registerUnderlay(this, networkId, nextGeneration)',
     'private val underlayLock = Any()',
     'synchronized(underlayLock)',
-    'hasUsableLinks(network)',
+    'private fun hasUsableLinks(network: Network): Boolean',
     'updateCandidate(network)',
     'native.stop()',
     'addRoute(java.net.InetAddress.getByName("0.0.0.0"), 0)',
