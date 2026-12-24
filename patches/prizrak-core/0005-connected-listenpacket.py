@@ -174,8 +174,8 @@ func TestListenConnectedPacketHooksAndVerifiesBeforePayload(t *testing.T) {
 	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil { t.Fatal(err) }
 	n, addr, err := conn.ReadFrom(buf)
 	if err != nil { t.Fatal(err) }
-	if string(buf[:n]) != "reply" || addr.String() != conn.RemoteAddr().String() {
-		t.Fatalf("ReadFrom = %q from %v, want reply from %v", buf[:n], addr, conn.RemoteAddr())
+	if string(buf[:n]) != "reply" || addr.String() != peer.String() {
+		t.Fatalf("ReadFrom = %q from %v, want reply from %v", buf[:n], addr, peer)
 	}
 }
 
