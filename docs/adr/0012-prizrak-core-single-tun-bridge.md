@@ -1,6 +1,6 @@
 # ADR-0012: Evaluate Prizrak-Core as the single VPN/TUN packet engine
 
-- **Status:** Accepted for isolated prototype; production migration not approved
+- **Status:** Accepted
 - **Date:** 2026-12-24
 - **Owners:** KSZ maintainers
 - **Related:** ADR-0001, ADR-0008, ADR-0011
