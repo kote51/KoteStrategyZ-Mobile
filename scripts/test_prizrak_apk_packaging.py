@@ -25,7 +25,7 @@ with zipfile.ZipFile(apk_path) as apk:
         print(f"Verified {apk_path}: Prizrak Core is not advertised for unsupported {target}")
         raise SystemExit(0)
 
-if len(payload) < 20 or payload[:4] != b"\\x7fELF":
+if len(payload) < 20 or payload[:4] != bytes((0x7F, 0x45, 0x4C, 0x46)):
     raise SystemExit(f"{apk_path}: Prizrak library is not a valid ELF image")
 machine = struct.unpack_from("<H", payload, 18)[0]
 if payload[4] != 2 or machine != 183:
