@@ -28,3 +28,5 @@ jobs:
       - name: Run lifecycle contract tests
         working-directory: prizrak-bridge
         run: go test -race -count=1 ./...
+      - name: Verify Android Go/JNI underlay bridge contract
+        run: python3 prizrak-bridge/test_android_underlay.py
