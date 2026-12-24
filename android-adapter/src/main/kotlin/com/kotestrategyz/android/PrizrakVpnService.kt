@@ -85,7 +85,7 @@ class PrizrakVpnService : VpnService() {
         registerPhysicalNetworkCallback()
         val initial = choosePhysicalNetwork()
             ?: error("No validated physical Wi-Fi/cellular/Ethernet network is available")
-        publishUnderlay(initial)
+        if (selected != initial) publishUnderlay(initial)
 
         val tun = Builder()
             .setSession("KSZ Prizrak")
