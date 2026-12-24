@@ -45,6 +45,8 @@ if 'android:id="@+id/prizrak_button"' not in source:
         app:cornerRadius="16dp"
         app:layout_constraintTop_toBottomOf="@id/awg_button"
         app:layout_constraintBottom_toTopOf="@id/footer_note"
+        app:layout_constraintVertical_bias="0.0"
+        app:layout_constraintVertical_bias="0.0"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />"""
         awg_start = source.find('android:id="@+id/awg_button"')
