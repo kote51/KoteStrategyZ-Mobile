@@ -68,8 +68,8 @@ index 37bcbebf34e31d190da21f20b6599c90ec32f8fb..00000000000000000000000000000000
  }
  
  func PatchTunnel(tunnels []LC.Tunnel, tunnel C.Tunnel) {
-@@ -715,15 +722,23 @@ func portIsZero(addr string) bool {
- 	return fmt.Sprintf("%s:%d", host, port)
+@@ -718,12 +725,19 @@ func genAddr(host string, port int, allowLan bool) string {
+ 	return fmt.Sprintf("127.0.0.1:%d", port)
  }
  
 -func closeTunListener() {
