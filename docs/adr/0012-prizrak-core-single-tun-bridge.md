@@ -36,6 +36,9 @@ Evaluate this topology in the existing KSZ work branch:
 
 - Pin the exact Prizrak-Core commit and record its Go version, license, dependency graph, and build provenance. Do not build from a moving branch head.
 - Add a dedicated Go shared-library bridge with serialized start/stop, bounded config input, explicit error reporting, and idempotent shutdown. Avoid relying on the upstream CLI's global flag parsing. First add a narrow lifecycle patch or isolated process design that makes TUN startup errors observable, resets cached TUN state on shutdown, and proves same-config/recycled-FD restart.
+- Prefer a dedicated Prizrak VpnService component in its own normal app process (for example, android:process=":prizrak"). The service must create the TUN descriptor and host JNI/Core in the same process; do not pass a raw FD across processes.
+- Keep the existing ByeDPI VpnService, JNI/native engine, and SOCKS path unchanged. Do not use isolatedProcess=true because the Core process requires network access.
+- After Core shutdown and exactly-once TUN close, terminate the dedicated Prizrak process and confirm process death before allowing a subsequent VPN owner or session to start. A clean stopSelf() alone is insufficient proof because Android may retain a cached process.
 - Add a narrow JNI/Kotlin adapter. The Android service owns the descriptor creation; Core owns packet I/O only after a successful start handoff. Define and test exactly who closes the descriptor on every success and failure path.
 - Implement Android `VpnService.protect()` for every Core-created outbound socket, plus stable physical-network binding and network-change updates.
 - Translate and validate an imported AWG profile into Core's WireGuard/AmneziaWG outbound schema without logging key material. Reject unsupported directives rather than silently dropping them.
@@ -44,7 +47,7 @@ Evaluate this topology in the existing KSZ work branch:
 ## Acceptance gates
 
 1. **Lifecycle API gate:** TUN creation failure is synchronous and observable; duplicate start/stop are safe; shutdown closes the accepted descriptor exactly once; cached TUN config cannot suppress restart; same-config/recycled-FD restart passes.\n2. **Build gate:** Go shared library and JNI adapter build for arm64-v8a first; then all supported ABIs. The existing APK build must remain unchanged until the prototype is independently buildable.
-3. **Lifecycle gate:** start, duplicate start, stop, duplicate stop, startup failure, process death, descriptor closure, and restart tests.
+3. **Lifecycle gate:** start, duplicate start, stop, duplicate stop, startup failure, process death, descriptor closure, and restart tests. Verify the dedicated Prizrak process is dead before a new VPN owner/session is started; verify ByeDPI service/process behavior is unchanged.
 4. **Packet gate:** one and only one TUN owner; TCP, UDP, DNS, IPv4, IPv6, MTU, fragmentation, and app-exclusion tests.
 5. **Routing gate:** AWG outbound handshake and data transfer; direct/proxy outbound; physical socket protection; no tunnel recursion.
 6. **Device gate:** packet captures on Wi-Fi and mobile, network handover, DNS behavior, shutdown, and leak checks on the target Android device.
