@@ -46,16 +46,21 @@ if "adoptFd(" in fd_entry:
     raise SystemExit("JNI FD bridge must not adopt/close the caller-owned descriptor")
 if "catch (_: IOException)" not in fd_entry or "catch (_: RuntimeException)" not in fd_entry:
     raise SystemExit("JNI FD bridge must convert duplicate-close failures into a status, not leak a JNI exception")
-# protectAndBindSocketFd must fail closed and verify the actual kernel source
-# address after binding, not treat Network.bindSocket() success as sufficient.
+# The socket hook executes before connect(): protect first, bind second, and
+# defer getsockname/source validation until the native caller reports connect success.
 protected_entry = source.split("fun protectAndBindSocketFd(", 1)[1].split("/**", 1)[0]
 if "vpnService.protect(pfd.fd)" not in protected_entry:
     raise SystemExit("Prizrak socket hook must protect the socket before binding")
 if protected_entry.index("vpnService.protect(pfd.fd)") > protected_entry.index("bindSocket("):
     raise SystemExit("Prizrak socket hook must protect before binding")
-if "Os.getsockname(pfd.fileDescriptor)" not in protected_entry:
-    raise SystemExit("Prizrak socket hook must verify the post-bind kernel source address")
-if "verifySourceAddress(" not in protected_entry:
-    raise SystemExit("Prizrak socket hook must validate source address/network/generation")
-if "return@use SOURCE_NOT_ON_NETWORK" not in protected_entry:
-    raise SystemExit("Prizrak socket hook must fail closed when getsockname() is unavailable")
+if "Os.getsockname(" in protected_entry or "verifySourceAddress(" in protected_entry:
+    raise SystemExit("Pre-connect socket hook must not validate an unassigned source address")
+if "verifySocketSourceFd()" not in protected_entry:
+    raise SystemExit("Socket hook must document mandatory post-connect source verification")
+post_connect_entry = source.split("fun verifySocketSourceFd(", 1)[1].split("/**", 1)[0]
+if "Os.getsockname(pfd.fileDescriptor)" not in post_connect_entry:
+    raise SystemExit("Post-connect verifier must inspect the kernel-selected source address")
+if "verifySourceAddress(" not in post_connect_entry:
+    raise SystemExit("Post-connect verifier must validate source address/network/generation")
+if "SOURCE_NOT_ON_NETWORK" not in post_connect_entry:
+    raise SystemExit("Post-connect source verifier must fail closed")
