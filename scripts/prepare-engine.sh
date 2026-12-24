@@ -1671,6 +1671,22 @@ if 'com.kotestrategyz.android.AmneziaMtProtoRelayService' not in manifest_text:
 if 'com.kotestrategyz.android.KSZStrategyTestService' not in manifest_text:
     service = '        <service android:name="com.kotestrategyz.android.KSZStrategyTestService" android:exported="false" android:process=":kszstrategytest" />\n'
     manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
+if 'com.kotestrategyz.android.PrizrakVpnService' not in manifest_text:
+    service = """        <service
+            android:name="com.kotestrategyz.android.PrizrakVpnService"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:exported="false"
+            android:process=":prizrak"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Isolated Prizrak Core VPN tunnel with explicitly bound physical underlay" />
+        </service>
+"""
+    manifest_text = manifest_text.replace('</application>', service + '    </application>', 1)
 if 'androidx.core.content.FileProvider' not in manifest_text:
     provider = """        <provider
             android:name="androidx.core.content.FileProvider"
