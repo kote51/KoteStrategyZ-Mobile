@@ -1,7 +1,7 @@
 diff --git a/listener/listener.go b/listener/listener.go
 --- a/listener/listener.go
 +++ b/listener/listener.go
-@@ -734,8 +734,6 @@ func closeTunListener() error {
+@@ -734,9 +734,7 @@ func closeTunListener() error {
  	LastTunConf = LC.Tun{}
  	return err
  }
@@ -16,7 +16,8 @@ diff --git a/listener/listener.go b/listener/listener.go
 diff --git a/hub/executor/executor.go b/hub/executor/executor.go
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
-@@ -539,7 +539,14 @@ func Shutdown() {
+@@ -539,7 +539,16 @@ func Shutdown() {
+-func Shutdown() {
 -	listener.Cleanup()
 +	// Serialize teardown with ApplyConfig. Both operations mutate the same
 +	// process-global Core state and must never overlap.
