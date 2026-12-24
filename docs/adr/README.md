@@ -45,6 +45,7 @@ Use the next available four-digit number. Copy 0000-template.md, replace every p
 - [ADR-0009: Keep the AWG DNS resolver pool minimal](0009-minimal-awg-dns-resolver-pool.md) — Accepted.
 - [ADR-0010: Treat external AWG profiles, split-routing lists, and WARP transports as untrusted inputs](0010-untrusted-awg-profiles-route-catalogs-and-warp.md) — Proposed.
 - [ADR-0011: Make MTProto transport selection adaptive, endpoint-aware, and sequential](0011-adaptive-mtproto-transport-selection.md) — Accepted.
+- [ADR-0012: Evaluate Prizrak-Core as the single VPN/TUN packet engine](0012-prizrak-core-single-tun-bridge.md) — Accepted for isolated prototype; production migration not approved.
 
 ## Enforced change policy
 
