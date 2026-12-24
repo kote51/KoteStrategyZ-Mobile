@@ -1,0 +1,29 @@
+name: Rust Route Core
+
+on:
+  push:
+    branches:
+      - work/ksz-45-mtproto-route-modes
+    paths:
+      - "rust-route-core/**"
+      - ".github/workflows/rust-route-core.yml"
+  pull_request:
+    paths:
+      - "rust-route-core/**"
+      - ".github/workflows/rust-route-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Pure route policy tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Run unit tests
+        working-directory: rust-route-core
+        run: cargo test --locked
