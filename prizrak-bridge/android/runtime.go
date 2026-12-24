@@ -1,4 +1,4 @@
-//go:build cgo
+//go:build android && cgo
 
 // Package main exposes a narrow C ABI for the isolated Android Prizrak process.
 // Socket creation remains fail-closed until the JNI underlay callback is installed.
