@@ -24,7 +24,7 @@ for patch in 0001-tun-lifecycle.patch 0002-propagate-tun-error.patch; do
 done
 python3 "$ROOT/patches/prizrak-core/0003-serialize-shutdown.py" "$BUILD_DIR/upstream"
 
-cp "$ROOT/prizrak-bridge/android/runtime.go" "$BUILD_DIR/main.go"\ncp "$ROOT/prizrak-bridge/android/jni_bridge.c" "$BUILD_DIR/jni_bridge.c"
+cp "$ROOT/prizrak-bridge/android/runtime.go" "$BUILD_DIR/main.go"\ncp "$ROOT/prizrak-bridge/android/jni_bridge.c" "$BUILD_DIR/jni_bridge.c"\n# The C shim exposes the Go lifecycle ABI to the Kotlin facade; Android-only build tags keep it out of Linux tests.
 cat > "$BUILD_DIR/go.mod" <<'GO_MOD'
 module ksz-prizrak-android-abi
 
