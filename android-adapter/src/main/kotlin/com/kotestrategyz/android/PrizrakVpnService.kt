@@ -216,7 +216,14 @@ class PrizrakVpnService : VpnService() {
             error("Physical underlay rejected by binder (result=$result)")
         }
         val networkId = network.hashCode() and Int.MAX_VALUE
-        native.registerUnderlay(this, networkId, nextGeneration)
+        val nativeResult = native.registerUnderlay(this, networkId, nextGeneration)
+        if (nativeResult != 0) {
+            val invalidGeneration = generation.incrementAndGet()
+            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(invalidGeneration)
+            native.clearUnderlay(invalidGeneration)
+            selected = null
+            error("JNI underlay registration failed (result=$nativeResult)")
+        }
         selected = network
         Log.i(TAG, "Prizrak underlay selected networkId=$networkId generation=$nextGeneration")
     }
@@ -241,6 +248,9 @@ class PrizrakVpnService : VpnService() {
         selected = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+        // Force a fresh :prizrak process for every future start; Core owns
+        // process-global listeners and must not be reused after Shutdown.
+        Process.killProcess(Process.myPid())
     }
 
     override fun onRevoke() {
