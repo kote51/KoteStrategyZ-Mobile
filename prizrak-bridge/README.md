@@ -1,44 +1,41 @@
-# KSZ Prizrak bridge lifecycle contract
+# KSZ Prizrak bridge
 
-This is the first isolated implementation slice, **not an integrated Prizrak-Core
-runtime**. It contains a Go lifecycle supervisor and deterministic contract tests.
-A C ABI start/stop entry point now validates bounded config input and requires the Android TUN file descriptor. It invokes the pinned Core lifecycle. The ABI deliberately installs a fail-closed socket hook until JNI supplies Android protect()+bindSocket(); therefore outbound traffic cannot work yet. No JNI symbols, Android service, or app UI is wired yet.
+The current implementation slice builds the pinned Prizrak-Core as an Android
+arm64 shared library and exposes a narrow Go C ABI plus JNI lifecycle facade.
 
-## Ownership contract
+## Native socket underlay callback
 
-- Android's VpnService is the only TUN creator.
-- An FD rejected before calling Engine.Start remains caller-owned.
-- Once Engine.Start is entered, Engine owns the FD, including startup-error paths,
-  and must close it exactly once.
-- Engine.Stop is synchronous and must close the accepted FD exactly once before
-  returning, even if ancillary cleanup reports an error.
-- Start/Stop calls are serialized. A duplicate start is rejected without consuming
-  its candidate FD. A completed stop permits a fresh start with the same numeric FD
-  and identical config.
+The Go Core's `dialer.DefaultSocketHook` is wired to a JNI callback. For every
+Core TCP dial or UDP packet socket creation, the callback runs inside Go's
+`syscall.RawConn.Control` and asks the Android binder to:
 
-The fake-engine tests verify the supervisor contract only. They do **not** establish
-that upstream Prizrak-Core currently satisfies it. The audited upstream lifecycle
-hazards remain blockers: TUN startup errors are swallowed, cached LastTunConf can
-suppress restart after cleanup, and global listeners need isolation. Do not connect
-this supervisor to Core until a patched, pinned Core adapter passes equivalent
-FD-level tests on Android.
+1. duplicate the Core-owned descriptor;
+2. call `VpnService.protect(fd)` on the duplicate;
+3. bind that same socket to the explicitly published physical `Network`;
+4. close only the duplicate, leaving original-FD ownership with Go.
 
-## Local check
+The callback fails closed when no service/Network is registered, when Android
+throws, when protect fails, or when Network binding fails. It never falls back
+to the process-default network. The service must call
+`PrizrakCoreNative.registerUnderlay(service, networkId, generation)` only
+after selecting a validated physical Network, and must invalidate it with a
+strictly newer generation before teardown or handover.
 
-    cd prizrak-bridge
-    go test -race -count=1 ./...
+This is still not a usable VPN integration: there is no dedicated
+`PrizrakVpnService`, no TUN-owner handoff, no process-death/FD-close handshake,
+and no post-connect source-address verification wired into the Core dial path.
+The Android service, generated manifest/library packaging, DNS and packet-flow
+tests, and Xiaomi 15T acceptance remain required. Do not expose a Prizrak UI
+entry or claim production readiness yet.
 
+## Ownership and checks
 
-## Android arm64 ABI probe
+- Android `VpnService` is intended to be the only TUN creator.
+- Go owns the original outbound socket FD; JNI duplicates it for protect/bind
+  and closes only the duplicate.
+- The Core callback is fail-closed and must not retry on a default route.
+- The lifecycle supervisor's fake-engine tests do not prove upstream Core's
+  FD close-once behavior.
 
-`scripts/build-prizrak-android-abi.sh` checks whether the pinned, lifecycle-patched
-Core can be linked as an Android arm64 `.so` using the project's NDK 26.1 toolchain.
-The dedicated `Prizrak-Core Android arm64 ABI build` workflow runs this gate.
-
-This is intentionally **only a build/ABI probe**. It does not expose start/stop
-runtime entry points, does not call `hub.Parse`, does not accept or own a TUN FD,
-does not install the Android socket hook, and is not copied into the APK. Passing
-it proves neither JNI integration nor packet routing. The next gates remain a
-real JNI callback for `VpnService.protect()` + physical `Network.bindSocket()`,
-post-connect source verification, serialized Core lifecycle, and Android service
-process-death/FD-ownership instrumentation.
+The Android arm64 ABI gate builds the C shim and Go c-shared library against
+pinned Core commit `38cb06d3a5ee8205f00d638e7387525636ba0007`.
