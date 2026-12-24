@@ -10,8 +10,11 @@ manifest = (root / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8
 activity = (root / "app/src/main/java/com/kotestrategyz/android/PrizrakActivity.kt").read_text(encoding="utf-8")
 service = (root / "app/src/main/java/com/kotestrategyz/android/PrizrakVpnService.kt").read_text(encoding="utf-8")
 
+prizrak_start = layout.find('android:id="@+id/prizrak_button"')
+prizrak_end = layout.find("/>", prizrak_start)
+prizrak_block = layout[prizrak_start:prizrak_end]
 checks = {
-    "main-screen Prizrak button": 'android:id="@+id/prizrak_button"' in layout,
+    "main-screen Prizrak button": 'android:id="@+id/prizrak_button"' in layout and ('android:layout_width="match_parent"' in prizrak_block if "<ScrollView" in layout else 'android:layout_width="0dp"' in prizrak_block),
     "main-screen click handler": "binding.prizrakButton.setOnClickListener" in main,
     "profile activity declaration": 'android:name="com.kotestrategyz.android.PrizrakActivity"' in manifest,
     "VPN service declaration": 'android:name="com.kotestrategyz.android.PrizrakVpnService"' in manifest,
