@@ -146,9 +146,27 @@ object KszPhysicalNetworkSocketBinder {
                     false
                 }
                 if (!protected) return@use PROTECT_FAILED
-                bindSocket(
+                val bindResult = bindSocket(
                     connectivity,
                     pfd.fileDescriptor,
+                    expectedNetworkId,
+                    expectedGeneration,
+                )
+                if (bindResult != OK) return@use bindResult
+
+                // Binding success alone is not proof that the kernel selected
+                // an address belonging to this underlay. Verify getsockname()
+                // before accepting the socket; a mismatch is terminal.
+                val socketAddress = try {
+                    Os.getsockname(pfd.fileDescriptor) as? InetSocketAddress
+                } catch (_: android.system.ErrnoException) {
+                    null
+                } catch (_: RuntimeException) {
+                    null
+                } ?: return@use SOURCE_NOT_ON_NETWORK
+                verifySourceAddress(
+                    connectivity,
+                    socketAddress.address,
                     expectedNetworkId,
                     expectedGeneration,
                 )
