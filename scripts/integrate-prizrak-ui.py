@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Add the Prizrak profile screen and entry point to the generated Android app."""
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+layout = root / "app/src/main/res/layout/activity_main.xml"
+source = layout.read_text(encoding="utf-8")
+if 'android:id="@+id/prizrak_button"' not in source:
+    match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/awg_button"(?:(?!/>).)*/>)', source, re.S)
+    if not match:
+        raise SystemExit("Prizrak UI: could not locate the existing AWG button")
+    button = """
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/prizrak_button"
+        android:layout_width="0dp"
+        android:layout_height="52dp"
+        android:layout_marginBottom="16dp"
+        android:text="Prizrak Core · импорт / подключить"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        app:backgroundTint="#24415A"
+        app:cornerRadius="16dp"
+        app:layout_constraintTop_toBottomOf="@id/awg_button"
+        app:layout_constraintBottom_toTopOf="@id/footer_note"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />"""
+    source = source[:match.end()] + button + source[match.end():]
+    awg_start = source.find('android:id="@+id/awg_button"')
+    awg_end = source.find('/>', awg_start)
+    awg_block = source[awg_start:awg_end]
+    if 'app:layout_constraintBottom_toTopOf="@id/footer_note"' in awg_block:
+        source = source[:awg_start] + awg_block.replace(
+            'app:layout_constraintBottom_toTopOf="@id/footer_note"',
+            'app:layout_constraintBottom_toTopOf="@id/prizrak_button"', 1
+        ) + source[awg_end:]
+    layout.write_text(source, encoding="utf-8")
+
+main = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt"
+kotlin = main.read_text(encoding="utf-8")
+anchor = "        binding.awgButton.setOnClickListener {"
+if "binding.prizrakButton.setOnClickListener" not in kotlin:
+    if anchor not in kotlin:
+        raise SystemExit("Prizrak UI: could not locate MainActivity AWG listener")
+    listener = """        binding.prizrakButton.setOnClickListener {
+            startActivity(Intent(this, com.kotestrategyz.android.PrizrakActivity::class.java))
+        }
+
+"""
+    kotlin = kotlin.replace(anchor, listener + anchor, 1)
+main.write_text(kotlin, encoding="utf-8")
+
+manifest = root / "app/src/main/AndroidManifest.xml"
+xml = manifest.read_text(encoding="utf-8")
+if "com.kotestrategyz.android.PrizrakActivity" not in xml:
+    activity = '        <activity android:name="com.kotestrategyz.android.PrizrakActivity" android:exported="false" />\n'
+    xml = xml.replace("</application>", activity + "    </application>", 1)
+manifest.write_text(xml, encoding="utf-8")
+print("Prizrak profile import/start/stop screen and main-menu entry point integrated.")
