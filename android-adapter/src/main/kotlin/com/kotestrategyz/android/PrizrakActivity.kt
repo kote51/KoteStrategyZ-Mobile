@@ -30,6 +30,11 @@ class PrizrakActivity : Activity() {
         render()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::profileStatus.isInitialized) refreshProfileStatus()
+    }
+
     private fun render() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
