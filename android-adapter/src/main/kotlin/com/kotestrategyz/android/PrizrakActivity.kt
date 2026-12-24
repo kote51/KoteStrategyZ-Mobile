@@ -51,7 +51,7 @@ class PrizrakActivity : Activity() {
         subscriptionUrl = EditText(this).apply {
             hint = "https://… ссылка на подписку"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            singleLine = true
+            setSingleLine(true)
             setText(preferences.getString(KEY_SUBSCRIPTION_URL, ""))
             setTextColor(0xFFF4F8FC.toInt())
             setHintTextColor(0xFF8294A8.toInt())
