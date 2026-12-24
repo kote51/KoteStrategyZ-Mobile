@@ -1,6 +1,6 @@
 //go:build android && cgo
 
-// Package main exposes the isolated Android Prizrak process C ABI.
+// Package main exposes the dedicated Android Prizrak process C ABI.
 package main
 
 /*
@@ -12,21 +12,22 @@ import "C"
 
 import (
 	"fmt"
+	"net/netip"
 	"sync"
 	"syscall"
 	"unsafe"
 
 	"github.com/metacubex/mihomo/component/dialer"
+	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/config"
-	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
 )
 
-const maxConfigBytes = 1 << 20
+const maxConfigBytes = 2 << 20
 
 var (
 	runtimeMu sync.Mutex
-	running bool
+	running   bool
 )
 
 func androidSocketHook(network, address string, raw syscall.RawConn) error {
@@ -45,8 +46,7 @@ func androidSocketHook(network, address string, raw syscall.RawConn) error {
 	return callbackErr
 }
 
-// androidSocketVerifier runs only after DialContext has connected the socket,
-// when getsockname() can prove the actual physical source address.
+// androidSocketVerifier runs only after DialContext has connected the socket.
 func androidSocketVerifier(raw syscall.RawConn) error {
 	if raw == nil {
 		return fmt.Errorf("KSZ Prizrak: missing raw socket control for source verification")
@@ -64,9 +64,12 @@ func androidSocketVerifier(raw syscall.RawConn) error {
 }
 
 //export KSZPrizrakCoreStart
-func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
+func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int, tunFD C.int) *C.char {
 	if configPtr == nil || configLen <= 0 || int(configLen) > maxConfigBytes {
 		return C.CString("invalid or oversized config")
+	}
+	if tunFD <= 0 {
+		return C.CString("invalid Android TUN descriptor")
 	}
 	data := C.GoBytes(unsafe.Pointer(configPtr), configLen)
 	runtimeMu.Lock()
@@ -74,26 +77,33 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	if running {
 		return C.CString("Prizrak Core is already running")
 	}
+
+	// config.Parse accepts the Mihomo/Clash YAML and JSON forms. Modify the
+	// parsed object rather than rewriting the provider's source text in Kotlin.
 	cfg, err := config.Parse(data)
 	if err != nil {
-		return C.CString(fmt.Sprintf("parse config: %v", err))
+		return C.CString(fmt.Sprintf("parse Mihomo config: %v", err))
 	}
-	if cfg.General == nil || !cfg.General.Tun.Enable || cfg.General.Tun.FileDescriptor <= 0 {
-		return C.CString("Android TUN must be enabled with a valid file-descriptor")
+	if cfg.General == nil {
+		return C.CString("Mihomo config has no General section")
 	}
-	// The callback rejects requests until the service publishes a physical
-	// Network. There is deliberately no process-default-network fallback.
+	tun := &cfg.General.Tun
+	tun.Enable = true
+	tun.Stack = C.TunSystem
+	tun.FileDescriptor = int(tunFD)
+	tun.MTU = 1500
+	tun.AutoRoute = false
+	tun.AutoDetectInterface = false
+	tun.AutoRedirect = false
+	tun.Inet4Address = []netip.Prefix{netip.MustParsePrefix("10.77.0.1/30")}
+	tun.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fd77:77::1/126")}
+	tun.DNSHijack = nil
+
+	// No process-default-network fallback: sockets fail closed until Android
+	// has registered a validated physical Network with the JNI binder.
 	dialer.DefaultSocketHook = androidSocketHook
 	dialer.DefaultSocketVerifier = androidSocketVerifier
-	if err = hub.Parse(data); err != nil {
-		shutdownErr := executor.Shutdown()
-		dialer.DefaultSocketHook = nil
-		dialer.DefaultSocketVerifier = nil
-		if shutdownErr != nil {
-			return C.CString(fmt.Sprintf("start Core: %v; cleanup: %v", err, shutdownErr))
-		}
-		return C.CString(fmt.Sprintf("start Core: %v", err))
-	}
+	executor.ApplyConfig(cfg, true)
 	running = true
 	return nil
 }
