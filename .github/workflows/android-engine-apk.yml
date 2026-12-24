@@ -167,6 +167,10 @@ jobs:
       - name: Fetch engine source
         run: chmod +x scripts/prepare-engine.sh && ./scripts/prepare-engine.sh
 
+      # Add every generated-app entry point before dashboard ViewBinding validation.
+      - name: Integrate Prizrak entry point before dashboard contract checks
+        run: python3 scripts/integrate-prizrak-ui.py engine/ByeDPIAndroid
+
       - name: Build and package Prizrak Core Android arm64 library
         env:
           PRIZRAK_BUILD_DIR: ${{ runner.temp }}/ksz-prizrak-android-abi
