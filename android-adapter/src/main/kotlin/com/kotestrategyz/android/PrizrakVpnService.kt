@@ -194,7 +194,7 @@ class PrizrakVpnService : VpnService() {
         ) return current
         val active = connectivity.activeNetwork
         if (active != null && candidates.containsKey(active)) return active
-        return candidates.keys.sortedBy { network ->
+        return candidates.keys.sortedWith(compareBy<Network> { network ->
             val caps = candidates[network]
             when {
                 caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 0
@@ -202,7 +202,7 @@ class PrizrakVpnService : VpnService() {
                 caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2
                 else -> 3
             }
-        }.firstOrNull()
+        }.thenBy { it.toString() }).firstOrNull()
     }
 
     private fun reselectUnderlay() {
