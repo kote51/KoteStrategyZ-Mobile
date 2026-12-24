@@ -176,7 +176,7 @@ class PrizrakActivity : Activity() {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("Accept", "application/yaml, text/yaml, application/json, text/plain, */*")
-                setRequestProperty("User-Agent", "KSZ-Prizrak/1.0")
+                setRequestProperty("User-Agent", "prizrak-box/1.0")
             }
             try {
                 val status = connection.responseCode
