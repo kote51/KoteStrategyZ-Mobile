@@ -1,43 +1,101 @@
 #include <jni.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include "_cgo_export.h"
 
-JNIEXPORT jstring JNICALL
-Java_com_kotestrategyz_android_PrizrakCoreNative_start(
-        JNIEnv *env, jobject self, jbyteArray config) {
-    (void) self;
-    if (config == NULL) {
-        return (*env)->NewStringUTF(env, "configuration is null");
-    }
-    jsize length = (*env)->GetArrayLength(env, config);
-    if (length <= 0 || length > (1 << 20)) {
-        return (*env)->NewStringUTF(env, "configuration size is invalid");
-    }
-    char *bytes = (char *) malloc((size_t) length);
-    if (bytes == NULL) {
-        return (*env)->NewStringUTF(env, "out of memory");
-    }
-    (*env)->GetByteArrayRegion(env, config, 0, length, (jbyte *) bytes);
-    if ((*env)->ExceptionCheck(env)) {
-        free(bytes);
-        return NULL;
-    }
-    char *error = KSZPrizrakCoreStart(bytes, (int) length);
-    free(bytes);
-    if (error == NULL) return NULL;
-    jstring result = (*env)->NewStringUTF(env, error);
-    KSZPrizrakCoreFreeString(error);
-    return result;
+static JavaVM *g_vm;
+static jobject g_vpn_service;
+static jclass g_binder_class;
+static jmethodID g_protect_bind_method;
+static jint g_network_id = -1;
+static jlong g_generation = 0;
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static JNIEnv *ksz_get_env(int *attached) {
+    JNIEnv *env = NULL;
+    *attached = 0;
+    if (g_vm == NULL) return NULL;
+    jint state = (*g_vm)->GetEnv(g_vm, (void **) &env, JNI_VERSION_1_6);
+    if (state == JNI_OK) return env;
+    if (state != JNI_EDETACHED) return NULL;
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) return NULL;
+    *attached = 1;
+    return env;
 }
 
-JNIEXPORT jstring JNICALL
-Java_com_kotestrategyz_android_PrizrakCoreNative_stop(
-        JNIEnv *env, jobject self) {
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void) reserved;
+    g_vm = vm;
+    return JNI_VERSION_1_6;
+}
+
+JNIEXPORT void JNICALL
+Java_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay(
+        JNIEnv *env, jobject self, jobject vpn_service, jint network_id, jlong generation) {
     (void) self;
-    char *error = KSZPrizrakCoreStop();
-    if (error == NULL) return NULL;
-    jstring result = (*env)->NewStringUTF(env, error);
-    KSZPrizrakCoreFreeString(error);
-    return result;
+    jclass local_class = (*env)->FindClass(env,
+        "com/kotestrategyz/android/KszPhysicalNetworkSocketBinder");
+    if (local_class == NULL) return;
+    jmethodID method = (*env)->GetStaticMethodID(env, local_class,
+        "protectAndBindSocketFd", "(Landroid/net/VpnService;IIJ)I");
+    if (method == NULL) {
+        (*env)->DeleteLocalRef(env, local_class);
+        return;
+    }
+    jobject service_ref = (*env)->NewGlobalRef(env, vpn_service);
+    jclass class_ref = (jclass) (*env)->NewGlobalRef(env, local_class);
+    (*env)->DeleteLocalRef(env, local_class);
+    if (service_ref == NULL || class_ref == NULL) {
+        if (service_ref != NULL) (*env)->DeleteGlobalRef(env, service_ref);
+        if (class_ref != NULL) (*env)->DeleteGlobalRef(env, class_ref);
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    if (g_vpn_service != NULL) (*env)->DeleteGlobalRef(env, g_vpn_service);
+    if (g_binder_class != NULL) (*env)->DeleteGlobalRef(env, g_binder_class);
+    g_vpn_service = service_ref;
+    g_binder_class = class_ref;
+    g_protect_bind_method = method;
+    g_network_id = network_id;
+    g_generation = generation;
+    pthread_mutex_unlock(&g_lock);
+}
+
+JNIEXPORT void JNICALL
+Java_com_kotestrategyz_android_PrizrakCoreNative_clearUnderlay(
+        JNIEnv *env, jobject self, jlong generation) {
+    (void) self;
+    pthread_mutex_lock(&g_lock);
+    if (generation > g_generation) {
+        if (g_vpn_service != NULL) (*env)->DeleteGlobalRef(env, g_vpn_service);
+        if (g_binder_class != NULL) (*env)->DeleteGlobalRef(env, g_binder_class);
+        g_vpn_service = NULL;
+        g_binder_class = NULL;
+        g_protect_bind_method = NULL;
+        g_network_id = -1;
+        g_generation = generation;
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+int KSZAndroidProtectBindSocket(int fd) {
+    int attached = 0;
+    JNIEnv *env = ksz_get_env(&attached);
+    if (env == NULL) return -100;
+    pthread_mutex_lock(&g_lock);
+    if (g_vpn_service == NULL || g_binder_class == NULL ||
+        g_protect_bind_method == NULL || g_network_id < 0) {
+        pthread_mutex_unlock(&g_lock);
+        if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+        return -101;
+    }
+    jint result = (*env)->CallStaticIntMethod(env, g_binder_class,
+        g_protect_bind_method, g_vpn_service, (jint) fd, g_network_id, g_generation);
+    int exception = (*env)->ExceptionCheck(env);
+    if (exception) (*env)->ExceptionClear(env);
+    pthread_mutex_unlock(&g_lock);
+    if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+    if (exception) return -102;
+    return (int) result;
 }
