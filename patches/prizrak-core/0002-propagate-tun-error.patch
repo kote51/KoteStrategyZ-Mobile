@@ -44,7 +44,7 @@ index 0000000000000000000000000000000000000000..00000000000000000000000000000000
 -	executor.ApplyConfig(cfg, true)
 +	return executor.ApplyConfig(cfg, true)
  }
-@@ -87,7 +87,9 @@ func Parse(configBytes []byte, options ...Option) error {
+@@ -88,6 +88,8 @@ func Parse(configBytes []byte, options ...Option) error {
  		option(cfg)
  	}
  
