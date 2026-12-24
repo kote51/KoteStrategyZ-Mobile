@@ -89,7 +89,7 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int, tunFD C.int) *C.cha
 	}
 	tun := &cfg.General.Tun
 	tun.Enable = true
-	tun.Stack = C.TunSystem
+	tun.Stack = constant.TunSystem
 	tun.FileDescriptor = int(tunFD)
 	tun.MTU = 1500
 	tun.AutoRoute = false
