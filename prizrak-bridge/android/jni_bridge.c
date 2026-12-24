@@ -31,6 +31,42 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_kotestrategyz_android_PrizrakCoreNative_start(
+        JNIEnv *env, jobject self, jbyteArray config, jint tun_fd) {
+    (void) self;
+    if (config == NULL) return (*env)->NewStringUTF(env, "missing profile bytes");
+    jsize length = (*env)->GetArrayLength(env, config);
+    if (length <= 0 || length > (2 * 1024 * 1024)) {
+        return (*env)->NewStringUTF(env, "profile is empty or exceeds 2 MiB");
+    }
+    char *bytes = (char *) malloc((size_t) length);
+    if (bytes == NULL) return (*env)->NewStringUTF(env, "out of memory");
+    (*env)->GetByteArrayRegion(env, config, 0, length, (jbyte *) bytes);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        free(bytes);
+        return (*env)->NewStringUTF(env, "could not read profile bytes");
+    }
+    char *error = KSZPrizrakCoreStart(bytes, (int) length, (int) tun_fd);
+    free(bytes);
+    if (error == NULL) return NULL;
+    jstring result = (*env)->NewStringUTF(env, error);
+    KSZPrizrakCoreFreeString(error);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_kotestrategyz_android_PrizrakCoreNative_stop(
+        JNIEnv *env, jobject self) {
+    (void) self;
+    char *error = KSZPrizrakCoreStop();
+    if (error == NULL) return NULL;
+    jstring result = (*env)->NewStringUTF(env, error);
+    KSZPrizrakCoreFreeString(error);
+    return result;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay(
         JNIEnv *env, jobject self, jobject vpn_service, jint network_id, jlong generation) {
