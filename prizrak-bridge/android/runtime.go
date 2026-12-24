@@ -18,7 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/metacubex/mihomo/component/dialer"
-	C "github.com/metacubex/mihomo/constant"
+	constant "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/hub/executor"
 )
