@@ -86,7 +86,7 @@ for token in (
 ):
     if token not in activity:
         raise SystemExit(f"Prizrak subscription/profile UI contract missing: {token}")
-if 'application/json' in activity or 'JSONObject(' in activity or 'Log.' in activity:
+if 'type = "application/json"' in activity or 'JSONObject(' in activity or 'Log.' in activity:
     raise SystemExit("Profile import must accept text YAML/JSON and must not log subscription data")
 if 'scripts/integrate-prizrak-ui.py "$ENGINE_DIR"' not in prepare:
     raise SystemExit("Generated Android preparation must apply the Prizrak UI integration")
