@@ -7,6 +7,8 @@ service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Pri
 binder = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
 facade = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakCoreNative.kt").read_text(encoding="utf-8")
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
+abi_build = (root / "scripts/build-prizrak-android-abi.sh").read_text(encoding="utf-8")
+android_workflow = (root / ".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
 jni = (root / "prizrak-bridge/android/jni_bridge.c").read_text(encoding="utf-8")
 runtime = (root / "prizrak-bridge/android/runtime.go").read_text(encoding="utf-8")
 
@@ -24,6 +26,8 @@ for token in (
     'Process.killProcess(Process.myPid())',
     'native.clearUnderlay(nextGeneration)',
     'native.registerUnderlay(this, networkId, nextGeneration)',
+    'addRoute(java.net.InetAddress.getByName("0.0.0.0"), 0)',
+    'addRoute(java.net.InetAddress.getByName("::"), 0)',
     'check(!vpnPresent)',
 ):
     if token not in service:
@@ -42,4 +46,8 @@ if '(network.hashCode() and Int.MAX_VALUE) != expectedNetworkId' not in binder:
     raise SystemExit("Binder must compare normalized Android Network IDs")
 if 'selectedNetwork != network' not in binder:
     raise SystemExit("Binder must compare Network values, not object identity")
+if "tun_linux.go" not in abi_build or "TUN_GO_FILES" not in abi_build:
+    raise SystemExit("Android ABI gate must prove the FD-owning sing-tun implementation is selected")
+if "Build and package Prizrak Core Android arm64 library" not in android_workflow or "jniLibs/arm64-v8a/libksz_prizrak.so" not in android_workflow:
+    raise SystemExit("Android engine workflow must package the Prizrak JNI library")
 print("Prizrak Android VPN service contract passed.")
