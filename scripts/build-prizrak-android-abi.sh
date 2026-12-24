@@ -23,6 +23,7 @@ for patch in 0001-tun-lifecycle.patch 0002-propagate-tun-error.patch; do
   git -C "$BUILD_DIR/upstream" apply "$ROOT/patches/prizrak-core/$patch"
 done
 python3 "$ROOT/patches/prizrak-core/0003-serialize-shutdown.py" "$BUILD_DIR/upstream"
+python3 "$ROOT/patches/prizrak-core/0004-verify-connected-socket-source.py" "$BUILD_DIR/upstream"
 
 cp "$ROOT/prizrak-bridge/android/runtime.go" "$BUILD_DIR/main.go"
 cp "$ROOT/prizrak-bridge/android/jni_bridge.c" "$BUILD_DIR/jni_bridge.c"
