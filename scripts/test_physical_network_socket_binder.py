@@ -29,7 +29,7 @@ required = (
     "bindSocket(connectivity, pfd.fileDescriptor, expectedNetworkId, expectedGeneration)",
     "FD_DUPLICATION_FAILED = -7",
     "This hook runs before connect()",
-    "verifySocketSourceFd() must be invoked after connect succeeds.",
+    "must invoke verifySocketSourceFd() after connect succeeds",
 )
 for token in required:
     if token not in source:
