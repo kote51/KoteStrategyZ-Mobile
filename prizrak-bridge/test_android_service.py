@@ -56,3 +56,29 @@ if "tun_linux.go" not in abi_build or "TUN_GO_FILES" not in abi_build:
 if "Build and package Prizrak Core Android arm64 library" not in android_workflow or "jniLibs/arm64-v8a/libksz_prizrak.so" not in android_workflow:
     raise SystemExit("Android engine workflow must package the Prizrak JNI library")
 print("Prizrak Android VPN service contract passed.")
+
+
+# User-facing profile import and lifecycle entry point.
+activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakActivity.kt").read_text(encoding="utf-8")
+ui_patch = (root / "scripts/integrate-prizrak-ui.py").read_text(encoding="utf-8")
+for token in (
+    'class PrizrakActivity : Activity()',
+    'Intent.ACTION_OPEN_DOCUMENT',
+    'type = "application/json"',
+    'MAX_CONFIG_BYTES = 1 shl 20',
+    'JSONObject(json)',
+    'getSharedPreferences(PREFERENCES, MODE_PRIVATE)',
+    'VpnService.prepare(this)',
+    'PrizrakVpnService.ACTION_START',
+    'PrizrakVpnService.ACTION_STOP',
+    'startForegroundService(intent)',
+):
+    if token not in activity:
+        raise SystemExit(f"Prizrak profile UI contract missing: {token}")
+if 'config_json' not in activity or 'Log.' in activity:
+    raise SystemExit("Prizrak profile must be persisted privately and never written to logs")
+if 'scripts/integrate-prizrak-ui.py "$ENGINE_DIR"' not in prepare:
+    raise SystemExit("Generated Android preparation must apply the Prizrak UI integration")
+if 'binding.prizrakButton.setOnClickListener' not in ui_patch:
+    raise SystemExit("Generated main screen must expose the Prizrak entry point")
+print("Prizrak profile import and main-screen integration contract passed.")
