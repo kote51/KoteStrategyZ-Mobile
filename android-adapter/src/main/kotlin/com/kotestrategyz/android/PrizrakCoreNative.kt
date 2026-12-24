@@ -1,15 +1,18 @@
 package com.kotestrategyz.android
 
+import android.net.VpnService
+
 /**
  * JNI facade for the isolated Prizrak process.
  *
- * start() returns null only when Core accepted startup. A non-null string is
- * an error. This facade is not a VpnService and must only be called by the
- * future dedicated Prizrak service after it owns a valid TUN descriptor.
+ * The service must publish a validated physical Network before Core opens
+ * outbound sockets. Native socket creation fails closed until registration.
  */
 class PrizrakCoreNative {
     external fun start(config: ByteArray): String?
     external fun stop(): String?
+    external fun registerUnderlay(vpnService: VpnService, networkId: Int, generation: Long)
+    external fun clearUnderlay(generation: Long)
 
     companion object {
         init {
