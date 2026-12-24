@@ -1,0 +1,124 @@
+diff --git a/listener/listener.go b/listener/listener.go
+index 37bcbebf34e31d190da21f20b6599c90ec32f8fb..0000000000000000000000000000000000000000 100644
+--- a/listener/listener.go
++++ b/listener/listener.go
+@@ -515,36 +515,43 @@ func ReCreateMixed(port int, tunnel C.Tunnel) {
+ 	log.Infoln("Mixed(http+socks) proxy listening at: %s", mixedListener.Address())
+ }
+ 
+-func ReCreateTun(tunConf LC.Tun, tunnel C.Tunnel) {
++// ReCreateTun applies a TUN configuration and returns startup/teardown errors.
++// A cached configuration is reusable only while its listener is still alive.
++func ReCreateTun(tunConf LC.Tun, tunnel C.Tunnel) error {
+ 	tunConf.Sort()
+ 
+ 	tunMux.Lock()
+-	defer func() {
+-		LastTunConf = tunConf
+-		tunMux.Unlock()
+-	}()
+-
+-	var err error
+-	defer func() {
+-		if err != nil {
+-			log.Errorln("Start TUN listening error: %s", err.Error())
+-			tunConf.Enable = false
+-		}
+-	}()
++	defer tunMux.Unlock()
+ 
+-	if tunConf.Equal(LastTunConf) {
+-		if tunLister != nil { // some default value in dialer maybe changed when config reload, reset at here
+-			tunLister.OnReload()
+-		}
+-		return
++	if shouldReuseTunListener(tunLister != nil, tunConf, LastTunConf) {
++		// Some default value in dialer may have changed when config reload.
++		tunLister.OnReload()
++		return nil
+ 	}
+ 
+-	closeTunListener()
++	if err := closeTunListener(); err != nil {
++		return fmt.Errorf("close previous TUN listener: %w", err)
++	}
+ 
+ 	if !tunConf.Enable {
+-		return
++		LastTunConf = tunConf
++		return nil
+ 	}
+ 
+ 	lister, err := sing_tun.New(tunConf, tunnel)
+ 	if err != nil {
+-		return
++		LastTunConf = LC.Tun{}
++		log.Errorln("Start TUN listening error: %s", err.Error())
++		return fmt.Errorf("start TUN listener: %w", err)
+ 	}
+ 	tunLister = lister
++	LastTunConf = tunConf
+ 
+ 	log.Infoln("[TUN] Tun adapter listening at: %s", tunLister.Address())
++	return nil
++}
++
++func shouldReuseTunListener(listenerExists bool, next, previous LC.Tun) bool {
++	return listenerExists && next.Equal(previous)
+ }
+ 
+ func PatchTunnel(tunnels []LC.Tunnel, tunnel C.Tunnel) {
+@@ -715,15 +722,23 @@ func portIsZero(addr string) bool {
+ 	return fmt.Sprintf("%s:%d", host, port)
+ }
+ 
+-func closeTunListener() {
++func closeTunListener() error {
++	var err error
+ 	if tunLister != nil {
+-		tunLister.Close()
++		err = tunLister.Close()
+ 		tunLister = nil
+ 	}
++	// The cached config must never outlive the listener it describes.
++	LastTunConf = LC.Tun{}
++	return err
+ }
+ 
+ func Cleanup() {
+-	closeTunListener()
++	if err := closeTunListener(); err != nil {
++		log.Errorln("Close TUN listener error: %s", err.Error())
++	}
+ }
+diff --git a/listener/tun_lifecycle_test.go b/listener/tun_lifecycle_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000
+--- /dev/null
++++ b/listener/tun_lifecycle_test.go
+@@ -0,0 +1,27 @@
++package listener
++
++import (
++	"testing"
++
++	LC "github.com/metacubex/mihomo/listener/config"
++)
++
++func TestShouldReuseTunListenerRequiresLiveListener(t *testing.T) {
++	var conf LC.Tun
++	conf.Enable = true
++
++	if shouldReuseTunListener(false, conf, conf) {
++		t.Fatal("must not reuse cached config when listener is absent")
++	}
++	if !shouldReuseTunListener(true, conf, conf) {
++		t.Fatal("must reuse an active listener with unchanged config")
++	}
++
++	changed := conf
++	changed.MTU++
++	if shouldReuseTunListener(true, changed, conf) {
++		t.Fatal("must recreate listener when config changes")
++	}
++}
