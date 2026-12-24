@@ -56,3 +56,32 @@ The command-line `main.go` is not an Android embedding API. A dedicated bridge a
 - No ByeDPI/ByeByeDPI changes or integration.
 - No changes to the existing production AWG backend during the prototype.
 - No app-version bump, `main` changes, or production-default switch.
+
+## Additional lifecycle audit — hard blocker before bridge implementation
+
+The pinned Core source was traced beyond the public entry points:
+
+- `hub.Parse(configBytes)` calls `executor.ParseWithBytes`, then `ApplyConfig`; this applies global Core state and calls `executor.ApplyConfig`, which updates DNS, listeners, TUN and other process-wide subsystems. It is not a narrow TUN start function.
+- `executor.Shutdown()` calls `listener.Cleanup()`, `tproxy.CleanupTProxyIPTables()` and fake-pool persistence. `listener.Cleanup()` closes and nils the global TUN listener, but does not reset the package-global `LastTunConf`.
+- `listener.ReCreateTun()` compares the new configuration with `LastTunConf` before checking whether the global listener is nil. If the config compares equal after shutdown, it returns without recreating the listener. If Android reuses the same descriptor number and the remaining TUN configuration is unchanged, a stop/start cycle can therefore leave the Core without a TUN listener.
+- `hub.Parse()` can return nil even when `listener.ReCreateTun()` logged a TUN startup error: the listener creation error is handled inside `ReCreateTun` and is not returned through `executor.ApplyConfig`. A successful Parse return is not a readiness signal.
+
+These findings block a naïve JNI wrapper around `hub.Parse` / `executor.Shutdown`. Before the bridge is considered startable, the pinned Core needs a narrow, reviewed lifecycle patch or an equivalent isolated process strategy that:
+1. reports TUN listener creation failure synchronously;
+2. serializes start/stop and rejects duplicate starts;
+3. guarantees shutdown closes the accepted FD exactly once;
+4. resets or otherwise invalidates the cached TUN configuration after shutdown;
+5. proves restart with the same config and a recycled descriptor number;
+6. prevents unrelated global listeners and platform-specific route setup from being started.
+
+Do not work around this by changing the descriptor number artificially or by leaking a process per start. Add deterministic tests against the pinned source before adding JNI.
+
+## Main-screen method selector
+
+The home screen should expose one concise **Methods / Методы подключения** entry. It opens three mutually exclusive methods:
+
+- **AmneziaWG** — current supported AWG VpnService/backend.
+- **Prizrak-Core** — experimental until all bridge, packet, and device gates pass; then its own settings/status screen.
+- **ByeDPI** — existing local DPI/VPN mode, unchanged.
+
+Only one VPN/TUN owner may be active at a time. Selecting a method must stop the currently active VPN owner and wait for confirmed teardown before starting another. ByeDPI's native engine and service remain untouched. MTProto Relay is a separate Telegram feature that follows the selected supported route; it is not a fourth VPN method and must not be presented as one.
