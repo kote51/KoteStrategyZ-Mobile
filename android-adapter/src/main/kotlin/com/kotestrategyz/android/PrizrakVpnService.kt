@@ -87,6 +87,7 @@ class PrizrakVpnService : VpnService() {
             ?: error("No validated physical Wi-Fi/cellular/Ethernet network is available")
         if (selected != initial) publishUnderlay(initial)
 
+        assertNoExistingVpnOwner()
         val tun = Builder()
             .setSession("KSZ Prizrak")
             .setMtu(TUN_MTU)
@@ -107,6 +108,21 @@ class PrizrakVpnService : VpnService() {
         }
         coreStarted = true
         Log.i(TAG, "Prizrak Core started with isolated TUN owner and physical underlay")
+    }
+
+
+    /**
+     * Never replace an already-running VPN. Android will revoke the previous
+     * owner when establish() succeeds, so Prizrak must refuse AWG/ByeDPI rather
+     * than silently taking their TUN slot.
+     */
+    private fun assertNoExistingVpnOwner() {
+        @Suppress("DEPRECATION")
+        val vpnPresent = connectivity.allNetworks.any { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        check(!vpnPresent) { "Another Android VPN currently owns the TUN slot" }
     }
 
     private fun buildTunConfig(source: String, fd: Int): ByteArray {
