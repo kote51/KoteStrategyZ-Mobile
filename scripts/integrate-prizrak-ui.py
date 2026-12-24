@@ -50,20 +50,20 @@ if 'android:id="@+id/prizrak_button"' not in source:
         app:layout_constraintVertical_bias="0.0"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />"""
-        awg_start = source.find('android:id="@+id/awg_button"')
-        awg_end = source.find('/>', awg_start)
-        awg_block = source[awg_start:awg_end]
-        if 'app:layout_constraintBottom_toTopOf="@id/footer_note"' in awg_block:
-            awg_block = awg_block.replace(
+        diagnostics_start = source.find('android:id="@+id/diagnostics_button"')
+        diagnostics_end = source.find('/>', diagnostics_start)
+        diagnostics_block = source[diagnostics_start:diagnostics_end]
+        if 'app:layout_constraintBottom_toTopOf="@id/footer_note"' in diagnostics_block:
+            diagnostics_block = diagnostics_block.replace(
                 'app:layout_constraintBottom_toTopOf="@id/footer_note"',
                 'app:layout_constraintBottom_toTopOf="@id/prizrak_button"', 1
             )
-            if 'app:layout_constraintVertical_bias=' not in awg_block:
-                awg_block += '\n        app:layout_constraintVertical_bias="0.0"'
-            source = source[:awg_start] + awg_block + source[awg_end:]
-            match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/awg_button"(?:(?!/>).)*/>)', source, re.S)
+            if 'app:layout_constraintVertical_bias=' not in diagnostics_block:
+                diagnostics_block += '\n        app:layout_constraintVertical_bias="0.0"'
+            source = source[:diagnostics_start] + diagnostics_block + source[diagnostics_end:]
+            match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/diagnostics_button"(?:(?!/>).)*/>)', source, re.S)
             if not match:
-                raise SystemExit("Prizrak UI: AWG button disappeared while patching constraints")
+                raise SystemExit("Prizrak UI: diagnostics button disappeared while patching constraints")
     source = source[:match.end()] + button + source[match.end():]
     layout.write_text(source, encoding="utf-8")
 
