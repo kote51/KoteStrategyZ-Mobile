@@ -1,11 +1,11 @@
 //go:build android && cgo
 
-// Package main exposes a narrow C ABI for the isolated Android Prizrak process.
-// Socket creation remains fail-closed until the JNI underlay callback is installed.
+// Package main exposes the isolated Android Prizrak process C ABI.
 package main
 
 /*
 #include <stdlib.h>
+int KSZAndroidProtectBindSocket(int fd);
 */
 import "C"
 
@@ -28,6 +28,22 @@ var (
 	running bool
 )
 
+func androidSocketHook(network, address string, raw syscall.RawConn) error {
+	if raw == nil {
+		return fmt.Errorf("KSZ Prizrak: missing raw socket control for %s %s", network, address)
+	}
+	var callbackErr error
+	if err := raw.Control(func(fd uintptr) {
+		result := C.KSZAndroidProtectBindSocket(C.int(fd))
+		if result != 0 {
+			callbackErr = fmt.Errorf("KSZ Prizrak protect/bind failed (%d) for %s %s", int(result), network, address)
+		}
+	}); err != nil {
+		return fmt.Errorf("KSZ Prizrak socket control: %w", err)
+	}
+	return callbackErr
+}
+
 //export KSZPrizrakCoreStart
 func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	if configPtr == nil || configLen <= 0 || int(configLen) > maxConfigBytes {
@@ -46,13 +62,12 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	if cfg.General == nil || !cfg.General.Tun.Enable || cfg.General.Tun.FileDescriptor <= 0 {
 		return C.CString("Android TUN must be enabled with a valid file-descriptor")
 	}
-	// Until JNI registers protect()+bindSocket(), no Core outbound socket may
-	// silently escape through Android's process-default route.
-	dialer.DefaultSocketHook = func(network, address string, _ syscall.RawConn) error {
-		return fmt.Errorf("KSZ Prizrak underlay callback unavailable for %s", network)
-	}
+	// The callback itself rejects requests until the service publishes a physical
+	// Network. There is deliberately no process-default-network fallback.
+	dialer.DefaultSocketHook = androidSocketHook
 	if err = hub.Parse(data); err != nil {
 		executor.Shutdown()
+		dialer.DefaultSocketHook = nil
 		return C.CString(fmt.Sprintf("start Core: %v", err))
 	}
 	running = true
