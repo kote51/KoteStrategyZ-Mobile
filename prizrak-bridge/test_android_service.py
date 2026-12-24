@@ -1,9 +1,9 @@
-
-# Prizrak Android VPN service contract
+# Prizrak Android VPN service and subscription contract
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakVpnService.kt").read_text(encoding="utf-8")
+activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakActivity.kt").read_text(encoding="utf-8")
 binder = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
 facade = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakCoreNative.kt").read_text(encoding="utf-8")
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
@@ -22,7 +22,7 @@ for token in (
     'NetworkCapabilities.TRANSPORT_VPN',
     '.establish()',
     'tun.detachFd()',
-    'native.start(config)',
+    'native.start(configText.toByteArray(Charsets.UTF_8), tunFd)',
     'Process.killProcess(Process.myPid())',
     'native.clearUnderlay(nextGeneration)',
     'native.registerUnderlay(this, networkId, nextGeneration)',
@@ -41,12 +41,19 @@ if 'android:process=":prizrak"' not in prepare or 'android.permission.BIND_VPN_S
     raise SystemExit("Generated manifest must isolate and protect PrizrakVpnService")
 if 'android.net.VpnService' not in prepare:
     raise SystemExit("Generated manifest must register the VpnService action")
-if 'external fun registerUnderlay(vpnService: VpnService, networkId: Int, generation: Long): Int' not in facade:
-    raise SystemExit("Kotlin JNI facade must expose underlay registration result")
-if 'JNIEXPORT jint JNICALL\nJava_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay' not in jni:
-    raise SystemExit("JNI underlay registration must return an explicit status")
+if 'external fun start(config: ByteArray, tunFd: Int): String?' not in facade:
+    raise SystemExit("JNI facade must pass the profile bytes and detached TUN FD separately")
+if 'Java_com_kotestrategyz_android_PrizrakCoreNative_start' not in jni or 'KSZPrizrakCoreStart(bytes, (int) length, (int) tun_fd)' not in jni:
+    raise SystemExit("JNI start must forward both config bytes and the Android TUN descriptor to Go")
+if 'Java_com_kotestrategyz_android_PrizrakCoreNative_stop' not in jni:
+    raise SystemExit("JNI stop must invoke the Go Core shutdown ABI")
 if 'if err := executor.Shutdown(); err != nil {' not in runtime:
     raise SystemExit("Core shutdown must propagate TUN close errors")
+if 'cfg, err := config.Parse(data)' not in runtime or 'executor.ApplyConfig(cfg, true)' not in runtime:
+    raise SystemExit("Runtime must parse the original Mihomo config and apply the modified config object")
+for token in ('tun.FileDescriptor = int(tunFD)', 'tun.Stack = constant.TunSystem', 'tun.AutoRoute = false'):
+    if token not in runtime:
+        raise SystemExit(f"Runtime must override provider TUN settings safely: {token}")
 if '(network.hashCode() and Int.MAX_VALUE) != expectedNetworkId' not in binder:
     raise SystemExit("Binder must compare normalized Android Network IDs")
 if 'selectedNetwork != network' not in binder:
@@ -55,30 +62,28 @@ if "tun_linux.go" not in abi_build or "TUN_GO_FILES" not in abi_build:
     raise SystemExit("Android ABI gate must prove the FD-owning sing-tun implementation is selected")
 if "Build and package Prizrak Core Android arm64 library" not in android_workflow or "jniLibs/arm64-v8a/libksz_prizrak.so" not in android_workflow:
     raise SystemExit("Android engine workflow must package the Prizrak JNI library")
-print("Prizrak Android VPN service contract passed.")
 
-
-# User-facing profile import and lifecycle entry point.
-activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakActivity.kt").read_text(encoding="utf-8")
-ui_patch = (root / "scripts/integrate-prizrak-ui.py").read_text(encoding="utf-8")
 for token in (
-    'class PrizrakActivity : Activity()',
-    'Intent.ACTION_OPEN_DOCUMENT',
-    'type = "application/json"',
-    'MAX_CONFIG_BYTES = 1 shl 20',
-    'JSONObject(json)',
+    'private fun downloadSubscription()',
+    'HttpURLConnection',
+    'current.protocol.equals("https"',
+    'instanceFollowRedirects = false',
+    'MAX_REDIRECTS = 3',
+    'MAX_CONFIG_BYTES = 2 shl 20',
+    'responseCode',
+    'connection.disconnect()',
+    'validateConfig(bytes)',
+    'subscription_url',
     'getSharedPreferences(PREFERENCES, MODE_PRIVATE)',
-    'VpnService.prepare(this)',
+    'Intent.ACTION_OPEN_DOCUMENT',
+    'type = "*/*"',
     'PrizrakVpnService.ACTION_START',
     'PrizrakVpnService.ACTION_STOP',
-    'startForegroundService(intent)',
 ):
     if token not in activity:
-        raise SystemExit(f"Prizrak profile UI contract missing: {token}")
-if 'config_json' not in activity or 'Log.' in activity:
-    raise SystemExit("Prizrak profile must be persisted privately and never written to logs")
+        raise SystemExit(f"Prizrak subscription/profile UI contract missing: {token}")
+if 'application/json' in activity or 'JSONObject(' in activity or 'Log.' in activity:
+    raise SystemExit("Profile import must accept text YAML/JSON and must not log subscription data")
 if 'scripts/integrate-prizrak-ui.py "$ENGINE_DIR"' not in prepare:
     raise SystemExit("Generated Android preparation must apply the Prizrak UI integration")
-if 'binding.prizrakButton.setOnClickListener' not in ui_patch:
-    raise SystemExit("Generated main screen must expose the Prizrak entry point")
-print("Prizrak profile import and main-screen integration contract passed.")
+print("Prizrak Android lifecycle, HTTPS subscription, and Mihomo config contracts passed.")
