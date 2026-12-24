@@ -71,7 +71,7 @@ for token in (
     'setRequestProperty("User-Agent", "prizrak-box/1.0")',
     'MAX_REDIRECTS = 3',
     'MAX_CONFIG_BYTES = 2 shl 20',
-    'responseCode',
+    'responseCode',\n    'getHeaderField("Prizrak-Routing")',\n    'Получена подписка из отдельных ключей',\n    'сборка routing/template ещё не поддерживается',
     'connection.disconnect()',
     'validateConfig(bytes)',
     'subscription_url',
