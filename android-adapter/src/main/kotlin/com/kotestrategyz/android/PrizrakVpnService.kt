@@ -90,12 +90,12 @@ class PrizrakVpnService : VpnService() {
         val tun = Builder()
             .setSession("KSZ Prizrak")
             .setMtu(TUN_MTU)
-            .addAddress(IPV4_TUN_ADDRESS, 30)
-            .addAddress(IPV6_TUN_ADDRESS, 126)
-            .addRoute("0.0.0.0", 0)
-            .addRoute("::", 0)
-            .addDnsServer(IPV4_DNS_ADDRESS)
-            .addDnsServer(IPV6_DNS_ADDRESS)
+            .addAddress(java.net.InetAddress.getByName(IPV4_TUN_ADDRESS), 30)
+            .addAddress(java.net.InetAddress.getByName(IPV6_TUN_ADDRESS), 126)
+            .addRoute(java.net.InetAddress.getByName("0.0.0.0"), 0)
+            .addRoute(java.net.InetAddress.getByName("::"), 0)
+            .addDnsServer(java.net.InetAddress.getByName(IPV4_DNS_ADDRESS))
+            .addDnsServer(java.net.InetAddress.getByName(IPV6_DNS_ADDRESS))
             .establish() ?: error("VpnService.Builder.establish() returned null")
 
         // detachFd transfers ownership; this service must never close this raw FD.
