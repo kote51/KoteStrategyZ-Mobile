@@ -51,6 +51,8 @@ for token in (
     "connectedPacketConn",
     "WriteTo(p []byte, addr net.Addr)",
     "addr.String() != c.RemoteAddr().String()",
+    "TestListenConnectedPacketHooksAndVerifiesBeforePayload",
+    "first-packet",
 ):
     if token not in packet_patch:
         raise SystemExit(f"Connected ListenPacket verification patch missing: {token}")
