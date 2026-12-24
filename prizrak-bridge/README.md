@@ -2,7 +2,7 @@
 
 This is the first isolated implementation slice, **not an integrated Prizrak-Core
 runtime**. It contains a Go lifecycle supervisor and deterministic contract tests.
-No Android JNI symbols, Core dependency, TUN implementation, or app UI is wired yet.
+A C ABI start/stop entry point now validates bounded config input and requires the Android TUN file descriptor. It invokes the pinned Core lifecycle. The ABI deliberately installs a fail-closed socket hook until JNI supplies Android protect()+bindSocket(); therefore outbound traffic cannot work yet. No JNI symbols, Android service, or app UI is wired yet.
 
 ## Ownership contract
 
