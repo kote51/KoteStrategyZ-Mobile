@@ -167,6 +167,26 @@ impl GenerationFence {
     }
 }
 
+/// IPv6 address admission parity with Kotlin MtProtoIpv6AddressPolicy.
+/// The caller supplies the address bytes from the selected physical Network.
+pub fn is_global_unicast_ipv6(address: [u8; 16]) -> bool {
+    let first = address[0];
+    let in_global_unicast_range = (first & 0xe0) == 0x20; // 2000::/3
+    let unique_local = (first & 0xfe) == 0xfc; // fc00::/7
+    let unspecified = address.iter().all(|byte| *byte == 0);
+    let loopback = address[..15].iter().all(|byte| *byte == 0) && address[15] == 1;
+    let multicast = first == 0xff;
+    let link_local = first == 0xfe && (address[1] & 0xc0) == 0x80; // fe80::/10
+    let site_local = first == 0xfe && (address[1] & 0xc0) == 0xc0; // deprecated fec0::/10
+    in_global_unicast_range
+        && !unique_local
+        && !unspecified
+        && !loopback
+        && !multicast
+        && !link_local
+        && !site_local
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +277,32 @@ mod tests {
             retain_auto_route(UpstreamRoute::PhysicalNetwork, "net:2", true, Some("awg:1"), true, Some("net:3")),
             None
         );
+    }
+
+    #[test]
+    fn ipv6_policy_admits_global_unicast_only() {
+        let google_dns = [0x20, 0x01, 0x48, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x88, 0x88];
+        assert!(is_global_unicast_ipv6(google_dns));
+    }
+
+    #[test]
+    fn ipv6_policy_rejects_non_global_ranges() {
+        let unspecified = [0; 16];
+        let mut loopback = [0; 16];
+        loopback[15] = 1;
+        let mut link_local = [0; 16];
+        link_local[0] = 0xfe;
+        link_local[1] = 0x80;
+        let mut unique_local = [0; 16];
+        unique_local[0] = 0xfd;
+        let mut multicast = [0; 16];
+        multicast[0] = 0xff;
+        let mut site_local = [0; 16];
+        site_local[0] = 0xfe;
+        site_local[1] = 0xc0;
+        for address in [unspecified, loopback, link_local, unique_local, multicast, site_local] {
+            assert!(!is_global_unicast_ipv6(address));
+        }
     }
 
     #[test]
