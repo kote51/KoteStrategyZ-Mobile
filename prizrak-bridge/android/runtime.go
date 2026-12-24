@@ -5,19 +5,17 @@
 package main
 
 /*
-#include <stdint.h>
 #include <stdlib.h>
 */
 import "C"
 
 import (
-	"errors"
 	"fmt"
-	"strings"
 	"sync"
+	"syscall"
 	"unsafe"
 
-	"github.com/metacubex/mihomo/component/dialer"\n\t"syscall"
+	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
@@ -29,10 +27,6 @@ var (
 	runtimeMu sync.Mutex
 	running bool
 )
-
-func failClosedSocketHook(network, address string, _ interface{ Control(func(uintptr)) error }) error {
-	return errors.New("KSZ Prizrak underlay socket callback is not installed")
-}
 
 //export KSZPrizrakCoreStart
 func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
@@ -49,7 +43,7 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	if err != nil {
 		return C.CString(fmt.Sprintf("parse config: %v", err))
 	}
-	if cfg.General == nil || !cfg.General.Tun.Enable || cfg.General.Tun.FileDescriptor <= 0 {
+	if !cfg.General.Tun.Enable || cfg.General.Tun.FileDescriptor <= 0 {
 		return C.CString("Android TUN must be enabled with a valid file-descriptor")
 	}
 	// Until JNI registers protect()+bindSocket(), no Core outbound socket may
@@ -80,7 +74,9 @@ func KSZPrizrakCoreStop() *C.char {
 
 //export KSZPrizrakCoreFreeString
 func KSZPrizrakCoreFreeString(value *C.char) {
-	if value != nil { C.free(unsafe.Pointer(value)) }
+	if value != nil {
+		C.free(unsafe.Pointer(value))
+	}
 }
 
 func main() {}
