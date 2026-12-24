@@ -32,6 +32,7 @@ class PrizrakVpnService : VpnService() {
     private lateinit var native: PrizrakCoreNative
     private val candidates = ConcurrentHashMap<Network, NetworkCapabilities>()
     private val generation = AtomicLong(0L)
+    private val underlayLock = Any()
     @Volatile private var selected: Network? = null
     @Volatile private var callback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var coreStarted = false
@@ -205,10 +206,10 @@ class PrizrakVpnService : VpnService() {
         }.thenBy { it.toString() }).firstOrNull()
     }
 
-    private fun reselectUnderlay() {
-        if (stopping || !::native.isInitialized) return
+    private fun reselectUnderlay() = synchronized(underlayLock) {
+        if (stopping || !::native.isInitialized) return@synchronized
         val next = choosePhysicalNetwork()
-        if (next == selected) return
+        if (next == selected) return@synchronized
         if (next == null) {
             val nextGeneration = generation.incrementAndGet()
             KszPhysicalNetworkSocketBinder.clearSelectedNetwork(nextGeneration)
@@ -220,7 +221,7 @@ class PrizrakVpnService : VpnService() {
         }
     }
 
-    private fun publishUnderlay(network: Network) {
+    private fun publishUnderlay(network: Network) = synchronized(underlayLock) {
         val nextGeneration = generation.incrementAndGet()
         val result = KszPhysicalNetworkSocketBinder.publishSelectedNetwork(
             connectivity, network, nextGeneration,
@@ -244,8 +245,8 @@ class PrizrakVpnService : VpnService() {
         Log.i(TAG, "Prizrak underlay selected networkId=$networkId generation=$nextGeneration")
     }
 
-    private fun stopCoreAndVpn() {
-        if (stopping) return
+    private fun stopCoreAndVpn() = synchronized(underlayLock) {
+        if (stopping) return@synchronized
         stopping = true
         runCatching { callback?.let(connectivity::unregisterNetworkCallback) }
         callback = null
@@ -256,7 +257,7 @@ class PrizrakVpnService : VpnService() {
         if (coreStarted) {
             val stopError = native.stop()
             if (stopError != null) {
-                Log.e(TAG, "Core shutdown did not confirm TUN close: $stopError; killing isolated process")
+                Log.e(TAG, "Core shutdown did not confirm TUN close: $stopError; killing dedicated process")
                 Process.killProcess(Process.myPid())
             }
             coreStarted = false
