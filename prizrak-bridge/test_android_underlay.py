@@ -12,6 +12,8 @@ for token in (
     "func androidSocketHook(",
     "raw.Control(func(fd uintptr)",
     "C.KSZAndroidProtectBindSocket(C.int(fd))",
+    "func androidSocketVerifier(raw syscall.RawConn) error",
+    "C.KSZAndroidVerifySocketSource(C.int(fd))",
     "dialer.DefaultSocketHook = androidSocketHook",
     "callbackErr = fmt.Errorf(",
 ):
@@ -26,6 +28,8 @@ for token in (
     "Java_com_kotestrategyz_android_PrizrakCoreNative_clearUnderlay",
     '"protectAndBindSocketFd", "(Landroid/net/VpnService;IIJ)I"',
     "int KSZAndroidProtectBindSocket(int fd)",
+    "int KSZAndroidVerifySocketSource(int fd)",
+    '"verifySocketSourceFd", "(IIJ)I"',
     "CallStaticIntMethod",
     "AttachCurrentThread",
     "g_generation",
@@ -33,6 +37,13 @@ for token in (
 ):
     if token not in jni:
         raise SystemExit(f"JNI bridge contract missing: {token}")
+patch = (root / "patches/prizrak-core/0004-verify-connected-socket-source.py").read_text(encoding="utf-8")
+build = (root / "scripts/build-prizrak-android-abi.sh").read_text(encoding="utf-8")
+for token in ("DefaultSocketVerifier", "syscall.Conn", "rawConn.SyscallConn()", "custom net dialer is not permitted", "DefaultSocketVerifier(raw)"):
+    if token not in patch:
+        raise SystemExit(f"Post-connect source-verification patch missing: {token}")
+if "0004-verify-connected-socket-source.py" not in build:
+    raise SystemExit("Android ABI build must apply the post-connect source-verification patch")
 if "bindProcessToNetwork" in jni:
     raise SystemExit("Prizrak must not alter Android process-wide routing")
 
