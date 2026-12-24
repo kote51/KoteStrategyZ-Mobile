@@ -16,9 +16,10 @@ diff --git a/listener/listener.go b/listener/listener.go
 diff --git a/hub/executor/executor.go b/hub/executor/executor.go
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
-@@ -539,7 +539,16 @@ func Shutdown() {
+@@ -539,7 +539,16 @@
 -func Shutdown() {
 -	listener.Cleanup()
++func Shutdown() error {
 +	// Serialize teardown with ApplyConfig. Both operations mutate the same
 +	// process-global Core state and must never overlap.
 +	mux.Lock()
