@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
 jobs:
   arm64-shared-library:
     runs-on: ubuntu-latest
@@ -28,9 +32,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22.x"
-      - uses: android-actions/setup-android@v3
       - name: Install pinned Android NDK
-        run: sdkmanager "ndk;26.1.10909125"
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "ndk;26.1.10909125"
       - name: Build patched Prizrak-Core as Android arm64 shared library
         env:
           PRIZRAK_BUILD_DIR: ${{ runner.temp }}/ksz-prizrak-android-abi
