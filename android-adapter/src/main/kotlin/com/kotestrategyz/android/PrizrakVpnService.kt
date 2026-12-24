@@ -1,0 +1,293 @@
+package com.kotestrategyz.android
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.VpnService
+import android.os.Build
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.util.Log
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Isolated Prizrak VPN owner. It is intentionally not exposed in the UI until
+ * the complete packet-flow and device-acceptance gates have passed.
+ *
+ * The service owns the Android VPN slot and the :prizrak process owns Core.
+ * The established TUN descriptor is detached and transferred to Core exactly
+ * once; Core shutdown closes it. If shutdown cannot be confirmed, process death
+ * is the final kernel-enforced descriptor cleanup boundary.
+ */
+class PrizrakVpnService : VpnService() {
+    private lateinit var connectivity: ConnectivityManager
+    private lateinit var native: PrizrakCoreNative
+    private val candidates = ConcurrentHashMap<Network, NetworkCapabilities>()
+    private val generation = AtomicLong(0L)
+    @Volatile private var selected: Network? = null
+    @Volatile private var callback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var coreStarted = false
+    @Volatile private var stopping = false
+
+    override fun onBind(intent: Intent?): IBinder? = super.onBind(intent)
+
+    override fun onCreate() {
+        super.onCreate()
+        connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        native = PrizrakCoreNative()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopCoreAndVpn()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                startForeground(NOTIFICATION_ID, notification())
+                val config = intent.getStringExtra(EXTRA_CONFIG_JSON)
+                if (config.isNullOrBlank() || config.length > MAX_CONFIG_CHARS) {
+                    Log.e(TAG, "Refusing Prizrak start: missing or oversized Core config")
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                if (!coreStarted) {
+                    try {
+                        startCoreAndVpn(config)
+                    } catch (failure: Throwable) {
+                        if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+                        Log.e(TAG, "Prizrak startup failed; terminating isolated process", failure)
+                        // Core may have partially acquired the TUN. Process death
+                        // closes every descriptor even when startup failed mid-apply.
+                        Process.killProcess(Process.myPid())
+                    }
+                }
+                return START_NOT_STICKY
+            }
+            else -> {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+        }
+    }
+
+    private fun startCoreAndVpn(configJson: String) {
+        check(VpnService.prepare(this) == null) { "Android VPN permission has not been granted" }
+        registerPhysicalNetworkCallback()
+        val initial = choosePhysicalNetwork()
+            ?: error("No validated physical Wi-Fi/cellular/Ethernet network is available")
+        publishUnderlay(initial)
+
+        val tun = Builder()
+            .setSession("KSZ Prizrak")
+            .setMtu(TUN_MTU)
+            .addAddress(IPV4_TUN_ADDRESS, 30)
+            .addAddress(IPV6_TUN_ADDRESS, 126)
+            .addRoute("0.0.0.0", 0)
+            .addRoute("::", 0)
+            .addDnsServer(IPV4_DNS_ADDRESS)
+            .addDnsServer(IPV6_DNS_ADDRESS)
+            .establish() ?: error("VpnService.Builder.establish() returned null")
+
+        // detachFd transfers ownership; this service must never close this raw FD.
+        val tunFd = tun.detachFd()
+        val config = buildTunConfig(configJson, tunFd)
+        val startError = native.start(config)
+        if (startError != null) {
+            error("Prizrak Core rejected startup: $startError")
+        }
+        coreStarted = true
+        Log.i(TAG, "Prizrak Core started with isolated TUN owner and physical underlay")
+    }
+
+    private fun buildTunConfig(source: String, fd: Int): ByteArray {
+        val root = JSONObject(source)
+        val tun = root.optJSONObject("tun") ?: JSONObject()
+        tun.put("enable", true)
+        tun.put("stack", "system")
+        tun.put("file-descriptor", fd)
+        tun.put("mtu", TUN_MTU)
+        tun.put("auto-route", false)
+        tun.put("auto-detect-interface", false)
+        tun.put("auto-redirect", false)
+        tun.put("inet4-address", org.json.JSONArray().put("$IPV4_TUN_ADDRESS/30"))
+        tun.put("inet6-address", org.json.JSONArray().put("$IPV6_TUN_ADDRESS/126"))
+        tun.put("dns-hijack", org.json.JSONArray())
+        root.put("tun", tun)
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun registerPhysicalNetworkCallback() {
+        @Suppress("DEPRECATION")
+        connectivity.allNetworks.forEach { updateCandidate(it) }
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = refreshCandidate(network)
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (isPhysicalValidated(caps)) candidates[network] = caps else candidates.remove(network)
+                reselectUnderlay()
+            }
+            override fun onLinkPropertiesChanged(network: Network, properties: android.net.LinkProperties) {
+                reselectUnderlay()
+            }
+            override fun onLost(network: Network) {
+                candidates.remove(network)
+                reselectUnderlay()
+            }
+        }
+        callback = cb
+        connectivity.registerNetworkCallback(
+            NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+            cb,
+        )
+        reselectUnderlay()
+    }
+
+    private fun refreshCandidate(network: Network) {
+        updateCandidate(network)
+        reselectUnderlay()
+    }
+
+    private fun updateCandidate(network: Network) {
+        val caps = connectivity.getNetworkCapabilities(network)
+        if (caps != null && isPhysicalValidated(caps) &&
+            connectivity.getLinkProperties(network)?.linkAddresses?.isNotEmpty() == true
+        ) candidates[network] = caps else candidates.remove(network)
+    }
+
+    private fun isPhysicalValidated(caps: NetworkCapabilities): Boolean =
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+
+    private fun choosePhysicalNetwork(): Network? {
+        val current = selected
+        if (current != null && candidates.containsKey(current) &&
+            connectivity.getLinkProperties(current)?.linkAddresses?.isNotEmpty() == true
+        ) return current
+        val active = connectivity.activeNetwork
+        if (active != null && candidates.containsKey(active)) return active
+        return candidates.keys.sortedBy { network ->
+            val caps = candidates[network]
+            when {
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 0
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 1
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2
+                else -> 3
+            }
+        }.firstOrNull()
+    }
+
+    private fun reselectUnderlay() {
+        if (stopping || !::native.isInitialized) return
+        val next = choosePhysicalNetwork()
+        if (next == selected) return
+        if (next == null) {
+            val nextGeneration = generation.incrementAndGet()
+            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(nextGeneration)
+            native.clearUnderlay(nextGeneration)
+            selected = null
+            Log.w(TAG, "No validated physical underlay; Core sockets are fail-closed")
+        } else {
+            publishUnderlay(next)
+        }
+    }
+
+    private fun publishUnderlay(network: Network) {
+        val nextGeneration = generation.incrementAndGet()
+        val result = KszPhysicalNetworkSocketBinder.publishSelectedNetwork(
+            connectivity, network, nextGeneration,
+        )
+        if (result != KszPhysicalNetworkSocketBinder.OK) {
+            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(generation.incrementAndGet())
+            native.clearUnderlay(generation.get())
+            selected = null
+            error("Physical underlay rejected by binder (result=$result)")
+        }
+        val networkId = network.hashCode() and Int.MAX_VALUE
+        native.registerUnderlay(this, networkId, nextGeneration)
+        selected = network
+        Log.i(TAG, "Prizrak underlay selected networkId=$networkId generation=$nextGeneration")
+    }
+
+    private fun stopCoreAndVpn() {
+        if (stopping) return
+        stopping = true
+        runCatching { callback?.let(connectivity::unregisterNetworkCallback) }
+        callback = null
+        candidates.clear()
+        val nextGeneration = generation.incrementAndGet()
+        runCatching { KszPhysicalNetworkSocketBinder.clearSelectedNetwork(nextGeneration) }
+        runCatching { native.clearUnderlay(nextGeneration) }
+        if (coreStarted) {
+            val stopError = native.stop()
+            if (stopError != null) {
+                Log.e(TAG, "Core shutdown did not confirm TUN close: $stopError; killing isolated process")
+                Process.killProcess(Process.myPid())
+            }
+            coreStarted = false
+        }
+        selected = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onRevoke() {
+        stopCoreAndVpn()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        stopCoreAndVpn()
+        super.onDestroy()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "KSZ Prizrak", NotificationManager.IMPORTANCE_LOW),
+            )
+        }
+    }
+
+    private fun notification(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder.setContentTitle("KSZ · Prizrak")
+            .setContentText("Изолированный сетевой движок активен")
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        const val ACTION_START = "com.kotestrategyz.android.PRIZRAK_START"
+        const val ACTION_STOP = "com.kotestrategyz.android.PRIZRAK_STOP"
+        const val EXTRA_CONFIG_JSON = "com.kotestrategyz.android.PRIZRAK_CONFIG_JSON"
+        private const val TAG = "KSZ-Prizrak"
+        private const val CHANNEL_ID = "ksz_prizrak"
+        private const val NOTIFICATION_ID = 7304
+        private const val MAX_CONFIG_CHARS = 1 shl 20
+        private const val TUN_MTU = 1500
+        private const val IPV4_TUN_ADDRESS = "10.77.0.1"
+        private const val IPV6_TUN_ADDRESS = "fd77:77::1"
+        private const val IPV4_DNS_ADDRESS = "10.77.0.2"
+        private const val IPV6_DNS_ADDRESS = "fd77:77::2"
+    }
+}
