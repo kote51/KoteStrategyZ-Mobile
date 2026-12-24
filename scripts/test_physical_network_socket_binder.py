@@ -28,8 +28,8 @@ required = (
     "duplicate.use { pfd ->",
     "bindSocket(connectivity, pfd.fileDescriptor, expectedNetworkId, expectedGeneration)",
     "FD_DUPLICATION_FAILED = -7",
-    "verifySourceAddress(\n                    connectivity,\n                    socketAddress.address,\n                    expectedNetworkId,\n                    expectedGeneration,\n                )",
-    "Binding success alone is not proof that the kernel selected",
+    "This hook runs before connect()",
+    "verifySocketSourceFd() must be invoked after connect succeeds.",
 )
 for token in required:
     if token not in source:
