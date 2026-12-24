@@ -11,17 +11,19 @@ root = Path(sys.argv[1])
 layout = root / "app/src/main/res/layout/activity_main.xml"
 source = layout.read_text(encoding="utf-8")
 if 'android:id="@+id/prizrak_button"' not in source:
-    match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/awg_button"(?:(?!/>).)*/>)', source, re.S)
+    # Put Prizrak on a separate row below diagnostics, never adjacent to AWG.
+    match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/diagnostics_button"(?:(?!/>).)*/>)', source, re.S)
     if not match:
-        raise SystemExit("Prizrak UI: could not locate the existing AWG button")
+        raise SystemExit("Prizrak UI: could not locate the diagnostics button")
     if "<ScrollView" in source:
         button = """
         <com.google.android.material.button.MaterialButton
             android:id="@+id/prizrak_button"
             android:layout_width="match_parent"
             android:layout_height="54dp"
-            android:layout_marginTop="10dp"
-            android:text="Prizrak Core · импорт / подключить"
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="8dp"
+            android:text="Prizrak Core" · импорт / подключить"
             android:textAllCaps="false"
             android:textColor="#F4F8FC"
             android:textSize="14sp"
@@ -43,7 +45,7 @@ if 'android:id="@+id/prizrak_button"' not in source:
         android:textStyle="bold"
         app:backgroundTint="#24415A"
         app:cornerRadius="16dp"
-        app:layout_constraintTop_toBottomOf="@id/awg_button"
+        app:layout_constraintTop_toBottomOf="@id/diagnostics_button"
         app:layout_constraintBottom_toTopOf="@id/footer_note"
         app:layout_constraintVertical_bias="0.0"
         app:layout_constraintStart_toStartOf="parent"
