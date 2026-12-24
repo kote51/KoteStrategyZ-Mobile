@@ -53,6 +53,6 @@ if "ParcelFileDescriptor.fromFd(fd)" not in protect or "duplicate.use" not in pr
     raise SystemExit("Android callback must duplicate and close only the duplicate FD")
 if "Os.getsockname(" in protect or "verifySourceAddress(" in protect:
     raise SystemExit("Source verification must not run in the pre-connect hook")
-if "selectedNetwork ?: return NETWORK_UNAVAILABLE" not in binder:
+if "selectedNetwork ?: return@synchronized NETWORK_UNAVAILABLE" not in binder:
     raise SystemExit("Missing selected Network must fail closed")
 print("Prizrak Go/JNI/Android underlay bridge contract passed.")
