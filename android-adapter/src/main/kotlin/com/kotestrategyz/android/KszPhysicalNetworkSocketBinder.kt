@@ -1,6 +1,7 @@
 package com.kotestrategyz.android
 
 import android.net.ConnectivityManager
+import android.net.VpnService
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -29,6 +30,7 @@ object KszPhysicalNetworkSocketBinder {
     const val BIND_FAILED = -5
     const val SOURCE_NOT_ON_NETWORK = -6
     const val FD_DUPLICATION_FAILED = -7
+    const val PROTECT_FAILED = -8
 
     private val lock = Any()
     @Volatile private var selectedNetwork: Network? = null
@@ -109,6 +111,53 @@ object KszPhysicalNetworkSocketBinder {
         }
         if (!stillValidated(connectivity, network)) return@synchronized NETWORK_NOT_VALIDATED
         OK
+    }
+
+    /**
+     * Protect a Core-owned outbound socket from this VpnService, then bind it to
+     * the currently published physical Network. The duplicate refers to the
+     * same kernel socket; only the duplicate descriptor is closed here.
+     *
+     * Call only inside the Prizrak VpnService process, where both this service
+     * and the selected-network publication are local. Any failure is terminal:
+     * the native caller must close its original FD and must not retry on default.
+     */
+    @JvmStatic
+    fun protectAndBindSocketFd(
+        vpnService: VpnService,
+        fd: Int,
+        expectedNetworkId: Int,
+        expectedGeneration: Long,
+    ): Int {
+        if (fd < 0) return BIND_FAILED
+        val connectivity = selectedConnectivity ?: return NETWORK_UNAVAILABLE
+        val duplicate = try {
+            ParcelFileDescriptor.fromFd(fd)
+        } catch (_: IOException) {
+            return FD_DUPLICATION_FAILED
+        } catch (_: RuntimeException) {
+            return FD_DUPLICATION_FAILED
+        }
+        return try {
+            duplicate.use { pfd ->
+                val protected = try {
+                    vpnService.protect(pfd.fd)
+                } catch (_: RuntimeException) {
+                    false
+                }
+                if (!protected) return@use PROTECT_FAILED
+                bindSocket(
+                    connectivity,
+                    pfd.fileDescriptor,
+                    expectedNetworkId,
+                    expectedGeneration,
+                )
+            }
+        } catch (_: IOException) {
+            BIND_FAILED
+        } catch (_: RuntimeException) {
+            BIND_FAILED
+        }
     }
 
     /**
