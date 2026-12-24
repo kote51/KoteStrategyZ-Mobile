@@ -67,7 +67,7 @@ for token in (
     'private fun downloadSubscription()',
     'HttpURLConnection',
     'current.protocol.equals("https"',
-    'instanceFollowRedirects = false',
+    'instanceFollowRedirects = false',\n    'setRequestProperty("User-Agent", "prizrak-box/1.0")',
     'MAX_REDIRECTS = 3',
     'MAX_CONFIG_BYTES = 2 shl 20',
     'responseCode',
