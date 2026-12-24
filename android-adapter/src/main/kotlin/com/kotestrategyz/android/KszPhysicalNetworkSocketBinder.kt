@@ -93,7 +93,7 @@ object KszPhysicalNetworkSocketBinder {
     ): Int = synchronized(lock) {
         val network = selectedNetwork ?: return@synchronized NETWORK_UNAVAILABLE
         if (expectedGeneration != selectedGeneration) return@synchronized STALE_GENERATION
-        if (expectedNetworkId != selectedNetworkId || network.hashCode() != expectedNetworkId) {
+        if (expectedNetworkId != selectedNetworkId || (network.hashCode() and Int.MAX_VALUE) != expectedNetworkId) {
             return@synchronized NETWORK_MISMATCH
         }
         if (!descriptor.valid()) return@synchronized BIND_FAILED
@@ -106,7 +106,7 @@ object KszPhysicalNetworkSocketBinder {
             return@synchronized BIND_FAILED
         }
         // Re-check after the platform call. A stale descriptor is never accepted.
-        if (expectedGeneration != selectedGeneration || selectedNetwork !== network) {
+        if (expectedGeneration != selectedGeneration || selectedNetwork != network) {
             return@synchronized STALE_GENERATION
         }
         if (!stillValidated(connectivity, network)) return@synchronized NETWORK_NOT_VALIDATED
