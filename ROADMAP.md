@@ -729,3 +729,44 @@ Research limitations (2026-12-19): [pumbax/awg-analyzer](https://pumbax.github.i
 - Reviewed the current roadmap and ADR-0001 through ADR-0009 against the branch source state. The key existing boundaries remain: one Android VPN/TUN owner, classification separated from route enforcement, DNS kept within the selected route class, generation-aware handover, bounded recovery, privacy-safe diagnostics, and a deliberately minimal two-provider DoH pool.
 - Added ADR-0010 as Proposed and linked it from the ADR index and implementation-review register. It governs no runtime behavior yet; it records untrusted-input, secret-handling, provenance, staged-update, license, and WARP/MASQUE isolation requirements.
 - No imported config, route catalog, endpoint, or third-party generator was added to the app. No checklist item in this section is marked complete.
+
+## 34. Prizrak-Core: Android integration as the third connection method
+
+**Current status (2026-12-24): NOT AVAILABLE IN THE APP.** The pinned Core source audit, lifecycle patches, Go supervisor contract tests, and Kotlin physical-socket helper are preparation only. There is no Prizrak Android service, JNI/Core runtime bridge, active UI entry, or device-tested packet path. Do not describe Prizrak as an implemented or selectable method.
+
+The implementation must follow ADR-0001 and ADR-0012: one VPN/TUN owner at a time; a dedicated normal app process `:prizrak`; the service creates the TUN descriptor and hosts JNI/Core in that same process; Core owns the accepted descriptor; shutdown and process death must be confirmed before another VPN owner starts. Existing AWG and ByeDPI paths remain unchanged.
+
+### 34.1 Source and lifecycle preparation
+
+- [x] Pin the audited Prizrak-Core source at `38cb06d3a5ee8205f00d638e7387525636ba0007`; record the Go/module and licensing provenance.
+- [x] Audit the supplied TUN FD handoff and identify Core's cached-TUN restart and swallowed-startup-error hazards.
+- [x] Add pinned-source lifecycle patches for cache invalidation, synchronous TUN startup error propagation, and shutdown serialization; upstream listener/hub tests are run by the dedicated CI workflow.
+- [x] Add the Go lifecycle supervisor contract and fake-engine tests for duplicate start, failed start, exactly-once close contract, stop cleanup error, and same-FD/same-config restart. These tests do not call Prizrak-Core.
+- [x] Add the Kotlin physical-network binder helper with fail-closed `VpnService.protect(fd)` then `Network.bindSocket(fd)` behavior and generation/network/source validation. This helper is not called by Prizrak-Core today.
+- [~] Validate lifecycle and socket-helper contracts in CI. Current evidence is source/host CI only; it does not prove JNI, Android service lifecycle, real Core packet I/O, or device behavior.
+
+### 34.2 Native runtime and Android service — NOT IMPLEMENTED
+
+- [ ] Add a dedicated Android `PrizrakVpnService` in process `:prizrak`; it alone requests VPN permission and creates the TUN descriptor for this method.
+- [ ] Build the pinned and patched Prizrak-Core as Android shared libraries, starting with arm64-v8a; record reproducible Go/NDK build inputs, ABI outputs, licenses, and source archive contents.
+- [ ] Implement a narrow JNI/Go bridge around Core configuration/start/stop with bounded config input, explicit readiness/error reporting, serialized lifecycle, and idempotent shutdown. A successful config parse alone must never mean the TUN is ready.
+- [ ] Connect Core's TCP and UDP outbound socket hook to the Android callback. Every outbound FD must be protected from the Prizrak VPN and bound to the selected physical Android Network; any callback, protection, binding, generation, or source-validation failure must close/fail the socket with no process-default-network fallback.
+- [ ] Prove descriptor ownership on every path: rejected start leaves FD with caller; accepted start transfers ownership to Core; startup failure and shutdown close exactly once; no raw FD crosses process boundaries.
+- [ ] Implement service death handling and bounded stop handshake. Do not permit AWG or ByeDPI to start until Core shutdown, TUN closure, and Prizrak process death are confirmed.
+- [ ] Add Android instrumentation for start/duplicate-start/stop/duplicate-stop/startup-failure/same-config restart/recycled-FD/process-death and socket-protection failures.
+- [ ] Add deterministic TCP, UDP, DNS, IPv4, IPv6, MTU, app-exclusion, Wi-Fi/mobile handover, and tunnel-loop tests against the actual pinned Core runtime.
+
+### 34.3 Configuration, UI, and rollout
+
+- [ ] Translate a saved AWG profile into the pinned Core AmneziaWG outbound schema; validate every supported directive and reject unsupported directives instead of silently dropping them. Never log keys or secrets.
+- [ ] Add a single main-screen **Методы подключения** entry with AmneziaWG, Prizrak-Core, and ByeDPI choices. Prizrak must be visibly marked experimental until all acceptance gates pass; do not add a button that cannot start a real engine.
+- [ ] Enforce mutual exclusion and confirmed teardown across the three VPN methods. Keep MTProto Relay as a separate Telegram feature, not a fourth VPN method.
+- [ ] Add Prizrak diagnostics for Core readiness, selected underlay/generation, socket protect/bind failures, TUN lifecycle, and redacted route status. Never include secrets.
+- [ ] Run regression tests proving current AWG + MTProto behavior and existing ByeDPI behavior are unchanged.
+- [ ] Validate on Xiaomi 15T Android 16 over Rostelecom Wi-Fi and MegaFon mobile, including packet captures, DNS/leak checks, handover, stop/restart, and battery/thermal behavior.
+- [ ] Only after every build, lifecycle, packet, routing, regression, and device gate passes, expose Prizrak as a supported selectable method. Production-default changes require explicit user approval.
+
+### 34.4 Current implementation boundary
+
+The current repository has no standalone Android application module in its Gradle settings: the root build includes only `:core`. The distributable Android app is generated by `scripts/prepare-engine.sh` from the pinned ByeDPIAndroid upstream checkout; that script currently copies the Android adapter sources and configures the existing AWG/DPI app, but it does not fetch, build, register, or start Prizrak-Core. The next implementation work must therefore extend the generated-engine preparation/build path and add the actual native/service integration; changing only `android-adapter` or adding UI markup would not create a working app feature.
+
