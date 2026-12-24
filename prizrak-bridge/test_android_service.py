@@ -51,6 +51,12 @@ if 'if err := executor.Shutdown(); err != nil {' not in runtime:
     raise SystemExit("Core shutdown must propagate TUN close errors")
 if 'cfg, err := config.Parse(data)' not in runtime or 'executor.ApplyConfig(cfg, true)' not in runtime:
     raise SystemExit("Runtime must parse the original Mihomo config and apply the modified config object")
+if 'cfg.DNS == nil || !cfg.DNS.Enable' not in runtime:
+    raise SystemExit("Android Prizrak must reject profiles without an enabled Core DNS resolver")
+if 'if len(tun.DNSHijack) == 0' not in runtime or '[]string{"0.0.0.0:53"}' not in runtime:
+    raise SystemExit("Android TUN must retain a DNS hijack fallback when the profile omits dns-hijack")
+if '!listener.GetTunConf().Enable' not in runtime:
+    raise SystemExit("Prizrak must confirm that Mihomo actually created the TUN before reporting startup success")
 for token in ('tun.FileDescriptor = int(tunFD)', 'tun.Stack = constant.TunSystem', 'tun.AutoRoute = false'):
     if token not in runtime:
         raise SystemExit(f"Runtime must override provider TUN settings safely: {token}")
