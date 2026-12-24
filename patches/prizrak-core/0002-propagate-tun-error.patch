@@ -9,7 +9,7 @@ index 0000000000000000000000000000000000000000..00000000000000000000000000000000
  	mux.Lock()
  	defer mux.Unlock()
  	log.SetLevel(cfg.General.LogLevel)
-@@ -105,8 +105,10 @@ func ApplyConfig(cfg *config.Config, force bool) {
+@@ -105,7 +105,9 @@ func ApplyConfig(cfg *config.Config, force bool) {
  	updateGeneral(cfg.General, true)
  	updateNTP(cfg.NTP)
  	updateDNS(cfg.DNS, cfg.General.IPv6)
