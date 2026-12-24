@@ -154,22 +154,11 @@ object KszPhysicalNetworkSocketBinder {
                 )
                 if (bindResult != OK) return@use bindResult
 
-                // Binding success alone is not proof that the kernel selected
-                // an address belonging to this underlay. Verify getsockname()
-                // before accepting the socket; a mismatch is terminal.
-                val socketAddress = try {
-                    Os.getsockname(pfd.fileDescriptor) as? InetSocketAddress
-                } catch (_: android.system.ErrnoException) {
-                    null
-                } catch (_: RuntimeException) {
-                    null
-                } ?: return@use SOURCE_NOT_ON_NETWORK
-                verifySourceAddress(
-                    connectivity,
-                    socketAddress.address,
-                    expectedNetworkId,
-                    expectedGeneration,
-                )
+                // This hook runs before connect(). At this stage getsockname()
+                // normally reports an unspecified local address, so source-address
+                // validation here would reject valid sockets. The native caller
+                // must invoke verifySocketSourceFd() after connect succeeds.
+                OK
             }
         } catch (_: IOException) {
             BIND_FAILED
@@ -210,9 +199,9 @@ object KszPhysicalNetworkSocketBinder {
     }
 
     /**
-     * JNI entry point: duplicate the Go-owned socket descriptor, inspect its
-     * kernel-selected local address, and validate it against the same Network
-     * identity/generation that was used for bindSocketFd().
+     * JNI entry point for use only after the socket has connected (or otherwise
+     * acquired its local source address). The pre-connect socket hook must not
+     * call getsockname() as an address-selection proof.
      */
     @JvmStatic
     fun verifySocketSourceFd(
