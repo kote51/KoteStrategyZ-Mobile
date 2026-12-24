@@ -119,7 +119,7 @@ object KszPhysicalNetworkSocketBinder {
      * same kernel socket; only the duplicate descriptor is closed here.
      *
      * Call only inside the Prizrak VpnService process, where both this service
-     * and the selected-network publication are local. Any failure is terminal:
+     * and the selected-network publication are local (ADR-0001 / ADR-0012). Any failure is terminal:
      * the native caller must close its original FD and must not retry on default.
      */
     @JvmStatic
