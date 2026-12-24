@@ -2,7 +2,7 @@ diff --git a/hub/executor/executor.go b/hub/executor/executor.go
 index 0000000000000000000000000000000000000000..0000000000000000000000000000000000000000 100644
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
-@@ -84,6 +84,6 @@
+@@ -84,5 +84,5 @@
  // ApplyConfig dispatch configure to all parts without ExternalController
 -func ApplyConfig(cfg *config.Config, force bool) {
 +func ApplyConfig(cfg *config.Config, force bool) error {
@@ -20,13 +20,13 @@ index 0000000000000000000000000000000000000000..00000000000000000000000000000000
 +	}
  	updateIPTables(cfg)
  	updateTunnels(cfg.Tunnels)
-@@ -120,6 +122,7 @@ func ApplyConfig(cfg *config.Config, force bool) {
+@@ -121,4 +123,5 @@ func ApplyConfig(cfg *config.Config, force bool) {
  	updateUpdater(cfg)
  
  	resolver.ResetConnection()
 +	return nil
  }
-@@ -212,5 +215,5 @@ func updateTun(general *config.General) {
+@@ -212,3 +215,3 @@ func updateTun(general *config.General) {
 -func updateTun(general *config.General) {
 -	listener.ReCreateTun(general.Tun, tunnel.Tunnel)
 +func updateTun(general *config.General) error {
