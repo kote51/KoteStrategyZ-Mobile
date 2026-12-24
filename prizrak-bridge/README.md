@@ -37,5 +37,5 @@ entry or claim production readiness yet.
 - The lifecycle supervisor's fake-engine tests do not prove upstream Core's
   FD close-once behavior.
 
-The Android arm64 ABI gate builds the C shim and Go c-shared library against
+Run `python3 prizrak-bridge/test_android_underlay.py` from the repository root for the static Go/JNI/Kotlin callback contract; CI runs it alongside the portable lifecycle tests.\n\nThe Android arm64 ABI gate builds the C shim and Go c-shared library against
 pinned Core commit `38cb06d3a5ee8205f00d638e7387525636ba0007`.
