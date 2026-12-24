@@ -275,6 +275,11 @@ jobs:
           python3 "$GITHUB_WORKSPACE/scripts/test_awg_doh_route_safety.py" "$GITHUB_WORKSPACE/engine/ByeDPIAndroid"
           python3 "$GITHUB_WORKSPACE/scripts/test_awg_tcp_dns.py" "$GITHUB_WORKSPACE/engine/ByeDPIAndroid"
 
+      - name: Integrate and verify Prizrak profile screen in final generated app
+        run: |
+          python3 scripts/integrate-prizrak-ui.py engine/ByeDPIAndroid
+          python3 scripts/test_prizrak_generated_ui.py engine/ByeDPIAndroid
+
       - name: Compile Android sources without assembling APK
         working-directory: engine/ByeDPIAndroid
         run: |
