@@ -246,6 +246,10 @@ jobs:
       - name: Apply KSZ premium dashboard and motion
         run: python3 scripts/apply-premium-ui.py engine/ByeDPIAndroid
 
+      # The premium dashboard generator rewrites activity_main.xml; restore the Prizrak entry afterwards.
+      - name: Restore Prizrak entry after dashboard generation
+        run: python3 scripts/integrate-prizrak-ui.py engine/ByeDPIAndroid
+
       - name: Verify premium dashboard contract
         run: python3 scripts/test_premium_ui.py
 
