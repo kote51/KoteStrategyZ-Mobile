@@ -23,7 +23,7 @@ strictly newer generation before teardown or handover.
 
 This is still not a usable VPN integration: there is no dedicated
 `PrizrakVpnService`, no TUN-owner handoff, no process-death/FD-close handshake,
-and no post-connect source-address verification wired into the Core dial path.
+and no process-death/FD-close handshake. Connected TCP/UDP `DialContext` sockets now receive post-connect source-address verification; unconnected `ListenPacket` UDP sockets still need a post-send proof.
 The Android service, generated manifest/library packaging, DNS and packet-flow
 tests, and Xiaomi 15T acceptance remain required. Do not expose a Prizrak UI
 entry or claim production readiness yet.
