@@ -39,17 +39,26 @@ to the process-default network. Connected `DialContext` TCP/UDP sockets also
 run post-connect `getsockname()` source-address verification and are closed if
 the source address is not assigned to the selected Network/generation.
 
-**Known gap:** unconnected `ListenPacket` UDP sockets do not yet have a
-post-send source-address verification path. The current connected-dial verifier
-must not be described as proof for every UDP flow.
+For Android hooked `ListenPacket` calls, the pinned Core's only caller
+(`singDialer`) supplies a concrete single remote endpoint. The Android patch
+uses a connected UDP socket for that case, verifies `getsockname()` after
+connect and before the first payload, and adapts it to `net.PacketConn`.
+Writes to any peer other than the protected endpoint are rejected. The
+non-Android unconnected `ListenPacket` path is unchanged. Host unit tests cover
+the adapter's peer restriction and packet read/write behavior.
+
+This closes the earlier unconnected-UDP source-verification gap for the
+currently identified single-peer caller; it does not prove all UDP paths.
+DNS/IPv4/IPv6 packet flow, Android runtime behavior, and physical-device
+acceptance remain open.
 
 ## Remaining acceptance gates
 
 - Android instrumentation tests for service start/stop, VPN revocation, and
   TUN descriptor ownership.
 - DNS listener/address correctness and end-to-end IPv4/IPv6 packet flow.
-- TCP and UDP packet-flow tests, including the unconnected `ListenPacket`
-  verification gap.
+- End-to-end TCP/UDP packet-flow tests and confirmation that every Android
+  UDP caller uses the fixed-peer connected `ListenPacket` path.
 - Physical-network loss/handover tests with protect/bind/source verification.
 - Multi-ABI packaging beyond arm64.
 - Installation and acceptance on the Xiaomi 15T (Android 16).
