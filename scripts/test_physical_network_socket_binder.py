@@ -19,7 +19,7 @@ required = (
     "TRANSPORT_VPN",
     "expectedGeneration != selectedGeneration",
     "expectedNetworkId != selectedNetworkId",
-    "selectedNetwork !== network",
+    "selectedNetwork != network",
     "SOURCE_NOT_ON_NETWORK",
     "descriptor.valid()",
     "The native caller retains ownership of its descriptor.",
