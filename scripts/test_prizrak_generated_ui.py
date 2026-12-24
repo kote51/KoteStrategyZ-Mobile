@@ -15,9 +15,8 @@ prizrak_end = layout.find("/>", prizrak_start)
 prizrak_block = layout[prizrak_start:prizrak_end]
 checks = {
     "main-screen Prizrak button": 'android:id="@+id/prizrak_button"' in layout and ('android:layout_width="match_parent"' in prizrak_block if "<ScrollView" in layout else 'android:layout_width="0dp"' in prizrak_block),
-    "Prizrak is constrained below AWG": 'app:layout_constraintTop_toBottomOf="@id/awg_button"' in prizrak_block,
-    "AWG is constrained above Prizrak": 'app:layout_constraintBottom_toTopOf="@id/prizrak_button"' in layout,
-    "Prizrak has deterministic vertical bias": 'app:layout_constraintVertical_bias="0.0"' in prizrak_block,
+    "Prizrak follows AWG in vertical layout": (layout.find('android:id="@+id/prizrak_button"') > layout.find('android:id="@+id/awg_button"')) if "<ScrollView" in layout else 'app:layout_constraintTop_toBottomOf="@id/awg_button"' in prizrak_block,
+    "AWG/Prizrak non-overlap layout": ('android:layout_width="match_parent"' in prizrak_block and 'android:layout_height="54dp"' in prizrak_block) if "<ScrollView" in layout else ('app:layout_constraintBottom_toTopOf="@id/prizrak_button"' in layout and 'app:layout_constraintVertical_bias="0.0"' in prizrak_block),
     "main-screen click handler": "binding.prizrakButton.setOnClickListener" in main,
     "profile activity declaration": 'android:name="com.kotestrategyz.android.PrizrakActivity"' in manifest,
     "VPN service declaration": 'android:name="com.kotestrategyz.android.PrizrakVpnService"' in manifest,
