@@ -4,6 +4,9 @@
 - **Date:** 2026-12-24
 - **Owners:** KSZ maintainers
 - **Related:** ADR-0001, ADR-0008, ADR-0011
+- **Related roadmap items:** Isolated Prizrak-Core prototype evaluation; no production migration approval
+- **Supersedes:** None
+- **Superseded by:** None
 
 ## Context
 
@@ -11,7 +14,7 @@ KSZ currently uses the official AmneziaWG Android GoBackend as the active VPN/TU
 
 This makes a single-core topology plausible, but does not establish that the current Android app can safely embed and operate it. The upstream executable entry point is `package main`; embedding requires a dedicated Go bridge around `hub.Parse` and `hub/executor.Shutdown`, plus an Android/JNI lifecycle adapter. The file-descriptor handoff, descriptor ownership, socket protection, and shutdown behavior must be proven.
 
-## Prototype decision
+## Decision
 
 Evaluate this topology in the existing KSZ work branch:
 
@@ -21,6 +24,11 @@ Evaluate this topology in the existing KSZ work branch:
 4. AmneziaWG is configured as a Core WireGuard outbound with the AmneziaWG options; it is not started through the current independent AWG `GoBackend` in this experimental mode.
 5. Other proxy outbounds and route rules are evaluated in Core. MTProto Relay remains a separate KSZ feature and is integrated only after the Core route is proven.
 6. The existing AWG backend remains available as the known-good fallback until device acceptance is complete.
+
+## Alternatives considered
+
+- Keep the existing AmneziaWG backend as the only VPN/TUN engine. This remains the production baseline and avoids introducing an unvalidated Core lifecycle.
+- Evaluate Prizrak-Core as an isolated, opt-in prototype with a dedicated service/process and strict single-TUN ownership. This is the selected evaluation path; it does not authorize production migration.
 
 ## Hard boundaries
 
@@ -69,3 +77,12 @@ No production default, current AWG backend, or DPI behavior changes until all ga
 - `adapter/outbound/wireguard.go` selects `amnezia.NewDevice()` when `AmneziaWGOption` is configured and exposes AWG obfuscation fields.
 - `hub.Parse` and `hub/executor.Shutdown` are available as candidate embedded lifecycle entry points.
 - `hub.Parse` parses bytes and applies global configuration; `executor.Shutdown` invokes listener cleanup. `listener.Cleanup` closes the global TUN listener but does not reset `LastTunConf`; `ReCreateTun` can skip recreation when the next config compares equal while the listener is nil.\n- `ReCreateTun` absorbs/logs TUN creation errors, so a nil return from `hub.Parse` does not prove TUN readiness.\n- These source findings establish feasibility candidates only; they do not prove Android embedding, descriptor ownership, socket protection, or runtime correctness.
+
+
+## Consequences
+
+The existing AmneziaWG backend remains the production fallback, while Prizrak-Core work is limited to an isolated prototype. The dedicated service/process, descriptor ownership, socket protection, lifecycle, packet, routing, device, and regression gates remain mandatory. No production default or APK release is authorized by this decision.
+
+## Change history
+
+- 2026-12-24: Initial accepted decision for isolated prototype evaluation; production migration remains unapproved.
