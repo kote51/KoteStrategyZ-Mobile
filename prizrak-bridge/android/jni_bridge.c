@@ -8,6 +8,7 @@ static JavaVM *g_vm;
 static jobject g_vpn_service;
 static jclass g_binder_class;
 static jmethodID g_protect_bind_method;
+static jmethodID g_verify_source_method;
 static jint g_network_id = -1;
 static jlong g_generation = 0;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -37,9 +38,11 @@ Java_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay(
     jclass local_class = (*env)->FindClass(env,
         "com/kotestrategyz/android/KszPhysicalNetworkSocketBinder");
     if (local_class == NULL) return;
-    jmethodID method = (*env)->GetStaticMethodID(env, local_class,
+    jmethodID protect_method = (*env)->GetStaticMethodID(env, local_class,
         "protectAndBindSocketFd", "(Landroid/net/VpnService;IIJ)I");
-    if (method == NULL) {
+    jmethodID verify_method = (*env)->GetStaticMethodID(env, local_class,
+        "verifySocketSourceFd", "(IIJ)I");
+    if (protect_method == NULL || verify_method == NULL) {
         (*env)->DeleteLocalRef(env, local_class);
         return;
     }
@@ -56,7 +59,8 @@ Java_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay(
     if (g_binder_class != NULL) (*env)->DeleteGlobalRef(env, g_binder_class);
     g_vpn_service = service_ref;
     g_binder_class = class_ref;
-    g_protect_bind_method = method;
+    g_protect_bind_method = protect_method;
+    g_verify_source_method = verify_method;
     g_network_id = network_id;
     g_generation = generation;
     pthread_mutex_unlock(&g_lock);
@@ -73,6 +77,7 @@ Java_com_kotestrategyz_android_PrizrakCoreNative_clearUnderlay(
         g_vpn_service = NULL;
         g_binder_class = NULL;
         g_protect_bind_method = NULL;
+        g_verify_source_method = NULL;
         g_network_id = -1;
         g_generation = generation;
     }
@@ -97,5 +102,25 @@ int KSZAndroidProtectBindSocket(int fd) {
     pthread_mutex_unlock(&g_lock);
     if (attached) (*g_vm)->DetachCurrentThread(g_vm);
     if (exception) return -102;
+    return (int) result;
+}
+
+int KSZAndroidVerifySocketSource(int fd) {
+    int attached = 0;
+    JNIEnv *env = ksz_get_env(&attached);
+    if (env == NULL) return -110;
+    pthread_mutex_lock(&g_lock);
+    if (g_binder_class == NULL || g_verify_source_method == NULL || g_network_id < 0) {
+        pthread_mutex_unlock(&g_lock);
+        if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+        return -111;
+    }
+    jint result = (*env)->CallStaticIntMethod(env, g_binder_class,
+        g_verify_source_method, (jint) fd, g_network_id, g_generation);
+    int exception = (*env)->ExceptionCheck(env);
+    if (exception) (*env)->ExceptionClear(env);
+    pthread_mutex_unlock(&g_lock);
+    if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+    if (exception) return -112;
     return (int) result;
 }
