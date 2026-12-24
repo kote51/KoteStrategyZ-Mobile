@@ -85,4 +85,19 @@ if "com.kotestrategyz.android.PrizrakActivity" not in xml:
     activity = '        <activity android:name="com.kotestrategyz.android.PrizrakActivity" android:exported="false" />\n'
     xml = xml.replace("</application>", activity + "    </application>", 1)
 manifest.write_text(xml, encoding="utf-8")
+# Keep the Go Core library outside NDK_LIBS_OUT: runNdkBuild owns and may
+# replace app/src/main/jniLibs. Gradle merges this dedicated directory into APKs.
+gradle = root / "app/build.gradle.kts"
+gradle_source = gradle.read_text(encoding="utf-8")
+if 'jniLibs.srcDir("src/main/prizrakJniLibs")' not in gradle_source:
+    marker = "android {\n"
+    if marker not in gradle_source:
+        raise SystemExit("Prizrak packaging: could not locate android block in app/build.gradle.kts")
+    gradle_source = gradle_source.replace(
+        marker,
+        marker + '    sourceSets {\n        getByName("main") {\n            jniLibs.srcDir("src/main/prizrakJniLibs")\n        }\n    }\n\n',
+        1,
+    )
+    gradle.write_text(gradle_source, encoding="utf-8")
+
 print("Prizrak profile import/start/stop screen and main-menu entry point integrated.")
