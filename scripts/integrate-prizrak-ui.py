@@ -11,7 +11,23 @@ if 'android:id="@+id/prizrak_button"' not in source:
     match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/awg_button"(?:(?!/>).)*/>)', source, re.S)
     if not match:
         raise SystemExit("Prizrak UI: could not locate the existing AWG button")
-    button = """
+    if "<ScrollView" in source:
+        button = """
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/prizrak_button"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginTop="10dp"
+            android:text="Prizrak Core · импорт / подключить"
+            android:textAllCaps="false"
+            android:textColor="#F4F8FC"
+            android:textSize="14sp"
+            app:backgroundTint="#183149"
+            app:cornerRadius="15dp"
+            app:strokeColor="#31516B"
+            app:strokeWidth="1dp" />"""
+    else:
+        button = """
     <com.google.android.material.button.MaterialButton
         android:id="@+id/prizrak_button"
         android:layout_width="0dp"
@@ -28,15 +44,18 @@ if 'android:id="@+id/prizrak_button"' not in source:
         app:layout_constraintBottom_toTopOf="@id/footer_note"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />"""
+        awg_start = source.find('android:id="@+id/awg_button"')
+        awg_end = source.find('/>', awg_start)
+        awg_block = source[awg_start:awg_end]
+        if 'app:layout_constraintBottom_toTopOf="@id/footer_note"' in awg_block:
+            source = source[:awg_start] + awg_block.replace(
+                'app:layout_constraintBottom_toTopOf="@id/footer_note"',
+                'app:layout_constraintBottom_toTopOf="@id/prizrak_button"', 1
+            ) + source[awg_end:]
+            match = re.search(r'(<com\.google\.android\.material\.button\.MaterialButton\b(?:(?!/>).)*android:id="@\+id/awg_button"(?:(?!/>).)*/>)', source, re.S)
+            if not match:
+                raise SystemExit("Prizrak UI: AWG button disappeared while patching constraints")
     source = source[:match.end()] + button + source[match.end():]
-    awg_start = source.find('android:id="@+id/awg_button"')
-    awg_end = source.find('/>', awg_start)
-    awg_block = source[awg_start:awg_end]
-    if 'app:layout_constraintBottom_toTopOf="@id/footer_note"' in awg_block:
-        source = source[:awg_start] + awg_block.replace(
-            'app:layout_constraintBottom_toTopOf="@id/footer_note"',
-            'app:layout_constraintBottom_toTopOf="@id/prizrak_button"', 1
-        ) + source[awg_end:]
     layout.write_text(source, encoding="utf-8")
 
 main = root / "app/src/main/java/io/github/dovecoteescapee/byedpi/activities/MainActivity.kt"
