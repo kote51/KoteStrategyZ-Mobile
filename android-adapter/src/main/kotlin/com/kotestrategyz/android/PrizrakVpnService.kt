@@ -155,6 +155,7 @@ class PrizrakVpnService : VpnService() {
                 reselectUnderlay()
             }
             override fun onLinkPropertiesChanged(network: Network, properties: android.net.LinkProperties) {
+                updateCandidate(network)
                 reselectUnderlay()
             }
             override fun onLost(network: Network) {
@@ -192,12 +193,10 @@ class PrizrakVpnService : VpnService() {
 
     private fun choosePhysicalNetwork(): Network? {
         val current = selected
-        if (current != null && candidates.containsKey(current) &&
-            connectivity.getLinkProperties(current)?.linkAddresses?.isNotEmpty() == true
-        ) return current
+        if (current != null && candidates.containsKey(current) && hasUsableLinks(current)) return current
         val active = connectivity.activeNetwork
-        if (active != null && candidates.containsKey(active)) return active
-        return candidates.keys.sortedWith(compareBy<Network> { network ->
+        if (active != null && candidates.containsKey(active) && hasUsableLinks(active)) return active
+        return candidates.keys.filter(::hasUsableLinks).sortedWith(compareBy<Network> { network ->
             val caps = candidates[network]
             when {
                 caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 0
@@ -208,18 +207,26 @@ class PrizrakVpnService : VpnService() {
         }.thenBy { it.toString() }).firstOrNull()
     }
 
+    private fun hasUsableLinks(network: Network): Boolean =
+        connectivity.getLinkProperties(network)?.linkAddresses?.isNotEmpty() == true
+
     private fun reselectUnderlay() = synchronized(underlayLock) {
         if (stopping || !::native.isInitialized) return@synchronized
-        val next = choosePhysicalNetwork()
-        if (next == selected) return@synchronized
-        if (next == null) {
-            val nextGeneration = generation.incrementAndGet()
-            KszPhysicalNetworkSocketBinder.clearSelectedNetwork(nextGeneration)
-            native.clearUnderlay(nextGeneration)
-            selected = null
-            Log.w(TAG, "No validated physical underlay; Core sockets are fail-closed")
-        } else {
-            publishUnderlay(next)
+        try {
+            val next = choosePhysicalNetwork()
+            if (next == selected) return@synchronized
+            if (next == null) {
+                val nextGeneration = generation.incrementAndGet()
+                KszPhysicalNetworkSocketBinder.clearSelectedNetwork(nextGeneration)
+                native.clearUnderlay(nextGeneration)
+                selected = null
+                Log.w(TAG, "No validated physical underlay; Core sockets are fail-closed")
+            } else {
+                publishUnderlay(next)
+            }
+        } catch (failure: Exception) {
+            Log.e(TAG, "Physical underlay transition failed; terminating dedicated process", failure)
+            Process.killProcess(Process.myPid())
         }
     }
 
