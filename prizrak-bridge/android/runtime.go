@@ -86,9 +86,12 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int) *C.char {
 	dialer.DefaultSocketHook = androidSocketHook
 	dialer.DefaultSocketVerifier = androidSocketVerifier
 	if err = hub.Parse(data); err != nil {
-		executor.Shutdown()
+		shutdownErr := executor.Shutdown()
 		dialer.DefaultSocketHook = nil
 		dialer.DefaultSocketVerifier = nil
+		if shutdownErr != nil {
+			return C.CString(fmt.Sprintf("start Core: %v; cleanup: %v", err, shutdownErr))
+		}
 		return C.CString(fmt.Sprintf("start Core: %v", err))
 	}
 	running = true
@@ -102,7 +105,9 @@ func KSZPrizrakCoreStop() *C.char {
 	if !running {
 		return C.CString("Prizrak Core is not running")
 	}
-	executor.Shutdown()
+	if err := executor.Shutdown(); err != nil {
+		return C.CString(fmt.Sprintf("shutdown Core: %v", err))
+	}
 	running = false
 	dialer.DefaultSocketHook = nil
 	dialer.DefaultSocketVerifier = nil
