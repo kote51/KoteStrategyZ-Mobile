@@ -11,7 +11,7 @@ import android.net.VpnService
 class PrizrakCoreNative {
     external fun start(config: ByteArray): String?
     external fun stop(): String?
-    external fun registerUnderlay(vpnService: VpnService, networkId: Int, generation: Long)
+    external fun registerUnderlay(vpnService: VpnService, networkId: Int, generation: Long): Int
     external fun clearUnderlay(generation: Long)
 
     companion object {
