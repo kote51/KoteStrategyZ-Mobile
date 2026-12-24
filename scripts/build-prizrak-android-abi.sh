@@ -52,6 +52,11 @@ fi
   export CGO_CFLAGS="--target=aarch64-linux-android28"
   export CGO_LDFLAGS="--target=aarch64-linux-android28"
   go build -mod=mod -trimpath -buildmode=c-shared -o "$BUILD_DIR/libksz_prizrak.so" .
+  TUN_GO_FILES="$(go list -f '{{join .GoFiles " "}}' github.com/metacubex/sing-tun)"
+  if ! grep -qw 'tun_linux.go' <<<"$TUN_GO_FILES"; then
+    echo "Pinned sing-tun does not select its FD-owning Linux TUN implementation for GOOS=android: $TUN_GO_FILES" >&2
+    exit 1
+  fi
 )
 
 ELF_HEADER="$("$READELF" -h "$BUILD_DIR/libksz_prizrak.so")"
