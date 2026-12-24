@@ -6,18 +6,23 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
-/** Experimental Prizrak profile and lifecycle screen. */
+/** Experimental Prizrak profile and subscription screen. */
 class PrizrakActivity : Activity() {
     private lateinit var profileStatus: TextView
+    private lateinit var subscriptionUrl: EditText
+    private lateinit var subscriptionButton: Button
     private val preferences by lazy { getSharedPreferences(PREFERENCES, MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,22 +43,37 @@ class PrizrakActivity : Activity() {
             setTextColor(0xFF42D9F5.toInt())
         }, matchWrap())
         root.addView(TextView(this).apply {
-            text = "Экспериментальный сетевой движок KSZ"
+            text = "Подписка Prizrak Box · Mihomo / Clash YAML и JSON"
             textSize = 14f
             setTextColor(0xFF9FB2C8.toInt())
             setPadding(0, dp(8), 0, dp(18))
         }, matchWrap())
+        subscriptionUrl = EditText(this).apply {
+            hint = "https://… ссылка на подписку"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            singleLine = true
+            setText(preferences.getString(KEY_SUBSCRIPTION_URL, ""))
+            setTextColor(0xFFF4F8FC.toInt())
+            setHintTextColor(0xFF8294A8.toInt())
+        }
+        root.addView(subscriptionUrl, matchWrap())
+        subscriptionButton = Button(this).apply {
+            text = "Загрузить / обновить подписку"
+            isAllCaps = false
+            setOnClickListener { downloadSubscription() }
+        }
+        root.addView(subscriptionButton, buttonParams())
         profileStatus = TextView(this).apply {
             textSize = 14f
             setTextColor(0xFFF4F8FC.toInt())
-            setPadding(0, 0, 0, dp(18))
+            setPadding(0, dp(8), 0, dp(18))
         }
         root.addView(profileStatus, matchWrap())
-        addButton(root, "Импортировать JSON-профиль") { chooseConfig() }
+        addButton(root, "Импортировать профиль из файла") { chooseConfig() }
         addButton(root, "Запустить Prizrak") { requestVpnPermissionAndStart() }
         addButton(root, "Остановить Prizrak") { stopPrizrak() }
         root.addView(TextView(this).apply {
-            text = "Prizrak пока проходит интеграционную проверку. Не запускай его одновременно с AmneziaWG или DPI. При проблеме вернись к предыдущему методу."
+            text = "Поддерживается конфигурация Mihomo / Clash YAML и JSON. Ссылки должны открываться по HTTPS. GeoIP/GeoSite-источники, указанные в конфигурации, обрабатывает сам Core. Совместимость конкретной подписки подтверждается только после разбора Core."
             textSize = 12f
             setTextColor(0xFFFFB547.toInt())
             setPadding(0, dp(18), 0, 0)
@@ -68,15 +88,17 @@ class PrizrakActivity : Activity() {
             isAllCaps = false
             setOnClickListener { action() }
         }
-        root.addView(button, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
-        ).apply { bottomMargin = dp(10) })
+        root.addView(button, buttonParams())
     }
+
+    private fun buttonParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+    ).apply { bottomMargin = dp(10) }
 
     private fun chooseConfig() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/json"
+            type = "*/*"
         }
         startActivityForResult(intent, REQUEST_CONFIG)
     }
@@ -89,10 +111,10 @@ class PrizrakActivity : Activity() {
             runCatching { readAndStoreConfig(uri) }
                 .onSuccess {
                     refreshProfileStatus()
-                    Toast.makeText(this, "Профиль Prizrak сохранён", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Профиль сохранён", Toast.LENGTH_SHORT).show()
                 }
                 .onFailure {
-                    Toast.makeText(this, "Не удалось импортировать JSON: " + (it.message ?: "ошибка файла"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Не удалось импортировать профиль: " + (it.message ?: "ошибка файла"), Toast.LENGTH_LONG).show()
                 }
         } else if (requestCode == REQUEST_VPN_PERMISSION && resultCode == RESULT_OK) {
             startPrizrak()
@@ -101,37 +123,118 @@ class PrizrakActivity : Activity() {
 
     private fun readAndStoreConfig(uri: Uri) {
         val input = contentResolver.openInputStream(uri) ?: error("Файл недоступен")
-        val bytes = input.use { stream ->
-            val output = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val count = stream.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= MAX_CONFIG_BYTES) { "Размер профиля превышает 1 MiB" }
-                output.write(buffer, 0, count)
+        val bytes = input.use { readBounded(it, MAX_CONFIG_BYTES) }
+        val config = validateConfig(bytes)
+        check(preferences.edit()
+            .putString(KEY_CONFIG, config)
+            .putString(KEY_NAME, uri.lastPathSegment?.substringAfterLast('/')?.take(64)?.takeIf { it.isNotBlank() } ?: "Локальный профиль")
+            .remove(KEY_SUBSCRIPTION_URL)
+            .commit()) { "Не удалось сохранить профиль" }
+        subscriptionUrl.setText("")
+    }
+
+    private fun downloadSubscription() {
+        val source = subscriptionUrl.text.toString().trim()
+        if (source.isEmpty()) {
+            Toast.makeText(this, "Вставь HTTPS-ссылку на подписку", Toast.LENGTH_SHORT).show()
+            return
+        }
+        subscriptionButton.isEnabled = false
+        subscriptionButton.text = "Загружаю подписку…"
+        Thread {
+            val result = runCatching {
+                val config = downloadHttpsConfig(source)
+                check(preferences.edit()
+                    .putString(KEY_CONFIG, config)
+                    .putString(KEY_NAME, "Подписка Prizrak Box")
+                    .putString(KEY_SUBSCRIPTION_URL, source)
+                    .commit()) { "Не удалось сохранить подписку" }
             }
-            output.toByteArray()
+            runOnUiThread {
+                subscriptionButton.isEnabled = true
+                subscriptionButton.text = "Загрузить / обновить подписку"
+                result.onSuccess {
+                    refreshProfileStatus()
+                    Toast.makeText(this, "Подписка загружена и сохранена", Toast.LENGTH_LONG).show()
+                }.onFailure {
+                    Toast.makeText(this, "Ошибка подписки: " + (it.message ?: "загрузка не удалась"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun downloadHttpsConfig(source: String): String {
+        var current = URL(source)
+        repeat(MAX_REDIRECTS + 1) { redirect ->
+            require(current.protocol.equals("https", ignoreCase = true) &&
+                !current.host.isNullOrBlank() && current.userInfo == null) {
+                "Разрешены только HTTPS-ссылки без userinfo"
+            }
+            val connection = (current.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                setRequestProperty("Accept", "application/yaml, text/yaml, application/json, text/plain, */*")
+                setRequestProperty("User-Agent", "KSZ-Prizrak/1.0")
+            }
+            try {
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    require(redirect < MAX_REDIRECTS) { "Слишком много перенаправлений" }
+                    val location = connection.getHeaderField("Location")
+                        ?: error("Сервер вернул перенаправление без Location")
+                    current = URL(current, location)
+                    require(current.protocol.equals("https", ignoreCase = true)) {
+                        "Перенаправление на незащищённый HTTP запрещено"
+                    }
+                } else {
+                    require(status == HttpURLConnection.HTTP_OK) { "HTTP $status" }
+                    val bytes = connection.inputStream.use { readBounded(it, MAX_CONFIG_BYTES) }
+                    return validateConfig(bytes)
+                }
+            } finally {
+                connection.disconnect()
+            }
         }
-        val json = String(bytes, Charsets.UTF_8)
-        val root = JSONObject(json)
-        require(root.length() > 0) { "Пустая конфигурация" }
-        val tun = root.optJSONObject("tun")
-        require(tun == null || !tun.has("file-descriptor")) {
-            "Профиль не должен содержать системный TUN file-descriptor"
+        error("Не удалось загрузить подписку")
+    }
+
+    private fun validateConfig(bytes: ByteArray): String {
+        require(bytes.isNotEmpty()) { "Пустая конфигурация" }
+        val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF").trim()
+        require(text.isNotEmpty()) { "Пустая конфигурация" }
+        require('\u0000' !in text) { "Файл не похож на текстовую конфигурацию" }
+        val lower = text.take(4096).lowercase()
+        require(!lower.contains("<html") && !lower.startsWith("<!doctype")) {
+            "Сервер вернул HTML вместо конфигурации"
         }
-        check(preferences.edit().putString(KEY_CONFIG, json).commit()) {
-            "Не удалось сохранить профиль"
+        val looksLikeJson = text.startsWith("{")
+        val looksLikeYaml = Regex("(?m)^\\s*(proxies|proxy-groups|proxy-providers|rules|rule-providers|mixed-port|tun|dns|port|socks-port)\\s*:")
+            .containsMatchIn(text)
+        require(looksLikeJson || looksLikeYaml) {
+            "Ответ не похож на конфигурацию Mihomo/Clash YAML или JSON"
         }
-        val displayName = uri.lastPathSegment?.substringAfterLast('/')?.take(64)
-            ?.takeIf { it.isNotBlank() } ?: "JSON-профиль"
-        preferences.edit().putString(KEY_NAME, displayName).apply()
+        return text
+    }
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "Размер профиля превышает 2 MiB" }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 
     private fun requestVpnPermissionAndStart() {
         if (preferences.getString(KEY_CONFIG, null).isNullOrBlank()) {
-            Toast.makeText(this, "Сначала импортируй JSON-профиль", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Сначала загрузи подписку или импортируй профиль", Toast.LENGTH_SHORT).show()
             return
         }
         val consent = VpnService.prepare(this)
@@ -142,7 +245,7 @@ class PrizrakActivity : Activity() {
     private fun startPrizrak() {
         val config = preferences.getString(KEY_CONFIG, null)
         if (config.isNullOrBlank()) {
-            Toast.makeText(this, "Сначала импортируй JSON-профиль", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Сначала загрузи подписку или импортируй профиль", Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(this, PrizrakVpnService::class.java).apply {
@@ -172,7 +275,12 @@ class PrizrakActivity : Activity() {
         profileStatus.text = if (name.isNullOrBlank()) {
             "Профиль не импортирован"
         } else {
-            "Сохранённый профиль: " + name + "\nКонфигурация хранится в приватном хранилище приложения."
+            val source = if (preferences.getString(KEY_SUBSCRIPTION_URL, null).isNullOrBlank()) {
+                "Источник: локальный файл"
+            } else {
+                "Источник: HTTPS-подписка (адрес скрыт)"
+            }
+            "Сохранено: $name\n$source\nКонфигурация хранится в приватном хранилище приложения."
         }
     }
 
@@ -183,10 +291,14 @@ class PrizrakActivity : Activity() {
 
     companion object {
         private const val PREFERENCES = "ksz_prizrak"
-        private const val KEY_CONFIG = "config_json"
+        private const val KEY_CONFIG = "config_json" // Kept to migrate existing local JSON profiles.
         private const val KEY_NAME = "config_name"
+        private const val KEY_SUBSCRIPTION_URL = "subscription_url"
         private const val REQUEST_CONFIG = 7301
         private const val REQUEST_VPN_PERMISSION = 7302
-        private const val MAX_CONFIG_BYTES = 1 shl 20
+        private const val MAX_CONFIG_BYTES = 2 shl 20
+        private const val MAX_REDIRECTS = 3
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 20_000
     }
 }
