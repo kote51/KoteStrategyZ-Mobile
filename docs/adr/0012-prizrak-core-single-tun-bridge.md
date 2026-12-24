@@ -35,7 +35,7 @@ Evaluate this topology in the existing KSZ work branch:
 ## Required implementation work
 
 - Pin the exact Prizrak-Core commit and record its Go version, license, dependency graph, and build provenance. Do not build from a moving branch head.
-- Add a dedicated Go shared-library bridge with serialized start/stop, bounded config input, explicit error reporting, and idempotent shutdown. Avoid relying on the upstream CLI's global flag parsing.
+- Add a dedicated Go shared-library bridge with serialized start/stop, bounded config input, explicit error reporting, and idempotent shutdown. Avoid relying on the upstream CLI's global flag parsing. First add a narrow lifecycle patch or isolated process design that makes TUN startup errors observable, resets cached TUN state on shutdown, and proves same-config/recycled-FD restart.
 - Add a narrow JNI/Kotlin adapter. The Android service owns the descriptor creation; Core owns packet I/O only after a successful start handoff. Define and test exactly who closes the descriptor on every success and failure path.
 - Implement Android `VpnService.protect()` for every Core-created outbound socket, plus stable physical-network binding and network-change updates.
 - Translate and validate an imported AWG profile into Core's WireGuard/AmneziaWG outbound schema without logging key material. Reject unsupported directives rather than silently dropping them.
@@ -43,19 +43,19 @@ Evaluate this topology in the existing KSZ work branch:
 
 ## Acceptance gates
 
-1. **Build gate:** Go shared library and JNI adapter build for arm64-v8a first; then all supported ABIs. The existing APK build must remain unchanged until the prototype is independently buildable.
-2. **Lifecycle gate:** start, duplicate start, stop, duplicate stop, startup failure, process death, descriptor closure, and restart tests.
-3. **Packet gate:** one and only one TUN owner; TCP, UDP, DNS, IPv4, IPv6, MTU, fragmentation, and app-exclusion tests.
-4. **Routing gate:** AWG outbound handshake and data transfer; direct/proxy outbound; physical socket protection; no tunnel recursion.
-5. **Device gate:** packet captures on Wi-Fi and mobile, network handover, DNS behavior, shutdown, and leak checks on the target Android device.
-6. **Regression gate:** existing AWG + MTProto behavior and DPI-only mode remain unchanged.
+1. **Lifecycle API gate:** TUN creation failure is synchronous and observable; duplicate start/stop are safe; shutdown closes the accepted descriptor exactly once; cached TUN config cannot suppress restart; same-config/recycled-FD restart passes.\n2. **Build gate:** Go shared library and JNI adapter build for arm64-v8a first; then all supported ABIs. The existing APK build must remain unchanged until the prototype is independently buildable.
+3. **Lifecycle gate:** start, duplicate start, stop, duplicate stop, startup failure, process death, descriptor closure, and restart tests.
+4. **Packet gate:** one and only one TUN owner; TCP, UDP, DNS, IPv4, IPv6, MTU, fragmentation, and app-exclusion tests.
+5. **Routing gate:** AWG outbound handshake and data transfer; direct/proxy outbound; physical socket protection; no tunnel recursion.
+6. **Device gate:** packet captures on Wi-Fi and mobile, network handover, DNS behavior, shutdown, and leak checks on the target Android device.
+7. **Regression gate:** existing AWG + MTProto behavior and DPI-only mode remain unchanged.
 
 No production default, current AWG backend, or DPI behavior changes until all gates pass and the user explicitly approves migration.
 
 ## Upstream and licensing
 
 - Source: https://github.com/legiz-ru/Prizrak-Core
-- Evaluated ref at audit time: `Alpha` (must be replaced with an immutable commit SHA before build integration).
+- Evaluated immutable source commit: `38cb06d3a5ee8205f00d638e7387525636ba0007` (Prizrak-Core `Alpha` snapshot).
 - Upstream README declares GPL-3.0 and includes a downstream naming restriction concerning the word `mihomo`. Complete license and distribution review before shipping binaries.
 
 ## Evidence at decision time
@@ -65,4 +65,4 @@ No production default, current AWG backend, or DPI behavior changes until all ga
 - `listener/sing_tun/server_android.go` contains Android package-manager integration.
 - `adapter/outbound/wireguard.go` selects `amnezia.NewDevice()` when `AmneziaWGOption` is configured and exposes AWG obfuscation fields.
 - `hub.Parse` and `hub/executor.Shutdown` are available as candidate embedded lifecycle entry points.
-- These source findings establish feasibility candidates only; they do not prove Android embedding, descriptor ownership, socket protection, or runtime correctness.
+- `hub.Parse` parses bytes and applies global configuration; `executor.Shutdown` invokes listener cleanup. `listener.Cleanup` closes the global TUN listener but does not reset `LastTunConf`; `ReCreateTun` can skip recreation when the next config compares equal while the listener is nil.\n- `ReCreateTun` absorbs/logs TUN creation errors, so a nil return from `hub.Parse` does not prove TUN readiness.\n- These source findings establish feasibility candidates only; they do not prove Android embedding, descriptor ownership, socket protection, or runtime correctness.
