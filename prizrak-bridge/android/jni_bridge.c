@@ -31,20 +31,20 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jint JNICALL
 Java_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay(
         JNIEnv *env, jobject self, jobject vpn_service, jint network_id, jlong generation) {
     (void) self;
     jclass local_class = (*env)->FindClass(env,
         "com/kotestrategyz/android/KszPhysicalNetworkSocketBinder");
-    if (local_class == NULL) return;
+    if (local_class == NULL) return -120;
     jmethodID protect_method = (*env)->GetStaticMethodID(env, local_class,
         "protectAndBindSocketFd", "(Landroid/net/VpnService;IIJ)I");
     jmethodID verify_method = (*env)->GetStaticMethodID(env, local_class,
         "verifySocketSourceFd", "(IIJ)I");
     if (protect_method == NULL || verify_method == NULL) {
         (*env)->DeleteLocalRef(env, local_class);
-        return;
+        return -121;
     }
     jobject service_ref = (*env)->NewGlobalRef(env, vpn_service);
     jclass class_ref = (jclass) (*env)->NewGlobalRef(env, local_class);
@@ -52,9 +52,15 @@ Java_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay(
     if (service_ref == NULL || class_ref == NULL) {
         if (service_ref != NULL) (*env)->DeleteGlobalRef(env, service_ref);
         if (class_ref != NULL) (*env)->DeleteGlobalRef(env, class_ref);
-        return;
+        return -122;
     }
     pthread_mutex_lock(&g_lock);
+    if (generation <= g_generation) {
+        pthread_mutex_unlock(&g_lock);
+        (*env)->DeleteGlobalRef(env, service_ref);
+        (*env)->DeleteGlobalRef(env, class_ref);
+        return -123;
+    }
     if (g_vpn_service != NULL) (*env)->DeleteGlobalRef(env, g_vpn_service);
     if (g_binder_class != NULL) (*env)->DeleteGlobalRef(env, g_binder_class);
     g_vpn_service = service_ref;
@@ -64,6 +70,7 @@ Java_com_kotestrategyz_android_PrizrakCoreNative_registerUnderlay(
     g_network_id = network_id;
     g_generation = generation;
     pthread_mutex_unlock(&g_lock);
+    return 0;
 }
 
 JNIEXPORT void JNICALL
