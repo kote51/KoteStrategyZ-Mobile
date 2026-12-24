@@ -1,4 +1,4 @@
-//go:build cgo
+//go:build prizrak_abi_smoke && cgo
 
 // Package main is an ABI-only Android build probe. It deliberately does not
 // start Core or accept a TUN descriptor; runtime entry points are added only
