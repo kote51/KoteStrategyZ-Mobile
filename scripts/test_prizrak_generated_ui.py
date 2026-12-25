@@ -34,6 +34,8 @@ checks = {
     "service start action": 'PrizrakVpnService.ACTION_START' in activity,
     "service stop action": 'PrizrakVpnService.ACTION_STOP' in activity,
     "Core TUN descriptor handoff": 'tun.detachFd()' in service,
+    "startup failure cleanup stops partial Core": 'runCatching { native.stop() }' in service,
+    "startup failure status survives onDestroy": 'stopping = true' in service and 'last_start_status", "failed"' in service,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
