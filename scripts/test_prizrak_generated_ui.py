@@ -13,11 +13,16 @@ service = (root / "app/src/main/java/com/kotestrategyz/android/PrizrakVpnService
 prizrak_start = layout.find('android:id="@+id/prizrak_button"')
 prizrak_end = layout.find("/>", prizrak_start)
 prizrak_block = layout[prizrak_start:prizrak_end]
+diagnostics_card_end = layout.find("</com.google.android.material.card.MaterialCardView>", layout.find('android:id="@+id/diagnostics_button"'))
+prizrak_card_start = layout.rfind('<com.google.android.material.card.MaterialCardView', 0, prizrak_start)
+prizrak_card_end = layout.find("</com.google.android.material.card.MaterialCardView>", prizrak_start)
 checks = {
     "main-screen Prizrak button": 'android:id="@+id/prizrak_button"' in layout and ('android:layout_width="match_parent"' in prizrak_block if "<ScrollView" in layout else 'android:layout_width="0dp"' in prizrak_block),
     "Prizrak is below diagnostics, not on AWG": layout.find('android:id="@+id/prizrak_button"') > layout.find('android:id="@+id/diagnostics_button"'),
     "Prizrak follows AWG in vertical layout": (layout.find('android:id="@+id/prizrak_button"') > layout.find('android:id="@+id/awg_button"')) if "<ScrollView" in layout else 'app:layout_constraintTop_toBottomOf="@id/diagnostics_button"' in prizrak_block,
     "AWG/Prizrak non-overlap layout": ('android:layout_width="match_parent"' in prizrak_block and 'android:layout_height="54dp"' in prizrak_block) if "<ScrollView" in layout else ('app:layout_constraintBottom_toTopOf="@id/prizrak_button"' in layout and 'app:layout_constraintVertical_bias="0.0"' in layout),
+    "Prizrak is outside diagnostics card": (diagnostics_card_end >= 0 and prizrak_start > diagnostics_card_end) if "<ScrollView" in layout else True,
+    "Prizrak has its own standalone card": (prizrak_card_start > diagnostics_card_end and prizrak_card_end > prizrak_start) if "<ScrollView" in layout else True,
     "main-screen click handler": "binding.prizrakButton.setOnClickListener" in main,
     "profile activity declaration": 'android:name="com.kotestrategyz.android.PrizrakActivity"' in manifest,
     "VPN service declaration": 'android:name="com.kotestrategyz.android.PrizrakVpnService"' in manifest,
