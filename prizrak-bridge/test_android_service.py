@@ -68,7 +68,7 @@ if 'selectedNetwork != network' not in binder:
     raise SystemExit("Binder must compare Network values, not object identity")
 if "tun_linux.go" not in abi_build or "TUN_GO_FILES" not in abi_build:
     raise SystemExit("Android ABI gate must prove the FD-owning sing-tun implementation is selected")
-if "Build and package Prizrak Core Android arm64 library" not in android_workflow or "jniLibs/arm64-v8a/libksz_prizrak.so" not in android_workflow:
+if "Build and package Prizrak Core Android arm64 library" not in android_workflow or "prizrakJniLibs/arm64-v8a/libksz_prizrak.so" not in android_workflow:
     raise SystemExit("Android engine workflow must package the Prizrak JNI library")
 
 for token in (
