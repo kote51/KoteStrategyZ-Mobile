@@ -23,10 +23,19 @@ if 'android:id="@+id/prizrak_button"' not in source:
         raise SystemExit("Prizrak UI: could not locate the diagnostics button")
 
     if "<ScrollView" in source:
-        # The generated dashboard places diagnostics_button directly inside
-        # the vertical LinearLayout (it is not wrapped in a card). Insert the
-        # Prizrak card immediately after the complete diagnostics button tag.
-        insert_at = match.end()
+        # Place Prizrak after the diagnostics card, not merely after its
+        # button. The button can be nested in a MaterialCardView; inserting
+        # after the button would nest Prizrak inside that card.
+        card_open = source.rfind("<com.google.android.material.card.MaterialCardView", 0, match.start())
+        card_close = source.find("</com.google.android.material.card.MaterialCardView>", match.end())
+        if card_open >= 0 and card_close >= 0:
+            previous_close = source.rfind("</com.google.android.material.card.MaterialCardView>", 0, match.start())
+            if previous_close < card_open:
+                insert_at = card_close + len("</com.google.android.material.card.MaterialCardView>")
+            else:
+                insert_at = match.end()
+        else:
+            insert_at = match.end()
         button = """
   <com.google.android.material.card.MaterialCardView
    android:id="@+id/prizrak_card" android:layout_width="match_parent"
