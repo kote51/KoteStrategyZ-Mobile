@@ -74,7 +74,16 @@ class PrizrakVpnService : VpnService() {
                         val failedGeneration = generation.incrementAndGet()
                         runCatching { KszPhysicalNetworkSocketBinder.clearSelectedNetwork(failedGeneration) }
                         runCatching { native.clearUnderlay(failedGeneration) }
+                        // start() may have initialized part of Core before returning an error.
+                        runCatching { native.stop() }
+                        coreStarted = false
                         selected = null
+                        // onDestroy() must not overwrite the actionable "failed" state with "stopped".
+                        getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
+                            .putString("last_start_status", "failed")
+                            .putString("last_start_error", failure.message ?: failure.javaClass.simpleName)
+                            .commit()
+                        stopping = true
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf(startId)
                     }
