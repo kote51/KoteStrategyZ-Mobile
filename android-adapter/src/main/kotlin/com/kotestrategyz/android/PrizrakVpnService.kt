@@ -55,16 +55,28 @@ class PrizrakVpnService : VpnService() {
                     return START_NOT_STICKY
                 }
                 if (!coreStarted) {
+                    getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
+                        .putString("last_start_status", "starting")
+                        .remove("last_start_error")
+                        .commit()
                     try {
                         startCoreAndVpn(config)
                     } catch (failure: Throwable) {
                         if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
-                        Log.e(TAG, "Prizrak startup failed; terminating dedicated process", failure)
+                        Log.e(TAG, "Prizrak startup failed", failure)
                         getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
                             .putString("last_start_status", "failed")
                             .putString("last_start_error", failure.message ?: failure.javaClass.simpleName)
                             .commit()
-                        Process.killProcess(Process.myPid())
+                        runCatching { callback?.let(connectivity::unregisterNetworkCallback) }
+                        callback = null
+                        candidates.clear()
+                        val failedGeneration = generation.incrementAndGet()
+                        runCatching { KszPhysicalNetworkSocketBinder.clearSelectedNetwork(failedGeneration) }
+                        runCatching { native.clearUnderlay(failedGeneration) }
+                        selected = null
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
                     }
                 }
                 return START_NOT_STICKY
