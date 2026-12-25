@@ -36,6 +36,8 @@ checks = {
     "Core TUN descriptor handoff": 'tun.detachFd()' in service,
     "startup failure cleanup stops partial Core": 'runCatching { native.stop() }' in service,
     "startup failure status survives onDestroy": 'stopping = true' in service and 'last_start_status", "failed"' in service,
+    "underlay transition fails closed without killing process": 'failClosedUnderlay(failure)' in service and 'terminating dedicated process' not in service,
+    "underlay failure stops Core and records reason": 'Underlay transition failed:' in service and 'runCatching { native.stop() }' in service,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():
