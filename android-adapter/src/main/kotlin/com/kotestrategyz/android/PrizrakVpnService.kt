@@ -220,9 +220,30 @@ class PrizrakVpnService : VpnService() {
                 publishUnderlay(next)
             }
         } catch (failure: Exception) {
-            Log.e(TAG, "Physical underlay transition failed; terminating dedicated process", failure)
-            Process.killProcess(Process.myPid())
+            failClosedUnderlay(failure)
         }
+    }
+
+    /** Stop cleanly when an underlay transition fails; never kill the whole app process. */
+    private fun failClosedUnderlay(failure: Exception) {
+        Log.e(TAG, "Physical underlay transition failed; stopping Prizrak fail-closed", failure)
+        val message = failure.message ?: failure.javaClass.simpleName
+        runCatching { callback?.let(connectivity::unregisterNetworkCallback) }
+        callback = null
+        candidates.clear()
+        val invalidGeneration = generation.incrementAndGet()
+        runCatching { KszPhysicalNetworkSocketBinder.clearSelectedNetwork(invalidGeneration) }
+        runCatching { native.clearUnderlay(invalidGeneration) }
+        if (coreStarted) runCatching { native.stop() }
+        coreStarted = false
+        selected = null
+        getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
+            .putString("last_start_status", "failed")
+            .putString("last_start_error", "Underlay transition failed: $message")
+            .commit()
+        stopping = true
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun publishUnderlay(network: Network) = synchronized(underlayLock) {
