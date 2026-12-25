@@ -50,3 +50,13 @@ func TestKSZIPv4PassesUnfragmentedPacket(t *testing.T) {
 	r:=newKSZIPReassembler(); p:=ipv4Frag(1,0,false,[]byte{1,2,3,4})
 	out,s:=r.Process(p,time.Now()); if s!=kszFragPass || !bytes.Equal(out,p) { t.Fatal("unfragmented packet changed") }
 }
+
+func TestKSZIPv6AtomicFragmentIsNormalized(t *testing.T) {
+	r:=newKSZIPReassembler()
+	p:=ipv6Frag(101,0,false,[]byte{1,2,3,4,5,6,7,8})
+	out,s:=r.Process(p,time.Now())
+	if s!=kszFragComplete || len(out)!=48 || out[6]!=17 || out[40]!=1 {
+		t.Fatalf("atomic fragment was not normalized: status=%v packet=%x",s,out)
+	}
+	if binary.BigEndian.Uint16(out[4:6])!=8 { t.Fatal("IPv6 payload length was not updated") }
+}
