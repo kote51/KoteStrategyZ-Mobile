@@ -152,7 +152,7 @@ func (r *kszIPReassembler) processIPv6(p []byte, now time.Time) ([]byte,kszFragR
 			fragOffset:=int((field>>3)&0x1fff)*8
 			more:=field&1!=0
 			if fragOffset==0 && !more { return p[:total],kszFragPass } // atomic fragment
-			if field&0x0006!=0 || (more && total-off-8==0) { return p,kszFragDrop }
+			if field&0x0006!=0 || p[off+1]!=0 || (more && total-off-8==0) { return p,kszFragDrop }
 			var key kszFragKey
 			key.version=6; copy(key.src[:],p[8:24]); copy(key.dst[:],p[24:40]); key.protocol=fnext; key.id=binary.BigEndian.Uint32(p[off+4:off+8])
 			prefix:=append([]byte(nil),p[:off]...)
