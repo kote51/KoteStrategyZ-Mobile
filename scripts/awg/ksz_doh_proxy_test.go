@@ -444,3 +444,32 @@ func TestKSZUnderlayChangeCancelsInFlightDoHQuery(t *testing.T) {
 	device.kszDoHStopUnderlay()
 	device.kszDoHCancel()
 }
+
+func TestKSZDoHHealthProbeIsValidDNSQuestion(t *testing.T) {
+	probe := kszBuildDoHHealthProbe()
+	if !kszValidateDNSQuery(probe) {
+		t.Fatal("health probe is not a valid DNS query")
+	}
+	questions, _, ok := kszDNSQuestions(probe)
+	if !ok || len(questions) != 1 || questions[0].name != "\x06health\x03ksz\x07invalid\x00" || questions[0].qtype != 1 || questions[0].qclass != 1 {
+		t.Fatalf("unexpected health probe question: %+v", questions)
+	}
+}
+
+func TestKSZDoHProbeSuccessDoesNotStealActiveProvider(t *testing.T) {
+	manager := newKSZDoHProviderManager()
+	now := time.Unix(1_800_000_000, 0)
+	manager.reportSuccess("google", 120*time.Millisecond)
+	manager.reportFailure("cloudflare", now)
+	manager.reportProbeSuccess("cloudflare", 80*time.Millisecond)
+	active := manager.selectProvider(now, nil)
+	if active == nil || active.id != "google" {
+		t.Fatalf("health probe changed active provider: got %v, want google", active)
+	}
+	manager.mu.Lock()
+	state := manager.health["cloudflare"]
+	manager.mu.Unlock()
+	if state.failures != 0 || !state.retryAfter.IsZero() || state.latency != 80*time.Millisecond {
+		t.Fatalf("probe success did not restore provider health: %+v", state)
+	}
+}
