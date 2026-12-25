@@ -74,3 +74,96 @@ func TestKSZIPReassemblyExpiresIncompleteDatagrams(t *testing.T) {
 	_,_=r.Process(ipv4Frag(104,0,false,[]byte{1,2,3}),now.Add(kszFragTTL+time.Second))
 	if len(r.entries)!=0 || r.bytes!=0 { t.Fatal("expired fragment state was retained") }
 }
+
+
+func TestKSZIPReassemblyIgnoresExactDuplicateWithoutChargingMemory(t *testing.T) {
+	r := newKSZIPReassembler()
+	now := time.Now()
+	fragment := ipv4Frag(201, 0, true, []byte{0, 1, 2, 3, 4, 5, 6, 7})
+	if _, status := r.Process(fragment, now); status != kszFragHold {
+		t.Fatalf("first fragment status=%v", status)
+	}
+	before := r.bytes
+	if _, status := r.Process(fragment, now.Add(time.Second)); status != kszFragHold {
+		t.Fatalf("exact duplicate status=%v", status)
+	}
+	if r.bytes != before || len(r.entries) != 1 {
+		t.Fatalf("duplicate changed accounting: bytes=%d want=%d entries=%d", r.bytes, before, len(r.entries))
+	}
+}
+
+func TestKSZIPReassemblyDropsConflictingDuplicate(t *testing.T) {
+	r := newKSZIPReassembler()
+	now := time.Now()
+	first := ipv4Frag(202, 0, true, []byte{0, 1, 2, 3, 4, 5, 6, 7})
+	conflict := ipv4Frag(202, 0, true, []byte{7, 6, 5, 4, 3, 2, 1, 0})
+	if _, status := r.Process(first, now); status != kszFragHold {
+		t.Fatalf("first fragment status=%v", status)
+	}
+	if _, status := r.Process(conflict, now); status != kszFragDrop {
+		t.Fatalf("conflicting duplicate status=%v", status)
+	}
+	if len(r.entries) != 0 || r.bytes != 0 {
+		t.Fatal("conflicting duplicate state was not discarded")
+	}
+}
+
+func TestKSZIPReassemblyEnforcesDatagramLimit(t *testing.T) {
+	r := newKSZIPReassembler()
+	now := time.Now()
+	for i := 0; i < kszFragMaxDatagrams; i++ {
+		p := ipv4Frag(uint16(300+i), 0, true, make([]byte, 8))
+		if _, status := r.Process(p, now); status != kszFragHold {
+			t.Fatalf("datagram %d status=%v", i, status)
+		}
+	}
+	if len(r.entries) != kszFragMaxDatagrams {
+		t.Fatalf("entries=%d want=%d", len(r.entries), kszFragMaxDatagrams)
+	}
+	if _, status := r.Process(ipv4Frag(999, 0, true, make([]byte, 8)), now); status != kszFragDrop {
+		t.Fatalf("over-limit datagram status=%v", status)
+	}
+	if len(r.entries) != kszFragMaxDatagrams {
+		t.Fatal("over-limit datagram evicted existing state")
+	}
+}
+
+func TestKSZIPReassemblyEnforcesPartLimit(t *testing.T) {
+	r := newKSZIPReassembler()
+	now := time.Now()
+	for i := 0; i < kszFragMaxParts; i++ {
+		p := ipv4Frag(401, uint16(i), true, make([]byte, 8))
+		if _, status := r.Process(p, now); status != kszFragHold {
+			t.Fatalf("part %d status=%v", i, status)
+		}
+	}
+	last := ipv4Frag(401, kszFragMaxParts, false, make([]byte, 8))
+	if _, status := r.Process(last, now); status != kszFragDrop {
+		t.Fatalf("part over limit status=%v", status)
+	}
+	if len(r.entries) != 0 || r.bytes != 0 {
+		t.Fatal("over-limit fragment state was not discarded")
+	}
+}
+
+func TestKSZIPReassemblyEnforcesGlobalByteLimit(t *testing.T) {
+	r := newKSZIPReassembler()
+	now := time.Now()
+	// A maximum-sized IPv4 fragment payload must be a multiple of eight.
+	payload := make([]byte, 65512)
+	for i := 0; i < 16; i++ {
+		p := ipv4Frag(uint16(500+i), 0, true, payload)
+		if _, status := r.Process(p, now); status != kszFragHold {
+			t.Fatalf("large datagram %d status=%v", i, status)
+		}
+	}
+	if r.bytes != 16*len(payload) {
+		t.Fatalf("charged bytes=%d want=%d", r.bytes, 16*len(payload))
+	}
+	if _, status := r.Process(ipv4Frag(600, 0, true, payload), now); status != kszFragDrop {
+		t.Fatalf("global byte-limit status=%v", status)
+	}
+	if len(r.entries) != 16 || r.bytes != 16*len(payload) {
+		t.Fatal("global byte limit evicted existing fragment state")
+	}
+}
