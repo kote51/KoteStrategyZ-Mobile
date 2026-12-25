@@ -75,7 +75,7 @@ if "device.kszDoHCtx, device.kszDoHCancel = context.WithCancel" not in ds:
     queue_init = "\tdevice.kszDoHQueue = make(chan []byte, 64)\n"
     if queue_init not in ds:
         raise SystemExit("KSZ DoH queue initialization anchor changed")
-    ds = ds.replace(queue_init, queue_init + "\tdevice.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())\n\tdevice.kszDoHWorkers.Add(4)\n\tfor i := 0; i < 4; i++ { go func() { defer device.kszDoHWorkers.Done(); device.kszDoHWorker() }() }\n", 1)
+    ds = ds.replace(queue_init, queue_init + "\tdevice.kszDoHCtx, device.kszDoHCancel = context.WithCancel(context.Background())\n\tdevice.kszDoHWorkers.Add(4)\n\tfor i := 0; i < 4; i++ { go func() { defer device.kszDoHWorkers.Done(); device.kszDoHWorker() }() }\n\tdevice.kszDoHWorkers.Add(1)\n\tgo func() { defer device.kszDoHWorkers.Done(); device.kszDoHProbeWorker() }()\n", 1)
 proxy_anchor = "\tdevice.tun.mtu.Store(int32(mtu))\n"
 if "newKSZTCPDNSProxy(device, mtu)" not in ds:
     if proxy_anchor not in ds:
