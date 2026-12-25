@@ -167,3 +167,5 @@ func TestKSZIPReassemblyEnforcesGlobalByteLimit(t *testing.T) {
 		t.Fatal("global byte limit evicted existing fragment state")
 	}
 }
+
+// Resource-limit coverage keeps the reassembler bounded under adversarial fragment input.
