@@ -48,4 +48,4 @@ if "kszReassembler.Process(elem.packet, time.Now())" not in source:
     source = source.replace(packet_anchor, hook, 1)
 
 send.write_text(source, encoding="utf-8")
-print("Bounded IPv4/IPv6 reassembly is active before DNS interception, classification and AllowedIPs peer lookup.")
+print("Bounded IPv4/IPv6 reassembly, including IPv6 atomic-fragment normalization, is active before DNS interception, classification and AllowedIPs peer lookup.")
