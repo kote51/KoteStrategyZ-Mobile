@@ -6,6 +6,8 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
@@ -24,6 +26,13 @@ class PrizrakActivity : Activity() {
     private lateinit var subscriptionUrl: EditText
     private lateinit var subscriptionButton: Button
     private val preferences by lazy { getSharedPreferences(PREFERENCES, MODE_PRIVATE) }
+    private val statusHandler = Handler(Looper.getMainLooper())
+    private val statusRefresh = object : Runnable {
+        override fun run() {
+            if (::profileStatus.isInitialized) refreshProfileStatus()
+            statusHandler.postDelayed(this, 750L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,6 +42,13 @@ class PrizrakActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::profileStatus.isInitialized) refreshProfileStatus()
+        statusHandler.removeCallbacks(statusRefresh)
+        statusHandler.post(statusRefresh)
+    }
+
+    override fun onPause() {
+        statusHandler.removeCallbacks(statusRefresh)
+        super.onPause()
     }
 
     private fun render() {
@@ -304,9 +320,10 @@ class PrizrakActivity : Activity() {
             val startStatus = preferences.getString("last_start_status", null)
             val startError = preferences.getString("last_start_error", null)
             val runtime = when (startStatus) {
-                "running" -> "\nСостояние Core: запущен"
-                "failed" -> "\nСостояние Core: ошибка запуска\nПричина: ${startError ?: "неизвестная ошибка"}"
-                "stopped" -> "\nСостояние Core: остановлен"
+                "starting" -> "\nСостояние VPN: запуск…"
+                "running" -> "\nСостояние VPN: Core запущен (трафик ещё не проверен)"
+                "failed" -> "\nСостояние VPN: ошибка запуска\nПричина: ${startError ?: "неизвестная ошибка"}"
+                "stopped" -> "\nСостояние VPN: остановлен"
                 else -> "\nСостояние Core: ещё не запускался"
             }
             "Сохранено: $name\n$source\nКонфигурация хранится в приватном хранилище приложения.$runtime"
