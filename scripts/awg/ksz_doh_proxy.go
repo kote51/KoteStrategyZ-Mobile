@@ -25,6 +25,8 @@ const (
 	kszDoHAttemptTimeout = 2 * time.Second
 	kszDoHProviderBackoff = 1 * time.Second
 	kszDoHProviderMaxBackoff = 5 * time.Minute
+	kszDoHProbeInterval = 60 * time.Second
+	kszDoHProbeInitialDelay = 15 * time.Second
 )
 
 type kszDoHProvider struct {
@@ -99,6 +101,19 @@ func (m *kszDoHProviderManager) reportSuccess(providerID string, latency time.Du
 	defer m.mu.Unlock()
 	m.health[providerID] = kszDoHProviderHealth{latency: latency}
 	m.active = providerID
+}
+
+// reportProbeSuccess refreshes endpoint health without taking ownership of the
+// active resolver. Only a real client DNS query may change the active provider.
+func (m *kszDoHProviderManager) reportProbeSuccess(providerID string, latency time.Duration) {
+	if m == nil { return }
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.health[providerID]
+	state.failures = 0
+	state.retryAfter = time.Time{}
+	state.latency = latency
+	m.health[providerID] = state
 }
 
 func kszIsDoHBootstrapIP(ip netip.Addr) bool {
@@ -574,6 +589,60 @@ func kszDoHQueryWithRouteCheck(ctx context.Context, routeAvailable func() bool, 
 		return nil, errKSZDoHRouteUnavailable
 	}
 	return response, nil
+}
+
+// kszBuildDoHHealthProbe creates a valid, cache-resistant DNS question.
+// NXDOMAIN is an acceptable DNS-layer answer: the probe measures DoH transport,
+// TLS, endpoint availability and AWG routing, not public-name resolution.
+func kszBuildDoHHealthProbe() []byte {
+	return []byte{
+		0x4b, 0x53, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00,
+		0x06, 'h', 'e', 'a', 'l', 't', 'h',
+		0x03, 'k', 's', 'z',
+		0x07, 'i', 'n', 'v', 'a', 'l', 'i', 'd',
+		0x00, 0x00, 0x01, 0x00, 0x01,
+	}
+}
+
+// kszDoHProbeWorker periodically checks each configured provider directly
+// through the same AWG-bound, TUN-SYN-proven DoH transport as live queries.
+// It never writes to the TUN and never changes the active provider on success.
+func (device *Device) kszDoHProbeWorker() {
+	timer := time.NewTimer(kszDoHProbeInitialDelay)
+	defer timer.Stop()
+	for {
+		select {
+		case <-device.kszDoHCtx.Done():
+			return
+		case <-timer.C:
+		}
+		if device.isUp() && device.kszDoHProviders != nil {
+			for i := range kszDoHProviders {
+				if device.kszDoHCtx.Err() != nil { return }
+				provider := &kszDoHProviders[i]
+				if !kszDoHProviderRouted(device, provider) { continue }
+				underlayCtx, generation := device.kszDoHUnderlaySnapshot()
+				if underlayCtx == nil || underlayCtx.Err() != nil { continue }
+				started := time.Now()
+				ctx, cancel := context.WithTimeout(underlayCtx, kszDoHAttemptTimeout)
+				_, err := kszDoHQueryProvider(device, ctx, kszBuildDoHHealthProbe(), provider)
+				cancel()
+				if generation != device.kszDoHUnderlayGeneration.Load() || !device.isUp() {
+					continue
+				}
+				if err != nil {
+					device.kszDoHProviders.reportFailure(provider.id, time.Now())
+					device.log.Errorf("KSZ DoH health probe failed provider=%s; endpoint quarantined with backoff: %v", provider.id, err)
+				} else {
+					latency := time.Since(started)
+					device.kszDoHProviders.reportProbeSuccess(provider.id, latency)
+					device.log.Verbosef("KSZ DoH health probe passed provider=%s latency_ms=%d", provider.id, latency.Milliseconds())
+				}
+			}
+		}
+		timer.Reset(kszDoHProbeInterval)
+	}
 }
 
 func (device *Device) kszDoHWorker() {
