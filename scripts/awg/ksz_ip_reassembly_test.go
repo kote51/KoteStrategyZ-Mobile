@@ -60,3 +60,17 @@ func TestKSZIPv6AtomicFragmentIsNormalized(t *testing.T) {
 	}
 	if binary.BigEndian.Uint16(out[4:6])!=8 { t.Fatal("IPv6 payload length was not updated") }
 }
+
+func TestKSZIPv6RejectsReservedFragmentFields(t *testing.T) {
+	r:=newKSZIPReassembler()
+	p:=ipv6Frag(102,0,true,make([]byte,8))
+	p[41]=1
+	if _,s:=r.Process(p,time.Now()); s!=kszFragDrop { t.Fatalf("reserved-field fragment status=%v",s) }
+}
+func TestKSZIPReassemblyExpiresIncompleteDatagrams(t *testing.T) {
+	r:=newKSZIPReassembler()
+	now:=time.Now()
+	if _,s:=r.Process(ipv4Frag(103,0,true,make([]byte,8)),now); s!=kszFragHold { t.Fatalf("initial fragment status=%v",s) }
+	_,_=r.Process(ipv4Frag(104,0,false,[]byte{1,2,3}),now.Add(kszFragTTL+time.Second))
+	if len(r.entries)!=0 || r.bytes!=0 { t.Fatal("expired fragment state was retained") }
+}
