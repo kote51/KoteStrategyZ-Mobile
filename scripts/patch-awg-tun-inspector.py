@@ -15,6 +15,7 @@ if not send.is_file() or not (module / "go.mod").is_file():
 source = send.read_text(encoding="utf-8")
 needle = "\t\t\telem.padding = padding\n"
 replacement = needle + (
+    '\t\t\tif !kszIsInternalDNSForwardingExemptPacket(elem.packet) {\n'
     '\t\t\tif decision, ok := device.kszClassifier.classify(elem.packet, time.Now()); ok {\n'
     '\t\t\t\tappliedRoute, enforcement := kszApplyLiveDecision(decision)\n'
     '\t\t\t\tif appliedRoute == "BLOCK" {\n'
@@ -24,6 +25,7 @@ replacement = needle + (
     '\t\t\t\tif decision.hostname != "" || decision.country != "" || len(decision.geoSiteTags) != 0 || decision.service != "" {\n'
     '\t\t\t\t\tdevice.log.Verbosef("KSZ TUN policy candidate_route=%s candidate_reason=%s applied_route=%s enforcement=%s country=%s service=%s", decision.route, decision.reason, appliedRoute, enforcement, decision.country, decision.service)\n'
     '\t\t\t\t}\n'
+    '\t\t\t}\n'
     '\t\t\t}\n'
     '\t\t\tif info, ok := inspectKSZDNSPacket(elem.packet); ok {\n'
     '\t\t\t\tdevice.log.Verbosef("KSZ TUN DNS packet observed ip_version=%d protocol=%d direction=%s", info.ipVersion, info.protocol, info.direction)\n'
