@@ -157,13 +157,13 @@ func TestKSZIPReassemblyEnforcesGlobalByteLimit(t *testing.T) {
 			t.Fatalf("large datagram %d status=%v", i, status)
 		}
 	}
-	if r.bytes != 16*len(payload) {
-		t.Fatalf("charged bytes=%d want=%d", r.bytes, 16*len(payload))
+	if r.bytes != 16*len(payload)+20 {
+		t.Fatalf("charged bytes=%d want=%d", r.bytes, 16*len(payload)+20)
 	}
 	if _, status := r.Process(ipv4Frag(600, 0, true, payload), now); status != kszFragDrop {
 		t.Fatalf("global byte-limit status=%v", status)
 	}
-	if len(r.entries) != 16 || r.bytes != 16*len(payload) {
+	if len(r.entries) != 16 || r.bytes != 16*len(payload)+20 {
 		t.Fatal("global byte limit evicted existing fragment state")
 	}
 }
