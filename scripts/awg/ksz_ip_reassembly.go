@@ -61,47 +61,103 @@ func (r *kszIPReassembler) prune(now time.Time) {
 	for key, e := range r.entries { if !e.expires.After(now) { r.remove(key) } }
 }
 func (r *kszIPReassembler) add(key kszFragKey, prefix []byte, patch int, next uint8, start int, payload []byte, more bool, now time.Time) ([]byte, kszFragResult) {
-	if start < 0 || len(payload) == 0 || start+len(payload) > kszFragMaxPacket || (more && len(payload)%8 != 0) { r.remove(key); return nil, kszFragDrop }
-	end := start+len(payload)
+	if start < 0 || len(payload) == 0 || start+len(payload) > kszFragMaxPacket || (more && len(payload)%8 != 0) {
+		r.remove(key)
+		return nil, kszFragDrop
+	}
+	end := start + len(payload)
 	e := r.entries[key]
 	if e == nil {
-		if len(r.entries) >= kszFragMaxDatagrams || len(payload)+len(prefix) > kszFragMaxBytes-r.bytes { return nil, kszFragDrop }
-		e = &kszFragEntry{key:key, created:now, expires:now.Add(kszFragTTL), finalEnd:-1, patchNextHeader:patch, fragmentNext:next}
-		if start == 0 { e.prefix=append([]byte(nil),prefix...) }
-		r.entries[key]=e
-	} else {
-		e.expires=now.Add(kszFragTTL)
-		if start == 0 {
-			if len(e.prefix)!=0 && !bytes.Equal(e.prefix,prefix) { r.remove(key); return nil,kszFragDrop }
-			e.prefix=append([]byte(nil),prefix...)
-			e.patchNextHeader=patch
+		if len(r.entries) >= kszFragMaxDatagrams || len(payload) > kszFragMaxBytes-r.bytes {
+			return nil, kszFragDrop
 		}
-		if e.fragmentNext != next { r.remove(key); return nil,kszFragDrop }
+		e = &kszFragEntry{key: key, created: now, expires: now.Add(kszFragTTL), finalEnd: -1, patchNextHeader: patch, fragmentNext: next}
+		r.entries[key] = e
 	}
-	if len(e.parts) >= kszFragMaxParts { r.remove(key); return nil,kszFragDrop }
+	if e.fragmentNext != next {
+		r.remove(key)
+		return nil, kszFragDrop
+	}
+	if start == 0 {
+		if len(e.prefix) != 0 && !bytes.Equal(e.prefix, prefix) {
+			r.remove(key)
+			return nil, kszFragDrop
+		}
+		if len(e.prefix) == 0 {
+			if e.bytes+len(prefix)+len(payload) > kszFragMaxPacket+256 || len(prefix) > kszFragMaxBytes-r.bytes {
+				r.remove(key)
+				return nil, kszFragDrop
+			}
+			e.prefix = append([]byte(nil), prefix...)
+			e.patchNextHeader = patch
+			e.bytes += len(prefix)
+			r.bytes += len(prefix)
+		}
+	}
+	// Detect duplicates and overlaps before enforcing the part count: an exact
+	// retransmission must never evict a valid datagram at the limit.
 	for _, old := range e.parts {
-		if start == old.start && end == old.end && more == old.more && bytes.Equal(payload,old.data) { return nil, kszFragHold }
-		if start < old.end && end > old.start { r.remove(key); return nil, kszFragDrop }
+		if start == old.start && end == old.end && more == old.more && bytes.Equal(payload, old.data) {
+			return nil, kszFragHold
+		}
+		if start < old.end && end > old.start {
+			r.remove(key)
+			return nil, kszFragDrop
+		}
+	}
+	if len(e.parts) >= kszFragMaxParts {
+		r.remove(key)
+		return nil, kszFragDrop
 	}
 	if !more {
-		if e.finalEnd >= 0 && e.finalEnd != end { r.remove(key); return nil, kszFragDrop }
-		e.finalEnd=end
+		if e.finalEnd >= 0 && e.finalEnd != end {
+			r.remove(key)
+			return nil, kszFragDrop
+		}
+		for _, old := range e.parts {
+			if old.more && old.end >= end {
+				r.remove(key)
+				return nil, kszFragDrop
+			}
+		}
+		e.finalEnd = end
+	} else if e.finalEnd >= 0 && end >= e.finalEnd {
+		r.remove(key)
+		return nil, kszFragDrop
 	}
-	if e.finalEnd >= 0 && end > e.finalEnd { r.remove(key); return nil, kszFragDrop }
-	if e.bytes+len(payload)+len(prefix) > kszFragMaxPacket+256 || len(payload)+len(prefix) > kszFragMaxBytes-r.bytes { r.remove(key); return nil, kszFragDrop }
-	part:=kszFragPart{start:start,end:end,data:append([]byte(nil),payload...),more:more}
-	e.parts=append(e.parts,part); e.bytes+=len(payload); r.bytes+=len(payload)
-	if e.finalEnd < 0 || len(e.prefix)==0 { return nil,kszFragHold }
-	sort.Slice(e.parts,func(i,j int)bool{return e.parts[i].start<e.parts[j].start})
-	cursor:=0
-	for _, p:=range e.parts { if p.start!=cursor { return nil,kszFragHold }; cursor=p.end }
-	if cursor!=e.finalEnd { return nil,kszFragHold }
-	if len(e.prefix)+cursor>kszFragMaxPacket { r.remove(key); return nil,kszFragDrop }
-	out:=make([]byte,len(e.prefix)+cursor)
-	copy(out,e.prefix)
-	for _,p:=range e.parts { copy(out[len(e.prefix)+p.start:],p.data) }
+	if e.bytes+len(payload) > kszFragMaxPacket+256 || len(payload) > kszFragMaxBytes-r.bytes {
+		r.remove(key)
+		return nil, kszFragDrop
+	}
+	part := kszFragPart{start: start, end: end, data: append([]byte(nil), payload...), more: more}
+	e.parts = append(e.parts, part)
+	e.bytes += len(payload)
+	r.bytes += len(payload)
+	if e.finalEnd < 0 || len(e.prefix) == 0 {
+		return nil, kszFragHold
+	}
+	sort.Slice(e.parts, func(i, j int) bool { return e.parts[i].start < e.parts[j].start })
+	cursor := 0
+	for _, p := range e.parts {
+		if p.start != cursor {
+			return nil, kszFragHold
+		}
+		cursor = p.end
+	}
+	if cursor != e.finalEnd {
+		return nil, kszFragHold
+	}
+	if len(e.prefix)+cursor > kszFragMaxPacket {
+		r.remove(key)
+		return nil, kszFragDrop
+	}
+	out := make([]byte, len(e.prefix)+cursor)
+	copy(out, e.prefix)
+	for _, p := range e.parts {
+		copy(out[len(e.prefix)+p.start:], p.data)
+	}
 	r.remove(key)
-	return out,kszFragComplete
+	return out, kszFragComplete
 }
 
 func (r *kszIPReassembler) Process(packet []byte, now time.Time) ([]byte, kszFragResult) {
