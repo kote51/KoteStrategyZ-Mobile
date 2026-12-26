@@ -45,12 +45,12 @@ Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc0
 
 Release scope is deliberately limited to one primary resolver and one automatic backup. This is a reduction in provider choices, not a reduction in route or DNS safety requirements.
 
-- [~] Keep Cloudflare DoH as primary and Google Public DNS DoH as the only automatic backup in the mirrored Android and AWG Go catalogs. Source catalogs and parity tests have been reduced; CI and target-network reachability acceptance remain pending.
-- [ ] Verify both endpoints on target Wi-Fi and cellular networks, including literal bootstrap reachability, TLS hostname verification, TUN-observed route proof, and deterministic primary-to-backup failover.
+- [x] Keep Cloudflare DoH as primary and Google Public DNS DoH as the only automatic backup in mirrored Android and AWG Go catalogs; parity and deterministic primary/backup regression contracts are wired into Android Engine CI.
+- [~] Verify both endpoints on target Wi-Fi and cellular networks, including literal bootstrap reachability, TLS hostname verification, TUN-observed route proof, and deterministic primary-to-backup failover. Source-level TLS, route-proof, response-validation and failover checks are in CI; physical Wi-Fi/cellular reachability and packet-capture acceptance remain open.
 - [x] Defer Quad9, AdGuard, Comss.one, Zapret DNS, Control D, NextDNS, DNS4EU, and other provider additions from the current release scope.
 - [x] Keep DoH as the only encrypted DNS transport in this release; DoT and DoQ are deferred.
 - [x] Do not expose manual resolver pinning, provider-specific profiles, or a provider catalog manager in the release UI; selection is automatic.
-- [ ] Preserve bounded request timeouts, fail-closed behavior, route-consistent bootstrap, DNS response validation, and no plaintext/cross-route fallback.
+- [~] Preserve bounded request timeouts, fail-closed behavior, route-consistent bootstrap, DNS response validation, and no plaintext/cross-route fallback. Runtime uses literal bootstrap addresses, TLS hostname verification, TUN-observed SYN proof, bounded attempts, strict DNS response validation, and fail-closed packet handling; physical-interface capture and unsupported-path boundary verification remain open.
 
 
 ## 3. Resolver health and automatic failover (minimal two-provider scope)
