@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// These regression tests protect the bounded reassembly contract at AWG TUN ingress.
 package device
 
 import (
