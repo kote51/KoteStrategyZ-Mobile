@@ -54,6 +54,16 @@ type kszLiveFlow struct {
 	destinationPort uint16
 }
 
+// kszIsInternalDNSForwardingExemptPacket keeps the resolver's own DoH
+// TCP/443 sockets on the AWG peer path. These bootstrap IPs are shared by
+// public resolver services, so all TCP/443 flows to them are conservatively
+// excluded from DIRECT classification rather than guessing process ownership.
+func kszIsInternalDNSForwardingExemptPacket(packet []byte) bool {
+	flow, ok := kszParseLiveFlow(packet)
+	return ok && flow.protocol == 6 && flow.destinationPort == 443 &&
+		kszIsInternalDNSForwardingExempt(flow.destination, flow.destinationPort)
+}
+
 type kszLiveDecision struct {
 	hostname string
 	country string
