@@ -92,4 +92,41 @@ class MtProtoDirectNetworkSelectionPolicyTest {
         )
         assertEquals(null, manager.choose())
     }
+    @Test
+    fun invalidStickyNetworkDoesNotBlockValidatedActiveReplacement() {
+        val manager = FakeConnectivityManager(activeHandle = 22L)
+        manager.networks += wifi(11L, validated = false)
+        manager.networks += cell(22L)
+        assertEquals(22L, manager.choose(preferred = 11L)?.networkHandle)
+    }
+
+    @Test
+    fun invalidBindingExpiresAtExactThreeSecondBoundary() {
+        val candidates = emptyList<MtProtoDirectNetworkCandidate>()
+        assertTrue(MtProtoDirectNetworkSelectionPolicy.shouldRetainBinding(
+            11L, candidates, invalidSinceMs = 5_000L, nowMs = 7_999L,
+        ))
+        assertFalse(MtProtoDirectNetworkSelectionPolicy.shouldRetainBinding(
+            11L, candidates, invalidSinceMs = 5_000L, nowMs = 8_000L,
+        ))
+    }
+
+    @Test
+    fun futureInvalidationTimestampIsNotTreatedAsGraceWindow() {
+        assertFalse(MtProtoDirectNetworkSelectionPolicy.shouldRetainBinding(
+            11L, emptyList(), invalidSinceMs = 1_001L, nowMs = 1_000L,
+        ))
+    }
+
+    @Test
+    fun validatedOtherTransportIsNeverSelectedOrRetained() {
+        val unsupported = MtProtoDirectNetworkCandidate(
+            44L, MtProtoPhysicalTransport.OTHER, validated = true, vpn = false, active = true,
+        )
+        assertEquals(null, MtProtoDirectNetworkSelectionPolicy.select(listOf(unsupported)))
+        assertFalse(MtProtoDirectNetworkSelectionPolicy.shouldRetainBinding(
+            44L, listOf(unsupported), invalidSinceMs = null, nowMs = 10_000L,
+        ))
+    }
+
 }
