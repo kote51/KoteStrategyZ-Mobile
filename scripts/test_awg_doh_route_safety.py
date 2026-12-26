@@ -178,6 +178,40 @@ if "kszDoHAttemptTimeout = 2 * time.Second" not in proxy:
 for item in ("selectProvider(time.Now(), excluded)", "manager.reportFailure(provider.id, time.Now())", "manager.reportSuccess(provider.id, time.Since(started))"):
     if item not in proxy:
         raise SystemExit("AWG DoH health selection/failover contract missing: " + item)
+
+# The active endpoint probes must be part of the AWG Device lifecycle, not
+# merely dead helper code. They use the same route-proven TLS DoH transport.
+for item in (
+    "device.kszDoHWorkers.Add(1)",
+    "go func() { defer device.kszDoHWorkers.Done(); device.kszDoHProbeWorker() }()",
+):
+    if item not in patcher:
+        raise SystemExit("Periodic DoH provider probe is not lifecycle-wired: " + item)
+for item in (
+    "func (device *Device) kszDoHProbeWorker()",
+    "kszDoHProbeInitialDelay",
+    "kszDoHProbeInterval",
+    "kszDoHQueryProvider(device, ctx, kszBuildDoHHealthProbe(), provider)",
+    "generation != device.kszDoHUnderlayGeneration.Load() || !device.isUp()",
+    "reportProbeSuccess(provider.id, latency)",
+):
+    if item not in proxy:
+        raise SystemExit("Periodic DoH provider probe contract missing: " + item)
+for item in (
+    "TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: provider.host}",
+    "CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }",
+    "resp.StatusCode != http.StatusOK",
+    'resp.Header.Get("Content-Type") != "application/dns-message"',
+    "kszValidateDNSResponse(dns, body)",
+):
+    if item not in proxy:
+        raise SystemExit("DoH TLS/response validation or redirect fail-closed contract missing: " + item)
+for test in (
+    "TestKSZDoHHealthProbeIsValidDNSQuestion",
+    "TestKSZDoHProbeSuccessDoesNotStealActiveProvider",
+):
+    if test not in proxy_tests:
+        raise SystemExit("DoH active-probe regression test is missing: " + test)
 if "kszDoHQuery(device, ctx, query)" not in tcp_proxy:
     raise SystemExit("TCP DNS DoH queries do not carry the AWG route proof context")
 for test in (
