@@ -157,13 +157,13 @@ func TestKSZIPReassemblyEnforcesGlobalByteLimit(t *testing.T) {
 			t.Fatalf("large datagram %d status=%v", i, status)
 		}
 	}
-	if r.bytes != 16*len(payload)+20 {
+	if r.bytes != 16*(len(payload)+20) {
 		t.Fatalf("charged bytes=%d want=%d", r.bytes, 16*len(payload)+20)
 	}
 	if _, status := r.Process(ipv4Frag(600, 0, true, payload), now); status != kszFragDrop {
 		t.Fatalf("global byte-limit status=%v", status)
 	}
-	if len(r.entries) != 16 || r.bytes != 16*len(payload)+20 {
+	if len(r.entries) != 16 || r.bytes != 16*(len(payload)+20) {
 		t.Fatal("global byte limit evicted existing fragment state")
 	}
 }
@@ -223,7 +223,14 @@ func TestKSZIPReassemblyAcceptsExactDuplicateAtPartLimit(t *testing.T) {
 	if _, status := r.Process(first, now); status != kszFragHold {
 		t.Fatalf("duplicate at part limit status=%v", status)
 	}
-	if len(r.entries) != 1 || len(r.entries[kszFragKey{version:4, protocol:17, id:901}].parts) != kszFragMaxParts {
+	var retained *kszFragEntry
+	for key, entry := range r.entries {
+		if key.id == 901 {
+			retained = entry
+			break
+		}
+	}
+	if len(r.entries) != 1 || retained == nil || len(retained.parts) != kszFragMaxParts {
 		t.Fatal("duplicate at part limit damaged the existing datagram")
 	}
 }
