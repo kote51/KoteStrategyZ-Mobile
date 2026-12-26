@@ -184,3 +184,24 @@ func TestKSZLiveClassifierAppliesServiceOverrideToDNSAttributedFlow(t *testing.T
 		t.Fatalf("service policy did not override DNS-attributed Russian flow: %+v ok=%v", decision, ok)
 	}
 }
+
+
+func TestKSZInternalDoHBootstrapFlowIsExemptFromDirectClassification(t *testing.T) {
+	packet := make([]byte, 40)
+	packet[0] = 0x45
+	binary.BigEndian.PutUint16(packet[2:4], uint16(len(packet)))
+	packet[9] = 6
+	copy(packet[12:16], []byte{10, 0, 0, 2})
+	copy(packet[16:20], []byte{1, 1, 1, 1})
+	binary.BigEndian.PutUint16(packet[20:22], 40000)
+	binary.BigEndian.PutUint16(packet[22:24], 443)
+	packet[32] = 0x50
+	if !kszIsInternalDNSForwardingExemptPacket(packet) { t.Fatal("Cloudflare DoH bootstrap flow must remain on AWG") }
+	copy(packet[16:20], []byte{8, 8, 8, 8})
+	if !kszIsInternalDNSForwardingExemptPacket(packet) { t.Fatal("Google DoH bootstrap flow must remain on AWG") }
+	copy(packet[16:20], []byte{9, 9, 9, 9})
+	if kszIsInternalDNSForwardingExemptPacket(packet) { t.Fatal("unrelated TCP/443 flow was exempted") }
+	binary.BigEndian.PutUint16(packet[22:24], 80)
+	copy(packet[16:20], []byte{1, 1, 1, 1})
+	if kszIsInternalDNSForwardingExemptPacket(packet) { t.Fatal("non-DoH port was exempted") }
+}
