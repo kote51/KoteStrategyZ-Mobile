@@ -61,7 +61,11 @@ require(device, (
     "device.state.stopping.Wait()",
 ), "Device shutdown")
 
-if device.index("device.tun.device.Close()") > device.index("device.state.stopping.Wait()"):
+close_start = device.index("func (device *Device) Close()")
+close_body = device[close_start:]
+close_end = close_body.index("\n}\n")
+close_body = close_body[:close_end]
+if close_body.index("device.tun.device.Close()") > close_body.index("device.state.stopping.Wait()"):
     raise SystemExit("Device shutdown: TUN must close before waiting for the blocked reader")
 if reader.index("errors.Is(readErr, tun.ErrTooManySegments)") > reader.index("if !device.isClosed()"):
     raise SystemExit("TUN reader: recoverable segment overflow must be handled before terminal read errors")
