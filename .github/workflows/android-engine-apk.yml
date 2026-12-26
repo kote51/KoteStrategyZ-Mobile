@@ -21,6 +21,7 @@ on:
       - 'prizrak-bridge/**'
       - 'patches/prizrak-core/**'
       - 'strategy-catalog/**'
+      - 'docs/adr/**'
       - '.github/workflows/android-engine-apk.yml'
 
 concurrency:
