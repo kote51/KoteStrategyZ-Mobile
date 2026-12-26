@@ -39,7 +39,7 @@ Historical note: an earlier APK artifact from commit `a431f22ba72ef3676f21982bc0
 - [~] Exclude internal DoH resolver TCP/443 bootstrap flows from DIRECT classification in the AWG TUN hook; Cloudflare/Google bootstrap destinations are conservatively kept on the AWG peer path. Regression coverage rejects unrelated IPs and ports. This prevents classifier-induced recursion; physical packet-path acceptance remains pending.
 - [~] Non-DNS packets continue through the existing AWG packet path in the patch; full device-level regression and traffic-preservation acceptance remain pending.
 - [~] Implement bounded IPv4/IPv6 UDP and TCP DNS parsing/forwarding, selected fragment tracking, malformed-frame rejection, and MTU-aware response handling. Unsupported IPv6 extension/fragment cases and complete device-level acceptance remain pending.
-- [ ] Add a clear TUN state machine and watchdog for a stalled packet loop, without creating competing restart loops.
+- [~] Add a clear TUN state machine and watchdog for a stalled packet loop, without creating competing restart loops. Pinned-source audit (AmneziaWG Android / Go v3.1.20260814) confirms the Android TUN FD is transferred to CreateUnmonitoredTUNFromFD, set nonblocking, and read through Go's FD poller; an idle reader is therefore expected. RoutineReadFromTUN already closes the Device on terminal read errors (while treating tun.ErrTooManySegments as recoverable), and Device.Close closes the TUN before joining the reader. Added an Android CI regression guard for this ownership/error/shutdown ordering. No idle-time watchdog or automatic restart is added: a separate liveness signal/state machine and device fault-injection evidence are still required.
 
 ## 2. Minimal DNS-over-HTTPS provider pool (ADR-0009)
 

@@ -216,3 +216,17 @@ Important boundaries:
 - The native GeoIP/GeoSite rule replacement method is currently internal to the Go classifier. A verified catalog handoff from the Kotlin decoder/Android control plane is not yet connected, so production country/category matching is not active merely because the hook is present.
 - The route result is observational. It does not bypass AllowedIPs, forward packets over the physical Android Network, or change peer selection.
 - The native Go tests and Android generated-engine workflow must pass before build verification. Device packet captures and real catalog tests remain required.
+
+
+## 2026-12-27 Android TUN reader lifecycle and watchdog review
+
+The pinned Android and Go sources were traced end to end:
+
+1. GoBackend.setStateInternal() establishes the VPN with Builder.setBlocking(true), detaches the ParcelFileDescriptor, and transfers ownership through awgTurnOn().
+2. api-android.go:awgTurnOn() wraps that descriptor with tun.CreateUnmonitoredTUNFromFD(). The Android TUN implementation sets the FD nonblocking and uses os.File.Read; Go's runtime poller waits for FD readiness. The word "unmonitored" here means the native TUN event-monitor goroutines are not installed; it does not mean the read loop is expected to produce periodic packets.
+3. RoutineReadFromTUN() blocks in tun.Device.Read() while idle. tun.ErrTooManySegments is explicitly recoverable. Other terminal read errors trigger Device.Close() unless shutdown has already started.
+4. Device.Close() closes the TUN device before waiting for the reader's lifecycle WaitGroup. Closing the FD is the cancellation mechanism that releases the blocked read. NativeTun.Read() maps a closed descriptor's EBADFD to os.ErrClosed.
+
+Consequently, a packet inactivity timer would be incorrect, and a second watchdog that merely duplicates the existing terminal-read-error path would not improve recovery. The Android engine CI now runs scripts/test_awg_tun_reader_lifecycle.py against the pinned generated engine sources. It guards FD ownership transfer, nonblocking read semantics, recoverable-vs-terminal read errors, and TUN-close-before-reader-join ordering.
+
+This is source-level regression coverage, not runtime fault injection. No autonomous restart was added. A future recovery state machine must be driven by a distinct observable failure signal (for example, explicit reader termination or service/backend state divergence), with single-owner restart serialization and bounded backoff; idle packet absence is not such a signal. Android device fault-injection and Wi-Fi/mobile lifecycle acceptance remain open.
