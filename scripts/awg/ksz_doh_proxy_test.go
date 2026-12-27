@@ -539,4 +539,8 @@ func TestKSZDoHProbeFailureQuarantinesWithoutNewerLiveSuccess(t *testing.T) {
 	if state.failures != 1 || !state.retryAfter.After(finished) || active != "" {
 		t.Fatalf("probe failure did not quarantine provider: state=%+v active=%q", state, active)
 	}
+	events := manager.historySnapshot()
+	if len(events) != 1 || events[0].Outcome != "probe_failure" || events[0].Reason != "background_health_probe_failed" {
+		t.Fatalf("current probe failure event missing: %+v", events)
+	}
 }
