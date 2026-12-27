@@ -151,6 +151,34 @@ func (m *kszDoHProviderManager) reportSuccess(providerID string, latency time.Du
 	m.recordLocked(kszDoHHealthEvent{At: state.lastSuccess, Provider: providerID, Outcome: "success", Reason: "live_dns_query", Latency: latency, Switched: previousActive != m.active})
 }
 
+// reportProbeFailure applies a failed background probe only if no newer live
+// DNS success has already demonstrated that the provider is healthy. The probe
+// start time is used as the observation boundary because completion order can
+// differ from request order.
+func (m *kszDoHProviderManager) reportProbeFailure(providerID string, started, finished time.Time) bool {
+	if m == nil { return false }
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.health[providerID]
+	if !state.lastSuccess.IsZero() && !state.lastSuccess.Before(started) {
+		m.recordLocked(kszDoHHealthEvent{At: finished, Provider: providerID, Outcome: "probe_failure_ignored", Reason: "newer_live_dns_success", Failures: state.failures, RetryAfter: state.retryAfter})
+		return false
+	}
+	previousActive := m.active
+	state.failures++
+	if state.failures > 30 { state.failures = 30 }
+	state.lastFailure = finished
+	shift := state.failures - 1
+	if shift > 8 { shift = 8 }
+	backoff := kszDoHProviderBackoff * time.Duration(1<<shift)
+	if backoff > kszDoHProviderMaxBackoff { backoff = kszDoHProviderMaxBackoff }
+	state.retryAfter = finished.Add(backoff)
+	m.health[providerID] = state
+	if m.active == providerID { m.active = "" }
+	m.recordLocked(kszDoHHealthEvent{At: finished, Provider: providerID, Outcome: "probe_failure", Reason: "background_health_probe_failed", Failures: state.failures, RetryAfter: state.retryAfter, Switched: previousActive != m.active})
+	return true
+}
+
 // reportProbeSuccess refreshes endpoint health without taking ownership of the
 // active resolver. Only a real client DNS query may change the active provider.
 func (m *kszDoHProviderManager) reportProbeSuccess(providerID string, latency time.Duration) {
@@ -682,8 +710,11 @@ func (device *Device) kszDoHProbeWorker() {
 					continue
 				}
 				if err != nil {
-					device.kszDoHProviders.reportFailure(provider.id, time.Now())
-					device.log.Errorf("KSZ DoH health probe failed provider=%s; endpoint quarantined with backoff: %v", provider.id, err)
+					if device.kszDoHProviders.reportProbeFailure(provider.id, started, time.Now()) {
+						device.log.Errorf("KSZ DoH health probe failed provider=%s; endpoint quarantined with backoff: %v", provider.id, err)
+					} else {
+						device.log.Verbosef("KSZ DoH stale health probe failure ignored provider=%s: newer live query succeeded", provider.id)
+					}
 				} else {
 					latency := time.Since(started)
 					device.kszDoHProviders.reportProbeSuccess(provider.id, latency)
