@@ -286,7 +286,7 @@ func TestKSZDoHProviderHistoryIsBoundedAndRedacted(t *testing.T) {
 	manager := newKSZDoHProviderManager()
 	now := time.Unix(1_800_000_000, 0)
 	manager.reportFailure("cloudflare", now)
-	manager.reportProbeSuccess("cloudflare", 80*time.Millisecond)
+	manager.reportProbeSuccess("cloudflare", now.Add(time.Second), now.Add(2*time.Second), 80*time.Millisecond)
 	manager.reportSuccess("google", 125*time.Millisecond)
 	events := manager.historySnapshot()
 	if len(events) != 3 { t.Fatalf("history length=%d, want 3", len(events)) }
@@ -300,7 +300,7 @@ func TestKSZDoHProviderHistoryIsBoundedAndRedacted(t *testing.T) {
 		t.Fatalf("resolver switch event missing: %+v", events[2])
 	}
 	for i := 0; i < kszDoHHistoryLimit+5; i++ {
-		manager.reportProbeSuccess("cloudflare", time.Duration(i+1)*time.Millisecond)
+		manager.reportProbeSuccess("cloudflare", now.Add(time.Duration(i+1)*time.Second), now.Add(time.Duration(i+2)*time.Second), time.Duration(i+1)*time.Millisecond)
 	}
 	if got := len(manager.historySnapshot()); got != kszDoHHistoryLimit {
 		t.Fatalf("history length=%d, want bounded %d", got, kszDoHHistoryLimit)
@@ -490,7 +490,7 @@ func TestKSZDoHProbeSuccessDoesNotStealActiveProvider(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	manager.reportSuccess("google", 120*time.Millisecond)
 	manager.reportFailure("cloudflare", now)
-	manager.reportProbeSuccess("cloudflare", 80*time.Millisecond)
+	manager.reportProbeSuccess("cloudflare", now.Add(time.Second), now.Add(2*time.Second), 80*time.Millisecond)
 	active := manager.selectProvider(now, nil)
 	if active == nil || active.id != "google" {
 		t.Fatalf("health probe changed active provider: got %v, want google", active)
