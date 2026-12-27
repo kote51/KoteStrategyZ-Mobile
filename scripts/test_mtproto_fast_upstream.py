@@ -368,6 +368,7 @@ if "val routeIdentity: String" not in service or "current.routeIdentity == bindi
 if "current.allowIpv6DirectRoute == binding.allowIpv6DirectRoute" not in service:
     raise SystemExit("DIRECT route reuse must compare the selected Network IPv6 admission policy")
 
+# Test-only guard: this adds no runtime architecture or routing behavior.
 # Exception-stage classification must distinguish connection setup from failures
 # on an already-established socket, and preserve the most specific protocol stage.
 for required in (
