@@ -928,7 +928,7 @@ class MtProtoProxyServer(
                         clientHandshake,
                     )
                     ensureCurrentGeneration()
-                    val recovered = if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess()
+                    val recovered = if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess() else 0
                     record("mtproto_relay_transport_selected", details = mapOf(
                         "transport" to "mtproxy",
                         "dc" to route.dcId.toString(),
@@ -1054,7 +1054,7 @@ class MtProtoProxyServer(
                         )
                         lastKnownGoodByDc[route.dcId] = TelegramTransportId.WSS
                         lastKnownGoodWebSocketByDc[route.dcId] = winner.target.host
-                        val recovered = if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess()
+                        val recovered = if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess() else 0
                         record("mtproto_relay_transport_selected", details = mapOf(
                             "transport" to "wss", "dc" to route.dcId.toString(),
                             "candidate_host" to winner.target.host, "candidate_ip" to winner.target.address,
