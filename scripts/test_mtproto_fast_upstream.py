@@ -378,7 +378,7 @@ for required in (
     '"transport_io" -> 3',
     'if (current is javax.net.ssl.SSLException) return "tls_handshake"',
     'if (current is EOFException) return "mtproto_handshake"',
-    'if (current is SocketTimeoutException ||',
+    "current is SocketTimeoutException ||",
 ):
     if required not in server:
         raise SystemExit(f"MTProto exception-stage classifier regression: missing {required}")
