@@ -525,6 +525,46 @@ func TestKSZDoHStaleProbeFailureCannotOverrideLiveSuccess(t *testing.T) {
 	}
 }
 
+func TestKSZDoHStaleProbeSuccessCannotOverrideLiveFailure(t *testing.T) {
+	manager := newKSZDoHProviderManager()
+	probeStarted := time.Now()
+	manager.reportFailure("cloudflare", probeStarted.Add(time.Millisecond))
+	finished := time.Now().Add(time.Millisecond)
+	if applied := manager.reportProbeSuccess("cloudflare", probeStarted, finished, 40*time.Millisecond); applied {
+		t.Fatal("stale probe success cleared a newer live DNS failure")
+	}
+	manager.mu.Lock()
+	state, active := manager.health["cloudflare"], manager.active
+	manager.mu.Unlock()
+	if state.failures != 1 || !state.retryAfter.After(finished) || state.lastSuccess.IsZero() {
+		t.Fatalf("stale probe changed quarantined provider state: state=%+v", state)
+	}
+	if active != "" {
+		t.Fatalf("stale probe success changed active provider: %q", active)
+	}
+	events := manager.historySnapshot()
+	if len(events) < 2 || events[len(events)-1].Outcome != "probe_success_ignored" ||
+		events[len(events)-1].Reason != "newer_live_dns_failure" {
+		t.Fatalf("ignored stale probe success was not recorded: %+v", events)
+	}
+}
+
+func TestKSZDoHProbeSuccessClearsOlderFailure(t *testing.T) {
+	manager := newKSZDoHProviderManager()
+	manager.reportFailure("cloudflare", time.Now().Add(-time.Second))
+	started := time.Now()
+	finished := started.Add(time.Millisecond)
+	if applied := manager.reportProbeSuccess("cloudflare", started, finished, 40*time.Millisecond); !applied {
+		t.Fatal("current successful probe did not clear an older failure")
+	}
+	manager.mu.Lock()
+	state := manager.health["cloudflare"]
+	manager.mu.Unlock()
+	if state.failures != 0 || !state.retryAfter.IsZero() || !state.lastSuccess.Equal(finished) {
+		t.Fatalf("current probe success did not refresh provider state: %+v", state)
+	}
+}
+
 func TestKSZDoHProbeFailureQuarantinesWithoutNewerLiveSuccess(t *testing.T) {
 	manager := newKSZDoHProviderManager()
 	manager.active = "cloudflare"
