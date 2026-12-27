@@ -180,18 +180,23 @@ func (m *kszDoHProviderManager) reportProbeFailure(providerID string, started, f
 }
 
 // reportProbeSuccess refreshes endpoint health without taking ownership of the
-// active resolver. Only a real client DNS query may change the active provider.
-func (m *kszDoHProviderManager) reportProbeSuccess(providerID string, latency time.Duration) {
-	if m == nil { return }
+// active resolver. A delayed probe must not erase a newer live-query failure.
+func (m *kszDoHProviderManager) reportProbeSuccess(providerID string, started, finished time.Time, latency time.Duration) bool {
+	if m == nil { return false }
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.health[providerID]
+	if !state.lastFailure.IsZero() && !state.lastFailure.Before(started) {
+		m.recordLocked(kszDoHHealthEvent{At: finished, Provider: providerID, Outcome: "probe_success_ignored", Reason: "newer_live_dns_failure", Failures: state.failures, RetryAfter: state.retryAfter})
+		return false
+	}
 	state.failures = 0
 	state.retryAfter = time.Time{}
 	state.latency = latency
-	state.lastSuccess = time.Now()
+	state.lastSuccess = finished
 	m.health[providerID] = state
-	m.recordLocked(kszDoHHealthEvent{At: state.lastSuccess, Provider: providerID, Outcome: "probe_success", Reason: "background_health_probe", Latency: latency})
+	m.recordLocked(kszDoHHealthEvent{At: finished, Provider: providerID, Outcome: "probe_success", Reason: "background_health_probe", Latency: latency})
+	return true
 }
 
 func kszIsDoHBootstrapIP(ip netip.Addr) bool {
@@ -717,8 +722,11 @@ func (device *Device) kszDoHProbeWorker() {
 					}
 				} else {
 					latency := time.Since(started)
-					device.kszDoHProviders.reportProbeSuccess(provider.id, latency)
-					device.log.Verbosef("KSZ DoH health probe passed provider=%s latency_ms=%d", provider.id, latency.Milliseconds())
+					if device.kszDoHProviders.reportProbeSuccess(provider.id, started, time.Now(), latency) {
+						device.log.Verbosef("KSZ DoH health probe passed provider=%s latency_ms=%d", provider.id, latency.Milliseconds())
+					} else {
+						device.log.Verbosef("KSZ DoH stale health probe success ignored provider=%s: newer live query failed", provider.id)
+					}
 				}
 			}
 		}
