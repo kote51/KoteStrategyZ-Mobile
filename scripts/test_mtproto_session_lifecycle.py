@@ -407,8 +407,11 @@ for token in (
     "private fun regenerateAfterReadFailure(error: Exception, stage: String): LoadResult",
     "LoadResult(replacement, true, error.javaClass.simpleName, stage)",
     'preferences.getString(ENCRYPTED_PREF, null)',
-    'throw StoreFailure("encrypt", failure)',
-    'throw StoreFailure("write", failure)',
+    "private fun useEphemeral(error: Exception, stage: String): LoadResult",
+    'return useEphemeral(failure, "encrypt_after_$stage")',
+    'return useEphemeral(failure, "write_after_$stage")',
+    '"memory_only:$stage"',
+    "Never downgrade to plaintext",
     "preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement)",
 ):
     if token not in secret_store:
