@@ -620,3 +620,17 @@ if 'var failureStage = "socket_prepare"' not in proxy_server or '"stage" to fail
     raise SystemExit("Local socket preparation/binding failures must retain their own diagnostic stage")
 
 print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, layered diagnostics, and AUTO route probe contract: OK")
+
+# The connector must preserve the stage at which each WSS candidate failed.
+# In particular, HTTP Upgrade failures happen after TCP and TLS have succeeded.
+for token in (
+    'failureStage = "tcp_connect"',
+    'failureStage = "tls_handshake"',
+    'failureStage = "websocket_upgrade"',
+    'record("mtproto_ws_tls_handshake_failed"',
+    'record("mtproto_ws_upgrade_response_received"',
+    'record("mtproto_ws_upgrade_succeeded"',
+    'throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED:$lastFailureStage", lastError)',
+):
+    if token not in connector:
+        raise SystemExit(f"MTProto WSS stage boundary regression: missing {token}")
