@@ -193,7 +193,10 @@ for item in (
     "kszDoHProbeInterval",
     "kszDoHQueryProvider(device, ctx, kszBuildDoHHealthProbe(), provider)",
     "generation != device.kszDoHUnderlayGeneration.Load() || !device.isUp()",
-    "reportProbeSuccess(provider.id, latency)",
+    "reportProbeSuccess(provider.id, started, time.Now(), latency)",
+    "reportProbeFailure(provider.id, started, time.Now())",
+    "probe_success_ignored",
+    "probe_failure_ignored",
 ):
     if item not in proxy:
         raise SystemExit("Periodic DoH provider probe contract missing: " + item)
@@ -209,6 +212,10 @@ for item in (
 for test in (
     "TestKSZDoHHealthProbeIsValidDNSQuestion",
     "TestKSZDoHProbeSuccessDoesNotStealActiveProvider",
+    "TestKSZDoHStaleProbeFailureCannotOverrideLiveSuccess",
+    "TestKSZDoHProbeFailureQuarantinesWithoutNewerLiveSuccess",
+    "TestKSZDoHStaleProbeSuccessCannotOverrideLiveFailure",
+    "TestKSZDoHProbeSuccessClearsOlderFailure",
 ):
     if test not in proxy_tests:
         raise SystemExit("DoH active-probe regression test is missing: " + test)
