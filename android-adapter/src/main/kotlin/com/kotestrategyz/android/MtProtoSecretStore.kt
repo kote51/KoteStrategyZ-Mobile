@@ -27,7 +27,7 @@ class MtProtoSecretStore(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_LENGTH = 12
         private const val TAG_BITS = 128
-        private val LOCK = Any()
+        private val LOCK = Any()\n        @Volatile private var ephemeralResult: LoadResult? = null
     }
 
     data class LoadResult(val secret: String, val regenerated: Boolean, val storeErrorClass: String? = null, val stage: String? = null)
@@ -35,6 +35,7 @@ class MtProtoSecretStore(
     fun loadOrCreate(): String = loadOrCreateResult().secret
 
     fun loadOrCreateResult(): LoadResult = synchronized(LOCK) {
+        ephemeralResult?.let { return@synchronized it }
         val encoded = try {
             preferences.getString(ENCRYPTED_PREF, null)
         } catch (error: Exception) {
@@ -56,10 +57,10 @@ class MtProtoSecretStore(
         val secret = legacy ?: MtProtoProxySettings.generate().secretHex
         require(secret.matches(Regex("(?i)[0-9a-f]{32}"))) { "Legacy MTProto secret has invalid format" }
         val encrypted = try { encrypt(secret) }
-            catch (error: Exception) { throw StoreFailure("encrypt", error) }
+            catch (error: Exception) { return@synchronized useEphemeral(error, "encrypt") }
         try {
             check(preferences.edit().putString(ENCRYPTED_PREF, encrypted).remove(LEGACY_PREF).commit())
-        } catch (error: Exception) { throw StoreFailure("write", error) }
+        } catch (error: Exception) { return@synchronized useEphemeral(error, "write") }
         LoadResult(secret, false)
     }
 
@@ -68,12 +69,30 @@ class MtProtoSecretStore(
         // cannot recover: commit one replacement before returning it to callers.
         val replacement = MtProtoProxySettings.generate().secretHex
         val encryptedReplacement = try { encrypt(replacement) }
-            catch (failure: Exception) { throw StoreFailure("encrypt", failure) }
+            catch (failure: Exception) { return useEphemeral(failure, "encrypt_after_$stage") }
         try {
             check(preferences.edit().putString(ENCRYPTED_PREF, encryptedReplacement).remove(LEGACY_PREF).commit())
-        } catch (failure: Exception) { throw StoreFailure("write", failure) }
+        } catch (failure: Exception) { return useEphemeral(failure, "write_after_$stage") }
         Log.w(TAG, "Stored MTProto secret regenerated after " + error.javaClass.simpleName)
         return LoadResult(replacement, true, error.javaClass.simpleName, stage)
+    }
+
+    /**
+     * If Android Keystore or preferences are temporarily unavailable, keep a
+     * generated secret only in process memory. Never downgrade to plaintext
+     * SharedPreferences; the URI must be built from this returned secret.
+     */
+    private fun useEphemeral(error: Exception, stage: String): LoadResult {
+        ephemeralResult?.let { return it }
+        val result = LoadResult(
+            MtProtoProxySettings.generate().secretHex,
+            regenerated = true,
+            storeErrorClass = error.javaClass.simpleName,
+            stage = "memory_only:$stage",
+        )
+        ephemeralResult = result
+        Log.w(TAG, "MTProto secret is process-memory-only after " + error.javaClass.simpleName)
+        return result
     }
 
     class StoreFailure(val stage: String, cause: Throwable) :
@@ -88,6 +107,7 @@ class MtProtoSecretStore(
         check(preferences.edit().putString(ENCRYPTED_PREF, encrypted).commit()) {
             "Could not persist rotated MTProto secret"
         }
+        ephemeralResult = null
         secret
     }
 
