@@ -24,6 +24,7 @@ data class VpnConfigParseResult(val summary: VpnConfigSummary?, val errors: List
 /** Secret-safe metadata parser. It never returns key material or executes wg-quick hooks. */
 object VpnConfigParser {
     private data class Section(val name: String, val values: LinkedHashMap<String, String> = linkedMapOf())
+    private val repeatableKeys = setOf("Address", "DNS", "AllowedIPs")
     private val amneziaKeys = buildSet {
         addAll(listOf("Jc", "Jmin", "Jmax"))
         (1..4).forEach { add("S$it"); add("H$it") }
@@ -37,10 +38,13 @@ object VpnConfigParser {
         val warnings = mutableListOf<String>()
         val sections = mutableListOf<Section>()
         var current: Section? = null
-        config.lineSequence().forEachIndexed { index, original ->
+        config.removePrefix("\uFEFF").lineSequence().forEachIndexed { index, original ->
             val lineNo = index + 1
-            val line = original.substringBefore('#').substringBefore(';').trim()
-            if (line.isEmpty()) return@forEachIndexed
+            val uncommented = original.substringBefore('#').trim()
+            // wg-quick uses '#' for comments. A leading ';' is tolerated as a
+            // whole-line comment, but semicolons inside Amnezia I* values are data.
+            if (uncommented.isEmpty() || uncommented.startsWith(';')) return@forEachIndexed
+            val line = uncommented
             if (line.startsWith("[") && line.endsWith("]")) {
                 val name = line.substring(1, line.length - 1).trim()
                 if (!name.equals("Interface", true) && !name.equals("Peer", true)) {
@@ -68,7 +72,10 @@ object VpnConfigParser {
                 errors += "Line $lineNo: empty key or value."
                 return@forEachIndexed
             }
-            if (section.values.putIfAbsent(key, value) != null) errors += "Line $lineNo: duplicate $key directive."
+            val previous = section.values[key]
+            if (previous == null) section.values[key] = value
+            else if (key in repeatableKeys) section.values[key] = "$previous, $value"
+            else errors += "Line $lineNo: duplicate $key directive."
         }
 
         val interfaces = sections.filter { it.name == "Interface" }
@@ -97,8 +104,9 @@ object VpnConfigParser {
             if (allowed.isEmpty() || allowed.any { !isCidr(it) }) errors += "$label AllowedIPs must contain valid CIDR entries." else allowedIps += allowed
             peer.values["Endpoint"]?.let { if (!isEndpoint(it)) errors += "$label Endpoint must be host:port or [IPv6]:port." else endpoints += it }
             if ("PersistentKeepalive" in peer.values) {
-                val keepalive = peer.values["PersistentKeepalive"]?.toIntOrNull()
-                if (keepalive == null || keepalive !in 0..65535) errors += "$label PersistentKeepalive must be an integer from 0 to 65535."
+                val rawKeepalive = peer.values["PersistentKeepalive"]
+                val keepalive = if (rawKeepalive.equals("off", true)) 0 else rawKeepalive?.toIntOrNull()
+                if (keepalive == null || keepalive !in 0..65535) errors += "$label PersistentKeepalive must be 'off' or an integer from 0 to 65535."
             }
             peer.values.keys.filter { it !in peerKeys && it !in amneziaKeys }.forEach { warnings += "Unsupported $label directive '$it' will be ignored." }
         }
@@ -106,9 +114,11 @@ object VpnConfigParser {
         val awgParameters = sections.flatMap { it.values.keys }.filter { it in amneziaKeys }.toSet()
         sections.forEach { section ->
             section.values.filterKeys { it in amneziaKeys }.forEach { (key, value) ->
-                if (key.startsWith("I")) {
-                    if (value.isBlank()) errors += "AmneziaWG $key must not be empty."
-                } else if (value.toIntOrNull() == null) errors += "AmneziaWG $key must be an integer."
+                when {
+                    key.startsWith("I") -> if (value.isBlank()) errors += "AmneziaWG $key must not be empty."
+                    key.startsWith("H") -> if (!isUInt32OrRange(value)) errors += "AmneziaWG $key must be an unsigned 32-bit value or range."
+                    else -> if (value.toIntOrNull() == null) errors += "AmneziaWG $key must be an integer."
+                }
             }
         }
         if (errors.isNotEmpty() || iface == null) return VpnConfigParseResult(null, errors.distinct(), warnings.distinct())
@@ -125,6 +135,15 @@ object VpnConfigParser {
             warnings = warnings.distinct(),
         )
         return VpnConfigParseResult(summary, emptyList(), warnings.distinct())
+    }
+
+    private fun isUInt32OrRange(value: String): Boolean {
+        val parts = value.split('-')
+        if (parts.size !in 1..2) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.all(Char::isDigit) &&
+                part.toLongOrNull()?.let { it in 0L..4_294_967_295L } == true
+        } && (parts.size == 1 || parts[0].toLong() <= parts[1].toLong())
     }
 
     private fun splitList(value: String?): List<String> = value?.split(',')?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
