@@ -1007,9 +1007,14 @@ class AmneziaWgActivity : AppCompatActivity() {
             val prefs = mainPreferences()
             val secretResult = MtProtoSecretStore(prefs).loadOrCreateResult()
             if (secretResult.regenerated) {
+                val memoryOnly = secretResult.stage?.startsWith("memory_only:") == true
                 prefs.edit().putString(
                     "ksz_mtproto_secret_notice",
-                    "Секрет Telegram-прокси пересоздан, обновите прокси в Telegram по ссылке"
+                    if (memoryOnly) {
+                        "ВНИМАНИЕ: секрет Telegram-прокси временный и хранится только до завершения процесса. После перезапуска потребуется добавить прокси в Telegram заново."
+                    } else {
+                        "Секрет Telegram-прокси пересоздан, обновите прокси в Telegram по ссылке"
+                    }
                 ).apply()
                 KszEventLog.record(applicationContext, "mtproto_secret_store_recovered", details = mapOf(
                     "store_error_class" to (secretResult.storeErrorClass ?: "unknown"),
