@@ -27,7 +27,8 @@ class MtProtoSecretStore(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_LENGTH = 12
         private const val TAG_BITS = 128
-        private val LOCK = Any()\n        @Volatile private var ephemeralResult: LoadResult? = null
+        private val LOCK = Any()
+        @Volatile private var ephemeralResult: LoadResult? = null
     }
 
     data class LoadResult(val secret: String, val regenerated: Boolean, val storeErrorClass: String? = null, val stage: String? = null)
