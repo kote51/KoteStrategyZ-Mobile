@@ -525,7 +525,7 @@ func TestKSZDoHStaleProbeFailureCannotOverrideLiveSuccess(t *testing.T) {
 	}
 }
 
-// ADR-0009: stale probe completion must not supersede newer live DNS evidence.
+// ADR-0009: neither stale probe success nor failure may supersede newer live DNS evidence.
 func TestKSZDoHStaleProbeSuccessCannotOverrideLiveFailure(t *testing.T) {
 	manager := newKSZDoHProviderManager()
 	probeStarted := time.Now()
