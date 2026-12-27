@@ -378,6 +378,7 @@ for required in (
     '"transport_io" -> 3',
     'if (current is javax.net.ssl.SSLException) return "tls_handshake"',
     'if (current is EOFException) return "mtproto_handshake"',
+    # Match the classifier clause, not its surrounding formatting or line layout.
     "current is SocketTimeoutException ||",
 ):
     if required not in server:
