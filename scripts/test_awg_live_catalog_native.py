@@ -43,4 +43,24 @@ if "func (device *Device) KSZReplaceLiveCatalogSnapshot(data []byte) error" not 
     raise SystemExit("AWG Device does not expose the validated snapshot replacement method")
 if "replaceSnapshotJSON(data)" not in wire:
     raise SystemExit("Native bridge does not use the atomic snapshot validator")
-print("Android-to-Go live catalog JNI contract passed.")
+# The JNI bridge is useful only if the Android lifecycle owner actually hands
+# the verified last-known-good snapshot to each newly-created live TUN.
+controller_path = Path("android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgController.kt")
+controller = controller_path.read_text(encoding="utf-8")
+apply_start = controller.find("private fun applyVerifiedGeoCatalog(")
+if apply_start < 0:
+    raise SystemExit("Android controller is missing the verified catalog handoff")
+apply_end = controller.find("\n    }", apply_start)
+if apply_end < 0:
+    raise SystemExit("Android catalog handoff method is unterminated")
+apply_body = controller[apply_start:apply_end]
+for token in (
+    "currentVerified()",
+    "replaceLiveCatalogSnapshot(tunnel, String(envelope, Charsets.US_ASCII))",
+    '"geo_catalog_applied_to_tun"',
+):
+    if token not in apply_body:
+        raise SystemExit(f"Android verified catalog handoff is incomplete: {token}")
+if controller.count("applyVerifiedGeoCatalog(context.applicationContext, activeBackend)") != 2:
+    raise SystemExit("Android controller must reapply the verified catalog after connect and profile replacement")
+print("Android-to-Go live catalog JNI and Android lifecycle handoff contract passed.")
