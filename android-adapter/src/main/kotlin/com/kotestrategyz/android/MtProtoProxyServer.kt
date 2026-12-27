@@ -1951,10 +1951,9 @@ class MtProtoProxyServer(
             // classify the enclosing TLS operation before generic socket failures.
             if (current is javax.net.ssl.SSLException) return "tls_handshake"
             // EOF after a transport was established is a failed MTProto exchange,
-            // not an unclassified I/O error. Connection reset/broken pipe and similar
-            // socket failures are remote transport verdicts for circuit-breaker policy.
+            // not an unclassified I/O error. Preserve connect-stage errors before the
+            // broader SocketException check because ConnectException inherits it.
             if (current is EOFException) return "mtproto_handshake"
-            if (current is SocketException) return "transport_io"
             val proxyStage = Regex("MTPROXY_CONNECT_FAILED:([a-z_]+)")
                 .find(message)?.groupValues?.getOrNull(1)
             if (proxyStage != null) return proxyStage
@@ -1963,6 +1962,9 @@ class MtProtoProxyServer(
                 current is SocketTimeoutException ||
                 current is ConnectException
             ) return "tcp_connect"
+            // Connection reset/broken pipe and similar established-socket failures
+            // are remote transport verdicts for circuit-breaker policy.
+            if (current is SocketException) return "transport_io"
             current = current.cause
         }
         return "unknown"
