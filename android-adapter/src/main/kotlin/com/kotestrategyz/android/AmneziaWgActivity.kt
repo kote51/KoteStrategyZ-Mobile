@@ -1178,14 +1178,27 @@ class AmneziaWgActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     refreshSavedLabel()
                     statusPinned = false
-                    status.text = "Конфиг «$fileName» проверен и сохранён локально. Запрашиваю разрешение VPN…"
-                    val permission = AmneziaWgController.authorizationIntent(this@AmneziaWgActivity)
-                    if (permission != null) {
-                        pendingConfig = config
-                        pendingConfigName = fileName
-                        vpnPermission.launch(permission)
+                    val continueImport = {
+                        status.text = "Конфиг «$fileName» проверен и сохранён локально. Запрашиваю разрешение VPN…"
+                        val permission = AmneziaWgController.authorizationIntent(this@AmneziaWgActivity)
+                        if (permission != null) {
+                            pendingConfig = config
+                            pendingConfigName = fileName
+                            vpnPermission.launch(permission)
+                        } else {
+                            connect(config, fileName)
+                        }
+                    }
+                    if (parsed.warnings.isNotEmpty()) {
+                        AlertDialog.Builder(this@AmneziaWgActivity)
+                            .setTitle("Конфиг сохранён с предупреждениями")
+                            .setMessage(parsed.warnings.joinToString("\\n") { "• $it" } +
+                                "\\n\\nНеподдерживаемые параметры могут быть проигнорированы движком.")
+                            .setNegativeButton("Позже", null)
+                            .setPositiveButton("Продолжить") { _, _ -> continueImport() }
+                            .show()
                     } else {
-                        connect(config, fileName)
+                        continueImport()
                     }
                 }
             } catch (error: Exception) {
