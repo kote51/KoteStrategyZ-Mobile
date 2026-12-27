@@ -536,7 +536,7 @@ func TestKSZDoHStaleProbeSuccessCannotOverrideLiveFailure(t *testing.T) {
 	manager.mu.Lock()
 	state, active := manager.health["cloudflare"], manager.active
 	manager.mu.Unlock()
-	if state.failures != 1 || !state.retryAfter.After(finished) || state.lastSuccess.IsZero() {
+	if state.failures != 1 || !state.retryAfter.After(finished) || !state.lastSuccess.IsZero() {
 		t.Fatalf("stale probe changed quarantined provider state: state=%+v", state)
 	}
 	if active != "" {
