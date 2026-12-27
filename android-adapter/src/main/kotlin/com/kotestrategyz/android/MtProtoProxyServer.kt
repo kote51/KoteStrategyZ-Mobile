@@ -287,7 +287,7 @@ class MtProtoProxyServer(
                 MtProtoTransport.INTERMEDIATE
             }
             val init = MtProtoProbeHandshake.create(settings.secretBytes(), dcId, transport, false)
-            val upstream = connectRelay(route, init)
+            val upstream = connectRelay(route, init, deferCircuitSuccessUntilProbe = true)
             selected = upstream
             upstream.transport.setReadTimeout(timeoutMillis)
             val nonce = MtProtoPlainProbe.newNonce()
@@ -307,6 +307,9 @@ class MtProtoProxyServer(
             if (!MtProtoPlainProbe.isResPq(decoded, transport, nonce)) {
                 throw IOException("INVALID_TELEGRAM_MTPROTO_RESPPQ")
             }
+            // A transport upgrade is not proof that the Telegram DC is healthy.
+            // Release HALF_OPEN only after the encrypted resPQ nonce is verified.
+            circuitBreakerFor(dcId).onSuccess()
             val elapsed = android.os.SystemClock.elapsedRealtime() - started
             record("mtproto_candidate_probe_succeeded", details = mapOf(
                 "dc" to dcId.toString(),
@@ -781,6 +784,7 @@ class MtProtoProxyServer(
     private fun connectRelay(
         route: com.kotestrategyz.core.MtProtoDcRoute,
         clientHandshake: ByteArray,
+        deferCircuitSuccessUntilProbe: Boolean = false,
     ): SelectedRelayTransport {
         if (upstreamInvalidated.get()) throw IOException("MTPROTO_UNDERLAY_RECOVERY_IN_PROGRESS")
         val expectedGeneration = upstreamGeneration.get()
@@ -819,7 +823,7 @@ class MtProtoProxyServer(
             }
             lastKnownGoodByDc[route.dcId] = TelegramTransportId.WSS
             lastKnownGoodWebSocketByDc[route.dcId] = cached.host
-            circuitBreaker.onSuccess()
+            if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess()
             MtProtoLastGoodRouteStore.save(
                 eventContext, route.dcId, cached.host, cached.ip, cached.transport,
             )
@@ -924,7 +928,7 @@ class MtProtoProxyServer(
                         clientHandshake,
                     )
                     ensureCurrentGeneration()
-                    val recovered = circuitBreaker.onSuccess()
+                    val recovered = if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess()
                     record("mtproto_relay_transport_selected", details = mapOf(
                         "transport" to "mtproxy",
                         "dc" to route.dcId.toString(),
@@ -1050,7 +1054,7 @@ class MtProtoProxyServer(
                         )
                         lastKnownGoodByDc[route.dcId] = TelegramTransportId.WSS
                         lastKnownGoodWebSocketByDc[route.dcId] = winner.target.host
-                        val recovered = circuitBreaker.onSuccess()
+                        val recovered = if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess()
                         record("mtproto_relay_transport_selected", details = mapOf(
                             "transport" to "wss", "dc" to route.dcId.toString(),
                             "candidate_host" to winner.target.host, "candidate_ip" to winner.target.address,
@@ -1137,7 +1141,7 @@ class MtProtoProxyServer(
                         runCatching { selected.transport.close() }
                         throw stale
                     }
-                    circuitBreaker.onSuccess()
+                    if (!deferCircuitSuccessUntilProbe) circuitBreaker.onSuccess()
                     record("mtproto_relay_transport_selected", details = mapOf(
                         "transport" to "native_tcp", "dc" to route.dcId.toString(),
                         "candidate_ip" to route.fallbackIpv4, "stage" to "tcp_connected",
