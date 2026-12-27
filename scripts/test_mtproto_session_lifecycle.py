@@ -622,6 +622,7 @@ if 'var failureStage = "socket_prepare"' not in proxy_server or '"stage" to fail
 print("KSZ MTProto session correlation, handshake diagnostics, secret rotation, staged cache, layered diagnostics, and AUTO route probe contract: OK")
 
 # The connector must preserve the stage at which each WSS candidate failed.
+# These are distinct failure domains and must remain visible to diagnostics.
 # In particular, HTTP Upgrade failures happen after TCP and TLS have succeeded.
 for token in (
     'failureStage = "tcp_connect"',
