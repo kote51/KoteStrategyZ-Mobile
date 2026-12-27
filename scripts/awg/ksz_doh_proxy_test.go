@@ -515,12 +515,13 @@ func TestKSZDoHStaleProbeFailureCannotOverrideLiveSuccess(t *testing.T) {
 	manager.mu.Lock()
 	state, active := manager.health["cloudflare"], manager.active
 	manager.mu.Unlock()
-	if state.failures != 0 || !state.retryAfter.IsZero() || active != "cloudflare" {
+	if state.failures != 0 || !state.retryAfter.IsZero() || active != "cloudflare" || !state.lastSuccess.After(started) {
 		t.Fatalf("stale probe changed healthy provider state: state=%+v active=%q", state, active)
 	}
 	events := manager.historySnapshot()
-	if len(events) == 0 || events[len(events)-1].Outcome != "probe_failure_ignored" {
-		t.Fatalf("ignored stale probe was not recorded: %+v", events)
+	if len(events) == 0 || events[len(events)-1].Outcome != "probe_failure_ignored" ||
+		events[len(events)-1].ActiveProvider != "cloudflare" || events[len(events)-1].Switched {
+		t.Fatalf("ignored stale probe was not recorded without changing active provider: %+v", events)
 	}
 }
 
