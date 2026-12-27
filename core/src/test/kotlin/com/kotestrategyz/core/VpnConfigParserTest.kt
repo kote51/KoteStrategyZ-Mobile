@@ -69,4 +69,34 @@ class VpnConfigParserTest {
         assertFalse(result.isValid)
         assertTrue(result.errors.any { "Endpoint" in it })
     }
+    @Test fun acceptsBomRepeatableDirectivesAndOffKeepalive() {
+        val source = "\uFEFF" + config(
+            extraInterface = "Address = 192.0.2.10/32\nDNS = 9.9.9.9",
+            extraPeer = "AllowedIPs = 192.0.2.0/24\nPersistentKeepalive = off",
+        )
+        val result = VpnConfigParser.parse(source)
+        assertTrue(result.isValid, result.errors.joinToString())
+        assertEquals(
+            listOf("10.7.0.2/32", "fd00::2/128", "192.0.2.10/32"),
+            result.summary?.addresses,
+        )
+        assertEquals(listOf("1.1.1.1", "2606:4700:4700::1111", "9.9.9.9"), result.summary?.dnsServers)
+        assertTrue(result.summary?.allowedIps?.contains("192.0.2.0/24") == true)
+    }
+
+    @Test fun preservesSemicolonsInAmneziaIValuesAndAcceptsUInt32HeadersAndRanges() {
+        val result = VpnConfigParser.parse(config(extraPeer =
+            "I1 = one;two;three\nI2 = value\nH1 = 4294967295\nH2 = 100000-800000\nS3 = 3\nS4 = 4"
+        ))
+        assertTrue(result.isValid, result.errors.joinToString())
+        assertEquals(VpnProtocol.AMNEZIA_WG, result.summary?.protocol)
+        assertTrue("I1" in (result.summary?.amneziaParameters ?: emptySet()))
+        assertTrue("H2" in (result.summary?.amneziaParameters ?: emptySet()))
+    }
+
+    @Test fun ignoresSemicolonWholeLineCommentsButNotInlineAmneziaData() {
+        val result = VpnConfigParser.parse(config(extraPeer = "; profile note\nI1 = one;two;three"))
+        assertTrue(result.isValid, result.errors.joinToString())
+    }
+
 }
