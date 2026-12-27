@@ -38,4 +38,19 @@ class MtProtoIpv6AddressPolicyTest {
     fun ipv4AddressIsNeverAnIpv6Candidate() {
         assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("1.1.1.1")))
     }
+    
+    @Test
+    fun documentationAndBenchmarkRangesAreRejected() {
+        assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("2001:db8::1")))
+        assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("3fff::1")))
+        assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("2001:2::1")))
+    }
+
+    @Test
+    fun specialPurposeAndTransitionRangesAreRejected() {
+        assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("2001::1")))
+        assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("2001:10::1")))
+        assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("2002:c000:0201::1")))
+        assertFalse(MtProtoIpv6AddressPolicy.isGlobalUnicast(address("5f00::1")))
+    }
 }
