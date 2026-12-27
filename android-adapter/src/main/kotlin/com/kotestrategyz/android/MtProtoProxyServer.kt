@@ -15,6 +15,7 @@ import com.kotestrategyz.core.MtProtoTransport
 import com.kotestrategyz.core.MtProxyCryptoSession
 import com.kotestrategyz.core.TelegramTransportId
 import java.io.Closeable
+import java.io.EOFException
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -22,6 +23,7 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -1905,12 +1907,13 @@ class MtProtoProxyServer(
 
     /** DNS, TCP connect, TLS, and later protocol failures are separate verdict classes (ADR-0003). */
     private fun isRemoteCircuitFailureStage(stage: String?): Boolean =
-        stage in setOf("tcp_connect", "tls_handshake", "websocket_upgrade", "mtproto_handshake")
+        stage in setOf("tcp_connect", "transport_io", "tls_handshake", "websocket_upgrade", "mtproto_handshake")
 
     private fun failureStageRank(stage: String?): Int = when (stage) {
-        "mtproto_handshake" -> 5
-        "websocket_upgrade" -> 4
-        "tls_handshake" -> 3
+        "mtproto_handshake" -> 6
+        "websocket_upgrade" -> 5
+        "tls_handshake" -> 4
+        "transport_io" -> 3
         "tcp_connect" -> 2
         "dns" -> 1
         else -> 0
@@ -1945,8 +1948,13 @@ class MtProtoProxyServer(
             ) return "route_binding"
             if (message.contains("MTPROTO_HANDSHAKE_FAILED")) return "mtproto_handshake"
             // SSL socket handshakes can surface read timeouts as SocketTimeoutException;
-            // classify the enclosing TLS operation before the generic TCP timeout.
+            // classify the enclosing TLS operation before generic socket failures.
             if (current is javax.net.ssl.SSLException) return "tls_handshake"
+            // EOF after a transport was established is a failed MTProto exchange,
+            // not an unclassified I/O error. Connection reset/broken pipe and similar
+            // socket failures are remote transport verdicts for circuit-breaker policy.
+            if (current is EOFException) return "mtproto_handshake"
+            if (current is SocketException) return "transport_io"
             val proxyStage = Regex("MTPROXY_CONNECT_FAILED:([a-z_]+)")
                 .find(message)?.groupValues?.getOrNull(1)
             if (proxyStage != null) return proxyStage
