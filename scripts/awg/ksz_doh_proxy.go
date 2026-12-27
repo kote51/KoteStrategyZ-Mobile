@@ -45,12 +45,50 @@ type kszDoHProviderHealth struct {
 	failures int
 	retryAfter time.Time
 	latency time.Duration
+	lastSuccess time.Time
+	lastFailure time.Time
+}
+
+const kszDoHHistoryLimit = 64
+
+// kszDoHHealthEvent is a bounded, in-memory audit record. It intentionally
+// contains provider IDs and timing only; DNS names, payloads and user data
+// are never retained.
+type kszDoHHealthEvent struct {
+	At time.Time
+	Provider string
+	Outcome string
+	Reason string
+	Latency time.Duration
+	Failures int
+	RetryAfter time.Time
+	ActiveProvider string
+	Switched bool
 }
 
 type kszDoHProviderManager struct {
 	mu sync.Mutex
 	health map[string]kszDoHProviderHealth
 	active string
+	history []kszDoHHealthEvent
+}
+
+func (m *kszDoHProviderManager) recordLocked(event kszDoHHealthEvent) {
+	if m == nil { return }
+	event.ActiveProvider = m.active
+	if len(m.history) == kszDoHHistoryLimit {
+		copy(m.history, m.history[1:])
+		m.history = m.history[:len(m.history)-1]
+	}
+	m.history = append(m.history, event)
+}
+
+// historySnapshot returns a copy so callers cannot mutate manager state.
+func (m *kszDoHProviderManager) historySnapshot() []kszDoHHealthEvent {
+	if m == nil { return nil }
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]kszDoHHealthEvent(nil), m.history...)
 }
 
 func newKSZDoHProviderManager() *kszDoHProviderManager {
@@ -84,8 +122,10 @@ func (m *kszDoHProviderManager) reportFailure(providerID string, now time.Time) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.health[providerID]
+	previousActive := m.active
 	state.failures++
 	if state.failures > 30 { state.failures = 30 }
+	state.lastFailure = now
 	shift := state.failures - 1
 	if shift > 8 { shift = 8 }
 	backoff := kszDoHProviderBackoff * time.Duration(1<<shift)
@@ -93,14 +133,22 @@ func (m *kszDoHProviderManager) reportFailure(providerID string, now time.Time) 
 	state.retryAfter = now.Add(backoff)
 	m.health[providerID] = state
 	if m.active == providerID { m.active = "" }
+	m.recordLocked(kszDoHHealthEvent{At: now, Provider: providerID, Outcome: "failure", Reason: "live_query_or_probe_failed", Failures: state.failures, RetryAfter: state.retryAfter, Switched: previousActive != m.active})
 }
 
 func (m *kszDoHProviderManager) reportSuccess(providerID string, latency time.Duration) {
 	if m == nil { return }
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.health[providerID] = kszDoHProviderHealth{latency: latency}
+	previousActive := m.active
+	state := m.health[providerID]
+	state.failures = 0
+	state.retryAfter = time.Time{}
+	state.latency = latency
+	state.lastSuccess = time.Now()
+	m.health[providerID] = state
 	m.active = providerID
+	m.recordLocked(kszDoHHealthEvent{At: state.lastSuccess, Provider: providerID, Outcome: "success", Reason: "live_dns_query", Latency: latency, Switched: previousActive != m.active})
 }
 
 // reportProbeSuccess refreshes endpoint health without taking ownership of the
@@ -113,7 +161,9 @@ func (m *kszDoHProviderManager) reportProbeSuccess(providerID string, latency ti
 	state.failures = 0
 	state.retryAfter = time.Time{}
 	state.latency = latency
+	state.lastSuccess = time.Now()
 	m.health[providerID] = state
+	m.recordLocked(kszDoHHealthEvent{At: state.lastSuccess, Provider: providerID, Outcome: "probe_success", Reason: "background_health_probe", Latency: latency})
 }
 
 func kszIsDoHBootstrapIP(ip netip.Addr) bool {

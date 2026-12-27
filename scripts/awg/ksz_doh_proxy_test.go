@@ -282,6 +282,35 @@ func TestKSZDoHProviderCatalogAndFailover(t *testing.T) {
 	if active == nil || active.id != second.id { t.Fatalf("healthy active provider=%v, want %s", active, second.id) }
 }
 
+func TestKSZDoHProviderHistoryIsBoundedAndRedacted(t *testing.T) {
+	manager := newKSZDoHProviderManager()
+	now := time.Unix(1_800_000_000, 0)
+	manager.reportFailure("cloudflare", now)
+	manager.reportProbeSuccess("cloudflare", 80*time.Millisecond)
+	manager.reportSuccess("google", 125*time.Millisecond)
+	events := manager.historySnapshot()
+	if len(events) != 3 { t.Fatalf("history length=%d, want 3", len(events)) }
+	if events[0].Outcome != "failure" || events[0].Reason != "live_query_or_probe_failed" || events[0].RetryAfter.IsZero() {
+		t.Fatalf("failure event lacks reason/cooldown: %+v", events[0])
+	}
+	if events[1].Outcome != "probe_success" || events[1].Reason != "background_health_probe" {
+		t.Fatalf("probe recovery event missing: %+v", events[1])
+	}
+	if events[2].Provider != "google" || events[2].Outcome != "success" || !events[2].Switched || events[2].ActiveProvider != "google" {
+		t.Fatalf("resolver switch event missing: %+v", events[2])
+	}
+	for i := 0; i < kszDoHHistoryLimit+5; i++ {
+		manager.reportProbeSuccess("cloudflare", time.Duration(i+1)*time.Millisecond)
+	}
+	if got := len(manager.historySnapshot()); got != kszDoHHistoryLimit {
+		t.Fatalf("history length=%d, want bounded %d", got, kszDoHHistoryLimit)
+	}
+	// Returned snapshots must not alias mutable manager storage.
+	snapshot := manager.historySnapshot()
+	snapshot[0].Provider = "mutated"
+	if manager.historySnapshot()[0].Provider == "mutated" { t.Fatal("history snapshot aliases manager storage") }
+}
+
 func TestKSZDoHProviderBackoffAndExclusion(t *testing.T) {
 	manager := newKSZDoHProviderManager()
 	now := time.Unix(1_800_000_000, 0)
