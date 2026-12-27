@@ -387,6 +387,6 @@ if connect_exception > socket_exception:
     raise SystemExit("ConnectException must be classified before its SocketException superclass")
 if 'if (current is SocketException) return "transport_io"' not in server:
     raise SystemExit("Established socket reset/broken-pipe failures must count as remote transport failures")
-if 'else -> "unknown"' not in server:
+if 'return "unknown"' not in server:
     raise SystemExit("Unrecognized exceptions must retain the explicit unknown fallback")
 
