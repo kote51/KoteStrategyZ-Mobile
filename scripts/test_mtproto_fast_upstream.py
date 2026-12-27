@@ -367,3 +367,26 @@ if "val routeIdentity: String" not in service or "current.routeIdentity == bindi
     raise SystemExit("DIRECT route reuse must compare the exact Android Network identity")
 if "current.allowIpv6DirectRoute == binding.allowIpv6DirectRoute" not in service:
     raise SystemExit("DIRECT route reuse must compare the selected Network IPv6 admission policy")
+
+# Exception-stage classification must distinguish connection setup from failures
+# on an already-established socket, and preserve the most specific protocol stage.
+for required in (
+    "import java.io.EOFException",
+    "import java.net.SocketException",
+    'stage in setOf("tcp_connect", "transport_io", "tls_handshake", "websocket_upgrade", "mtproto_handshake")',
+    '"transport_io" -> 3',
+    'if (current is javax.net.ssl.SSLException) return "tls_handshake"',
+    'if (current is EOFException) return "mtproto_handshake"',
+    'if (current is SocketTimeoutException ||',
+):
+    if required not in server:
+        raise SystemExit(f"MTProto exception-stage classifier regression: missing {required}")
+connect_exception = server.index("current is ConnectException")
+socket_exception = server.index("current is SocketException")
+if connect_exception > socket_exception:
+    raise SystemExit("ConnectException must be classified before its SocketException superclass")
+if 'if (current is SocketException) return "transport_io"' not in server:
+    raise SystemExit("Established socket reset/broken-pipe failures must count as remote transport failures")
+if 'else -> "unknown"' not in server:
+    raise SystemExit("Unrecognized exceptions must retain the explicit unknown fallback")
+
