@@ -103,6 +103,23 @@ func TestKSZLiveClassifierLearnsDNSAndClassifiesTUNFlow(t *testing.T) {
 		t.Fatalf("unexpected live classification: %+v ok=%v",d,ok)
 	}
 }
+func TestKSZLiveClassifierDoesNotCacheZeroTTLAnswers(t *testing.T) {
+	c := &kszLiveClassifier{}
+	query, response := liveDNSPair()
+	// The A record TTL is the four-byte field after owner, type and class.
+	binary.BigEndian.PutUint32(response[35:39], 0)
+	now := time.Unix(1_800_000_000, 0)
+	c.learnDNSResponse(query, response, now)
+
+	ip := netip.MustParseAddr("203.0.113.9")
+	c.mu.RLock()
+	_, cached := c.dns[ip]
+	c.mu.RUnlock()
+	if cached {
+		t.Fatal("zero-TTL DNS answer was cached for route attribution")
+	}
+}
+
 func TestKSZLiveClassifierUnknownFailsClosedToAWG(t *testing.T) {
 	d,ok:=(&kszLiveClassifier{}).classify(liveIPv4UDP("198.51.100.8"),time.Now())
 	if !ok || d.route!="AMNEZIA_WG" || d.reason!="UNKNOWN_SAFE_DEFAULT" { t.Fatalf("unexpected decision: %+v",d) }

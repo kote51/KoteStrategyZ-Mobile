@@ -291,7 +291,13 @@ func (c *kszLiveClassifier) learnDNSResponse(query, response []byte, now time.Ti
 			if validIP {
 				host := kszWireNameToHost(owner)
 				if host == "" { host = questionName }
-				if ttl <= 0 { ttl = time.Second }
+				// DNS TTL=0 explicitly forbids caching. Do not invent a
+				// one-second lifetime: stale DNS attribution can select the
+				// wrong route after an address is reassigned.
+				if ttl == 0 { 
+					pos = rdata + rdLen
+					continue
+				}
 				if ttl > kszLiveDNSCacheTTL { ttl = kszLiveDNSCacheTTL }
 				learned[ip.Unmap()] = kszLiveDNSBinding{hostname: host, expires: now.Add(ttl)}
 			}
