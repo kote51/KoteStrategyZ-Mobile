@@ -47,13 +47,14 @@ object AmneziaWgConfigGenerator {
         val s1 = input.s1.toIntOrNull()?.also { require(it in 0..1132) } ?: error("AWG_S1_INVALID")
         val s2 = input.s2.toIntOrNull()?.also { require(it in 0..1188 && it != s1 + 56) } ?: error("AWG_S2_INVALID")
         val headers = listOf(input.h1, input.h2, input.h3, input.h4).mapIndexed { index, value ->
-            value.toLongOrNull()?.also { require(it in 5L..2_147_483_647L) }
+            value.toLongOrNull()?.also { require(it in 5L..4_294_967_295L) }
                 ?: error("AWG_H${index + 1}_INVALID")
         }
         require(headers.distinct().size == headers.size) { "AWG_HEADER_VALUES_MUST_BE_UNIQUE" }
         val mtu = input.mtu.toIntOrNull()?.also { require(it in 576..9000) } ?: error("AWG_MTU_INVALID")
-        val keepalive = input.persistentKeepalive.toIntOrNull()?.also { require(it in 0..65535) }
-            ?: error("AWG_KEEPALIVE_INVALID")
+        val keepalive = if (input.persistentKeepalive.trim().equals("off", true)) 0 else
+            input.persistentKeepalive.toIntOrNull()?.also { require(it in 0..65535) }
+                ?: error("AWG_KEEPALIVE_INVALID")
 
         val keyPair = KeyPair()
         val config = buildString {
