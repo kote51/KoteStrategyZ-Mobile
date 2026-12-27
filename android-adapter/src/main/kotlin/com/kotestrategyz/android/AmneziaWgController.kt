@@ -88,6 +88,17 @@ object AmneziaWgController {
         .digest(configText.toByteArray(Charsets.UTF_8))
         .joinToString("") { byte -> "%02x".format(byte) }
 
+    /**
+     * Match the portable importer grammar before handing the profile to the
+     * pinned upstream parser: BOM is file metadata, and a leading semicolon is
+     * a whole-line comment. Semicolons inside I1-I5 values must remain intact.
+     */
+    private fun nativeConfigText(configText: String): String =
+        configText.removePrefix("\uFEFF")
+            .lineSequence()
+            .filterNot { it.trimStart().startsWith(';') }
+            .joinToString("\n")
+
     private fun persistAwgReason(
         context: Context,
         event: String,
@@ -674,7 +685,7 @@ object AmneziaWgController {
         }
 
         // The official parser understands the full AWG 3.1 configuration grammar.
-        val config = Config.parse(BufferedReader(StringReader(configText)))
+        val config = Config.parse(BufferedReader(StringReader(nativeConfigText(configText))))
         // The native DoH bootstrap sockets are deliberately unprotected so Android
         // routes them through this VPN. Refuse profiles that exclude KSZ itself;
         // AllowedIPs alone cannot override Android's per-app VPN exclusion.
@@ -813,7 +824,7 @@ object AmneziaWgController {
         check(portable.summary?.protocol == com.kotestrategyz.core.VpnProtocol.AMNEZIA_WG) {
             "AMNEZIAWG_CONFIG_REQUIRED"
         }
-        val parsed = Config.parse(BufferedReader(StringReader(configText)))
+        val parsed = Config.parse(BufferedReader(StringReader(nativeConfigText(configText))))
         // Transactional profile replacement must preserve the same per-app VPN
         // guarantee as initial connect; otherwise unprotected DoH sockets can escape.
         validateKszAppRouting(parsed, context.applicationContext.packageName)

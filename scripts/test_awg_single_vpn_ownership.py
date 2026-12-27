@@ -65,4 +65,13 @@ require("selectedPhysicalNetwork = null" in stop_underlay,
         "AWG teardown must clear sticky underlay state")
 require("state = Tunnel.State.DOWN" in disconnect,
         "disconnect must publish DOWN after teardown")
+require("private fun nativeConfigText(configText: String): String" in source,
+        "native AWG parsing must normalize importer-supported BOM/comment syntax")
+require('configText.removePrefix("\\uFEFF")' in source,
+        "native AWG parsing must remove a UTF-8 BOM")
+require(".filterNot { it.trimStart().startsWith(';') }" in source,
+        "native AWG parsing must skip whole-line semicolon comments without truncating I* values")
+require("Config.parse(BufferedReader(StringReader(nativeConfigText(configText))))" in connect and
+        "Config.parse(BufferedReader(StringReader(nativeConfigText(configText))))" in replace,
+        "connect and profile replacement must pass normalized text to the pinned upstream parser")
 print("Single Android VPN/TUN ownership static contract passed.")
