@@ -1935,6 +1935,7 @@ class MtProtoProxyServer(
             ) return "negative_cache"
             if (message.contains("MTPROTO_CIRCUIT_OPEN")) return "circuit_open"
             if (message.contains("MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE")) return "route_unavailable"
+            if (message.contains("MTPROTO_WS_NO_ALLOWED_ADDRESS")) return "candidate_policy"
             if (message.contains("MTPROTO_WS_DNS_FAILED") ||
                 message.contains("MTPROXY_DNS_FAILED") ||
                 message.contains("MTPROXY_NO_IPV4_ADDRESS") ||
