@@ -614,6 +614,10 @@ for token in (
         raise SystemExit(f"MTProto failure-stage classification missing: {token}")
 if '"stage" to "connect"' in proxy_server:
     raise SystemExit("TCP connect failures must use stage=tcp_connect")
+if "val resolvedAddresses = try {" not in proxy_server or "MTPROXY_NO_ALLOWED_ADDRESS" not in proxy_server:
+    raise SystemExit("MTProxy IPv6 policy rejection must remain distinct from DNS resolution failure")
+if 'message.contains("MTPROXY_NO_ALLOWED_ADDRESS")) return "candidate_policy"' not in proxy_server:
+    raise SystemExit("MTProxy candidates rejected by route/IP-family policy must classify as candidate_policy")
 if 'if (current is javax.net.ssl.SSLException) return "tls_handshake"' not in proxy_server or proxy_server.index('if (current is javax.net.ssl.SSLException) return "tls_handshake"') > proxy_server.index('current is SocketTimeoutException'):
     raise SystemExit("TLS read timeouts must not be mislabeled as TCP connect failures")
 if 'var failureStage = "socket_prepare"' not in proxy_server or '"stage" to failureStage' not in proxy_server:
