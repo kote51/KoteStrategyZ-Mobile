@@ -1625,15 +1625,19 @@ class MtProtoProxyServer(
     }
 
     private fun connectMtProxy(endpoint: MtProxyEndpoint, route: com.kotestrategyz.core.MtProtoDcRoute): RelayTransport {
-        val addresses = try {
-            resolveHost(endpoint.normalizedHost).filter {
-                it is java.net.Inet4Address ||
-                    (allowIpv6DirectRoute && routeLabel.startsWith("direct") && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it))
-            }
+        val resolvedAddresses = try {
+            resolveHost(endpoint.normalizedHost)
         } catch (error: Exception) {
             throw IOException("MTPROXY_DNS_FAILED", error)
         }
-        if (addresses.isEmpty()) throw IOException("MTPROXY_NO_IPV4_ADDRESS")
+        val addresses = resolvedAddresses.filter {
+            it is java.net.Inet4Address ||
+                (allowIpv6DirectRoute && routeLabel.startsWith("direct") && com.kotestrategyz.core.MtProtoIpv6AddressPolicy.isGlobalUnicast(it))
+        }
+        if (addresses.isEmpty()) {
+            val failure = if (resolvedAddresses.isEmpty()) "MTPROXY_NO_IP_ADDRESS" else "MTPROXY_NO_ALLOWED_ADDRESS"
+            throw IOException(failure)
+        }
         var lastError: Exception? = null
         var lastFailureStage = "dns"
         for (address in addresses) {
@@ -1935,10 +1939,11 @@ class MtProtoProxyServer(
             ) return "negative_cache"
             if (message.contains("MTPROTO_CIRCUIT_OPEN")) return "circuit_open"
             if (message.contains("MTPROTO_NO_VERIFIED_ROUTE_AVAILABLE")) return "route_unavailable"
-            if (message.contains("MTPROTO_WS_NO_ALLOWED_ADDRESS")) return "candidate_policy"
+            if (message.contains("MTPROTO_WS_NO_ALLOWED_ADDRESS") ||
+                message.contains("MTPROXY_NO_ALLOWED_ADDRESS")
+            ) return "candidate_policy"
             if (message.contains("MTPROTO_WS_DNS_FAILED") ||
                 message.contains("MTPROXY_DNS_FAILED") ||
-                message.contains("MTPROXY_NO_IPV4_ADDRESS") ||
                 message.contains("MTPROTO_WS_NO_IP_ADDRESS") ||
                 message.contains("MTPROTO_WS_NO_IPV4_ADDRESS") ||
                 current is java.net.UnknownHostException
