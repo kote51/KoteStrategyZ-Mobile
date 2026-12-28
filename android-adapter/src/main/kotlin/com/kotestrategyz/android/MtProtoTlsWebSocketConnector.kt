@@ -236,7 +236,7 @@ class MtProtoTlsWebSocketConnector(
             ))
             throw IOException("MTPROTO_WS_DNS_FAILED", error)
         }
-        if (addresses.isEmpty()) throw IOException(if (allowIpv6) "MTPROTO_WS_NO_IP_ADDRESS" else "MTPROTO_WS_NO_IPV4_ADDRESS")
+        if (addresses.isEmpty()) throw IOException("MTPROTO_WS_NO_ALLOWED_ADDRESS")
         record("mtproto_ws_dns_resolved", details = mapOf(
             "endpoint" to host,
             "ipv4_count" to addresses.count { it is Inet4Address }.toString(),
