@@ -1944,6 +1944,7 @@ class MtProtoProxyServer(
             ) return "candidate_policy"
             if (message.contains("MTPROTO_WS_DNS_FAILED") ||
                 message.contains("MTPROXY_DNS_FAILED") ||
+                message.contains("MTPROXY_NO_IP_ADDRESS") ||
                 message.contains("MTPROTO_WS_NO_IP_ADDRESS") ||
                 message.contains("MTPROTO_WS_NO_IPV4_ADDRESS") ||
                 current is java.net.UnknownHostException
