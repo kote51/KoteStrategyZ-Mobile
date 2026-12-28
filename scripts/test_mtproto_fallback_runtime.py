@@ -74,6 +74,9 @@ required_connector = [
     '"ipv6_count" to addresses.count { it is Inet6Address }.toString()',
     '"address_family" to addressFamily',
 ]
+if 'throw IOException("MTPROTO_WS_NO_ALLOWED_ADDRESS")' not in connector:
+    raise SystemExit("Filtered-out address candidates must not be reported as DNS failure")
+
 missing = [token for token in required_connector if token not in connector]
 if missing:
     raise SystemExit("MTProto dual-stack DIRECT connector contract missing: " + ", ".join(missing))
@@ -84,6 +87,9 @@ if "allowIpv6DirectRoute = false" not in service:
     raise SystemExit("AWG route must not inherit physical-network IPv6 eligibility")
 if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service:
     raise SystemExit("Relay construction must consume the immutable selected-route IPv6 policy")
+
+if 'message.contains("MTPROTO_WS_NO_ALLOWED_ADDRESS")) return "candidate_policy"' not in proxy:
+    raise SystemExit("Filtered candidate exhaustion must remain distinct from DNS failure")
 
 print("KSZ MTProto direct-TCP opt-in and DIRECT-only IPv6 route contracts: OK")
 
