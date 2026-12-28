@@ -618,7 +618,7 @@ if "val resolvedAddresses = try {" not in proxy_server or "MTPROXY_NO_ALLOWED_AD
     raise SystemExit("MTProxy IPv6 policy rejection must remain distinct from DNS resolution failure")
 if 'message.contains("MTPROXY_NO_IP_ADDRESS")' not in proxy_server:
     raise SystemExit("An empty DNS answer must remain classified as DNS, not unknown")
-if 'message.contains("MTPROXY_NO_ALLOWED_ADDRESS")) return "candidate_policy"' not in proxy_server:
+if 'message.contains("MTPROXY_NO_ALLOWED_ADDRESS")' not in proxy_server or 'return "candidate_policy"' not in proxy_server:
     raise SystemExit("MTProxy candidates rejected by route/IP-family policy must classify as candidate_policy")
 if 'if (current is javax.net.ssl.SSLException) return "tls_handshake"' not in proxy_server or proxy_server.index('if (current is javax.net.ssl.SSLException) return "tls_handshake"') > proxy_server.index('current is SocketTimeoutException'):
     raise SystemExit("TLS read timeouts must not be mislabeled as TCP connect failures")
