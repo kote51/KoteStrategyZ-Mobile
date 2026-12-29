@@ -25,6 +25,7 @@ done
 python3 "$ROOT/patches/prizrak-core/0003-serialize-shutdown.py" "$BUILD_DIR/upstream"
 python3 "$ROOT/patches/prizrak-core/0004-verify-connected-socket-source.py" "$BUILD_DIR/upstream"
 python3 "$ROOT/patches/prizrak-core/0005-connected-listenpacket.py" "$BUILD_DIR/upstream"
+python3 "$ROOT/patches/prizrak-core/0006-own-android-tun-fd-on-startup-errors.py" "$BUILD_DIR/upstream"
 
 # Exercise the connected PacketConn adapter on the host before cross-compiling.
 (cd "$BUILD_DIR/upstream" && go test ./component/dialer)
