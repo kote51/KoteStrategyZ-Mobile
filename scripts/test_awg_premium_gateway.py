@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify the Premium Gateway transport is attached to the existing AWG Go runtime."""
+# Architecture contract: ADR-0013.
 from pathlib import Path
 import sys
 
