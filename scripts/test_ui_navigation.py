@@ -58,13 +58,13 @@ for required in (
     'setOnClickListener { showConfigManagerDialog() }',
     '.setTitle("KSZ · Менеджер конфигураций")',
     '0 -> startImport()',
-    '1 -> showProfilesDialog()',
-    '2 -> showWhitelistSourcesDialog()',
-    '3 -> {',
-    'importAction.visibility = View.GONE',
-    'profilesAction.visibility = View.GONE',
-    'whitelistAction.visibility = View.GONE',
-    'generatorAction.visibility = View.GONE',
+    '1 -> showPremiumVpnUriImportDialog()',
+    '2 -> showProfilesDialog()',
+    '3 -> showWhitelistSourcesDialog()',
+    '4 -> {',
+    'showConfigBuilderDialog()',
+    'private fun showPremiumVpnUriImportDialog()',
+    'Premium-подписка · сведения / удалить',
 ):
     if required not in awg_screen:
         raise SystemExit(f"Config manager navigation is missing: {required}")
