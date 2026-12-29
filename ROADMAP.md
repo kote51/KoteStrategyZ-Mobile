@@ -819,3 +819,15 @@ Target approach: retain the existing Kotlin Android UI/service layer and the pro
 **Ordering constraint:** stabilize and validate the current three VPN methods and MTProto routing first. Rust evaluation is a later, isolated engineering track; it must not delay Prizrak integration or destabilize current networking behavior.
 Follow-up (2026-12-27, ADR-0009): DoH probe completion is now fenced in both directions. A stale failed probe cannot quarantine a provider after a newer live DNS success, and a stale successful probe cannot clear cooldown after a newer live DNS failure. Probe results are applied only when no newer live observation supersedes their start time; accepted/ignored outcomes are recorded in the bounded in-memory history. Regression tests cover stale failure, stale success, and current probe recovery. Android Engine CI and physical Wi-Fi/cellular validation remain required; no APK assembled, DPI and version unchanged.
 Follow-up (2026-12-27, ADR-0009): DoH probe completion is fenced in both directions. A stale failed probe cannot quarantine a provider after a newer live DNS success, and a stale successful probe cannot clear cooldown after a newer live DNS failure. Probe results are applied only when no newer live observation supersedes their start time; accepted/ignored outcomes are recorded in the bounded in-memory history. Regression tests cover stale failure, stale success, and current probe recovery. Android Engine CI and physical Wi-Fi/cellular validation remain required; no APK assembled, DPI and version unchanged.
+
+## 12. Amnezia Premium `vpn://` import for AWG (ADR-0013)
+
+- [~] Add paste-from-clipboard input and strict bounded decoding for Amnezia `vpn://` envelopes. Keep Premium API keys secret-safe and distinguish gateway subscriptions from embedded/self-hosted profiles.
+- [ ] Pin and build the official `libagw` Android C ABI for every supported ABI; verify reproducibility, licensing, native initialization, request cancellation, and teardown.
+- [ ] Provision the Gateway endpoint and public key from a reviewed, versioned source with a rotation strategy; never infer or hard-code them from the user key.
+- [ ] Implement the Premium V2 AWG `v1/config` request: generate a local WireGuard key pair, send only the public key, decode the returned config, substitute the private key locally, and validate all AWG parameters.
+- [ ] Add encrypted subscription credential storage, refresh/update semantics, deletion, backup exclusion/redaction, and last-known-good rollback on failed refresh.
+- [ ] Add tests for malformed/oversized URI, wrong service/protocol, missing API key, Gateway error codes, invalid response payload, key substitution, AWG 3 parameter preservation, cancellation, and secret-free diagnostics.
+- [ ] Add Android ABI CI and generated-app compile/lifecycle coverage. Verify import, connect, refresh, delete, and rollback on a real Android device before marking complete.
+- [ ] Do not claim Premium `vpn://` import is supported until the Gateway request and resulting AWG tunnel are both verified. Existing `.conf` import remains unchanged.
+
