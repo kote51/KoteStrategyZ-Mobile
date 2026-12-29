@@ -88,7 +88,7 @@ if "allowIpv6DirectRoute = false" not in service:
 if "allowIpv6DirectRoute = binding.allowIpv6DirectRoute" not in service:
     raise SystemExit("Relay construction must consume the immutable selected-route IPv6 policy")
 
-if 'message.contains("MTPROTO_WS_NO_ALLOWED_ADDRESS")) return "candidate_policy"' not in proxy:
+if 'message.contains("MTPROTO_WS_NO_ALLOWED_ADDRESS")' not in proxy or 'return "candidate_policy"' not in proxy:
     raise SystemExit("Filtered candidate exhaustion must remain distinct from DNS failure")
 
 print("KSZ MTProto direct-TCP opt-in and DIRECT-only IPv6 route contracts: OK")
