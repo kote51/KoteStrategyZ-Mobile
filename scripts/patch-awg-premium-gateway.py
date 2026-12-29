@@ -90,16 +90,36 @@ func kszPremiumGatewayPost(configJSON, endpoint, payloadJSON, optionsJSON string
         return kszGatewayResultString(kszGatewayResult{Error: "invalid_gateway_environment"})
     }
     parsed, err := url.Parse(cfg.GatewayEndpoint)
-    if err != nil || parsed.Host == "" ||
-        (parsed.Scheme != "https" && !(parsed.Scheme == "http" && strings.EqualFold(parsed.Hostname(), "gw.amnezia.org") && (parsed.Port() == "" || parsed.Port() == "80"))) ||
-        cfg.PublicKeyPEM == "" {
+    if err != nil || !strings.EqualFold(parsed.Hostname(), "gw.amnezia.org") ||
+        parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
+        (parsed.Scheme != "https" && parsed.Scheme != "http") ||
+        (parsed.Scheme == "http" && parsed.Port() != "" && parsed.Port() != "80") ||
+        (parsed.Scheme == "https" && parsed.Port() != "" && parsed.Port() != "443") ||
+        (parsed.Path != "" && parsed.Path != "/") || cfg.PublicKeyPEM == "" {
         return kszGatewayResultString(kszGatewayResult{Error: "gateway_environment_not_provisioned"})
+    }
+
+    var request struct {
+        UserCountryCode string `json:"user_country_code"`
+        ServiceType string `json:"service_type"`
+        ServiceProtocol string `json:"service_protocol"`
+        PublicKey string `json:"public_key"`
+        AuthData struct {
+            APIKey string `json:"api_key"`
+        } `json:"auth_data"`
+    }
+    if err := json.Unmarshal([]byte(payloadJSON), &request); err != nil ||
+        request.ServiceType != "amnezia-premium" || request.ServiceProtocol != "awg" ||
+        len(request.UserCountryCode) != 2 || request.PublicKey == "" ||
+        request.AuthData.APIKey == "" {
+        return kszGatewayResultString(kszGatewayResult{Error: "invalid_premium_awg_payload"})
     }
 
     var opts kszGatewayOptions
     if err := json.Unmarshal([]byte(optionsJSON), &opts); err != nil ||
         opts.ServiceType != "amnezia-premium" ||
-        len(opts.UserCountryCode) != 2 {
+        len(opts.UserCountryCode) != 2 ||
+        !strings.EqualFold(opts.UserCountryCode, request.UserCountryCode) {
         return kszGatewayResultString(kszGatewayResult{Error: "invalid_gateway_options"})
     }
 
