@@ -51,8 +51,12 @@ if 'Java_com_kotestrategyz_android_PrizrakCoreNative_stop' not in jni:
     raise SystemExit("JNI stop must invoke the Go Core shutdown ABI")
 if 'if err := executor.Shutdown(); err != nil {' not in runtime:
     raise SystemExit("Core shutdown must propagate TUN close errors")
-if 'cfg, err := config.Parse(data)' not in runtime or 'executor.ApplyConfig(cfg, true)' not in runtime:
-    raise SystemExit("Runtime must parse the original Mihomo config and apply the modified config object")
+if 'cfg, err := config.Parse(data)' not in runtime or 'if err := executor.ApplyConfig(cfg, true); err != nil {' not in runtime:
+    raise SystemExit("Runtime must propagate Core config/TUN startup errors instead of ignoring ApplyConfig")
+if 'if tunFD < 0 {' not in runtime or 'if tunFD <= 0 {' in runtime:
+    raise SystemExit("Runtime must accept every non-negative TUN descriptor, including descriptor zero")
+if 'shutdownErr := executor.Shutdown()' not in runtime:
+    raise SystemExit("Runtime must roll back partially applied Core state when startup fails")
 if 'cfg.DNS == nil || !cfg.DNS.Enable' not in runtime:
     raise SystemExit("Android Prizrak must reject profiles without an enabled Core DNS resolver")
 if 'if len(tun.DNSHijack) == 0' not in runtime or '[]string{"0.0.0.0:53"}' not in runtime:
