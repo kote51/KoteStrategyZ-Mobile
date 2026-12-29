@@ -60,6 +60,32 @@ if "val coordinator = selectionLockFor(dcId)" not in server or "private fun prob
 if "val admissionReason = when {" in server:
     raise SystemExit("A second client admission gate must not race the per-DC coordinator")
 
+# Background health probes are single-flight per DC and share the same fair
+# coordinator as client route selection. A transport connect is not recovery:
+# the circuit closes only after a nonce-matched encrypted resPQ reply.
+probe_start = server.index("fun probeUpstream(dcId:")
+probe_end = server.index("private fun probeUpstreamOnceUnderCoordinator(", probe_start)
+probe_body = server[probe_start:probe_end]
+for token in (
+    "backgroundProbeFlights.putIfAbsent(dcId, owner)",
+    "active.get(timeoutMillis.toLong() + 10_000L",
+    "backgroundProbeFlights.remove(dcId, owner)",
+    "val coordinator = selectionLockFor(dcId)",
+    "coordinator.lock()",
+    "coordinator.unlock()",
+):
+    if token not in probe_body:
+        raise SystemExit(f"Per-DC background probe single-flight contract missing: {token}")
+probe_once = server[probe_end:server.index("fun activeClientCount()", probe_end)]
+nonce_check = probe_once.index("MtProtoPlainProbe.isResPq(decoded, transport, nonce)")
+circuit_success = probe_once.index("circuitBreakerFor(dcId).onSuccess()")
+if circuit_success < nonce_check:
+    raise SystemExit("Background probe must not close circuit before nonce-matched resPQ")
+if "if (selected != null && probeGenerationCurrent)" not in probe_once:
+    raise SystemExit("Superseded background probes must not mutate circuit state")
+if "circuitBreakerFor(dcId).onFailure()" not in probe_once:
+    raise SystemExit("A real post-connect MTProto handshake failure must count against the circuit")
+
 # FakeTLS ClientHello is a local Telegram proxy-configuration warning, not an
 # upstream failure. The detector must cover the normal complete 64-byte read
 # (the common case) as well as a truncated TLS preface.
