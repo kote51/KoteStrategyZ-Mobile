@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 root = Path(sys.argv[1]).resolve()
-go_root = root / "tools/libwg-go/amneziawg-go"
+go_root = root / "tools/libwg-go"
 go_mod = go_root / "go.mod"
 jni = root / "tools/libwg-go/jni.c"
 java = root / "src/main/java/org/amnezia/awg/GoBackend.java"
