@@ -830,4 +830,4 @@ Follow-up (2026-12-27, ADR-0009): DoH probe completion is fenced in both directi
 - [~] Add tests for malformed/oversized URI, wrong service/protocol, missing API key, compressed-length mismatch, and secret-free diagnostics. Gateway error codes, response validation, key substitution, AWG 3 preservation, and cancellation tests remain pending.
 - [ ] Add Android ABI CI and generated-app compile/lifecycle coverage. Verify Gateway import, connect, refresh, delete, and rollback on a real Android device before marking complete.
 - [ ] Do not claim Premium `vpn://` import is supported until the Gateway request and resulting AWG tunnel are both verified. Existing `.conf` import remains unchanged.
-
+Follow-up (2026-12-30, ADR-0013): corrected the UI navigation regression contract after adding the Premium `vpn://` item to the AWG configuration manager. The test now checks the actual action order (conf import, Premium subscription, saved profiles, whitelist, server builder) instead of stale pre-Premium indices. This does not complete Gateway retrieval or tunnel import; trusted Gateway environment and the full response-to-AWG path remain blocked/pending.
