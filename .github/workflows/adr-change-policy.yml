@@ -8,6 +8,9 @@ on:
     paths:
       - 'core/**'
       - 'android-adapter/**'
+      - 'app/src/main/**'
+      - 'prizrak-bridge/**'
+      - 'patches/**'
       - 'strategy-catalog/**'
       - 'scripts/**'
       - '.github/workflows/adr-change-policy.yml'
@@ -17,6 +20,9 @@ on:
     paths:
       - 'core/**'
       - 'android-adapter/**'
+      - 'app/src/main/**'
+      - 'prizrak-bridge/**'
+      - 'patches/**'
       - 'strategy-catalog/**'
       - 'scripts/**'
       - 'docs/adr/**'
