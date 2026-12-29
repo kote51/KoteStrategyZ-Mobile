@@ -742,19 +742,28 @@ The implementation must follow ADR-0001 and ADR-0012: one VPN/TUN owner at a tim
 - [x] Audit the supplied TUN FD handoff and identify Core's cached-TUN restart and swallowed-startup-error hazards.
 - [x] Add pinned-source lifecycle patches for cache invalidation, synchronous TUN startup error propagation, and shutdown serialization; upstream listener/hub tests are run by the dedicated CI workflow.
 - [x] Add the Go lifecycle supervisor contract and fake-engine tests for duplicate start, failed start, exactly-once close contract, stop cleanup error, and same-FD/same-config restart. These tests do not call Prizrak-Core.
-- [x] Add the Kotlin physical-network binder helper with fail-closed `VpnService.protect(fd)` then `Network.bindSocket(fd)` behavior and generation/network/source validation. This helper is not called by Prizrak-Core today.
+- [x] Add the Kotlin physical-network binder helper with fail-closed `VpnService.protect(fd)` then `Network.bindSocket(fd)` behavior and generation/network/source validation; connect it to Core socket hooks through the JNI callback. Host/static contracts exist, but Android runtime behavior remains unproven.
 - [~] Validate lifecycle and socket-helper contracts in CI. Current evidence is source/host CI only; it does not prove JNI, Android service lifecycle, real Core packet I/O, or device behavior.
 
-### 34.2 Native runtime and Android service — NOT IMPLEMENTED
+### 34.2 Native runtime and Android service — PARTIALLY IMPLEMENTED
 
-- [ ] Add a dedicated Android `PrizrakVpnService` in process `:prizrak`; it alone requests VPN permission and creates the TUN descriptor for this method.
-- [ ] Build the pinned and patched Prizrak-Core as Android shared libraries, starting with arm64-v8a; record reproducible Go/NDK build inputs, ABI outputs, licenses, and source archive contents.
-- [ ] Implement a narrow JNI/Go bridge around Core configuration/start/stop with bounded config input, explicit readiness/error reporting, serialized lifecycle, and idempotent shutdown. A successful config parse alone must never mean the TUN is ready.
-- [ ] Connect Core's TCP and UDP outbound socket hook to the Android callback. Every outbound FD must be protected from the Prizrak VPN and bound to the selected physical Android Network; any callback, protection, binding, generation, or source-validation failure must close/fail the socket with no process-default-network fallback.
-- [ ] Prove descriptor ownership on every path: rejected start leaves FD with caller; accepted start transfers ownership to Core; startup failure and shutdown close exactly once; no raw FD crosses process boundaries.
-- [ ] Implement service death handling and bounded stop handshake. Do not permit AWG or ByeDPI to start until Core shutdown, TUN closure, and Prizrak process death are confirmed.
+- [~] Add and wire a dedicated Android `PrizrakVpnService` in process `:prizrak`; source, generated manifest registration, VPN permission flow, TUN creation, and service lifecycle handling exist. Android instrumentation and full runtime acceptance remain open.
+- [~] Build the pinned and patched Prizrak-Core as Android shared libraries. The reproducible Go/NDK arm64-v8a build and generated-app packaging step pass in CI; additional ABIs are not yet built or supported claims.
+- [~] Implement the JNI/Go bridge around Core configuration/start/stop with bounded config input, readiness/error reporting, serialized lifecycle, and shutdown. Host/static contracts and arm64 compilation exist; Android JNI execution and failure-path instrumentation remain open.
+- [~] Connect Core TCP and UDP outbound socket hooks to Android callbacks. `VpnService.protect()` precedes `Network.bindSocket()` and connected sockets receive source-address verification; runtime packet-path and handover proof remain open.
+- [~] Prove descriptor ownership on every path: rejected start leaves FD with caller; accepted start transfers ownership to Core; startup failure and shutdown close exactly once; no raw FD crosses process boundaries. Host lifecycle contracts exist, but Android FD instrumentation is still required.
+- [~] Implement service-death handling and bounded stop handshake. Source-level cleanup and mutual-exclusion guards exist; process-death, TUN-revocation, and cross-engine handoff need Android instrumentation.
 - [ ] Add Android instrumentation for start/duplicate-start/stop/duplicate-stop/startup-failure/same-config restart/recycled-FD/process-death and socket-protection failures.
 - [ ] Add deterministic TCP, UDP, DNS, IPv4, IPv6, MTU, app-exclusion, Wi-Fi/mobile handover, and tunnel-loop tests against the actual pinned Core runtime.
+
+### 34.2.1 Device-independent Android compatibility matrix
+
+- [ ] Keep the implementation vendor-neutral: no Xiaomi/Pixel/Samsung-specific runtime branches, private APIs, or model-name checks. Use public Android `VpnService`, `ConnectivityManager`, `Network`, and NDK interfaces.
+- [ ] Set Android API 28 (Android 9) as the minimum compatibility target; compile and run instrumentation on API 28 and at least one current Android API level.
+- [ ] Require arm64-v8a as the initial production ABI. Add armeabi-v7a, x86_64, or x86 to the supported list only after the Core library, JNI bridge, generated APK packaging, and instrumentation pass for that ABI; emulator-only success does not imply physical-device support.
+- [ ] Run emulator lifecycle/packet tests across the API/ABI matrix, then real traffic tests on representative physical devices from at least two OEM families. Record exact API, ABI, OEM, build fingerprint, and network conditions.
+- [ ] Treat OEM background restrictions, process reclamation, battery optimization, VPN permission revocation, IPv6 availability, and Wi-Fi/mobile handover as test dimensions. Do not add manufacturer-specific workarounds without a reproduced defect and a portable fallback.
+- [ ] Define support claims by the tested matrix, not by a single successful phone run. A device outside the matrix is not automatically certified, and no named phone is a hard product dependency.
 
 ### 34.3 Configuration, UI, and rollout
 
@@ -764,12 +773,12 @@ The implementation must follow ADR-0001 and ADR-0012: one VPN/TUN owner at a tim
 - [ ] Enforce mutual exclusion and confirmed teardown across the three VPN methods. Keep MTProto Relay as a separate Telegram feature, not a fourth VPN method.
 - [ ] Add Prizrak diagnostics for Core readiness, selected underlay/generation, socket protect/bind failures, TUN lifecycle, and redacted route status. Never include secrets.
 - [ ] Run regression tests proving current AWG + MTProto behavior and existing ByeDPI behavior are unchanged.
-- [ ] Validate on Xiaomi 15T Android 16 over Rostelecom Wi-Fi and MegaFon mobile, including packet captures, DNS/leak checks, handover, stop/restart, and battery/thermal behavior.
+- [ ] Validate on a device-independent Android matrix: API 28 (minimum) and a current Android API; arm64-v8a physical devices from at least two OEM families; emulator coverage for supported API/ABI combinations; Wi-Fi/mobile handover, packet captures, DNS/leak checks, stop/restart, and battery/thermal behavior. A named phone may be used as one sample, never as the product's target platform.
 - [ ] Only after every build, lifecycle, packet, routing, regression, and device gate passes, expose Prizrak as a supported selectable method. Production-default changes require explicit user approval.
 
 ### 34.4 Current implementation boundary
 
-The current repository has no standalone Android application module in its Gradle settings: the root build includes only `:core`. The distributable Android app is generated by `scripts/prepare-engine.sh` from the pinned ByeDPIAndroid upstream checkout; that script currently copies the Android adapter sources and configures the existing AWG/DPI app, but it does not fetch, build, register, or start Prizrak-Core. The next implementation work must therefore extend the generated-engine preparation/build path and add the actual native/service integration; changing only `android-adapter` or adding UI markup would not create a working app feature.
+The repository has no standalone Android application module in its Gradle settings: the root build includes only `:core`. The distributable app is generated by `scripts/prepare-engine.sh` from the pinned ByeDPIAndroid checkout. The generated-engine workflow now copies the Prizrak Android adapter, registers the dedicated service, integrates the profile UI, builds the pinned Core as an arm64-v8a shared library, and packages it into the generated app. This proves a reproducible arm64 build/package path, not a fully validated VPN: Android instrumentation, real packet flow, multi-ABI support, and device-independent acceptance remain open.
 
 
 ### 34.5 Performance, stability, and battery acceptance
@@ -782,9 +791,9 @@ The current repository has no standalone Android application module in its Gradl
 - [ ] Keep subscription refresh user-initiated by default; bound download, parsing, and temporary memory, and never refresh while it can disrupt an active tunnel.
 - [ ] Bound Core goroutines/workers, queues, buffers, DNS caches, logs, and retry state. Verify cancellation and resource release on every stop/restart/error path.
 - [ ] Avoid unnecessary keepalives and wakeups; select protocol keepalive values based on measured NAT/session requirements, not aggressive fixed polling.
-- [ ] Measure idle, light browsing, sustained download/upload, screen-off, overnight idle, Wi-Fi/mobile handover, reconnect loops, and thermal behavior on Xiaomi 15T Android 16; repeat on Android 9+ representative hardware where available.
+- [ ] Measure idle, light browsing, sustained download/upload, screen-off, overnight idle, Wi-Fi/mobile handover, reconnect loops, and thermal behavior across representative Android 9+ devices from multiple OEM families and a current Android release.
 - [ ] Record reproducible CPU time, peak/steady RAM, wakeups, wake-lock duration, network bytes, battery-stat delta, temperature/throttling, startup/recovery latency, and tunnel throughput/packet loss. Compare against the same device/network baseline with Prizrak disconnected and against AWG where relevant.
-- [ ] Set provisional engineering budgets for review after baseline measurement: near-zero Core CPU while idle with no traffic; no periodic probes while idle; target steady-state additional RAM at or below 100 MiB on Xiaomi 15T; no persistent wake lock; no unbounded growth during a long-duration soak. These are targets, not measured guarantees, and must be revised only with recorded evidence.
+- [ ] Set provisional engineering budgets for review after baseline measurement: near-zero Core CPU while idle with no traffic; no periodic probes while idle; target steady-state additional RAM at or below 100 MiB on representative arm64 hardware; no persistent wake lock; no unbounded growth during a long-duration soak. Record device, OEM, Android API, ABI, and workload with every measurement. These are targets, not measured guarantees, and must be revised only with recorded evidence.
 - [ ] Run a minimum 8-hour mixed-use soak and a screen-off idle test; verify no crash, ANR, memory/FD/thread leak, stale connected state, unexpected wakeup loop, or material unexplained battery drain.
 - [ ] Verify that performance optimizations preserve TCP, UDP, DNS, IPv4/IPv6, MTU, leak protection, physical-network binding, handover, and AWG/ByeDPI mutual exclusion.
 - [ ] Publish before/after measurements and device/build/network conditions. Do not mark this section complete from compilation or host tests alone; require Android device measurements and regression evidence.
