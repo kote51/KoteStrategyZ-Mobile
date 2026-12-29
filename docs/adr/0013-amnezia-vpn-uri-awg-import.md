@@ -61,7 +61,7 @@ Implement `vpn://` import as a distinct AWG subscription-import path, separate f
 The first safe import stage is now present in KSZ:
 
 - The AWG manager has a paste-from-clipboard dialog for Premium `vpn://` links.
-- The envelope decoder validates the qCompress uncompressed-length header and rejects mismatches before accepting the Premium AWG metadata.
+- The decoder verifies Amnezia's fixed Premium signature (`000000ff`) and performs bounded zlib inflation. It separately validates the declared uncompressed length when it encounters the legacy qCompress envelope form; the Premium V2 signature itself is not a length prefix.
 - The API key is stored separately from tunnel profiles in an Android Keystore AES-GCM `AtomicFile` under `noBackupFilesDir`; the store object redacts its `toString()`.
 - The UI and event log show only service type, protocol, country, and storage status. The key is not logged, copied to diagnostics, or included in test fixtures.
 - Pasting a subscription does **not** create or start a tunnel. The UI explicitly reports that Gateway retrieval is not yet integrated.
@@ -83,4 +83,5 @@ The official Amnezia client obtains the production endpoint and Gateway public k
 ## Change history
 
 - 2026-12-30 — Initial proposed decision after source-level audit of the Premium V2 `vpn://` envelope and official Gateway flow.
-- 2026-12-30 — Added bounded paste UI and encrypted subscription storage; documented `libagw` version/toolchain and Gateway environment prerequisites. Gateway retrieval and tunnel activation remain pending.
+- 2026-12-30 — Added bounded paste UI and encrypted subscription storage; documented `libagw` version/toolchain and Gateway environment prerequisites.
+- 2026-12-30 — Corrected the Premium V2 envelope contract against upstream `AMNEZIA_CONFIG_SIGNATURE`: `000000ff` is a fixed signature followed by zlib data, not a qCompress length header. Added a compatibility path that validates lengths only for legacy qCompress envelopes. Gateway retrieval and tunnel activation remain pending.
