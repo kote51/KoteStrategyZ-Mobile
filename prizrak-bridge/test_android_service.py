@@ -8,6 +8,7 @@ binder = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszP
 facade = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakCoreNative.kt").read_text(encoding="utf-8")
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
 abi_build = (root / "scripts/build-prizrak-android-abi.sh").read_text(encoding="utf-8")
+fd_ownership_patch = (root / "patches/prizrak-core/0006-own-android-tun-fd-on-startup-errors.py").read_text(encoding="utf-8")
 android_workflow = (root / ".github/workflows/android-engine-apk.yml").read_text(encoding="utf-8")
 jni = (root / "prizrak-bridge/android/jni_bridge.c").read_text(encoding="utf-8")
 runtime = (root / "prizrak-bridge/android/runtime.go").read_text(encoding="utf-8")
@@ -72,6 +73,11 @@ if 'selectedNetwork != network' not in binder:
     raise SystemExit("Binder must compare Network values, not object identity")
 if "tun_linux.go" not in abi_build or "TUN_GO_FILES" not in abi_build:
     raise SystemExit("Android ABI gate must prove the FD-owning sing-tun implementation is selected")
+if "0006-own-android-tun-fd-on-startup-errors.py" not in abi_build:
+    raise SystemExit("Android ABI build must apply the detached TUN FD ownership guard")
+for token in ("tunFDTransferred := options.FileDescriptor <= 0", "unix.Close(options.FileDescriptor)", "tunFDTransferred = true"):
+    if token not in fd_ownership_patch:
+        raise SystemExit(f"Android TUN FD startup ownership contract missing: {token}")
 if "Build and package Prizrak Core Android arm64 library" not in android_workflow or "prizrakJniLibs/arm64-v8a/libksz_prizrak.so" not in android_workflow:
     raise SystemExit("Android engine workflow must package the Prizrak JNI library")
 
