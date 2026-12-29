@@ -638,6 +638,14 @@ for token in (
     'record("mtproto_ws_upgrade_response_received"',
     'record("mtproto_ws_upgrade_succeeded"',
     'throw IOException("MTPROTO_WEBSOCKET_ROUTE_FAILED:$lastFailureStage", lastError)',
+    'lastFailureStage = "negative_cache"',
+    '"reason" to "negative_cache"',
 ):
     if token not in connector:
         raise SystemExit(f"MTProto WSS stage boundary regression: missing {token}")
+negative_cache_branch = connector.split(
+    "if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText, networkHandle = cacheNetworkHandle))",
+    1,
+)[1].split("val candidate = Socket()", 1)[0]
+if 'lastFailureStage = "negative_cache"' not in negative_cache_branch:
+    raise SystemExit("Exhausting WSS candidates through the TCP negative cache must not be mislabeled as DNS")

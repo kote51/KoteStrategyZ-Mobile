@@ -250,8 +250,12 @@ class MtProtoTlsWebSocketConnector(
             val addressFamily = if (address is Inet6Address) "ipv6" else "ipv4"
             val addressText = address.hostAddress.orEmpty()
             if (useNegativeCache && MtProtoWsFailureCache.isFailed(eventContext, dcId, host, addressText, networkHandle = cacheNetworkHandle)) {
+                lastFailureStage = "negative_cache"
                 record("mtproto_ws_candidate_skipped_negative_cache", "WARN", mapOf(
-                    "endpoint" to host, "address" to addressText,
+                    "endpoint" to host,
+                    "address" to addressText,
+                    "stage" to "tcp_connect",
+                    "reason" to "negative_cache",
                     "retry_in_ms" to MtProtoWsFailureCache.remainingMillis(eventContext, dcId, host, addressText, networkHandle = cacheNetworkHandle).toString(),
                 ))
                 continue
