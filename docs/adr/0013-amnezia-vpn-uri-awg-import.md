@@ -64,7 +64,7 @@ Implement `vpn://` import as a distinct AWG subscription-import path, separate f
 - Official Gateway native transport: [Amnezia gatewayController.cpp](https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/core/controllers/gatewayController.cpp).
 - Official Android build recipe for `libagw`: [Amnezia libagw Conan recipe](https://github.com/amnezia-vpn/amnezia-client/blob/dev/recipes/libagw/conanfile.py).
 - KSZ current AWG import and encrypted profile storage: [AmneziaWgActivity.kt](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt), [SavedAmneziaProfilesStore.kt](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedAmneziaProfilesStore.kt), [VpnConfigParser.kt](../../core/src/main/kotlin/com/kotestrategyz/core/VpnConfigParser.kt).
-- No implementation or Gateway network request has been made in this ADR change. No user key is committed or included in test fixtures.
+- KSZ now has a bounded, secret-redacting Premium AWG envelope decoder in [AmneziaVpnUriPayload.kt](../../core/src/main/kotlin/com/kotestrategyz/core/AmneziaVpnUriPayload.kt), with synthetic fixtures in [AmneziaVpnUriDecoderTest.kt](../../core/src/test/kotlin/com/kotestrategyz/core/AmneziaVpnUriDecoderTest.kt). This is parsing groundwork only: it does not call the Gateway, persist the API key, produce an AWG profile, or start a tunnel. No user key is committed or included in test fixtures.
 
 ## Change history
 
