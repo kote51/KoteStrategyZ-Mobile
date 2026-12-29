@@ -411,31 +411,167 @@ class AmneziaWgActivity : AppCompatActivity() {
     }
 
     private fun showConfigManagerDialog() {
-        val actions = arrayOf(
+        val hasPremiumSubscription = runCatching {
+            SavedAmneziaPremiumSubscriptionStore.hasSaved(applicationContext)
+        }.getOrDefault(false)
+        val actions = mutableListOf(
             "Импортировать конфигурацию (.conf)",
+            "Вставить ключ подписки vpn://",
             "Мои сохранённые конфигурации",
             "Белые списки и источники",
             "Создать конфигурацию своего AWG-сервера",
         )
+        if (hasPremiumSubscription) actions += "Premium-подписка · сведения / удалить"
         AlertDialog.Builder(this)
             .setTitle("KSZ · Менеджер конфигураций")
-            .setItems(actions) { dialog, which ->
+            .setItems(actions.toTypedArray()) { dialog, which ->
                 when (which) {
                     0 -> startImport()
-                    1 -> showProfilesDialog()
-                    2 -> showWhitelistSourcesDialog()
-                    3 -> {
+                    1 -> showPremiumVpnUriImportDialog()
+                    2 -> showProfilesDialog()
+                    3 -> showWhitelistSourcesDialog()
+                    4 -> {
                         if (AmneziaWgController.isRunning()) {
                             showStatus("Сначала отключи текущий туннель, затем создай новый профиль.")
                         } else {
                             showConfigBuilderDialog()
                         }
                     }
+                    5 -> showPremiumSubscriptionDetailsDialog()
                 }
                 dialog.dismiss()
             }
             .setNegativeButton("Закрыть", null)
             .show()
+    }
+
+    /**
+     * Stores a Premium V2 subscription credential only. Gateway retrieval and
+     * conversion into a connectable AWG profile are deliberately not implied.
+     */
+    private fun showPremiumVpnUriImportDialog() {
+        if (AmneziaWgController.isRunning()) {
+            showStatus("Сначала отключи AWG, затем можно добавить Premium-подписку.")
+            return
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(6), dp(18), dp(4))
+        }
+        val uriInput = EditText(this).apply {
+            hint = "vpn://…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(false)
+            minLines = 3
+            maxLines = 5
+            textSize = 12f
+            setTextColor(KszTheme.white)
+            setHintTextColor(KszTheme.slate)
+            setSelectAllOnFocus(true)
+        }
+        form.addView(uriInput, LinearLayout.LayoutParams(-1, dp(112)))
+        form.addView(Button(this).apply {
+            text = "Вставить из буфера обмена"
+            isAllCaps = false
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                val pasted = runCatching {
+                    clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@AmneziaWgActivity)?.toString()
+                }.getOrNull()
+                if (pasted.isNullOrBlank()) {
+                    showStatus("В буфере обмена нет текста со ссылкой vpn://")
+                } else {
+                    uriInput.setText(pasted)
+                    uriInput.setSelection(uriInput.text.length)
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
+        form.addView(TextView(this).apply {
+            text = "Ключ будет сохранён в Android Keystore + AES-GCM. На этом этапе KSZ проверяет и сохраняет подписку; получение рабочего AWG-конфига через Amnezia Gateway ещё не подключено, туннель не запустится."
+            textSize = 11f
+            setTextColor(KszTheme.textSecondarySoft)
+            setPadding(0, dp(10), 0, dp(2))
+        })
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Добавить Premium vpn://")
+            .setView(form)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Проверить и сохранить", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val rawUri = uriInput.text.toString()
+                if (rawUri.isBlank()) {
+                    showStatus("Вставь ссылку vpn://")
+                    return@setOnClickListener
+                }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val payload = com.kotestrategyz.core.AmneziaVpnUriPayload.decodePremiumAwg(rawUri)
+                            SavedAmneziaPremiumSubscriptionStore.save(
+                                applicationContext,
+                                payload.serviceType,
+                                payload.serviceProtocol,
+                                payload.userCountryCode,
+                                payload.apiKeyForGatewayRequest(),
+                            )
+                            payload.userCountryCode
+                        }
+                    }
+                    uriInput.setText("")
+                    dialog.dismiss()
+                    result.onSuccess { country ->
+                        KszEventLog.record(applicationContext, "awg_premium_subscription_saved", details = mapOf(
+                            "service_type" to "amnezia-premium",
+                            "service_protocol" to "awg",
+                            "country" to country,
+                            "storage" to "android_keystore_aes_gcm",
+                        ))
+                        showStatus("Premium-подписка проверена и сохранена зашифрованно (страна: $country). Получение конфига через Gateway ещё не подключено; туннель не запускался.")
+                    }.onFailure { error ->
+                        showStatus("Premium-ссылка не сохранена: ${error.message ?: "ошибка формата"}")
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showPremiumSubscriptionDetailsDialog() {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { SavedAmneziaPremiumSubscriptionStore.load(applicationContext) }
+            }
+            val subscription = result.getOrElse {
+                showStatus("Не удалось прочитать Premium-подписку: ${it.message ?: it.javaClass.simpleName}")
+                return@launch
+            }
+            if (subscription == null) {
+                showStatus("Сохранённой Premium-подписки нет.")
+                return@launch
+            }
+            AlertDialog.Builder(this@AmneziaWgActivity)
+                .setTitle("Premium-подписка AWG")
+                .setMessage(
+                    "Тип: ${subscription.serviceType}\nПротокол: ${subscription.serviceProtocol.uppercase()}\n" +
+                        "Страна: ${subscription.userCountryCode.uppercase()}\n" +
+                        "Сохранена: ${java.util.Date(subscription.savedAtMs)}\n\n" +
+                        "Секрет хранится зашифрованно. Получение конфигурации через Gateway пока не подключено."
+                )
+                .setNegativeButton("Закрыть", null)
+                .setPositiveButton("Удалить подписку") { _, _ ->
+                    lifecycleScope.launch {
+                        val deleted = withContext(Dispatchers.IO) {
+                            SavedAmneziaPremiumSubscriptionStore.delete(applicationContext)
+                        }
+                        showStatus(if (deleted) "Premium-подписка удалена из зашифрованного хранилища." else "Premium-подписка уже отсутствует.")
+                    }
+                }
+                .show()
+        }
     }
     private fun showUpdateHistoryDialog() {
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
