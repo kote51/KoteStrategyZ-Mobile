@@ -69,7 +69,8 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int, tunFD C.int) *C.cha
 	if configPtr == nil || configLen <= 0 || int(configLen) > maxConfigBytes {
 		return C.CString("invalid or oversized config")
 	}
-	if tunFD <= 0 {
+	// File descriptor zero is valid; only negative values are invalid.
+	if tunFD < 0 {
 		return C.CString("invalid Android TUN descriptor")
 	}
 	data := C.GoBytes(unsafe.Pointer(configPtr), configLen)
@@ -109,13 +110,26 @@ func KSZPrizrakCoreStart(configPtr *C.char, configLen C.int, tunFD C.int) *C.cha
 	// has registered a validated physical Network with the JNI binder.
 	dialer.DefaultSocketHook = androidSocketHook
 	dialer.DefaultSocketVerifier = androidSocketVerifier
-	executor.ApplyConfig(cfg, true)
-	// ApplyConfig logs TUN creation failures instead of returning them. Do not
-	// report a connected VPN unless the pinned Core published an active TUN.
-	if !listener.GetTunConf().Enable {
-		executor.Shutdown()
+	if err := executor.ApplyConfig(cfg, true); err != nil {
+		// ApplyConfig may have partially initialized Core state. Tear it down
+		// before returning ownership of the failed start to the Android caller.
+		shutdownErr := executor.Shutdown()
 		dialer.DefaultSocketHook = nil
 		dialer.DefaultSocketVerifier = nil
+		if shutdownErr != nil {
+			return C.CString(fmt.Sprintf("apply Core config: %v; rollback shutdown: %v", err, shutdownErr))
+		}
+		return C.CString(fmt.Sprintf("apply Core config: %v", err))
+	}
+	// The config apply call must succeed and the patched listener must publish
+	// an enabled TUN before Android reports the VPN as running.
+	if !listener.GetTunConf().Enable {
+		shutdownErr := executor.Shutdown()
+		dialer.DefaultSocketHook = nil
+		dialer.DefaultSocketVerifier = nil
+		if shutdownErr != nil {
+			return C.CString(fmt.Sprintf("Mihomo TUN adapter did not start; rollback shutdown: %v", shutdownErr))
+		}
 		return C.CString("Mihomo TUN adapter failed to start; check the profile and Android TUN descriptor")
 	}
 	running = true
