@@ -14,13 +14,8 @@ class AmneziaVpnUriDecoderTest {
         val json = """{"name":"Amnezia Premium","description":"Amnezia Premium","config_version":2,"api_config":{"service_type":"amnezia-premium","service_protocol":"$serviceProtocol","user_country_code":"ru"},"auth_data":{"api_key":"$apiKey"}}"""
         val jsonBytes = json.toByteArray(Charsets.UTF_8)
         val compressed = ByteArrayOutputStream().also { out ->
-            val size = jsonBytes.size
-            out.write(byteArrayOf(
-                (size ushr 24).toByte(),
-                (size ushr 16).toByte(),
-                (size ushr 8).toByte(),
-                size.toByte(),
-            ))
+            // Official Premium V2 envelope: fixed 000000ff signature + zlib stream.
+            out.write(byteArrayOf(0, 0, 0, 0xff.toByte()))
             DeflaterOutputStream(out).use { it.write(jsonBytes) }
         }.toByteArray()
         return "vpn://" + Base64.getUrlEncoder().encodeToString(compressed)
