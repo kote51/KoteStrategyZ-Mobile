@@ -30,6 +30,8 @@ class AmneziaVpnUriPayload private constructor(
         private const val MAX_URI_CHARS = 64 * 1024
         private const val MAX_DECODED_BYTES = 4 * 1024 * 1024
         private const val MAX_API_KEY_CHARS = 1024
+        // Amnezia signs Premium vpn:// envelopes with 000000ff, followed by zlib data.
+        private val PREMIUM_SIGNATURE = byteArrayOf(0, 0, 0, 0xff.toByte())
 
         /**
          * Accepts the Amnezia Premium V2 AWG subscription envelope only.
@@ -54,6 +56,7 @@ class AmneziaVpnUriPayload private constructor(
             require(bytes.isNotEmpty() && bytes.size <= MAX_DECODED_BYTES) { "AMNEZIA_VPN_URI_PAYLOAD_SIZE_INVALID" }
 
             val jsonBytes = when {
+                bytes.startsWith(PREMIUM_SIGNATURE) -> inflateBounded(bytes, 4)
                 bytes.size > 6 && bytes[4] == 0x78.toByte() -> inflateQCompress(bytes)
                 else -> inflateBoundedOrRaw(bytes)
             }
