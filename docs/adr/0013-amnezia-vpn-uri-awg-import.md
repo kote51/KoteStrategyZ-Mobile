@@ -1,4 +1,4 @@
-# ADR-0013: Import Amnezia `vpn://` gateway subscriptions into AWG
+# ADR-0013: Import Amnezia vpn:// gateway subscriptions into AWG
 
 - **Status:** Proposed
 - **Date:** 2026-12-30
