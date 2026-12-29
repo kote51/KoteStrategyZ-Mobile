@@ -30,7 +30,6 @@ class AmneziaVpnUriPayload private constructor(
         private const val MAX_URI_CHARS = 64 * 1024
         private const val MAX_DECODED_BYTES = 4 * 1024 * 1024
         private const val MAX_API_KEY_CHARS = 1024
-        private val PREMIUM_SIGNATURE = byteArrayOf(0, 0, 0, 0xff.toByte())
 
         /**
          * Accepts the Amnezia Premium V2 AWG subscription envelope only.
@@ -55,8 +54,7 @@ class AmneziaVpnUriPayload private constructor(
             require(bytes.isNotEmpty() && bytes.size <= MAX_DECODED_BYTES) { "AMNEZIA_VPN_URI_PAYLOAD_SIZE_INVALID" }
 
             val jsonBytes = when {
-                bytes.startsWith(PREMIUM_SIGNATURE) -> inflateBounded(bytes, 4)
-                bytes.size > 6 && bytes[4] == 0x78.toByte() -> inflateBounded(bytes, 4)
+                bytes.size > 6 && bytes[4] == 0x78.toByte() -> inflateQCompress(bytes)
                 else -> inflateBoundedOrRaw(bytes)
             }
             require(jsonBytes.isNotEmpty() && jsonBytes.size <= MAX_DECODED_BYTES) {
@@ -92,6 +90,23 @@ class AmneziaVpnUriPayload private constructor(
             val inflated = runCatching { inflateBounded(bytes, 0) }.getOrNull()
             if (inflated != null) return inflated
             return bytes
+        }
+
+        /** qCompress stores the uncompressed byte count in a four-byte big-endian prefix. */
+        private fun inflateQCompress(bytes: ByteArray): ByteArray {
+            require(bytes.size > 6) { "AMNEZIA_VPN_URI_COMPRESSED_PAYLOAD_INVALID" }
+            val declaredSize = ((bytes[0].toLong() and 0xffL) shl 24) or
+                ((bytes[1].toLong() and 0xffL) shl 16) or
+                ((bytes[2].toLong() and 0xffL) shl 8) or
+                (bytes[3].toLong() and 0xffL)
+            require(declaredSize in 1..MAX_DECODED_BYTES.toLong()) {
+                "AMNEZIA_VPN_URI_DECOMPRESSED_SIZE_INVALID"
+            }
+            val inflated = inflateBounded(bytes, 4)
+            require(inflated.size.toLong() == declaredSize) {
+                "AMNEZIA_VPN_URI_DECOMPRESSED_SIZE_MISMATCH"
+            }
+            return inflated
         }
 
         private fun inflateBounded(bytes: ByteArray, offset: Int): ByteArray {
