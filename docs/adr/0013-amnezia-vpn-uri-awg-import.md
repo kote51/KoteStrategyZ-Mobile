@@ -20,7 +20,7 @@ Amnezia also supports text keys beginning with `vpn://`. The supplied Premium V2
 
 This is a gateway subscription credential, not an embedded AWG `.conf`. Decoding Base64/Zlib alone cannot produce a tunnel configuration. The official Amnezia client obtains the AWG configuration from its Gateway API, generates a client WireGuard key pair, sends the public key in the `v1/config` request, decodes the returned `config` payload, and substitutes the generated private key into the returned AWG profile.
 
-The official client uses the `libagw` native Go C ABI for gateway transport and cryptographic handling. KSZ currently has no `GatewayController`, `agw_client` binding, gateway endpoint/public-key environment, or Premium subscription refresh path. A direct unencrypted HTTP implementation or hard-coded endpoint/key would not be an acceptable substitute.
+The official client uses `libagw` for encrypted Gateway transport and proxy failover. KSZ's pinned AmneziaWG Android module already builds `libwg-go.so` as a Go `c-shared` library with Go 1.25 and JNI entry points. The preferred integration is to pin `libagw`'s pure-Go `gateway` package inside this existing AWG Go binary and expose a narrow JNI request surface there; this avoids introducing a second Go runtime into the app process. `libagw v1.0.8` declares Go 1.23 and is compatible with the AWG Go 1.25 toolchain, while `v1.0.9` declares Go 1.27. Do not put this client into the separate Prizrak process or add another Go shared library. KSZ still has no Gateway endpoint/public-key environment or Premium subscription refresh path. A direct unencrypted HTTP implementation or hard-coded key would not be an acceptable substitute.
 
 ## Decision
 
@@ -28,7 +28,7 @@ Implement `vpn://` import as a distinct AWG subscription-import path, separate f
 
 1. Add a paste-from-clipboard entry in the existing AWG configuration manager. Accept bounded, trimmed `vpn://` text and validate the URI envelope before any network operation.
 2. Decode and classify the envelope without exposing its API key in logs, diagnostics, exceptions, analytics, or UI text. Reject malformed, oversized, unsupported, or non-AWG payloads with actionable but secret-free errors.
-3. Integrate the official `libagw` C ABI (or a version-pinned, behavior-equivalent implementation reviewed against the upstream client) for Gateway requests. Do not invent a plain HTTP endpoint or bypass Gateway transport security.
+3. Pin `github.com/amnezia-vpn/libagw` at `v1.0.8` and integrate its pure-Go `gateway` package into the existing AmneziaWG `libwg-go.so` Go runtime (Go 1.25). Expose only the required create/post/cancel/destroy operations through the same shared library's JNI bridge. Do not add a second Go runtime, build a standalone `libagw.so`, or put the Gateway client in Prizrak's isolated process. Do not invent a plain HTTP endpoint or bypass Gateway request-envelope security.
 4. Obtain the Gateway endpoint and public key from a reviewed, versioned environment/configuration source. Do not hard-code private credentials or trust values supplied by the untrusted URI.
 5. For AWG, generate a fresh client key pair locally; send only the public key to the Gateway; decode the returned server config; substitute the locally generated private key; validate the resulting AWG profile with the existing parser; then save the subscription metadata and generated profile using encrypted Android Keystore-backed storage.
 6. Keep the subscription key for refresh in encrypted storage, separate from the active tunnel profile. Never include it in event logs, crash messages, backup plaintext, or clipboard diagnostics.
@@ -50,7 +50,7 @@ Implement `vpn://` import as a distinct AWG subscription-import path, separate f
 - Subscription refresh can preserve a last-known-good profile and rotate client credentials safely.
 
 ### Trade-offs and limitations
-- Requires a pinned and reproducible Android build of `libagw` for every supported ABI, including native lifecycle and ABI validation.
+- Requires a reproducible build of the existing AWG `libwg-go.so` with the pinned `libagw v1.0.8` dependency for every supported ABI, plus JNI lifecycle/cancellation tests. The AWG Go toolchain is already pinned to Go 1.25; the separate Prizrak Go 1.22 build must remain unchanged.
 - Requires a trustworthy source for Gateway endpoint/public-key configuration and an update/rotation policy.
 - Subscription credentials add a second secret class to encrypted storage and require migration, deletion, backup, and logging tests.
 - CAPTCHA or subscription-account challenges may require a separate user-facing flow; initial implementation must fail clearly rather than silently downgrade.
@@ -68,6 +68,8 @@ The first safe import stage is now present in KSZ:
 
 Gateway transport investigation found the official [`amnezia-vpn/libagw` SDK](https://github.com/amnezia-vpn/libagw), a Qt-free Go port of the official GatewayController with encrypted request-envelope handling and proxy failover. Its transport API returns decrypted JSON; subscription payload construction and response-to-AWG conversion remain host responsibilities. Version `v1.0.8` declares Go 1.23, while KSZ's Prizrak ABI workflow currently pins Go 1.22; `v1.0.9` declares Go 1.27. The SDK cannot yet be added blindly: the Go toolchain pin and the single-runtime integration must be validated first.
 
+The preferred SDK integration point is the existing AWG Go runtime: upstream [AmneziaWG Android `api-android.go`](https://github.com/amnezia-vpn/amneziawg-android/blob/v3.1.20260814/tunnel/tools/libwg-go/api-android.go) is package `main` built as `c-shared`, and its JNI bridge is [`jni.c`](https://github.com/amnezia-vpn/amneziawg-android/blob/v3.1.20260814/tunnel/tools/libwg-go/jni.c). The [`libagw` README](https://github.com/amnezia-vpn/libagw/tree/v1.0.8) explicitly supports importing the pure-Go `gateway` package when a Go runtime already exists. This avoids duplicate Go runtimes in one process.
+
 The official Amnezia client obtains the production endpoint and Gateway public key / S3 proxy storage values through its reviewed environment configuration. The production endpoint observed in the client source is `http://gw.amnezia.org:80/`; the public key and storage values are injected as build environment values, not committed constants. KSZ must establish an equivalent reviewed source and rotation policy before enabling requests. Do not copy the user's subscription key into CI or repository configuration.
 
 ## Verification and evidence
@@ -84,4 +86,5 @@ The official Amnezia client obtains the production endpoint and Gateway public k
 
 - 2026-12-30 — Initial proposed decision after source-level audit of the Premium V2 `vpn://` envelope and official Gateway flow.
 - 2026-12-30 — Added bounded paste UI and encrypted subscription storage; documented `libagw` version/toolchain and Gateway environment prerequisites.
-- 2026-12-30 — Corrected the Premium V2 envelope contract against upstream `AMNEZIA_CONFIG_SIGNATURE`: `000000ff` is a fixed signature followed by zlib data, not a qCompress length header. Added a compatibility path that validates lengths only for legacy qCompress envelopes. Gateway retrieval and tunnel activation remain pending.
+- 2026-12-30 — Corrected the Premium V2 envelope contract against upstream `AMNEZIA_CONFIG_SIGNATURE`: `000000ff` is a fixed signature followed by zlib data, not a qCompress length header. Added a compatibility path that validates lengths only for legacy qCompress envelopes.
+- 2026-12-30 — Selected the existing AmneziaWG `libwg-go.so` Go 1.25 runtime as the `libagw v1.0.8` integration point; ruled out a second Go shared library and the separate Prizrak process. Gateway retrieval and tunnel activation remain pending.
