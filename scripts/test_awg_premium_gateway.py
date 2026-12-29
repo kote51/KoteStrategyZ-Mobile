@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 root = Path(sys.argv[1]).resolve()
-go_root = root / "tools/libwg-go/amneziawg-go"
+go_root = root / "tools/libwg-go"
 go_mod = (go_root / "go.mod").read_text(encoding="utf-8")
 go = (go_root / "premium_gateway.go").read_text(encoding="utf-8")
 jni = (root / "tools/libwg-go/jni.c").read_text(encoding="utf-8")
@@ -34,6 +34,6 @@ if failed:
 
 # Do not introduce a second c-shared library: this transport is compiled into
 # the existing AmneziaWG userspace engine and its existing JNI library.
-if (root / "tools/libwg-go/libagw.so").exists():
+if (go_root / "libagw.so").exists():
     raise SystemExit("Unexpected standalone libagw.so: duplicate Go runtime is forbidden")
 print("Premium Gateway bridge contract: OK (single existing AWG Go runtime)")
