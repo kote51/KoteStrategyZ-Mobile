@@ -56,6 +56,20 @@ Implement `vpn://` import as a distinct AWG subscription-import path, separate f
 - CAPTCHA or subscription-account challenges may require a separate user-facing flow; initial implementation must fail clearly rather than silently downgrade.
 - Until the Gateway client and environment are integrated, `vpn://` Premium V2 keys must not be presented as importable/connected profiles.
 
+## Implementation status (2026-12-30)
+
+The first safe import stage is now present in KSZ:
+
+- The AWG manager has a paste-from-clipboard dialog for Premium `vpn://` links.
+- The envelope decoder validates the qCompress uncompressed-length header and rejects mismatches before accepting the Premium AWG metadata.
+- The API key is stored separately from tunnel profiles in an Android Keystore AES-GCM `AtomicFile` under `noBackupFilesDir`; the store object redacts its `toString()`.
+- The UI and event log show only service type, protocol, country, and storage status. The key is not logged, copied to diagnostics, or included in test fixtures.
+- Pasting a subscription does **not** create or start a tunnel. The UI explicitly reports that Gateway retrieval is not yet integrated.
+
+Gateway transport investigation found the official [`amnezia-vpn/libagw` SDK](https://github.com/amnezia-vpn/libagw), a Qt-free Go port of the official GatewayController with encrypted request-envelope handling and proxy failover. Its transport API returns decrypted JSON; subscription payload construction and response-to-AWG conversion remain host responsibilities. Version `v1.0.8` declares Go 1.23, while KSZ's Prizrak ABI workflow currently pins Go 1.22; `v1.0.9` declares Go 1.27. The SDK cannot yet be added blindly: the Go toolchain pin and the single-runtime integration must be validated first.
+
+The official Amnezia client obtains the production endpoint and Gateway public key / S3 proxy storage values through its reviewed environment configuration. The production endpoint observed in the client source is `http://gw.amnezia.org:80/`; the public key and storage values are injected as build environment values, not committed constants. KSZ must establish an equivalent reviewed source and rotation policy before enabling requests. Do not copy the user's subscription key into CI or repository configuration.
+
 ## Verification and evidence
 
 - Official import decoder: [Amnezia importController.cpp](https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/core/controllers/selfhosted/importController.cpp).
@@ -64,8 +78,9 @@ Implement `vpn://` import as a distinct AWG subscription-import path, separate f
 - Official Gateway native transport: [Amnezia gatewayController.cpp](https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/core/controllers/gatewayController.cpp).
 - Official Android build recipe for `libagw`: [Amnezia libagw Conan recipe](https://github.com/amnezia-vpn/amnezia-client/blob/dev/recipes/libagw/conanfile.py).
 - KSZ current AWG import and encrypted profile storage: [AmneziaWgActivity.kt](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/AmneziaWgActivity.kt), [SavedAmneziaProfilesStore.kt](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedAmneziaProfilesStore.kt), [VpnConfigParser.kt](../../core/src/main/kotlin/com/kotestrategyz/core/VpnConfigParser.kt).
-- KSZ now has a bounded, secret-redacting Premium AWG envelope decoder in [AmneziaVpnUriPayload.kt](../../core/src/main/kotlin/com/kotestrategyz/core/AmneziaVpnUriPayload.kt), with synthetic fixtures in [AmneziaVpnUriDecoderTest.kt](../../core/src/test/kotlin/com/kotestrategyz/core/AmneziaVpnUriDecoderTest.kt). This is parsing groundwork only: it does not call the Gateway, persist the API key, produce an AWG profile, or start a tunnel. No user key is committed or included in test fixtures.
+- KSZ has a bounded, secret-redacting Premium AWG envelope decoder in [AmneziaVpnUriPayload.kt](../../core/src/main/kotlin/com/kotestrategyz/core/AmneziaVpnUriPayload.kt), with synthetic fixtures in [AmneziaVpnUriDecoderTest.kt](../../core/src/test/kotlin/com/kotestrategyz/core/AmneziaVpnUriDecoderTest.kt). The AWG manager accepts pasted `vpn://` text and stores the credential separately in [SavedAmneziaPremiumSubscriptionStore.kt](../../android-adapter/src/main/kotlin/com/kotestrategyz/android/SavedAmneziaPremiumSubscriptionStore.kt) using Android Keystore AES-GCM. This is a safe credential-import stage only: it does not call the Gateway, produce a connectable AWG profile, or start a tunnel. No user key is committed or included in test fixtures.
 
 ## Change history
 
 - 2026-12-30 — Initial proposed decision after source-level audit of the Premium V2 `vpn://` envelope and official Gateway flow.
+- 2026-12-30 — Added bounded paste UI and encrypted subscription storage; documented `libagw` version/toolchain and Gateway environment prerequisites. Gateway retrieval and tunnel activation remain pending.
