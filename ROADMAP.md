@@ -822,12 +822,12 @@ Follow-up (2026-12-27, ADR-0009): DoH probe completion is fenced in both directi
 
 ## 12. Amnezia Premium `vpn://` import for AWG (ADR-0013)
 
-- [~] Add paste-from-clipboard input and strict bounded decoding for Amnezia `vpn://` envelopes. Keep Premium API keys secret-safe and distinguish gateway subscriptions from embedded/self-hosted profiles.
-- [ ] Pin and build the official `libagw` Android C ABI for every supported ABI; verify reproducibility, licensing, native initialization, request cancellation, and teardown.
-- [ ] Provision the Gateway endpoint and public key from a reviewed, versioned source with a rotation strategy; never infer or hard-code them from the user key.
+- [~] Add paste-from-clipboard input and strict bounded decoding for Amnezia `vpn://` envelopes. **Done for the Premium V2 AWG envelope:** the manager accepts pasted text, validates the compressed-size header and service metadata, and does not start a tunnel. Static/security contract is covered by `scripts/test_amnezia_vpn_uri_import.py`; decoder edge cases are covered by core tests.
+- [ ] Pin and build the official `libagw` Android C ABI for every supported ABI; verify reproducibility, licensing, native initialization, request cancellation, and teardown. Integration candidate audit: `libagw v1.0.8` requires Go 1.23; KSZ's Prizrak ABI workflow currently pins Go 1.22. `v1.0.9` requires Go 1.27. Validate single-Go-runtime integration before adopting.
+- [ ] Provision the Gateway endpoint and public key from a reviewed, versioned source with a rotation strategy; never infer or hard-code them from the user key. Upstream Amnezia injects production public-key and S3 storage values at build time; KSZ still needs a reviewed source.
 - [ ] Implement the Premium V2 AWG `v1/config` request: generate a local WireGuard key pair, send only the public key, decode the returned config, substitute the private key locally, and validate all AWG parameters.
-- [ ] Add encrypted subscription credential storage, refresh/update semantics, deletion, backup exclusion/redaction, and last-known-good rollback on failed refresh.
-- [ ] Add tests for malformed/oversized URI, wrong service/protocol, missing API key, Gateway error codes, invalid response payload, key substitution, AWG 3 parameter preservation, cancellation, and secret-free diagnostics.
-- [ ] Add Android ABI CI and generated-app compile/lifecycle coverage. Verify import, connect, refresh, delete, and rollback on a real Android device before marking complete.
+- [~] Add encrypted subscription credential storage, deletion, backup exclusion/redaction. **Credential storage and deletion are implemented** in an Android Keystore AES-GCM `AtomicFile` under `noBackupFilesDir`; refresh/update semantics and last-known-good rollback remain pending.
+- [~] Add tests for malformed/oversized URI, wrong service/protocol, missing API key, compressed-length mismatch, and secret-free diagnostics. Gateway error codes, response validation, key substitution, AWG 3 preservation, and cancellation tests remain pending.
+- [ ] Add Android ABI CI and generated-app compile/lifecycle coverage. Verify Gateway import, connect, refresh, delete, and rollback on a real Android device before marking complete.
 - [ ] Do not claim Premium `vpn://` import is supported until the Gateway request and resulting AWG tunnel are both verified. Existing `.conf` import remains unchanged.
 
