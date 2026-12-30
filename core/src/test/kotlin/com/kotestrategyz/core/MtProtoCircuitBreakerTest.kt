@@ -4,6 +4,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class MtProtoCircuitBreakerTest {
     private class VirtualClock(var now: Long = 0L) {
@@ -103,4 +106,39 @@ class MtProtoCircuitBreakerTest {
         clock.advance(5_000L)
         assertTrue(breaker.acquire().halfOpen)
     }
+    @Test
+    fun concurrentHalfOpenAdmissionAllowsExactlyOneProbe() {
+        val clock = VirtualClock()
+        val breaker = MtProtoCircuitBreaker(nowMs = { clock.now })
+        assertTrue(breaker.acquire().allowed)
+        val opened = breaker.onFailure()
+        clock.advance(opened.waitMs)
+
+        val workers = 24
+        val ready = CountDownLatch(workers)
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val admitted = AtomicInteger(0)
+        repeat(workers) {
+            Thread {
+                ready.countDown()
+                try {
+                    start.await()
+                    if (breaker.acquire().let { it.allowed && it.halfOpen }) {
+                        admitted.incrementAndGet()
+                    }
+                } finally {
+                    done.countDown()
+                }
+            }.start()
+        }
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS), "all workers should be ready")
+        start.countDown()
+        assertTrue(done.await(5, TimeUnit.SECONDS), "all workers should finish")
+        assertEquals(1, admitted.get())
+        assertEquals(MtProtoCircuitBreaker.State.HALF_OPEN, breaker.snapshot().state)
+        assertTrue(breaker.snapshot().halfOpenInFlight)
+    }
+
 }
