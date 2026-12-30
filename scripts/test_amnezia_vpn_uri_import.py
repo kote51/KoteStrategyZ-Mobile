@@ -18,7 +18,7 @@ for token in (
     "showPremiumVpnUriImportDialog()",
     "AmneziaVpnUriPayload.decodePremiumAwg(rawUri)",
     "SavedAmneziaPremiumSubscriptionStore.save(",
-    "Получение рабочего AWG-конфига через Amnezia Gateway ещё не подключено",
+    "Gateway retrieval and conversion into a connectable AWG profile are deliberately not implied.",
 ):
     if token not in activity:
         fail(f"AWG manager is missing expected staged-import behavior: {token}")
