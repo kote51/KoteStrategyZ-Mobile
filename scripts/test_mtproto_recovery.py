@@ -188,6 +188,22 @@ for identity_guard in (
         raise SystemExit(f"MTProto self-repair must rebind when the physical Network identity/policy changes: {identity_guard}")
 if '"listener_kept" to "true"' not in repair_body or '"mtproto_self_check_upstream_unavailable"' not in repair_body:
     raise SystemExit("MTProto upstream failure must be reported without restarting a healthy local listener")
+
+health_probe_start = service.index("private suspend fun runHealthProbe(")
+health_probe_end = service.index("private fun raceAutoRouteCandidates(", health_probe_start)
+health_probe_body = service[health_probe_start:health_probe_end]
+if "healthProbeMutex" in service:
+    raise SystemExit("DC2/DC4 health probes must not share a service-wide mutex")
+for token in (
+    "coroutineScope",
+    "async(Dispatchers.IO) { server.probeUpstream(2, perDcTimeout) }",
+    "async(Dispatchers.IO) { server.probeUpstream(4, perDcTimeout) }",
+    ").awaitAll()",
+):
+    if token not in health_probe_body:
+        raise SystemExit(f"DC2/DC4 health probes must execute independently and concurrently: {token}")
+if "backgroundProbeFlights" not in server or "putIfAbsent(dcId, owner)" not in server:
+    raise SystemExit("Per-DC duplicate background probes must remain single-flight")
 if repair_body.index("if (currentListenerMatches)") > repair_body.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)'):
     raise SystemExit("MTProto must check and retain a matching listener before considering restart")
 
