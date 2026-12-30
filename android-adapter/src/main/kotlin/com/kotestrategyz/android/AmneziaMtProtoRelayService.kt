@@ -18,6 +18,9 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,7 +52,6 @@ class AmneziaMtProtoRelayService : Service() {
     private val underlayEventMutex = Mutex()
     private val pendingUnderlayInvalidationHandles =
         java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
-    private val healthProbeMutex = Mutex()
     // Android Network DNS may ignore Future.cancel(true). Isolate AWG and
     // physical probes so one stuck resolver cannot starve the other route.
     // Each queue is bounded to one waiting task and cancelled tasks are purged.
@@ -1520,26 +1522,33 @@ class AmneziaMtProtoRelayService : Service() {
     private suspend fun runHealthProbe(
         settings: MtProtoProxySettings,
         timeoutMillis: Int = 25_000,
-    ): MtProtoRelayProbeResult =
-        healthProbeMutex.withLock {
-            // Route readiness is awaited by the background verifier, never by
-            // an individual Telegram client connection.
-            val binding = selectedRoute
-                ?: return@withLock MtProtoRelayProbeResult(false, 0L, "MTPROTO_ROUTE_NOT_SELECTED")
-            if (!binding.awaitUpstreamReady()) {
-                return@withLock MtProtoRelayProbeResult(false, 0L, "${binding.routeName.uppercase()}_ROUTE_NOT_READY")
-            }
-            val server = relay
-                ?: return@withLock MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_NOT_RUNNING")
-            val perDcTimeout = (timeoutMillis / 2).coerceAtLeast(1_000)
-            val dc2 = server.probeUpstream(2, perDcTimeout)
-            val dc4 = server.probeUpstream(4, perDcTimeout)
-            MtProtoRelayProbeResult(
-                passed = dc2.passed && dc4.passed,
-                latencyMs = dc2.latencyMs + dc4.latencyMs,
-                detail = "DC2=${dc2.detail};DC4=${dc4.detail}",
-            )
+    ): MtProtoRelayProbeResult {
+        // Route readiness is awaited by the background verifier, never by
+        // an individual Telegram client connection.
+        val binding = selectedRoute
+            ?: return MtProtoRelayProbeResult(false, 0L, "MTPROTO_ROUTE_NOT_SELECTED")
+        if (!binding.awaitUpstreamReady()) {
+            return MtProtoRelayProbeResult(false, 0L, "${binding.routeName.uppercase()}_ROUTE_NOT_READY")
         }
+        val server = relay
+            ?: return MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_NOT_RUNNING")
+        val perDcTimeout = (timeoutMillis / 2).coerceAtLeast(1_000)
+
+        // DC2 and DC4 are independent circuits. Probe them concurrently;
+        // MtProtoProxyServer coalesces duplicate work and serializes admission
+        // independently for each DC, so no service-wide lock is needed here.
+        val (dc2, dc4) = coroutineScope {
+            listOf(
+                async(Dispatchers.IO) { server.probeUpstream(2, perDcTimeout) },
+                async(Dispatchers.IO) { server.probeUpstream(4, perDcTimeout) },
+            ).awaitAll()
+        }
+        MtProtoRelayProbeResult(
+            passed = dc2.passed && dc4.passed,
+            latencyMs = maxOf(dc2.latencyMs, dc4.latencyMs),
+            detail = "DC2=${dc2.detail};DC4=${dc4.detail}",
+        )
+    }
 
     /**
      * Race independent TCP/443 probes bound to the exact candidate Networks.
