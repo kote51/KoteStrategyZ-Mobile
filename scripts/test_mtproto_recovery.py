@@ -198,6 +198,7 @@ for token in (
     "coroutineScope",
     "async(Dispatchers.IO) { server.probeUpstream(2, perDcTimeout) }",
     "async(Dispatchers.IO) { server.probeUpstream(4, perDcTimeout) }",
+    "val perDcTimeout = timeoutMillis.coerceAtLeast(1_000)",
     ").awaitAll()",
 ):
     if token not in health_probe_body:
