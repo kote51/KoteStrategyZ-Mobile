@@ -1543,7 +1543,7 @@ class AmneziaMtProtoRelayService : Service() {
                 async(Dispatchers.IO) { server.probeUpstream(4, perDcTimeout) },
             ).awaitAll()
         }
-        MtProtoRelayProbeResult(
+        return MtProtoRelayProbeResult(
             passed = dc2.passed && dc4.passed,
             latencyMs = maxOf(dc2.latencyMs, dc4.latencyMs),
             detail = "DC2=${dc2.detail};DC4=${dc4.detail}",
