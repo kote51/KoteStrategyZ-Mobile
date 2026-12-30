@@ -106,6 +106,7 @@ class MtProtoCircuitBreakerTest {
         clock.advance(5_000L)
         assertTrue(breaker.acquire().halfOpen)
     }
+    // ADR-0011: a half-open circuit admits one recovery probe even under concurrent selection.
     @Test
     fun concurrentHalfOpenAdmissionAllowsExactlyOneProbe() {
         val clock = VirtualClock()
