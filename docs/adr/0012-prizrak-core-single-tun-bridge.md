@@ -54,7 +54,8 @@ Evaluate this topology in the existing KSZ work branch:
 
 ## Acceptance gates
 
-1. **Lifecycle API gate:** TUN creation failure is synchronous and observable; duplicate start/stop are safe; shutdown closes the accepted descriptor exactly once; cached TUN config cannot suppress restart; same-config/recycled-FD restart passes.\n2. **Build gate:** Go shared library and JNI adapter build for arm64-v8a first; then all supported ABIs. The existing APK build must remain unchanged until the prototype is independently buildable.
+1. **Lifecycle API gate:** TUN creation failure is synchronous and observable; duplicate start/stop are safe; shutdown closes the accepted descriptor exactly once; cached TUN config cannot suppress restart; same-config/recycled-FD restart passes.
+2. **Build gate:** Go shared library and JNI adapter build for arm64-v8a first; then all supported ABIs. The existing APK build must remain unchanged until the prototype is independently buildable.
 3. **Lifecycle gate:** start, duplicate start, stop, duplicate stop, startup failure, process death, descriptor closure, and restart tests. Verify the dedicated Prizrak process is dead before a new VPN owner/session is started; verify ByeDPI service/process behavior is unchanged.
 4. **Packet gate:** one and only one TUN owner; TCP, UDP, DNS, IPv4, IPv6, MTU, fragmentation, and app-exclusion tests.
 5. **Routing gate:** AWG outbound handshake and data transfer; direct/proxy outbound; physical socket protection; no tunnel recursion.
@@ -76,7 +77,9 @@ No production default, current AWG backend, or DPI behavior changes until all ga
 - `listener/sing_tun/server_android.go` contains Android package-manager integration.
 - `adapter/outbound/wireguard.go` selects `amnezia.NewDevice()` when `AmneziaWGOption` is configured and exposes AWG obfuscation fields.
 - `hub.Parse` and `hub/executor.Shutdown` are available as candidate embedded lifecycle entry points.
-- `hub.Parse` parses bytes and applies global configuration; `executor.Shutdown` invokes listener cleanup. `listener.Cleanup` closes the global TUN listener but does not reset `LastTunConf`; `ReCreateTun` can skip recreation when the next config compares equal while the listener is nil.\n- `ReCreateTun` absorbs/logs TUN creation errors, so a nil return from `hub.Parse` does not prove TUN readiness.\n- These source findings establish feasibility candidates only; they do not prove Android embedding, descriptor ownership, socket protection, or runtime correctness.
+- `hub.Parse` parses bytes and applies global configuration; `executor.Shutdown` invokes listener cleanup. `listener.Cleanup` closes the global TUN listener but does not reset `LastTunConf`; `ReCreateTun` can skip recreation when the next config compares equal while the listener is nil.
+- `ReCreateTun` absorbs/logs TUN creation errors, so a nil return from `hub.Parse` does not prove TUN readiness.
+- These source findings establish feasibility candidates only; they do not prove Android embedding, descriptor ownership, socket protection, or runtime correctness.
 
 
 ## Consequences
