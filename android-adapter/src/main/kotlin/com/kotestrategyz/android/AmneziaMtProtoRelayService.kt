@@ -1532,7 +1532,7 @@ class AmneziaMtProtoRelayService : Service() {
         }
         val server = relay
             ?: return MtProtoRelayProbeResult(false, 0L, "MTPROTO_RELAY_NOT_RUNNING")
-        val perDcTimeout = (timeoutMillis / 2).coerceAtLeast(1_000)
+        val perDcTimeout = timeoutMillis.coerceAtLeast(1_000)
 
         // DC2 and DC4 are independent circuits. Probe them concurrently;
         // MtProtoProxyServer coalesces duplicate work and serializes admission
