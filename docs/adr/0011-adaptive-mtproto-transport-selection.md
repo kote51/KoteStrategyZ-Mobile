@@ -66,7 +66,7 @@ A simultaneous WSS-versus-TCP race using one live client session is not assumed 
 - Add DC4 catalog tests for hostname/SNI preservation, candidate ordering, address-family policy, and rejection of undocumented candidates.
 - Add relay lifecycle tests proving sequential transport ownership, close-once cancellation, no shared crypto state, and nonce-validated health before last-good promotion.
 - Run core and Android Engine CI; then verify on Xiaomi 15T Android 16 over Rostelecom Wi-Fi and MegaFon mobile, including handover and 30-minute stability.
-- Keep this ADR Proposed until the implementation contract is accepted. Keep implementation status PARTIAL until device/network evidence exists.
+- This ADR is Accepted as the governing transport-selection decision. Keep implementation status PARTIAL until all implementation criteria and required device/network evidence are satisfied.
 
 ## Change history
 
