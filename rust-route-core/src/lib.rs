@@ -891,6 +891,51 @@ mod tests {
         assert!(replacement.complete(Ok("new-generation-success")));
     }
 
+
+    #[test]
+    fn cancelled_waiter_does_not_consume_later_shared_completion() {
+        let registry = ProbeFlightRegistry::<u8>::new();
+        let (owner, is_owner) = registry.begin_or_join(2);
+        assert!(is_owner);
+        let (cancelled_waiter, is_owner) = registry.begin_or_join(2);
+        assert!(!is_owner);
+        let (remaining_waiter, is_owner) = registry.begin_or_join(2);
+        assert!(!is_owner);
+
+        let cancelled = std::sync::atomic::AtomicBool::new(true);
+        assert_eq!(
+            cancelled_waiter.wait_cancellable(
+                std::time::Duration::from_secs(1),
+                Some(&cancelled)
+            ),
+            Err(ProbeWaitError::Cancelled)
+        );
+
+        assert!(owner.complete(23));
+        assert_eq!(
+            remaining_waiter.wait(std::time::Duration::ZERO),
+            Ok(23)
+        );
+        assert!(!registry.is_in_flight(2));
+    }
+
+    #[test]
+    fn owner_completion_and_underlay_invalidation_are_single_winner() {
+        let registry = ProbeFlightRegistry::<u8>::new();
+        let (owner, is_owner) = registry.begin_or_join(4);
+        assert!(is_owner);
+        let (waiter, is_owner) = registry.begin_or_join(4);
+        assert!(!is_owner);
+
+        let owner_won = owner.complete(31);
+        let invalidation_won = registry.complete_active(4, 99);
+        assert_ne!(owner_won, invalidation_won);
+        assert_eq!(
+            waiter.wait(std::time::Duration::ZERO),
+            Ok(if owner_won { 31 } else { 99 })
+        );
+    }
+
     #[test]
     fn concurrent_probe_admission_has_exactly_one_owner_per_dc() {
         let registry = ProbeFlightRegistry::<u8>::new();
