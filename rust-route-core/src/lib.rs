@@ -546,6 +546,23 @@ impl<T: Clone> ProbeFlightRegistry<T> {
         (ProbeFlightTicket { flight, owner: true }, true)
     }
 
+    /// Completes the current flight from an external lifecycle event, such as
+    /// an underlay generation change. The owner may finish later; its completion
+    /// then returns false and cannot overwrite the superseding result.
+    pub fn complete_active(&self, dc_id: u8, result: T) -> bool {
+        let flights = self.flights.lock().expect("probe registry mutex poisoned");
+        let Some(flight) = flights.get(&dc_id) else {
+            return false;
+        };
+        let mut state = flight.result.lock().expect("probe flight mutex poisoned");
+        if !matches!(*state, ProbeFlightState::Pending) {
+            return false;
+        }
+        *state = ProbeFlightState::Completed(result);
+        flight.completed.notify_all();
+        true
+    }
+
     pub fn is_in_flight(&self, dc_id: u8) -> bool {
         let flights = self.flights.lock().expect("probe registry mutex poisoned");
         flights.get(&dc_id).is_some_and(|flight| {
@@ -800,6 +817,26 @@ mod tests {
         let (replacement, is_owner) = registry.begin_or_join(2);
         assert!(is_owner);
         assert!(replacement.complete(9));
+    }
+
+    #[test]
+    fn underlay_invalidation_completes_waiters_and_rejects_late_owner_result() {
+        let registry = ProbeFlightRegistry::<Result<&'static str, &'static str>>::new();
+        let (owner, is_owner) = registry.begin_or_join(2);
+        assert!(is_owner);
+        let (waiter, is_owner) = registry.begin_or_join(2);
+        assert!(!is_owner);
+
+        assert!(registry.complete_active(2, Err("superseded_by_underlay")));
+        assert_eq!(
+            waiter.wait(std::time::Duration::from_millis(10)).unwrap(),
+            Err("superseded_by_underlay")
+        );
+        assert!(!owner.complete(Ok("stale-success")));
+
+        let (replacement, is_owner) = registry.begin_or_join(2);
+        assert!(is_owner);
+        assert!(replacement.complete(Ok("new-generation-success")));
     }
 
     #[test]
