@@ -37,13 +37,13 @@ WaiterTimeout and WaiterCancelled are local wait outcomes, not probe results and
 | Underlay invalidation | completes active futures with MTPROTO_DC_PROBE_SUPERSEDED_BY_UNDERLAY | complete_active |
 | Late owner completion | future completion returns false after invalidation | ticket completion returns false |
 | Owner abandonment | finally removes map entry; exceptional exit is converted to a result | owner ticket drop marks flight abandoned and wakes waiters |
-| Wait timeout | waiter currently calls get(timeoutMillis + 10_000) | explicit timeout passed to wait |
+| Wait timeout | waiter currently calls get(operationBudget + PROBE_WAITER_GRACE_MS) | explicit timeout passed to wait; shared helper exposes the same 10-second grace policy |
 | Cancellation | blocking get responds to thread interruption; coroutine cancellation propagation is not established by this call alone | caller-owned atomic flag, polled at up to 10 ms intervals |
 | Result precedence | CompletableFuture.get returns a completed result; interruption/timeout otherwise | terminal result checked before cancellation and timeout |
 
 ## Required compatibility work before JNI
 
-- Decide and encode the meaning of Kotlin's additional 10-second waiter grace. It must be an explicitly named policy/budget, not an unexplained difference from Rust's timeout.
+- The 10-second waiter grace is now explicitly named in Kotlin and exposed as a matching Rust `probe_waiter_budget` helper. Callers must pass the derived waiter budget; the primitive still accepts an explicit duration.
 - Make the caller cancellation boundary explicit in Kotlin. Verify whether the actual coroutine/job cancellation interrupts the blocking waiter; do not infer this from coroutine cancellation alone.
 - Preserve the distinction between the **probe operation budget** (owner work) and the **waiter budget** (how long one caller waits). They are not interchangeable.
 - Agree the typed terminal/result mapping for success, transport-stage failure, underlay supersession, and owner abandonment.
