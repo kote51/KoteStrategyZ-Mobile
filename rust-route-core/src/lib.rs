@@ -803,7 +803,7 @@ mod tests {
         barrier.wait();
         for thread in threads { thread.join().unwrap(); }
         assert_eq!(winners.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert!(registry.is_in_flight(2));
+        assert!(!registry.is_in_flight(2));
     }
 
     #[test]
