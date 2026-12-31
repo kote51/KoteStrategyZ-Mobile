@@ -231,7 +231,7 @@ class MtProtoProxyServer(
         if (active != null) {
             record("mtproto_dc_probe_waiter_coalesced", details = mapOf("dc" to dcId.toString(), "owner" to "existing_probe"))
             return try {
-                active.get(timeoutMillis.toLong() + 10_000L, TimeUnit.MILLISECONDS)
+                active.get(timeoutMillis.toLong() + PROBE_WAITER_GRACE_MS, TimeUnit.MILLISECONDS)
             } catch (_: java.util.concurrent.TimeoutException) {
                 MtProtoRelayProbeResult(false, android.os.SystemClock.elapsedRealtime() - started, "MTPROTO_DC_PROBE_WAIT_TIMEOUT")
             } catch (interrupted: InterruptedException) {
@@ -2130,6 +2130,8 @@ class MtProtoProxyServer(
         private const val TAG = "KSZ-MTProto"
         private const val TCP_FALLBACK_DELAY_MS = 2_000L
         private const val MIN_ROUTE_SELECTION_WAIT_MS = 12_000L
+        // Extra allowance for route selection/cleanup beyond the owner's probe budget.
+        private const val PROBE_WAITER_GRACE_MS = 10_000L
         private val listenerLifecycleLock = Any()
         private val listenerOwners = mutableMapOf<Int, MtProtoProxyServer>()
     }
