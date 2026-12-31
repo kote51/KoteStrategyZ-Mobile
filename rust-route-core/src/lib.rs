@@ -478,6 +478,50 @@ impl MtProtoCircuitBreaker {
     }
 }
 
+
+/// Per-data-center single-flight admission. The lock protects only the set;
+/// callers perform DNS/socket/probe work after obtaining a guard, so DC2 and
+/// DC4 can progress independently without a global probe mutex.
+#[derive(Clone, Default)]
+pub struct ProbeFlightRegistry {
+    in_flight: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<u8>>>,
+}
+
+pub struct ProbeFlightGuard {
+    dc_id: u8,
+    in_flight: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<u8>>>,
+}
+
+impl ProbeFlightRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn try_begin(&self, dc_id: u8) -> Option<ProbeFlightGuard> {
+        let mut active = self.in_flight.lock().expect("probe registry mutex poisoned");
+        if !active.insert(dc_id) {
+            return None;
+        }
+        Some(ProbeFlightGuard {
+            dc_id,
+            in_flight: std::sync::Arc::clone(&self.in_flight),
+        })
+    }
+
+    pub fn is_in_flight(&self, dc_id: u8) -> bool {
+        self.in_flight.lock().expect("probe registry mutex poisoned").contains(&dc_id)
+    }
+}
+
+impl Drop for ProbeFlightGuard {
+    fn drop(&mut self) {
+        self.in_flight
+            .lock()
+            .expect("probe registry mutex poisoned")
+            .remove(&self.dc_id);
+    }
+}
+
 /// IPv6 address admission parity with Kotlin MtProtoIpv6AddressPolicy.
 /// The caller supplies the address bytes from the selected physical Network.
 pub fn is_global_unicast_ipv6(address: [u8; 16]) -> bool {
