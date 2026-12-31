@@ -51,6 +51,14 @@ pub struct RouteAvailability {
 
 pub const INVALID_NETWORK_GRACE_MS: u64 = 3_000;
 
+/// Additional waiter allowance beyond the owner's probe-operation budget.
+pub const PROBE_WAITER_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Mirrors Kotlin's bounded probe waiter budget: operation budget plus grace.
+pub fn probe_waiter_budget(operation_budget: std::time::Duration) -> std::time::Duration {
+    operation_budget.saturating_add(PROBE_WAITER_GRACE)
+}
+
 /// Selection parity target for Kotlin MtProtoDirectNetworkSelectionPolicy.
 pub fn select_physical_network(
     candidates: &[NetworkCandidate],
@@ -603,7 +611,9 @@ impl<T: Clone> ProbeFlightTicket<T> {
         timeout: std::time::Duration,
         cancelled: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<T, ProbeWaitError> {
-        let deadline = std::time::Instant::now() + timeout;
+        // Very large Duration values may not fit in Instant. Treat those as an
+        // effectively unbounded deadline instead of panicking on addition.
+        let deadline = std::time::Instant::now().checked_add(timeout);
         let poll_interval = std::time::Duration::from_millis(10);
         let mut state = self.flight.result.lock().expect("probe flight mutex poisoned");
         loop {
@@ -616,11 +626,14 @@ impl<T: Clone> ProbeFlightTicket<T> {
                 return Err(ProbeWaitError::Cancelled);
             }
             let now = std::time::Instant::now();
-            if now >= deadline {
-                return Err(ProbeWaitError::Timeout);
-            }
-            let remaining = deadline.saturating_duration_since(now);
-            let slice = remaining.min(poll_interval);
+            let slice = if let Some(deadline) = deadline {
+                if now >= deadline {
+                    return Err(ProbeWaitError::Timeout);
+                }
+                deadline.saturating_duration_since(now).min(poll_interval)
+            } else {
+                poll_interval
+            };
             let (next, _) = self.flight.completed
                 .wait_timeout(state, slice)
                 .expect("probe flight mutex poisoned while waiting");
@@ -782,6 +795,14 @@ mod tests {
         for address in [unspecified, loopback, link_local, unique_local, multicast, site_local] {
             assert!(!is_global_unicast_ipv6(address));
         }
+    }
+
+    #[test]
+    fn probe_waiter_budget_matches_kotlin_operation_budget_plus_grace() {
+        assert_eq!(
+            probe_waiter_budget(std::time::Duration::from_secs(8)),
+            std::time::Duration::from_secs(18)
+        );
     }
 
     #[test]
