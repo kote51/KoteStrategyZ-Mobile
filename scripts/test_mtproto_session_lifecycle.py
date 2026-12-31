@@ -68,7 +68,8 @@ probe_end = server.index("private fun probeUpstreamOnceUnderCoordinator(", probe
 probe_body = server[probe_start:probe_end]
 for token in (
     "backgroundProbeFlights.putIfAbsent(dcId, owner)",
-    "active.get(timeoutMillis.toLong() + 10_000L",
+    "private const val PROBE_WAITER_GRACE_MS = 10_000L",
+    "active.get(timeoutMillis.toLong() + PROBE_WAITER_GRACE_MS",
     "backgroundProbeFlights.remove(dcId, owner)",
     "val coordinator = selectionLockFor(dcId)",
     "coordinator.tryLock(waitBudgetMs, TimeUnit.MILLISECONDS)",
