@@ -483,7 +483,7 @@ impl MtProtoCircuitBreaker {
 /// join the same flight and receive its cloned result within a bounded wait.
 /// The registry lock is held only while looking up/replacing a flight, so
 /// independent data centers never block one another.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ProbeFlightRegistry<T: Clone> {
     flights: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u8, std::sync::Arc<ProbeFlight<T>>>>>,
 }
@@ -503,6 +503,14 @@ enum ProbeFlightState<T> {
 pub enum ProbeWaitError {
     Timeout,
     OwnerAbandoned,
+}
+
+impl<T: Clone> Default for ProbeFlightRegistry<T> {
+    fn default() -> Self {
+        Self {
+            flights: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        }
+    }
 }
 
 pub struct ProbeFlightTicket<T: Clone> {
