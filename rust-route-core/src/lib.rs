@@ -854,6 +854,23 @@ mod tests {
         assert!(owner.complete(7));
     }
 
+
+    #[test]
+    fn completed_probe_result_wins_over_late_cancellation_and_zero_timeout() {
+        let registry = ProbeFlightRegistry::<u8>::new();
+        let (owner, is_owner) = registry.begin_or_join(2);
+        assert!(is_owner);
+        let (waiter, is_owner) = registry.begin_or_join(2);
+        assert!(!is_owner);
+
+        assert!(owner.complete(17));
+        let cancelled = std::sync::atomic::AtomicBool::new(true);
+        assert_eq!(
+            waiter.wait_cancellable(std::time::Duration::ZERO, Some(&cancelled)),
+            Ok(17)
+        );
+    }
+
     #[test]
     fn underlay_invalidation_completes_waiters_and_rejects_late_owner_result() {
         let registry = ProbeFlightRegistry::<Result<&'static str, &'static str>>::new();
