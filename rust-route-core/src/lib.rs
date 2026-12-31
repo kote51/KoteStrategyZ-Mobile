@@ -167,6 +167,111 @@ impl GenerationFence {
     }
 }
 
+
+/// Failure stages shared by the Rust MTProto core and Android diagnostics.
+/// Only failures after a real upstream attempt count as remote circuit failures.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FailureStage {
+    Dns,
+    CandidatePolicy,
+    RouteBinding,
+    EndpointCooldown,
+    NegativeCache,
+    CircuitOpen,
+    RouteUnavailable,
+    TcpConnect,
+    TransportIo,
+    TlsHandshake,
+    WebSocketUpgrade,
+    MtprotoHandshake,
+    Unknown,
+}
+
+impl FailureStage {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dns => "dns",
+            Self::CandidatePolicy => "candidate_policy",
+            Self::RouteBinding => "route_binding",
+            Self::EndpointCooldown => "endpoint_cooldown",
+            Self::NegativeCache => "negative_cache",
+            Self::CircuitOpen => "circuit_open",
+            Self::RouteUnavailable => "route_unavailable",
+            Self::TcpConnect => "tcp_connect",
+            Self::TransportIo => "transport_io",
+            Self::TlsHandshake => "tls_handshake",
+            Self::WebSocketUpgrade => "websocket_upgrade",
+            Self::MtprotoHandshake => "mtproto_handshake",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Keep parity with the Android circuit-breaker admission policy.
+    pub const fn is_remote_circuit_failure(self) -> bool {
+        matches!(
+            self,
+            Self::TcpConnect
+                | Self::TransportIo
+                | Self::TlsHandshake
+                | Self::WebSocketUpgrade
+                | Self::MtprotoHandshake
+        )
+    }
+
+    /// Higher values represent a later, more meaningful protocol failure.
+    pub const fn rank(self) -> u8 {
+        match self {
+            Self::MtprotoHandshake => 6,
+            Self::WebSocketUpgrade => 5,
+            Self::TlsHandshake => 4,
+            Self::TransportIo => 3,
+            Self::TcpConnect => 2,
+            Self::Dns => 1,
+            _ => 0,
+        }
+    }
+}
+
+/// Structured inputs avoid depending on platform exception classes in Rust.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TransportErrorKind {
+    DnsResolution,
+    CandidateRejected,
+    RouteBinding,
+    EndpointCooldown,
+    NegativeCache,
+    CircuitOpen,
+    RouteUnavailable,
+    TcpTimeout,
+    TcpRefused,
+    TlsFailure,
+    WebSocketUpgradeFailure,
+    MtprotoHandshakeFailure,
+    EndOfStreamAfterConnect,
+    EstablishedSocketIo,
+    Unknown,
+}
+
+pub const fn classify_transport_error(kind: TransportErrorKind) -> FailureStage {
+    match kind {
+        TransportErrorKind::DnsResolution => FailureStage::Dns,
+        TransportErrorKind::CandidateRejected => FailureStage::CandidatePolicy,
+        TransportErrorKind::RouteBinding => FailureStage::RouteBinding,
+        TransportErrorKind::EndpointCooldown => FailureStage::EndpointCooldown,
+        TransportErrorKind::NegativeCache => FailureStage::NegativeCache,
+        TransportErrorKind::CircuitOpen => FailureStage::CircuitOpen,
+        TransportErrorKind::RouteUnavailable => FailureStage::RouteUnavailable,
+        TransportErrorKind::TcpTimeout | TransportErrorKind::TcpRefused => FailureStage::TcpConnect,
+        TransportErrorKind::TlsFailure => FailureStage::TlsHandshake,
+        TransportErrorKind::WebSocketUpgradeFailure => FailureStage::WebSocketUpgrade,
+        TransportErrorKind::MtprotoHandshakeFailure | TransportErrorKind::EndOfStreamAfterConnect => {
+            FailureStage::MtprotoHandshake
+        }
+        TransportErrorKind::EstablishedSocketIo => FailureStage::TransportIo,
+        TransportErrorKind::Unknown => FailureStage::Unknown,
+    }
+}
+
 /// IPv6 address admission parity with Kotlin MtProtoIpv6AddressPolicy.
 /// The caller supplies the address bytes from the selected physical Network.
 pub fn is_global_unicast_ipv6(address: [u8; 16]) -> bool {
