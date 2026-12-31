@@ -937,6 +937,29 @@ mod tests {
     }
 
     #[test]
+    fn waiter_timeout_does_not_consume_shared_probe_completion() {
+        let registry = ProbeFlightRegistry::<u8>::new();
+        let (owner, is_owner) = registry.begin_or_join(4);
+        assert!(is_owner);
+        let (timed_out_waiter, is_owner) = registry.begin_or_join(4);
+        assert!(!is_owner);
+
+        assert_eq!(
+            timed_out_waiter.wait(std::time::Duration::ZERO),
+            Err(ProbeWaitError::Timeout)
+        );
+        assert!(registry.is_in_flight(4));
+
+        let (remaining_waiter, is_owner) = registry.begin_or_join(4);
+        assert!(!is_owner);
+        assert!(owner.complete(29));
+        assert_eq!(
+            remaining_waiter.wait(std::time::Duration::ZERO),
+            Ok(29)
+        );
+    }
+
+    #[test]
     fn concurrent_probe_admission_has_exactly_one_owner_per_dc() {
         let registry = ProbeFlightRegistry::<u8>::new();
         let winners = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
