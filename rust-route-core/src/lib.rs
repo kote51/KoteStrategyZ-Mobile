@@ -503,6 +503,7 @@ enum ProbeFlightState<T> {
 pub enum ProbeWaitError {
     Timeout,
     OwnerAbandoned,
+    Cancelled,
 }
 
 impl<T: Clone> Default for ProbeFlightRegistry<T> {
@@ -592,7 +593,18 @@ impl<T: Clone> ProbeFlightTicket<T> {
     /// Waits at most timeout for the owner, returning the same result to all
     /// joined callers. Waiters do not cancel or take ownership of the probe.
     pub fn wait(&self, timeout: std::time::Duration) -> Result<T, ProbeWaitError> {
+        self.wait_cancellable(timeout, None)
+    }
+
+    /// Waits with an optional caller-owned cancellation flag. Cancellation
+    /// affects only this waiter; it never cancels or abandons the shared owner.
+    pub fn wait_cancellable(
+        &self,
+        timeout: std::time::Duration,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<T, ProbeWaitError> {
         let deadline = std::time::Instant::now() + timeout;
+        let poll_interval = std::time::Duration::from_millis(10);
         let mut state = self.flight.result.lock().expect("probe flight mutex poisoned");
         loop {
             match &*state {
@@ -600,18 +612,19 @@ impl<T: Clone> ProbeFlightTicket<T> {
                 ProbeFlightState::Abandoned => return Err(ProbeWaitError::OwnerAbandoned),
                 ProbeFlightState::Pending => {}
             }
+            if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)) {
+                return Err(ProbeWaitError::Cancelled);
+            }
             let now = std::time::Instant::now();
             if now >= deadline {
                 return Err(ProbeWaitError::Timeout);
             }
             let remaining = deadline.saturating_duration_since(now);
-            let (next, timed) = self.flight.completed
-                .wait_timeout(state, remaining)
+            let slice = remaining.min(poll_interval);
+            let (next, _) = self.flight.completed
+                .wait_timeout(state, slice)
                 .expect("probe flight mutex poisoned while waiting");
             state = next;
-            if timed.timed_out() && matches!(*state, ProbeFlightState::Pending) {
-                return Err(ProbeWaitError::Timeout);
-            }
         }
     }
 
@@ -817,6 +830,28 @@ mod tests {
         let (replacement, is_owner) = registry.begin_or_join(2);
         assert!(is_owner);
         assert!(replacement.complete(9));
+    }
+
+    #[test]
+    fn cancelling_one_probe_waiter_does_not_cancel_shared_owner() {
+        let registry = ProbeFlightRegistry::<u8>::new();
+        let (owner, is_owner) = registry.begin_or_join(4);
+        assert!(is_owner);
+        let (waiter, is_owner) = registry.begin_or_join(4);
+        assert!(!is_owner);
+        let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread_cancelled = std::sync::Arc::clone(&cancelled);
+        let thread = std::thread::spawn(move || {
+            waiter.wait_cancellable(
+                std::time::Duration::from_secs(1),
+                Some(&thread_cancelled),
+            )
+        });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cancelled.store(true, std::sync::atomic::Ordering::Release);
+        assert_eq!(thread.join().unwrap(), Err(ProbeWaitError::Cancelled));
+        assert!(registry.is_in_flight(4));
+        assert!(owner.complete(7));
     }
 
     #[test]
