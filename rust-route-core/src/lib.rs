@@ -661,6 +661,50 @@ mod tests {
     }
 
     #[test]
+    fn probe_flights_are_single_flight_per_dc_but_parallel_across_dcs() {
+        let registry = ProbeFlightRegistry::new();
+        let dc2 = registry.try_begin(2).unwrap();
+        assert!(registry.is_in_flight(2));
+        assert!(registry.try_begin(2).is_none());
+        let dc4 = registry.try_begin(4).unwrap();
+        assert!(registry.is_in_flight(4));
+        drop(dc2);
+        assert!(!registry.is_in_flight(2));
+        let next_dc2 = registry.try_begin(2).unwrap();
+        assert!(registry.is_in_flight(2));
+        assert!(registry.is_in_flight(4));
+        drop(next_dc2);
+        drop(dc4);
+        assert!(!registry.is_in_flight(4));
+    }
+
+    #[test]
+    fn concurrent_probe_admission_has_exactly_one_owner_per_dc() {
+        let registry = ProbeFlightRegistry::new();
+        let winners = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(33));
+        let threads: Vec<_> = (0..32)
+            .map(|_| {
+                let registry = registry.clone();
+                let winners = std::sync::Arc::clone(&winners);
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    let guard = registry.try_begin(2);
+                    if guard.is_some() {
+                        winners.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    barrier.wait();
+                    drop(guard);
+                })
+            })
+            .collect();
+        barrier.wait();
+        for thread in threads { thread.join().unwrap(); }
+        assert_eq!(winners.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(!registry.is_in_flight(2));
+    }
+
+    #[test]
     fn generation_fence_rejects_duplicate_and_stale_callbacks() {
         let mut fence = GenerationFence::new(4);
         assert!(!fence.accept(4));
