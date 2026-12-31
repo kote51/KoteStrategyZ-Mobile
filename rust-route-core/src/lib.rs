@@ -479,46 +479,132 @@ impl MtProtoCircuitBreaker {
 }
 
 
-/// Per-data-center single-flight admission. The lock protects only the set;
-/// callers perform DNS/socket/probe work after obtaining a guard, so DC2 and
-/// DC4 can progress independently without a global probe mutex.
+/// Per-DC probe coalescing. One caller owns the work; concurrent callers
+/// join the same flight and receive its cloned result within a bounded wait.
+/// The registry lock is held only while looking up/replacing a flight, so
+/// independent data centers never block one another.
 #[derive(Clone, Default)]
-pub struct ProbeFlightRegistry {
-    in_flight: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<u8>>>,
+pub struct ProbeFlightRegistry<T: Clone> {
+    flights: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u8, std::sync::Arc<ProbeFlight<T>>>>>,
 }
 
-pub struct ProbeFlightGuard {
-    dc_id: u8,
-    in_flight: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<u8>>>,
+struct ProbeFlight<T: Clone> {
+    result: std::sync::Mutex<ProbeFlightState<T>>,
+    completed: std::sync::Condvar,
 }
 
-impl ProbeFlightRegistry {
+enum ProbeFlightState<T> {
+    Pending,
+    Completed(T),
+    Abandoned,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProbeWaitError {
+    Timeout,
+    OwnerAbandoned,
+}
+
+pub struct ProbeFlightTicket<T: Clone> {
+    flight: std::sync::Arc<ProbeFlight<T>>,
+    owner: bool,
+}
+
+impl<T: Clone> ProbeFlightRegistry<T> {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn try_begin(&self, dc_id: u8) -> Option<ProbeFlightGuard> {
-        let mut active = self.in_flight.lock().expect("probe registry mutex poisoned");
-        if !active.insert(dc_id) {
-            return None;
+    /// Returns (ticket, is_owner). A completed or abandoned entry is replaced
+    /// atomically by the next caller; pending callers join the existing flight.
+    pub fn begin_or_join(&self, dc_id: u8) -> (ProbeFlightTicket<T>, bool) {
+        let mut flights = self.flights.lock().expect("probe registry mutex poisoned");
+        if let Some(existing) = flights.get(&dc_id) {
+            let state = existing.result.lock().expect("probe flight mutex poisoned");
+            if matches!(*state, ProbeFlightState::Pending) {
+                let ticket = ProbeFlightTicket {
+                    flight: std::sync::Arc::clone(existing),
+                    owner: false,
+                };
+                return (ticket, false);
+            }
         }
-        Some(ProbeFlightGuard {
-            dc_id,
-            in_flight: std::sync::Arc::clone(&self.in_flight),
-        })
+
+        let flight = std::sync::Arc::new(ProbeFlight {
+            result: std::sync::Mutex::new(ProbeFlightState::Pending),
+            completed: std::sync::Condvar::new(),
+        });
+        flights.insert(dc_id, std::sync::Arc::clone(&flight));
+        (ProbeFlightTicket { flight, owner: true }, true)
     }
 
     pub fn is_in_flight(&self, dc_id: u8) -> bool {
-        self.in_flight.lock().expect("probe registry mutex poisoned").contains(&dc_id)
+        let flights = self.flights.lock().expect("probe registry mutex poisoned");
+        flights.get(&dc_id).is_some_and(|flight| {
+            matches!(
+                *flight.result.lock().expect("probe flight mutex poisoned"),
+                ProbeFlightState::Pending
+            )
+        })
     }
 }
 
-impl Drop for ProbeFlightGuard {
+impl<T: Clone> ProbeFlightTicket<T> {
+    /// Publishes one result to every waiter. Only the owner may complete a flight.
+    pub fn complete(&self, result: T) -> bool {
+        if !self.owner {
+            return false;
+        }
+        let mut state = self.flight.result.lock().expect("probe flight mutex poisoned");
+        if !matches!(*state, ProbeFlightState::Pending) {
+            return false;
+        }
+        *state = ProbeFlightState::Completed(result);
+        self.flight.completed.notify_all();
+        true
+    }
+
+    /// Waits at most timeout for the owner, returning the same result to all
+    /// joined callers. Waiters do not cancel or take ownership of the probe.
+    pub fn wait(&self, timeout: std::time::Duration) -> Result<T, ProbeWaitError> {
+        let deadline = std::time::Instant::now() + timeout;
+        let mut state = self.flight.result.lock().expect("probe flight mutex poisoned");
+        loop {
+            match &*state {
+                ProbeFlightState::Completed(result) => return Ok(result.clone()),
+                ProbeFlightState::Abandoned => return Err(ProbeWaitError::OwnerAbandoned),
+                ProbeFlightState::Pending => {}
+            }
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return Err(ProbeWaitError::Timeout);
+            }
+            let remaining = deadline.saturating_duration_since(now);
+            let (next, timed) = self.flight.completed
+                .wait_timeout(state, remaining)
+                .expect("probe flight mutex poisoned while waiting");
+            state = next;
+            if timed.timed_out() && matches!(*state, ProbeFlightState::Pending) {
+                return Err(ProbeWaitError::Timeout);
+            }
+        }
+    }
+
+    pub const fn is_owner(&self) -> bool {
+        self.owner
+    }
+}
+
+impl<T: Clone> Drop for ProbeFlightTicket<T> {
     fn drop(&mut self) {
-        self.in_flight
-            .lock()
-            .expect("probe registry mutex poisoned")
-            .remove(&self.dc_id);
+        if !self.owner {
+            return;
+        }
+        let mut state = self.flight.result.lock().expect("probe flight mutex poisoned");
+        if matches!(*state, ProbeFlightState::Pending) {
+            *state = ProbeFlightState::Abandoned;
+            self.flight.completed.notify_all();
+        }
     }
 }
 
@@ -661,26 +747,43 @@ mod tests {
     }
 
     #[test]
-    fn probe_flights_are_single_flight_per_dc_but_parallel_across_dcs() {
-        let registry = ProbeFlightRegistry::new();
-        let dc2 = registry.try_begin(2).unwrap();
+    fn probe_flights_coalesce_results_per_dc_and_allow_parallel_dcs() {
+        let registry = ProbeFlightRegistry::<String>::new();
+        let (dc2_owner, owner) = registry.begin_or_join(2);
+        assert!(owner && dc2_owner.is_owner());
+        let (dc2_waiter, owner) = registry.begin_or_join(2);
+        assert!(!owner && !dc2_waiter.is_owner());
+        let (dc4_owner, owner) = registry.begin_or_join(4);
+        assert!(owner && dc4_owner.is_owner());
         assert!(registry.is_in_flight(2));
-        assert!(registry.try_begin(2).is_none());
-        let dc4 = registry.try_begin(4).unwrap();
         assert!(registry.is_in_flight(4));
-        drop(dc2);
+
+        assert!(dc2_owner.complete("shared-dc2-result".to_string()));
+        assert_eq!(dc2_waiter.wait(std::time::Duration::from_millis(10)).unwrap(), "shared-dc2-result");
+        assert_eq!(dc2_owner.wait(std::time::Duration::from_millis(10)).unwrap(), "shared-dc2-result");
         assert!(!registry.is_in_flight(2));
-        let next_dc2 = registry.try_begin(2).unwrap();
-        assert!(registry.is_in_flight(2));
         assert!(registry.is_in_flight(4));
-        drop(next_dc2);
-        drop(dc4);
-        assert!(!registry.is_in_flight(4));
+        assert!(dc4_owner.complete("dc4-result".to_string()));
+    }
+
+    #[test]
+    fn probe_wait_is_bounded_and_owner_drop_wakes_waiters() {
+        let registry = ProbeFlightRegistry::<u8>::new();
+        let (owner, _) = registry.begin_or_join(2);
+        let (waiter, is_owner) = registry.begin_or_join(2);
+        assert!(!is_owner);
+        assert_eq!(waiter.wait(std::time::Duration::ZERO), Err(ProbeWaitError::Timeout));
+        drop(owner);
+        assert_eq!(waiter.wait(std::time::Duration::from_millis(10)), Err(ProbeWaitError::OwnerAbandoned));
+        assert!(!registry.is_in_flight(2));
+        let (replacement, is_owner) = registry.begin_or_join(2);
+        assert!(is_owner);
+        assert!(replacement.complete(9));
     }
 
     #[test]
     fn concurrent_probe_admission_has_exactly_one_owner_per_dc() {
-        let registry = ProbeFlightRegistry::new();
+        let registry = ProbeFlightRegistry::<u8>::new();
         let winners = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(33));
         let threads: Vec<_> = (0..32)
@@ -689,19 +792,18 @@ mod tests {
                 let winners = std::sync::Arc::clone(&winners);
                 let barrier = std::sync::Arc::clone(&barrier);
                 std::thread::spawn(move || {
-                    let guard = registry.try_begin(2);
-                    if guard.is_some() {
+                    let (_ticket, owner) = registry.begin_or_join(2);
+                    if owner {
                         winners.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
                     barrier.wait();
-                    drop(guard);
                 })
             })
             .collect();
         barrier.wait();
         for thread in threads { thread.join().unwrap(); }
         assert_eq!(winners.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert!(!registry.is_in_flight(2));
+        assert!(registry.is_in_flight(2));
     }
 
     #[test]
