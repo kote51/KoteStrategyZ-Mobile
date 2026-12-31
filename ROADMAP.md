@@ -831,3 +831,18 @@ Follow-up (2026-12-27, ADR-0009): DoH probe completion is fenced in both directi
 - [ ] Add Android ABI CI and generated-app compile/lifecycle coverage. Verify Gateway import, connect, refresh, delete, and rollback on a real Android device before marking complete.
 - [ ] Do not claim Premium `vpn://` import is supported until the Gateway request and resulting AWG tunnel are both verified. Existing `.conf` import remains unchanged.
 Follow-up (2026-12-30, ADR-0013): corrected the UI navigation regression contract after adding the Premium `vpn://` item to the AWG configuration manager. The test now checks the actual action order (conf import, Premium subscription, saved profiles, whitelist, server builder) instead of stale pre-Premium indices. This does not complete Gateway retrieval or tunnel import; trusted Gateway environment and the full response-to-AWG path remain blocked/pending.
+
+
+## 27. Rust networking core — approved direction, not yet implemented
+
+The selected direction is a gradual Rust migration, beginning with a standalone portable MTProto core. This is an architectural roadmap decision only: no Rust runtime, JNI bridge, or production traffic path is claimed to exist in the Android app yet. Existing Kotlin UI/service lifecycle, AmneziaWG engine, Prizrak/Go components, and ByeDPI/DPI path remain in place during the migration.
+
+- [ ] Create a dedicated Rust crate for the portable KSZ networking core with explicit typed configuration, result/error model, bounded resource ownership, cancellation, and deterministic shutdown.
+- [ ] Define a narrow, versioned Kotlin/JNI ↔ Rust C ABI; validate all lengths, ownership, thread attachment, error propagation, and close-once behavior.
+- [ ] Port MTProto transport/recovery primitives first: per-DC single-flight, bounded probe coordination, circuit-breaker admission, IPv4/IPv6 candidate policy, and DNS/TCP/TLS/WebSocket/MTProto failure-stage reporting.
+- [ ] Add Rust unit/property/fuzz tests and cross-check behavior against the existing Kotlin implementation before enabling the Rust path.
+- [ ] Build and test Android ABIs through the pinned NDK toolchain; verify Debug/Release native linking without changing app version or producing release APKs as part of ordinary CI.
+- [ ] Add an explicit feature flag and shadow/compare mode; do not send production traffic through Rust until parity and failure-injection criteria pass.
+- [ ] Validate startup, cancellation, network handover, process death, resource bounds, and real Telegram end-to-end behavior on physical Android devices before switching the default.
+- [ ] Evaluate any later AWG/Prizrak migration separately; do not introduce a second Go runtime or rewrite a working engine merely for language uniformity.
+- [x] Preserve current engine boundaries during the migration plan: Kotlin remains Android UI and lifecycle owner; existing AWG, Prizrak/Go, and ByeDPI/DPI engines are not replaced by this roadmap item.
