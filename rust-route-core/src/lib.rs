@@ -775,6 +775,19 @@ mod tests {
     }
 
     #[test]
+    fn probe_waiters_receive_owner_result_when_completion_races_wait() {
+        let registry = ProbeFlightRegistry::<u32>::new();
+        let (owner, is_owner) = registry.begin_or_join(4);
+        assert!(is_owner);
+        let (waiter, is_owner) = registry.begin_or_join(4);
+        assert!(!is_owner);
+        let thread = std::thread::spawn(move || waiter.wait(std::time::Duration::from_secs(1)));
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(owner.complete(42));
+        assert_eq!(thread.join().unwrap(), Ok(42));
+    }
+
+    #[test]
     fn probe_wait_is_bounded_and_owner_drop_wakes_waiters() {
         let registry = ProbeFlightRegistry::<u8>::new();
         let (owner, _) = registry.begin_or_join(2);
