@@ -71,7 +71,8 @@ for token in (
     "active.get(timeoutMillis.toLong() + 10_000L",
     "backgroundProbeFlights.remove(dcId, owner)",
     "val coordinator = selectionLockFor(dcId)",
-    "coordinator.lock()",
+    "coordinator.tryLock(waitBudgetMs, TimeUnit.MILLISECONDS)",
+    "maxOf(MIN_ROUTE_SELECTION_WAIT_MS, timeoutMillis.toLong() + 4_000L)",
     "coordinator.unlock()",
 ):
     if token not in probe_body:

@@ -259,7 +259,30 @@ class MtProtoProxyServer(
         // not just TCP/WSS setup. Client admission and background probes therefore
         // cannot overlap work or race the HALF_OPEN circuit state for one DC.
         val coordinator = selectionLockFor(dcId)
-        coordinator.lock()
+        val waitStarted = android.os.SystemClock.elapsedRealtime()
+        val waitBudgetMs = maxOf(MIN_ROUTE_SELECTION_WAIT_MS, timeoutMillis.toLong() + 4_000L)
+        val lockAcquired = try {
+            coordinator.tryLock(waitBudgetMs, TimeUnit.MILLISECONDS)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return MtProtoRelayProbeResult(
+                false,
+                android.os.SystemClock.elapsedRealtime() - waitStarted,
+                "MTPROTO_DC_PROBE_WAIT_INTERRUPTED",
+            )
+        }
+        if (!lockAcquired) {
+            record("mtproto_dc_skipped", "WARN", mapOf(
+                "dc" to dcId.toString(),
+                "reason" to "dc_probe_in_flight_wait_timeout",
+                "wait_ms" to waitBudgetMs.toString(),
+            ))
+            return MtProtoRelayProbeResult(
+                false,
+                android.os.SystemClock.elapsedRealtime() - waitStarted,
+                "MTPROTO_DC_PROBE_WAIT_TIMEOUT",
+            )
+        }
         return try {
             probeUpstreamOnceUnderCoordinator(dcId, timeoutMillis)
         } finally {

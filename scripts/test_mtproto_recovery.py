@@ -205,6 +205,24 @@ for token in (
         raise SystemExit(f"DC2/DC4 health probes must execute independently and concurrently: {token}")
 if "backgroundProbeFlights" not in server or "putIfAbsent(dcId, owner)" not in server:
     raise SystemExit("Per-DC duplicate background probes must remain single-flight")
+
+# A background health probe must not wait forever behind a slow same-DC
+# client route selection. Bound the coordinator wait by the same socket-timeout
+# policy and preserve thread interruption.
+probe_lock_start = server.index("private fun probeUpstreamOnce(")
+probe_lock_end = server.index("private fun probeUpstreamOnceUnderCoordinator", probe_lock_start)
+probe_lock_body = server[probe_lock_start:probe_lock_end]
+for token in (
+    "coordinator.tryLock(waitBudgetMs, TimeUnit.MILLISECONDS)",
+    "maxOf(MIN_ROUTE_SELECTION_WAIT_MS, timeoutMillis.toLong() + 4_000L)",
+    '"MTPROTO_DC_PROBE_WAIT_INTERRUPTED"',
+    '"MTPROTO_DC_PROBE_WAIT_TIMEOUT"',
+    "Thread.currentThread().interrupt()",
+):
+    if token not in probe_lock_body:
+        raise SystemExit(f"Background per-DC probe wait must be bounded and interruption-safe: {token}")
+if "coordinator.lock()" in probe_lock_body:
+    raise SystemExit("Background per-DC probes must not block indefinitely on the selection coordinator")
 if repair_body.index("if (currentListenerMatches)") > repair_body.index('restartListener(settings, "SELF_DIAGNOSTIC_REPAIR", binding)'):
     raise SystemExit("MTProto must check and retain a matching listener before considering restart")
 
