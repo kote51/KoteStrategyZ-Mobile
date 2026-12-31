@@ -272,6 +272,212 @@ pub const fn classify_transport_error(kind: TransportErrorKind) -> FailureStage 
     }
 }
 
+
+/// Thread-safe bounded circuit breaker matching the Kotlin MTProto policy.
+/// The caller supplies monotonic milliseconds so tests remain deterministic.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CircuitState {
+    Closed,
+    Open,
+    HalfOpen,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CircuitDecision {
+    pub allowed: bool,
+    pub reason: Option<&'static str>,
+    pub remaining_ms: u64,
+    pub half_open: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CircuitSnapshot {
+    pub state: CircuitState,
+    pub failures: u32,
+    pub wait_ms: u64,
+    pub opened_at_ms: u64,
+    pub half_open_in_flight: bool,
+}
+
+struct CircuitInner {
+    state: CircuitState,
+    failures: u32,
+    wait_ms: u64,
+    opened_at_ms: u64,
+    half_open_in_flight: bool,
+    last_attempt_at_ms: Option<u64>,
+    last_half_open_attempt_at_ms: Option<u64>,
+}
+
+/// A per-DC circuit breaker. Wrap one instance per data center; the internal
+/// mutex makes concurrent admission atomic and allows exactly one HALF_OPEN probe.
+pub struct MtProtoCircuitBreaker {
+    inner: std::sync::Mutex<CircuitInner>,
+    initial_wait_ms: u64,
+    max_wait_ms: u64,
+    minimum_half_open_interval_ms: u64,
+    minimum_closed_attempt_interval_ms: u64,
+}
+
+impl MtProtoCircuitBreaker {
+    pub fn new(
+        initial_wait_ms: u64,
+        max_wait_ms: u64,
+        minimum_half_open_interval_ms: u64,
+        minimum_closed_attempt_interval_ms: u64,
+    ) -> Self {
+        assert!(initial_wait_ms > 0);
+        assert!(max_wait_ms >= initial_wait_ms);
+        assert!(minimum_half_open_interval_ms > 0);
+        Self {
+            inner: std::sync::Mutex::new(CircuitInner {
+                state: CircuitState::Closed,
+                failures: 0,
+                wait_ms: 0,
+                opened_at_ms: 0,
+                half_open_in_flight: false,
+                last_attempt_at_ms: None,
+                last_half_open_attempt_at_ms: None,
+            }),
+            initial_wait_ms,
+            max_wait_ms,
+            minimum_half_open_interval_ms,
+            minimum_closed_attempt_interval_ms,
+        }
+    }
+
+    pub fn default_policy() -> Self {
+        Self::new(1_000, 30_000, 5_000, 1_000)
+    }
+
+    pub fn acquire(&self, now_ms: u64) -> CircuitDecision {
+        let mut inner = self.inner.lock().expect("circuit breaker mutex poisoned");
+        match inner.state {
+            CircuitState::Closed => {
+                if let Some(previous) = inner.last_attempt_at_ms {
+                    let elapsed = now_ms.saturating_sub(previous);
+                    if elapsed < self.minimum_closed_attempt_interval_ms {
+                        return CircuitDecision {
+                            allowed: false,
+                            reason: Some("cooldown"),
+                            remaining_ms: self.minimum_closed_attempt_interval_ms - elapsed,
+                            half_open: false,
+                        };
+                    }
+                }
+                inner.last_attempt_at_ms = Some(now_ms);
+                CircuitDecision { allowed: true, reason: None, remaining_ms: 0, half_open: false }
+            }
+            CircuitState::Open => {
+                let elapsed = now_ms.saturating_sub(inner.opened_at_ms);
+                let remaining = inner.wait_ms.saturating_sub(elapsed);
+                if remaining > 0 {
+                    return CircuitDecision {
+                        allowed: false, reason: Some("circuit_open"), remaining_ms: remaining, half_open: false,
+                    };
+                }
+                if let Some(previous) = inner.last_half_open_attempt_at_ms {
+                    let since_probe = now_ms.saturating_sub(previous);
+                    if since_probe < self.minimum_half_open_interval_ms {
+                        return CircuitDecision {
+                            allowed: false,
+                            reason: Some("cooldown"),
+                            remaining_ms: self.minimum_half_open_interval_ms - since_probe,
+                            half_open: false,
+                        };
+                    }
+                }
+                inner.state = CircuitState::HalfOpen;
+                inner.half_open_in_flight = true;
+                inner.last_half_open_attempt_at_ms = Some(now_ms);
+                inner.last_attempt_at_ms = Some(now_ms);
+                CircuitDecision { allowed: true, reason: None, remaining_ms: 0, half_open: true }
+            }
+            CircuitState::HalfOpen => {
+                let since_probe = inner.last_half_open_attempt_at_ms
+                    .map(|previous| now_ms.saturating_sub(previous))
+                    .unwrap_or(0);
+                CircuitDecision {
+                    allowed: false,
+                    reason: Some("circuit_open"),
+                    remaining_ms: self.minimum_half_open_interval_ms.saturating_sub(since_probe).max(1),
+                    half_open: false,
+                }
+            }
+        }
+    }
+
+    pub fn on_success(&self) -> u32 {
+        let mut inner = self.inner.lock().expect("circuit breaker mutex poisoned");
+        let recovered = inner.failures;
+        inner.state = CircuitState::Closed;
+        inner.failures = 0;
+        inner.wait_ms = 0;
+        inner.opened_at_ms = 0;
+        inner.half_open_in_flight = false;
+        inner.last_attempt_at_ms = None;
+        inner.last_half_open_attempt_at_ms = None;
+        recovered
+    }
+
+    /// Call only after a real upstream transport attempt failed.
+    pub fn on_failure(&self, now_ms: u64) -> CircuitSnapshot {
+        let mut inner = self.inner.lock().expect("circuit breaker mutex poisoned");
+        inner.failures = (inner.failures + 1).min(6);
+        inner.wait_ms = if inner.state == CircuitState::HalfOpen && inner.wait_ms > 0 {
+            inner.wait_ms.saturating_mul(2).min(self.max_wait_ms)
+        } else {
+            let mut next = self.initial_wait_ms;
+            for _ in 0..inner.failures.saturating_sub(1) {
+                next = next.saturating_mul(2).min(self.max_wait_ms);
+            }
+            next
+        };
+        inner.state = CircuitState::Open;
+        inner.opened_at_ms = now_ms;
+        inner.half_open_in_flight = false;
+        Self::snapshot_locked(&inner)
+    }
+
+    /// A skipped probe is not evidence that the remote DC is unreachable.
+    pub fn on_skipped(&self, now_ms: u64) -> CircuitSnapshot {
+        let mut inner = self.inner.lock().expect("circuit breaker mutex poisoned");
+        if inner.state == CircuitState::HalfOpen || inner.half_open_in_flight {
+            inner.state = CircuitState::Open;
+            inner.opened_at_ms = now_ms;
+            inner.half_open_in_flight = false;
+        }
+        Self::snapshot_locked(&inner)
+    }
+
+    pub fn reset(&self) -> CircuitSnapshot {
+        let mut inner = self.inner.lock().expect("circuit breaker mutex poisoned");
+        inner.state = CircuitState::Closed;
+        inner.failures = 0;
+        inner.wait_ms = 0;
+        inner.opened_at_ms = 0;
+        inner.half_open_in_flight = false;
+        inner.last_attempt_at_ms = None;
+        inner.last_half_open_attempt_at_ms = None;
+        Self::snapshot_locked(&inner)
+    }
+
+    pub fn snapshot(&self) -> CircuitSnapshot {
+        let inner = self.inner.lock().expect("circuit breaker mutex poisoned");
+        Self::snapshot_locked(&inner)
+    }
+
+    fn snapshot_locked(inner: &CircuitInner) -> CircuitSnapshot {
+        CircuitSnapshot {
+            state: inner.state,
+            failures: inner.failures,
+            wait_ms: inner.wait_ms,
+            opened_at_ms: inner.opened_at_ms,
+            half_open_in_flight: inner.half_open_in_flight,
+        }
+    }
+}
+
 /// IPv6 address admission parity with Kotlin MtProtoIpv6AddressPolicy.
 /// The caller supplies the address bytes from the selected physical Network.
 pub fn is_global_unicast_ipv6(address: [u8; 16]) -> bool {
