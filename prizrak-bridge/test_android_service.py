@@ -3,6 +3,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakVpnService.kt").read_text(encoding="utf-8")
+control = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakControlService.kt").read_text(encoding="utf-8")
 activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakActivity.kt").read_text(encoding="utf-8")
 binder = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
 facade = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakCoreNative.kt").read_text(encoding="utf-8")
@@ -117,7 +118,7 @@ for token in ("Java_com_kotestrategyz_android_PrizrakCoreNative_proxyGroups", "J
     if token not in jni:
         raise SystemExit(f"Prizrak JNI proxy control bridge missing: {token}")
 for token in ("ACTION_BIND_CONTROL", "MSG_GET_PROXY_GROUPS", "MSG_SELECT_PROXY", "controlMessenger"):
-    if token not in service:
+    if token not in control:
         raise SystemExit(f"Prizrak cross-process proxy control IPC missing: {token}")
 for token in ("Серверы подписки · выбрать узел", "showProxyGroups()", "requestProxyControl", "Группы серверов"):
     if token not in activity:

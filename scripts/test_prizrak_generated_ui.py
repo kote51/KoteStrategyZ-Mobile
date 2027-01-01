@@ -28,6 +28,8 @@ checks = {
     "main-screen click handler": "binding.prizrakButton.setOnClickListener" in main,
     "profile activity declaration": 'android:name="com.kotestrategyz.android.PrizrakActivity"' in manifest,
     "VPN service declaration": 'android:name="com.kotestrategyz.android.PrizrakVpnService"' in manifest,
+    "private proxy control service declaration": 'android:name="com.kotestrategyz.android.PrizrakControlService"' in manifest,
+    "proxy control service shares isolated Core process": 'android:name="com.kotestrategyz.android.PrizrakControlService" android:process=":prizrak" android:exported="false"' in manifest,
     "dedicated Prizrak process": 'android:process=":prizrak"' in manifest,
     "profile import UI": 'Intent.ACTION_OPEN_DOCUMENT' in activity,
     "VPN consent before start": 'VpnService.prepare(this)' in activity,
