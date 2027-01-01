@@ -67,3 +67,16 @@ Run `python3 prizrak-bridge/test_android_underlay.py` and
 `python3 prizrak-bridge/test_android_service.py` from the repository root.
 The Android ABI gate builds the C shim and Go c-shared library against pinned
 Prizrak-Core commit `38cb06d3a5ee8205f00d638e7387525636ba0007`.
+
+## First-party proxy catalogue and selection
+
+The Android app's Prizrak screen now includes a native server picker. While the
+Prizrak Core service is running, the Activity talks to the isolated `:prizrak`
+process through a Messenger binder. The service calls the in-process Mihomo
+Core through JNI, lists selectable `proxy-groups` and their current `now` /
+`all` values, and applies a selected node through Mihomo's selector adapter.
+The catalogue and selected node are never reconstructed from subscription text
+in Kotlin; the live Core is the source of truth. This currently covers Mihomo
+manual selector groups. A profile without a selectable proxy group cannot
+provide a manual server switcher. The selector UI is available after Core has
+started; it does not claim that a started TUN has verified internet traffic.
