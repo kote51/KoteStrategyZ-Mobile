@@ -127,6 +127,38 @@ Java_com_kotestrategyz_android_PrizrakCoreNative_clearUnderlay(
     pthread_mutex_unlock(&g_lock);
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_kotestrategyz_android_PrizrakCoreNative_proxyGroups(
+        JNIEnv *env, jobject self) {
+    (void) self;
+    char *json = KSZPrizrakCoreProxyGroups();
+    if (json == NULL) return NULL;
+    jstring result = (*env)->NewStringUTF(env, json);
+    KSZPrizrakCoreFreeString(json);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_kotestrategyz_android_PrizrakCoreNative_selectProxy(
+        JNIEnv *env, jobject self, jstring group, jstring node) {
+    (void) self;
+    if (group == NULL || node == NULL) return (*env)->NewStringUTF(env, "Missing proxy group or node");
+    const char *group_utf = (*env)->GetStringUTFChars(env, group, NULL);
+    if (group_utf == NULL) return (*env)->NewStringUTF(env, "Could not read proxy group");
+    const char *node_utf = (*env)->GetStringUTFChars(env, node, NULL);
+    if (node_utf == NULL) {
+        (*env)->ReleaseStringUTFChars(env, group, group_utf);
+        return (*env)->NewStringUTF(env, "Could not read proxy node");
+    }
+    char *error = KSZPrizrakCoreSelectProxy((char *) group_utf, (char *) node_utf);
+    (*env)->ReleaseStringUTFChars(env, group, group_utf);
+    (*env)->ReleaseStringUTFChars(env, node, node_utf);
+    if (error == NULL) return NULL;
+    jstring result = (*env)->NewStringUTF(env, error);
+    KSZPrizrakCoreFreeString(error);
+    return result;
+}
+
 int KSZAndroidProtectBindSocket(int fd) {
     int attached = 0;
     JNIEnv *env = ksz_get_env(&attached);
