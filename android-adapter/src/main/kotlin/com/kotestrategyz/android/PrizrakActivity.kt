@@ -384,6 +384,11 @@ class PrizrakActivity : Activity() {
         })
         connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                if (binder == null) {
+                    if (bound) runCatching { unbindService(this) }
+                    Toast.makeText(this@PrizrakActivity, "Prizrak IPC binder недоступен", Toast.LENGTH_LONG).show()
+                    return
+                }
                 val request = Message.obtain(null, command)
                 request.replyTo = reply
                 request.data = android.os.Bundle().apply {
