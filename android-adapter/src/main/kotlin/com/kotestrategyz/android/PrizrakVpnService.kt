@@ -44,7 +44,7 @@ class PrizrakVpnService : VpnService() {
                 when (message.what) {
                     MSG_GET_PROXY_GROUPS -> {
                         val snapshot = native.proxyGroups() ?: "{}"
-                        val failed = snapshot.contains("\\\"error\\\"")
+                        val failed = snapshot.contains("error")
                         KszEventLog.record(this, if (failed) "prizrak_proxy_catalogue_failed" else "prizrak_proxy_catalogue_read",
                             if (failed) "ERROR" else "INFO",
                             mapOf("service" to "PrizrakCore", "result" to if (failed) "failed" else "available"))
