@@ -63,6 +63,7 @@ if "val admissionReason = when {" in server:
 # Background health probes are single-flight per DC and share the same fair
 # coordinator as client route selection. A transport connect is not recovery:
 # the circuit closes only after a nonce-matched encrypted resPQ reply.
+# Static source-contract test only; this does not change runtime architecture or behavior.
 probe_start = server.index("fun probeUpstream(dcId:")
 probe_end = server.index("private fun probeUpstreamOnceUnderCoordinator(", probe_start)
 probe_body = server[probe_start:probe_end]
