@@ -42,11 +42,22 @@ class PrizrakVpnService : VpnService() {
             val payload = Bundle()
             try {
                 when (message.what) {
-                    MSG_GET_PROXY_GROUPS -> payload.putString("result", native.proxyGroups() ?: "{}")
+                    MSG_GET_PROXY_GROUPS -> {
+                        val snapshot = native.proxyGroups() ?: "{}"
+                        val failed = snapshot.contains("\\\"error\\\":")
+                        KszEventLog.record(this, if (failed) "prizrak_proxy_catalogue_failed" else "prizrak_proxy_catalogue_read",
+                            if (failed) "ERROR" else "INFO",
+                            mapOf("service" to "PrizrakCore", "result" to if (failed) "failed" else "available"))
+                        payload.putString("result", snapshot)
+                    }
                     MSG_SELECT_PROXY -> {
                         val group = message.data.getString("group").orEmpty()
                         val node = message.data.getString("node").orEmpty()
                         val error = native.selectProxy(group, node)
+                        KszEventLog.record(this, if (error == null) "prizrak_proxy_selected" else "prizrak_proxy_selection_failed",
+                            if (error == null) "INFO" else "ERROR",
+                            mapOf("service" to "PrizrakCore", "group" to group.take(80),
+                                "node" to node.take(80), "result" to if (error == null) "selected" else "failed"))
                         payload.putString("error", error)
                     }
                     else -> payload.putString("error", "Unsupported Prizrak control request")
