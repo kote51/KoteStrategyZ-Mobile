@@ -116,10 +116,10 @@ main.write_text(kotlin, encoding="utf-8")
 manifest = root / "app/src/main/AndroidManifest.xml"
 xml = manifest.read_text(encoding="utf-8")
 if "com.kotestrategyz.android.PrizrakActivity" not in xml:
-    activity = '        <activity android:name="com.kotestrategyz.android.PrizrakActivity" android:exported="false" />\\n'
+    activity = '        <activity android:name="com.kotestrategyz.android.PrizrakActivity" android:exported="false" />\n'
     xml = xml.replace("</application>", activity + "    </application>", 1)
 if "com.kotestrategyz.android.PrizrakControlService" not in xml:
-    control_service = '        <service android:name="com.kotestrategyz.android.PrizrakControlService" android:process=":prizrak" android:exported="false" />\\n'
+    control_service = '        <service android:name="com.kotestrategyz.android.PrizrakControlService" android:process=":prizrak" android:exported="false" />\n'
     xml = xml.replace("</application>", control_service + "    </application>", 1)
 manifest.write_text(xml, encoding="utf-8")
 
