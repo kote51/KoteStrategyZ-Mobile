@@ -1,13 +1,20 @@
 package com.kotestrategyz.android
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.ComponentName
+import android.content.ServiceConnection
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.IBinder
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
@@ -19,6 +26,7 @@ import android.widget.Toast
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONObject
 
 /** Experimental Prizrak profile and subscription screen. */
 class PrizrakActivity : Activity() {
@@ -92,6 +100,7 @@ class PrizrakActivity : Activity() {
         root.addView(profileStatus, matchWrap())
         addButton(root, "Импортировать профиль из файла") { chooseConfig() }
         addButton(root, "Запустить Prizrak") { requestVpnPermissionAndStart() }
+        addButton(root, "Серверы подписки · выбрать узел") { showProxyGroups() }
         addButton(root, "Остановить Prizrak") { stopPrizrak() }
         root.addView(TextView(this).apply {
             text = "Поддерживается конфигурация Mihomo / Clash YAML и JSON. Ссылки должны открываться по HTTPS. GeoIP/GeoSite-источники, указанные в конфигурации, обрабатывает сам Core. Совместимость конкретной подписки подтверждается только после разбора Core."
@@ -305,6 +314,100 @@ class PrizrakActivity : Activity() {
         } catch (failure: Exception) {
             Toast.makeText(this, "Запуск не удался: " + (failure.message ?: "ошибка"), Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun showProxyGroups() {
+        requestProxyControl(PrizrakVpnService.MSG_GET_PROXY_GROUPS, null, null) { data ->
+            val error = data.getString("error")
+            if (!error.isNullOrBlank()) {
+                Toast.makeText(this, "Серверы недоступны: $error", Toast.LENGTH_LONG).show()
+                return@requestProxyControl
+            }
+            val raw = data.getString("result").orEmpty()
+            runCatching {
+                val json = JSONObject(raw)
+                check(!json.has("error")) { json.optString("error", "Core недоступен") }
+                val groups = json.keys().asSequence().sorted().mapNotNull { name ->
+                    val group = json.optJSONObject(name) ?: return@mapNotNull null
+                    val nodes = group.optJSONArray("all") ?: return@mapNotNull null
+                    val options = (0 until nodes.length()).mapNotNull { nodes.optString(it).takeIf(String::isNotBlank) }
+                    if (options.isEmpty()) null else Triple(name, group.optString("now"), options)
+                }.toList()
+                check(groups.isNotEmpty()) { "В подписке нет доступных ручных групп прокси" }
+                val labels = groups.map { (name, selected, nodes) ->
+                    "$name · $selected · ${nodes.size} узл."
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Группы серверов")
+                    .setItems(labels) { _, index ->
+                        val (groupName, selected, nodes) = groups[index]
+                        AlertDialog.Builder(this)
+                            .setTitle("$groupName · текущий: $selected")
+                            .setItems(nodes.toTypedArray()) { _, nodeIndex ->
+                                val node = nodes[nodeIndex]
+                                requestProxyControl(PrizrakVpnService.MSG_SELECT_PROXY, groupName, node) { result ->
+                                    val selectionError = result.getString("error")
+                                    if (selectionError.isNullOrBlank()) {
+                                        Toast.makeText(this, "Выбран сервер: $node", Toast.LENGTH_SHORT).show()
+                                        refreshProfileStatus()
+                                    } else {
+                                        Toast.makeText(this, "Не удалось выбрать сервер: $selectionError", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                            .setNegativeButton("Назад", null)
+                            .show()
+                    }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
+            }.onFailure {
+                Toast.makeText(this, "Не удалось прочитать список серверов: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun requestProxyControl(
+        command: Int,
+        group: String?,
+        node: String?,
+        onResponse: (android.os.Bundle) -> Unit,
+    ) {
+        val serviceIntent = Intent(this, PrizrakVpnService::class.java).apply {
+            action = PrizrakVpnService.ACTION_BIND_CONTROL
+        }
+        var bound = false
+        lateinit var connection: ServiceConnection
+        val reply = Messenger(Handler(Looper.getMainLooper()) { response ->
+            if (bound) runCatching { unbindService(connection) }
+            onResponse(response.data ?: android.os.Bundle())
+            true
+        })
+        connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                val request = Message.obtain(null, command)
+                request.replyTo = reply
+                request.data = android.os.Bundle().apply {
+                    if (group != null) putString("group", group)
+                    if (node != null) putString("node", node)
+                }
+                try {
+                    Messenger(binder).send(request)
+                } catch (failure: RemoteException) {
+                    if (bound) runCatching { unbindService(this) }
+                    Toast.makeText(this@PrizrakActivity, "Связь с Prizrak Core потеряна: ${failure.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (bound) runCatching { unbindService(this) }
+            }
+        }
+        bound = try {
+            bindService(serviceIntent, connection, BIND_AUTO_CREATE)
+        } catch (_: Exception) {
+            false
+        }
+        if (!bound) Toast.makeText(this, "Prizrak не запущен. Сначала запусти VPN.", Toast.LENGTH_LONG).show()
     }
 
     private fun stopPrizrak() {
