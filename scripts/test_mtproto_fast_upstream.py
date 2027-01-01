@@ -239,9 +239,10 @@ if "server.probeUpstream(2, perDcTimeout)" not in service or "server.probeUpstre
 probe_start = server.index("fun probeUpstream(dcId: Int")
 probe_end = server.index("private fun probeUpstreamOnce(", probe_start)
 probe_scheduler = server[probe_start:probe_end]
+if "private const val PROBE_WAITER_GRACE_MS = 10_000L" not in server:
+    raise SystemExit("Per-DC background probe waiter grace must be a named class-level policy")
 for required in (
     "backgroundProbeFlights.putIfAbsent(dcId, owner)",
-    "active.get(timeoutMillis.toLong() + 10_000L, TimeUnit.MILLISECONDS)",
     '"mtproto_dc_probe_waiter_coalesced"',
     "backgroundProbeFlights.remove(dcId, owner)",
 ):
