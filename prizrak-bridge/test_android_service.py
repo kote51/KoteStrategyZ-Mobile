@@ -108,4 +108,18 @@ if 'type = "application/json"' in activity or 'JSONObject(' in activity or any(t
     raise SystemExit("Profile import must accept text YAML/JSON and must not log subscription data")
 if 'scripts/integrate-prizrak-ui.py "$ENGINE_DIR"' not in prepare:
     raise SystemExit("Generated Android preparation must apply the Prizrak UI integration")
+if 'external fun proxyGroups(): String?' not in facade or 'external fun selectProxy(group: String, node: String): String?' not in facade:
+    raise SystemExit("Prizrak JNI facade must expose live proxy groups and node selection")
+for token in ("KSZPrizrakCoreProxyGroups", "KSZPrizrakCoreSelectProxy", "outboundgroup.SelectAble", "selector.Set(node)", "tunnel.Proxies()"):
+    if token not in runtime:
+        raise SystemExit(f"Prizrak Core live proxy selection contract missing: {token}")
+for token in ("Java_com_kotestrategyz_android_PrizrakCoreNative_proxyGroups", "Java_com_kotestrategyz_android_PrizrakCoreNative_selectProxy"):
+    if token not in jni:
+        raise SystemExit(f"Prizrak JNI proxy control bridge missing: {token}")
+for token in ("ACTION_BIND_CONTROL", "MSG_GET_PROXY_GROUPS", "MSG_SELECT_PROXY", "controlMessenger"):
+    if token not in service:
+        raise SystemExit(f"Prizrak cross-process proxy control IPC missing: {token}")
+for token in ("Серверы подписки · выбрать узел", "showProxyGroups()", "requestProxyControl", "Группы серверов"):
+    if token not in activity:
+        raise SystemExit(f"Prizrak first-party server picker UI missing: {token}")
 print("Prizrak Android lifecycle, HTTPS subscription, and Mihomo config contracts passed.")
