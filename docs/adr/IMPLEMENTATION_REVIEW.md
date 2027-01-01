@@ -85,3 +85,6 @@ Follow-up (2026-12-31, ADR-0008 and ADR-0011; Rust probe waiter semantics): expa
 
 
 Follow-up (2026-12-31, ADR-0004, ADR-0005, ADR-0008, ADR-0011; named Kotlin probe waiter grace): the Android Engine regression guard now checks the explicit `PROBE_WAITER_GRACE_MS` constant instead of matching the former inline `10_000L` expression. This corrects a stale source-text assertion after the Kotlin timeout was named; it does not change runtime behavior. The reviewed source/test commit is `70dba27bbfc98d9b193dd2576d83681d2acb968a`. Rust waiter-budget parity remains a portable helper/test only, and coroutine cancellation propagation across the blocking Kotlin waiter is still unproven. Android Engine CI for the updated guard is pending; no APK assembled, and `main`, DPI, and app version remain unchanged. ADR: ADR-0004, ADR-0005, ADR-0008, ADR-0011.
+
+
+Follow-up (2027-01-01, ADR-0004, ADR-0005, ADR-0008): aligned the MTProto fast-upstream waiter-grace source contract with the named class-level `PROBE_WAITER_GRACE_MS` policy, matching the lifecycle contract. This is a static test assertion-scope correction only; Kotlin runtime behavior and route policy are unchanged. The implementation-review evidence index is refreshed in this commit. Android source-contract CI remains the gate; no APK packaging, DPI changes, main-branch changes, or app-version changes are intended.
