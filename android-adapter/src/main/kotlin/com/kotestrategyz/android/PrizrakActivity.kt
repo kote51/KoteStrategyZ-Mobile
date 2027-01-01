@@ -326,8 +326,25 @@ class PrizrakActivity : Activity() {
             } else {
                 "Источник: HTTPS-подписка (адрес скрыт)"
             }
-            val startStatus = preferences.getString("last_start_status", null)
-            val startError = preferences.getString("last_start_error", null)
+            // SharedPreferences caches are process-local on Android. Prizrak runs in
+            // :prizrak, so derive the live state from the cross-process event journal.
+            val latestPrizrakEvent = KszEventLog.read(this).lineSequence()
+                .map { it.substringAfter("] ", "") }
+                .filter { it.startsWith("prizrak_") }
+                .lastOrNull()
+            val eventName = latestPrizrakEvent?.substringBefore(' ')?.trim()
+            val storedStatus = preferences.getString("last_start_status", null)
+            val startStatus = when (eventName) {
+                "prizrak_core_started" -> "running"
+                "prizrak_stopped", "prizrak_stop_requested" -> "stopped"
+                "prizrak_start_failed", "prizrak_core_rejected_profile",
+                "prizrak_underlay_failed", "prizrak_start_rejected" -> "failed"
+                "prizrak_starting", "prizrak_start_requested", "prizrak_tun_established" -> "starting"
+                else -> storedStatus
+            }
+            val startError = if (startStatus == "failed") {
+                eventName?.replace("prizrak_", "Prizrak: ") ?: preferences.getString("last_start_error", null)
+            } else preferences.getString("last_start_error", null)
             val runtime = when (startStatus) {
                 "starting" -> "\nСостояние VPN: запуск…"
                 "running" -> "\nСостояние VPN: Core запущен (трафик ещё не проверен)"
