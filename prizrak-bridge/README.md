@@ -79,4 +79,4 @@ The catalogue and selected node are never reconstructed from subscription text
 in Kotlin; the live Core is the source of truth. This currently covers Mihomo
 manual selector groups. A profile without a selectable proxy group cannot
 provide a manual server switcher. The selector UI is available after Core has
-started; it does not claim that a started TUN has verified internet traffic. The app-internal IPC endpoint is a separate non-exported service in the same `:prizrak` process; the privileged `VpnService` binder remains restricted to Android. The bridge returns only the Core's selector-group metadata and does not expose raw profile text through IPC.
+started; it does not claim that a started TUN has verified internet traffic. The app-internal IPC endpoint is a separate non-exported service in the same `:prizrak` process; the privileged `VpnService` binder remains restricted to Android. The bridge returns only the Core's selector-group metadata and does not expose raw profile text through IPC. Manual selection is restricted to nodes returned by the selected group's live `all` list.
