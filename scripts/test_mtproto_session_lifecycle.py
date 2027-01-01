@@ -66,9 +66,10 @@ if "val admissionReason = when {" in server:
 probe_start = server.index("fun probeUpstream(dcId:")
 probe_end = server.index("private fun probeUpstreamOnceUnderCoordinator(", probe_start)
 probe_body = server[probe_start:probe_end]
+if "private const val PROBE_WAITER_GRACE_MS = 10_000L" not in server:
+    raise SystemExit("Per-DC background probe waiter grace must be a named class-level policy")
 for token in (
     "backgroundProbeFlights.putIfAbsent(dcId, owner)",
-    "private const val PROBE_WAITER_GRACE_MS = 10_000L",
     "active.get(timeoutMillis.toLong() + PROBE_WAITER_GRACE_MS",
     "backgroundProbeFlights.remove(dcId, owner)",
     "val coordinator = selectionLockFor(dcId)",
