@@ -170,6 +170,15 @@ class PrizrakActivity : Activity() {
                     .putString(KEY_NAME, "Подписка Prizrak Box")
                     .putString(KEY_SUBSCRIPTION_URL, source)
                     .commit()) { "Не удалось сохранить подписку" }
+                KszEventLog.record(this, "prizrak_subscription_saved", details = mapOf(
+                    "service" to "PrizrakSubscription", "result" to "saved",
+                    "config_bytes" to config.toByteArray(Charsets.UTF_8).size.toString()
+                ))
+            }.onFailure { failure ->
+                KszEventLog.record(this, "prizrak_subscription_failed", "ERROR", mapOf(
+                    "service" to "PrizrakSubscription", "error_type" to failure.javaClass.simpleName,
+                    "stage" to "download_validate_or_save"
+                ))
             }
             runOnUiThread {
                 subscriptionButton.isEnabled = true
