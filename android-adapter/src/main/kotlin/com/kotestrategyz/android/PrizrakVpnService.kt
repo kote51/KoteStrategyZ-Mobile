@@ -43,14 +43,21 @@ class PrizrakVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                KszEventLog.record(this, "prizrak_stop_requested", details = mapOf("service" to "PrizrakVpnService"))
                 stopCoreAndVpn()
                 return START_NOT_STICKY
             }
             ACTION_START -> {
+                KszEventLog.record(this, "prizrak_start_requested", details = mapOf("service" to "PrizrakVpnService"))
                 startForeground(NOTIFICATION_ID, notification())
                 val config = intent.getStringExtra(EXTRA_CONFIG_JSON)
                 if (config.isNullOrBlank() || config.length > MAX_CONFIG_CHARS) {
                     Log.e(TAG, "Refusing Prizrak start: missing or oversized Core config")
+                    KszEventLog.record(this, "prizrak_start_rejected", "ERROR", mapOf("reason" to if (config.isNullOrBlank()) "missing_config" else "config_oversized"))
+                    getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
+                        .putString("last_start_status", "failed")
+                        .putString("last_start_error", if (config.isNullOrBlank()) "Профиль отсутствует" else "Профиль превышает допустимый размер")
+                        .commit()
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
@@ -59,11 +66,13 @@ class PrizrakVpnService : VpnService() {
                         .putString("last_start_status", "starting")
                         .remove("last_start_error")
                         .commit()
+                    KszEventLog.record(this, "prizrak_starting", details = mapOf("service" to "PrizrakVpnService", "config_bytes" to config.toByteArray(Charsets.UTF_8).size.toString()))
                     try {
                         startCoreAndVpn(config)
                     } catch (failure: Throwable) {
                         if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
                         Log.e(TAG, "Prizrak startup failed", failure)
+                        KszEventLog.record(this, "prizrak_start_failed", "ERROR", mapOf("service" to "PrizrakVpnService", "error_type" to failure.javaClass.simpleName, "stage" to "core_start"))
                         getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
                             .putString("last_start_status", "failed")
                             .putString("last_start_error", failure.message ?: failure.javaClass.simpleName)
@@ -120,13 +129,18 @@ class PrizrakVpnService : VpnService() {
 
         // detachFd transfers ownership; Core's sing-tun closes this descriptor.
         val tunFd = tun.detachFd()
+        KszEventLog.record(this, "prizrak_tun_established", details = mapOf("service" to "PrizrakVpnService", "stage" to "tun_establish"))
         val startError = native.start(configText.toByteArray(Charsets.UTF_8), tunFd)
-        if (startError != null) error("Prizrak Core rejected profile: $startError")
+        if (startError != null) {
+            KszEventLog.record(this, "prizrak_core_rejected_profile", "ERROR", mapOf("service" to "PrizrakCore", "stage" to "config_parse_or_apply"))
+            error("Prizrak Core rejected profile: $startError")
+        }
         coreStarted = true
         getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
             .putString("last_start_status", "running")
             .remove("last_start_error")
             .commit()
+        KszEventLog.record(this, "prizrak_core_started", details = mapOf("service" to "PrizrakCore", "result" to "running"))
         Log.i(TAG, "Prizrak Core started with physical underlay")
     }
 
@@ -227,6 +241,7 @@ class PrizrakVpnService : VpnService() {
     /** Stop cleanly when an underlay transition fails; never kill the whole app process. */
     private fun failClosedUnderlay(failure: Exception) {
         Log.e(TAG, "Physical underlay transition failed; stopping Prizrak fail-closed", failure)
+        KszEventLog.record(this, "prizrak_underlay_failed", "ERROR", mapOf("service" to "PrizrakCore", "stage" to "underlay_transition", "error_type" to failure.javaClass.simpleName))
         val message = failure.message ?: failure.javaClass.simpleName
         runCatching { callback?.let(connectivity::unregisterNetworkCallback) }
         callback = null
@@ -267,6 +282,7 @@ class PrizrakVpnService : VpnService() {
             error("JNI underlay registration failed (result=$nativeResult)")
         }
         selected = network
+        KszEventLog.record(this, "prizrak_underlay_selected", details = mapOf("service" to "PrizrakCore", "network" to networkId.toString(), "attempt" to nextGeneration.toString()))
         Log.i(TAG, "Prizrak underlay selected networkId=$networkId generation=$nextGeneration")
     }
 
@@ -288,6 +304,7 @@ class PrizrakVpnService : VpnService() {
             coreStarted = false
         }
         selected = null
+        KszEventLog.record(this, "prizrak_stopped", details = mapOf("service" to "PrizrakVpnService", "result" to "stopped"))
         getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
             .putString("last_start_status", "stopped")
             .commit()
