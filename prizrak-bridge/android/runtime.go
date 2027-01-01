@@ -11,17 +11,21 @@ int KSZAndroidVerifySocketSource(int fd);
 import "C"
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
+	"sort"
 	"sync"
 	"syscall"
 	"unsafe"
 
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/component/dialer"
 	constant "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/listener"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 const maxConfigBytes = 2 << 20
@@ -149,6 +153,63 @@ func KSZPrizrakCoreStop() *C.char {
 	running = false
 	dialer.DefaultSocketHook = nil
 	dialer.DefaultSocketVerifier = nil
+	return nil
+}
+
+//export KSZPrizrakCoreProxyGroups
+func KSZPrizrakCoreProxyGroups() *C.char {
+	runtimeMu.Lock()
+	defer runtimeMu.Unlock()
+	if !running {
+		return C.CString("{\"error\":\"Prizrak Core is not running\"}")
+	}
+	proxies := tunnel.Proxies()
+	names := make([]string, 0, len(proxies))
+	for name, proxy := range proxies {
+		if proxy.Type() == constant.Selector {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	groups := make(map[string]json.RawMessage, len(names))
+	for _, name := range names {
+		proxy := proxies[name]
+		data, err := proxy.MarshalJSON()
+		if err != nil {
+			continue
+		}
+		groups[name] = data
+	}
+	data, err := json.Marshal(groups)
+	if err != nil {
+		return C.CString("{\"error\":\"could not encode proxy groups\"}")
+	}
+	return C.CString(string(data))
+}
+
+//export KSZPrizrakCoreSelectProxy
+func KSZPrizrakCoreSelectProxy(groupPtr, nodePtr *C.char) *C.char {
+	if groupPtr == nil || nodePtr == nil {
+		return C.CString("Missing proxy group or node")
+	}
+	group := C.GoString(groupPtr)
+	node := C.GoString(nodePtr)
+	runtimeMu.Lock()
+	defer runtimeMu.Unlock()
+	if !running {
+		return C.CString("Prizrak Core is not running")
+	}
+	proxy, ok := tunnel.Proxies()[group]
+	if !ok || proxy.Type() != constant.Selector {
+		return C.CString("Proxy group not found or is not selectable")
+	}
+	selector, ok := proxy.Adapter().(outboundgroup.SelectAble)
+	if !ok {
+		return C.CString("Proxy group does not support manual selection")
+	}
+	if err := selector.Set(node); err != nil {
+		return C.CString(err.Error())
+	}
 	return nil
 }
 
