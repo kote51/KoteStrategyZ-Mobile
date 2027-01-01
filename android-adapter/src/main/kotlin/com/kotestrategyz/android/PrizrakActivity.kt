@@ -317,7 +317,7 @@ class PrizrakActivity : Activity() {
     }
 
     private fun showProxyGroups() {
-        requestProxyControl(PrizrakVpnService.MSG_GET_PROXY_GROUPS, null, null) { data ->
+        requestProxyControl(PrizrakControlService.MSG_GET_PROXY_GROUPS, null, null) { data ->
             val error = data.getString("error")
             if (!error.isNullOrBlank()) {
                 Toast.makeText(this, "Серверы недоступны: $error", Toast.LENGTH_LONG).show()
@@ -345,7 +345,7 @@ class PrizrakActivity : Activity() {
                             .setTitle("$groupName · текущий: $selected")
                             .setItems(nodes.toTypedArray()) { _, nodeIndex ->
                                 val node = nodes[nodeIndex]
-                                requestProxyControl(PrizrakVpnService.MSG_SELECT_PROXY, groupName, node) { result ->
+                                requestProxyControl(PrizrakControlService.MSG_SELECT_PROXY, groupName, node) { result ->
                                     val selectionError = result.getString("error")
                                     if (selectionError.isNullOrBlank()) {
                                         Toast.makeText(this, "Выбран сервер: $node", Toast.LENGTH_SHORT).show()
@@ -372,8 +372,8 @@ class PrizrakActivity : Activity() {
         node: String?,
         onResponse: (android.os.Bundle) -> Unit,
     ) {
-        val serviceIntent = Intent(this, PrizrakVpnService::class.java).apply {
-            action = PrizrakVpnService.ACTION_BIND_CONTROL
+        val serviceIntent = Intent(this, PrizrakControlService::class.java).apply {
+            action = PrizrakControlService.ACTION_BIND_CONTROL
         }
         var bound = false
         lateinit var connection: ServiceConnection
