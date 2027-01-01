@@ -2181,13 +2181,13 @@ class AmneziaWgActivity : AppCompatActivity() {
                 .setTitle("Предпросмотр белого списка")
                 .setMessage(message)
                 .setPositiveButton("Сохранить снимок") { _, _ ->
-                    lifecycleScope.launch {
+                    lifecycleScope.launch saveSnapshot@{
                         val saveResult = withContext(Dispatchers.IO) {
                             runCatching { SavedWhitelistSnapshotsStore.upsert(applicationContext, candidate) }
                         }
                         val saved = saveResult.getOrElse {
                             showStatus("Не удалось сохранить снимок: ${it.message ?: it.javaClass.simpleName}")
-                            return@launch
+                            return@saveSnapshot
                         }
                         showStatus(if (saved) {
                             "Снимок источника сохранён зашифрованно. Маршруты не изменены."
