@@ -13,7 +13,8 @@ import android.os.Messenger
  * Unprivileged app-internal IPC endpoint in the same isolated process as PrizrakVpnService.
  * Kept separate because BIND_VPN_SERVICE must remain restricted to Android system callers.
  */
-// All proxy-group data and mutations are sourced from the running Mihomo Core in :prizrak.\nclass PrizrakControlService : Service() {
+// All proxy-group data and mutations are sourced from the running Mihomo Core in :prizrak.
+class PrizrakControlService : Service() {
     private val native by lazy { PrizrakCoreNative() }
 
     private val controlMessenger by lazy {
