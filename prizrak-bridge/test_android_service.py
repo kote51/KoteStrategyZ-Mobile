@@ -6,6 +6,7 @@ service = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/Pri
 control = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakControlService.kt").read_text(encoding="utf-8")
 activity = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakActivity.kt").read_text(encoding="utf-8")
 binder = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszPhysicalNetworkSocketBinder.kt").read_text(encoding="utf-8")
+event_log = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/KszEventLog.kt").read_text(encoding="utf-8")
 facade = (root / "android-adapter/src/main/kotlin/com/kotestrategyz/android/PrizrakCoreNative.kt").read_text(encoding="utf-8")
 prepare = (root / "scripts/prepare-engine.sh").read_text(encoding="utf-8")
 abi_build = (root / "scripts/build-prizrak-android-abi.sh").read_text(encoding="utf-8")
@@ -33,6 +34,8 @@ for token in (
     'private fun diagnosticCause(message: String?): String',
     'private const val MAX_DIAGNOSTIC_CAUSE_CHARS = 512',
     'take(MAX_DIAGNOSTIC_CAUSE_CHARS)',
+
+    'take(MAX_DIAGNOSTIC_CAUSE_CHARS)',
     'https?://\\\\S+',
     'native.clearUnderlay(nextGeneration)',
     'native.registerUnderlay(this, networkId, nextGeneration)',
@@ -47,6 +50,8 @@ for token in (
 ):
     if token not in service:
         raise SystemExit(f"Prizrak service lifecycle contract missing: {token}")
+if 'safeToken(value, if (key == "cause") 512 else 80)' not in event_log:
+    raise SystemExit("Event journal must preserve bounded full Core causes instead of truncating them to 80 characters")
 if 'android:process=":prizrak"' not in prepare or 'android.permission.BIND_VPN_SERVICE' not in prepare:
     raise SystemExit("Generated manifest must isolate and protect PrizrakVpnService")
 if 'android.net.VpnService' not in prepare:
