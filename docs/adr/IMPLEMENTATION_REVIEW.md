@@ -88,3 +88,5 @@ Follow-up (2026-12-31, ADR-0004, ADR-0005, ADR-0008, ADR-0011; named Kotlin prob
 
 
 Follow-up (2027-01-01, ADR-0004, ADR-0005, ADR-0008): aligned the MTProto fast-upstream waiter-grace source contract with the named class-level `PROBE_WAITER_GRACE_MS` policy, matching the lifecycle contract. This is a static test assertion-scope correction only; Kotlin runtime behavior and route policy are unchanged. The implementation-review evidence index is refreshed in this commit. Android source-contract CI remains the gate; no APK packaging, DPI changes, main-branch changes, or app-version changes are intended.
+
+Follow-up (2027-01-02): Prizrak startup failure diagnostics now preserve a short sanitized Core rejection cause in the shared event journal, and the Activity displays that cause instead of masking it with the generic event name. Subscription URLs and common credential assignments are redacted before the cause is recorded. This is diagnostic-only; the current device log did not contain the underlying parser/apply error, so actual profile compatibility and packet-flow acceptance remain open. DPI and app version unchanged.
