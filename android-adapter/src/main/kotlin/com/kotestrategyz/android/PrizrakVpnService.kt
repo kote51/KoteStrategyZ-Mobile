@@ -72,7 +72,7 @@ class PrizrakVpnService : VpnService() {
                     } catch (failure: Throwable) {
                         if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
                         Log.e(TAG, "Prizrak startup failed", failure)
-                        KszEventLog.record(this, "prizrak_start_failed", "ERROR", mapOf("service" to "PrizrakVpnService", "error_type" to failure.javaClass.simpleName, "stage" to "core_start"))
+                        KszEventLog.record(this, "prizrak_start_failed", "ERROR", mapOf("service" to "PrizrakVpnService", "error_type" to failure.javaClass.simpleName, "cause" to diagnosticCause(failure.message), "stage" to "core_start"))
                         getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
                             .putString("last_start_status", "failed")
                             .putString("last_start_error", failure.message ?: failure.javaClass.simpleName)
@@ -106,6 +106,19 @@ class PrizrakVpnService : VpnService() {
         }
     }
 
+    /** Keep actionable Core errors while excluding subscription URLs and credentials. */
+    private fun diagnosticCause(message: String?): String {
+        if (message.isNullOrBlank()) return "unknown"
+        return message
+            .replace(Regex("(?i)https?://\\S+"), "[url]")
+            .replace(
+                Regex("(?i)(password|token|secret|authorization|cookie|private.?key|preshared.?key)\\s*[:=]\\s*[^\\s,;]+"),
+                "$1=[redacted]",
+            )
+            .replace(Regex("[\\r\\n\\t]+"), " ")
+            .take(80)
+    }
+
     private fun startCoreAndVpn(configText: String) {
         check(VpnService.prepare(this) == null) { "Android VPN permission has not been granted" }
         assertNoExistingVpnOwner()
@@ -132,7 +145,7 @@ class PrizrakVpnService : VpnService() {
         KszEventLog.record(this, "prizrak_tun_established", details = mapOf("service" to "PrizrakVpnService", "stage" to "tun_establish"))
         val startError = native.start(configText.toByteArray(Charsets.UTF_8), tunFd)
         if (startError != null) {
-            KszEventLog.record(this, "prizrak_core_rejected_profile", "ERROR", mapOf("service" to "PrizrakCore", "stage" to "config_parse_or_apply"))
+            KszEventLog.record(this, "prizrak_core_rejected_profile", "ERROR", mapOf("service" to "PrizrakCore", "cause" to diagnosticCause(startError), "stage" to "config_parse_or_apply"))
             error("Prizrak Core rejected profile: $startError")
         }
         coreStarted = true
