@@ -75,7 +75,7 @@ class PrizrakVpnService : VpnService() {
                         KszEventLog.record(this, "prizrak_start_failed", "ERROR", mapOf("service" to "PrizrakVpnService", "error_type" to failure.javaClass.simpleName, "cause" to diagnosticCause(failure.message), "stage" to "core_start"))
                         getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
                             .putString("last_start_status", "failed")
-                            .putString("last_start_error", failure.message ?: failure.javaClass.simpleName)
+                            .putString("last_start_error", diagnosticCause(failure.message ?: failure.javaClass.simpleName))
                             .commit()
                         runCatching { callback?.let(connectivity::unregisterNetworkCallback) }
                         callback = null
@@ -90,7 +90,7 @@ class PrizrakVpnService : VpnService() {
                         // onDestroy() must not overwrite the actionable "failed" state with "stopped".
                         getSharedPreferences("ksz_prizrak", MODE_PRIVATE).edit()
                             .putString("last_start_status", "failed")
-                            .putString("last_start_error", failure.message ?: failure.javaClass.simpleName)
+                            .putString("last_start_error", diagnosticCause(failure.message ?: failure.javaClass.simpleName))
                             .commit()
                         stopping = true
                         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -116,7 +116,7 @@ class PrizrakVpnService : VpnService() {
                 "$1=[redacted]",
             )
             .replace(Regex("[\\r\\n\\t]+"), " ")
-            .take(80)
+            .take(MAX_DIAGNOSTIC_CAUSE_CHARS)
     }
 
     private fun startCoreAndVpn(configText: String) {
@@ -367,6 +367,7 @@ class PrizrakVpnService : VpnService() {
         private const val CHANNEL_ID = "ksz_prizrak"
         private const val NOTIFICATION_ID = 7304
         private const val MAX_CONFIG_CHARS = 2 shl 20
+        private const val MAX_DIAGNOSTIC_CAUSE_CHARS = 512
         private const val TUN_MTU = 1500
         private const val IPV4_TUN_ADDRESS = "10.77.0.1"
         private const val IPV6_TUN_ADDRESS = "fd77:77::1"
