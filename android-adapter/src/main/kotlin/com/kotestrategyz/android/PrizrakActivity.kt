@@ -450,8 +450,13 @@ class PrizrakActivity : Activity() {
                 "prizrak_starting", "prizrak_start_requested", "prizrak_tun_established" -> "starting"
                 else -> storedStatus
             }
+            val eventCause = latestPrizrakEvent
+                ?.substringAfter(" cause=", "")
+                ?.takeIf { it.isNotBlank() && it != latestPrizrakEvent }
+                ?.replace('_', ' ')
             val startError = if (startStatus == "failed") {
-                eventName?.replace("prizrak_", "Prizrak: ") ?: preferences.getString("last_start_error", null)
+                eventCause ?: preferences.getString("last_start_error", null)
+                    ?: eventName?.replace("prizrak_", "Prizrak: ")
             } else preferences.getString("last_start_error", null)
             val runtime = when (startStatus) {
                 "starting" -> "\nСостояние VPN: запуск…"
