@@ -28,6 +28,10 @@ for token in (
     'Process.killProcess(Process.myPid())',
     '.putString("last_start_status", "failed")',
     '.putString("last_start_error", failure.message ?: failure.javaClass.simpleName)',
+    '"cause" to diagnosticCause(startError)',
+    '"cause" to diagnosticCause(failure.message)',
+    'private fun diagnosticCause(message: String?): String',
+    'https?://\\\\S+',
     'native.clearUnderlay(nextGeneration)',
     'native.registerUnderlay(this, networkId, nextGeneration)',
     'private val underlayLock = Any()',
@@ -107,6 +111,8 @@ for token in (
         raise SystemExit(f"Prizrak subscription/profile UI contract missing: {token}")
 if 'type = "application/json"' in activity or 'JSONObject(bytes)' in activity or any(token in activity for token in ('Log.d(', 'Log.i(', 'Log.w(', 'Log.e(')):
     raise SystemExit("Profile import must accept text YAML/JSON and must not log subscription data")
+if 'substringAfter(" cause=", "")' not in activity or "eventCause ?: preferences.getString" not in activity:
+    raise SystemExit("Prizrak status UI must display the sanitized Core rejection cause from the shared event journal")
 if 'scripts/integrate-prizrak-ui.py "$ENGINE_DIR"' not in prepare:
     raise SystemExit("Generated Android preparation must apply the Prizrak UI integration")
 if 'external fun proxyGroups(): String?' not in facade or 'external fun selectProxy(group: String, node: String): String?' not in facade:
